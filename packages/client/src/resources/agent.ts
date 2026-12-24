@@ -2,7 +2,7 @@ import { Transport, HTTP_METHOD, MIME, isObject, resourceId, type RequestOptions
 import { stateStream, type StateStream } from "../sse.js";
 import { SessionClient } from "./session.js";
 import { RESOURCE } from "./paths.js";
-import { CallSignal, abortWhenReached } from "./call-signal.js";
+import { CallSignal, abortWhenReached, signalReason } from "./call-signal.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import { parseOutput, wireOptions } from "../output.js";
 import type { z } from "zod";
@@ -77,7 +77,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
     // shortcut: a `{ resume }` through generate without the interrupt's streamId has no stream id before its response; pass the whole interrupt record.
     if (streamId === undefined) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "No stream id to abort");
     // Core waits for an admission, but the call's request may not have reached it yet.
-    return abortWhenReached(() => this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }), recover ? RECOVER_NOT_REGISTERED : NOT_REGISTERED, responded);
+    return abortWhenReached(() => this.abort(streamId, { reason: signalReason(reason), scope }), recover ? RECOVER_NOT_REGISTERED : NOT_REGISTERED, responded);
   }
   /** Sessions of an Agent registered through a Controller; the server answers 404 SessionsNotSupported otherwise. */
   readonly sessions = {

@@ -218,6 +218,13 @@ test("aborting a call's signal aborts the execution with the call's stream id an
   expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/streams/${id}/abort`, `/api/agents/a/streams/${id}/abort`]);
   expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
 
+  // The server refuses a reason that cannot be stored; a signal cannot, so it is left out and the default recorded.
+  const odd = cancellable(), unstorable = new AbortController();
+  const cancelled = odd.agent.generate("hi", { signal: unstorable.signal });
+  unstorable.abort("a\0b");
+  expect(await cancelled).toMatchObject({ status: "cancelled" });
+  expect(JSON.parse(String(odd.fetcher.mock.calls[1]![1]!.body))).toEqual({});
+
   // Aborted before its response, a stream still opens and ends with the cancelled state. Until the recover reaches core,
   // the abort route answers 409 AlreadyTerminal for the failed execution: the client retries that too.
   const recover = cancellable([refusal(409, "AlreadyTerminal")]);

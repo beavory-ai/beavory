@@ -23,6 +23,11 @@ export async function abortWhenReached(abort: () => Promise<void>, notYet: reado
   }
 }
 
+/** The reason an aborted signal sends: a string the server takes. A signal cannot refuse one, so any other is left out and the default is recorded. */
+export function signalReason(reason: unknown): string | undefined {
+  return typeof reason === "string" && reason.isWellFormed() && !reason.includes("\0") ? reason : undefined;
+}
+
 /** Settles with `value`, or rejects once ABORT_RETRY_LIMIT_MS have passed without it, so the call closes its request. */
 export async function withinAbortLimit<T>(value: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

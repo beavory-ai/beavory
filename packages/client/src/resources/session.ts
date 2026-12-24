@@ -4,7 +4,7 @@ import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
 import { RESOURCE } from "./paths.js";
 import { wireOptions } from "../output.js";
-import { CallSignal, withinAbortLimit } from "./call-signal.js";
+import { CallSignal, signalReason, withinAbortLimit } from "./call-signal.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
 import type { SessionInfo, Input, CallArguments, ResumeInput, RecoverInput, SessionCallOptions, SessionContinuationOptions, SessionSignalInput, ExecutionReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, ScopedPageOptions, ScopedRequestOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
@@ -96,7 +96,7 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
     const call = new CallSignal(signal, async () => {
       const { streamId } = await withinAbortLimit(receipt);
       const { reason } = signal!;
-      await this.post(RESOURCE.ABORT, { reason: typeof reason === "string" ? reason : undefined, streamId });
+      await this.post(RESOURCE.ABORT, { reason: signalReason(reason), streamId });
     });
     receipt = this.post<ExecutionReceipt>(resource, body, { signal: call.request });
     try { return await receipt; }

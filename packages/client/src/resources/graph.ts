@@ -1,7 +1,7 @@
 import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
 import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
-import { CallSignal, abortWhenReached } from "./call-signal.js";
+import { CallSignal, abortWhenReached, signalReason } from "./call-signal.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
 import type { GraphTypes, UntypedGraph } from "../register.js";
@@ -60,7 +60,7 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
   private async abortRun(runId: string, continuation: boolean, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
     const run = this.runs.get(runId);
     const notYet = continuation ? CONTINUATION_NOT_REGISTERED : NEW_RUN_NOT_REGISTERED;
-    return abortWhenReached(() => run.abort({ reason: typeof reason === "string" ? reason : undefined, scope }), notYet, responded);
+    return abortWhenReached(() => run.abort({ reason: signalReason(reason), scope }), notYet, responded);
   }
   readonly runs = {
     get: (runId: string): GraphRunClient => new GraphRunClient(this.transport, [...this.path, RESOURCE.RUNS, resourceId(runId)], runId),

@@ -53,7 +53,7 @@ export function checkNotAborted(signal: AbortSignal | undefined): void {
 }
 
 /** A cancelled run's reason, as the Agent records it, with or without a store: a nonempty string that can be stored, else core's default. */
-const cancelReasonOf = (reason: unknown): string =>
+export const cancelReasonOf = (reason: unknown): string =>
   typeof reason === "string" && reason && !hasUnstorableText(reason) ? reason : DEFAULT_CANCEL_REASON;
 
 /** A run without a store: a generated runId, started when iteration starts. */

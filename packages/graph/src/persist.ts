@@ -1,5 +1,5 @@
 import { systemClock, TessarError, type JsonObject, type JsonValue } from "@tessar/core";
-import { checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
+import { cancelReasonOf, checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
 import { GRAPH_ERROR_CODE, TessarGraphError } from "./errors.js";
 import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type StepEntry } from "./events.js";
 import type { GraphDefinition } from "./graph.js";
@@ -135,7 +135,10 @@ export async function* persist(
     stopHeartbeat();
     // The context a resume ran with replaces the stored one.
     if (resumed) outcome = { ...outcome, context: resumed.context };
-    await write(() => store.finish(graphId, runId, version, outcome), outcome.status);
+    const save = () => write(() => store.finish(graphId, runId, version, outcome), outcome.status);
+    if (outcome.status !== GRAPH_RUN_STATUS.CANCELLED) return save();
+    // Once more, so a store that failed once does not turn an abort into a failure.
+    await save().catch((error) => { if (fenced) throw error; return save(); });
   };
   try {
     for await (const event of events) {
@@ -148,15 +151,17 @@ export async function* persist(
       }
       else if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) {
         const { outcome } = event;
+        const suspend = () => finish({
+          status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint!,
+        });
         try {
-          await finish(outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED
-            ? { status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint! }
-            : outcome.status === GRAPH_OUTCOME_STATUS.COMPLETED
-              ? { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(outcome.state) }
-              // A failed outcome always has its error, a cancelled or stopped one its reason.
-              : outcome.status === GRAPH_OUTCOME_STATUS.FAILED
-                ? { status: outcome.status, error: outcome.error! }
-                : { status: outcome.status, reason: outcome.reason! });
+          if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED) await suspend();
+          else await finish(outcome.status === GRAPH_OUTCOME_STATUS.COMPLETED
+            ? { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(outcome.state) }
+            // A failed outcome always has its error, a cancelled or stopped one its reason.
+            : outcome.status === GRAPH_OUTCOME_STATUS.FAILED
+              ? { status: outcome.status, error: outcome.error! }
+              : { status: outcome.status, reason: outcome.reason! });
         } catch (error) {
           if (fenced || outcome.status === GRAPH_OUTCOME_STATUS.FAILED) throw error;
           // A store can refuse a large final state or checkpoint yet accept a small failure, so the run does not stay running.
@@ -169,6 +174,22 @@ export async function* persist(
               ...outcome, status: GRAPH_OUTCOME_STATUS.FAILED, reason: info.code, interrupts: [], checkpoint: null, error: info,
               endedAt: outcome.endedAt ?? systemClock.now(),
             },
+          };
+          return;
+        }
+        // Aborted while the suspension was written: cancel the waiting run, as an Agent does.
+        if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED && options.signal?.aborted) {
+          const reason = cancelReasonOf(options.signal.reason);
+          await write(() => store.claim(graphId, runId, version));
+          try { await finish({ status: GRAPH_RUN_STATUS.CANCELLED, reason }); }
+          catch (error) {
+            // Give the claim back, so the run can still be answered or aborted.
+            if (!fenced) await suspend().catch(() => { });
+            throw error;
+          }
+          yield {
+            type: GRAPH_EVENT.END,
+            outcome: { ...outcome, status: GRAPH_OUTCOME_STATUS.CANCELLED, reason, interrupts: [], checkpoint: null, endedAt: systemClock.now() },
           };
           return;
         }

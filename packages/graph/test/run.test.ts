@@ -261,6 +261,49 @@ describe("call options", () => {
     expect(() => new Graph({ id: "g", state: { resume: last(z.string()) } })).toThrow(code("GraphInvalid"));
   });
 
+  describe("a signal aborted while the suspension is stored", () => {
+    /** Aborts as `finish(suspended)` is called; the next `refusals` cancels fail. */
+    const aborting = (refusals = 0) => {
+      const store = new MemoryGraphStore(), finish = store.finish.bind(store), control = new AbortController();
+      store.finish = async (graphId, runId, version, outcome) => {
+        if (outcome.status === "cancelled" && refusals-- > 0) throw new Error("database down");
+        const run = await finish(graphId, runId, version, outcome);
+        if (outcome.status === "suspended") control.abort("stop");
+        return run;
+      };
+      return { store, signal: control.signal };
+    };
+    it("cancels the run, as an Agent's does", async () => {
+      const { store, signal } = aborting();
+      const outcome = await approvalGraph().run({}, { store, signal, runId: "r1" });
+      expect(outcome).toMatchObject({ status: "cancelled", reason: "stop", interrupts: [], checkpoint: null, error: null });
+      expect(await store.get("approval", "r1")).toMatchObject({ status: "cancelled", reason: "stop", interrupts: [], checkpoint: null, leaseExpiresAt: null });
+      const second = aborting(1);
+      const events = await collect(approvalGraph().stream({}, { ...second, runId: "r2" }));
+      expect(events.map(({ type }) => type)).not.toContain("graph.suspended");
+      expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "cancelled", reason: "stop" } });
+      expect(await second.store.get("approval", "r2")).toMatchObject({ status: "cancelled", reason: "stop" });
+    });
+    it("rejects and leaves the run waiting when the cancel cannot be stored", async () => {
+      const { store, signal } = aborting(2);
+      await expect(approvalGraph().run({}, { store, signal, runId: "r1" })).rejects.toThrow("database down");
+      expect(await store.get("approval", "r1")).toMatchObject({ status: "suspended", checkpoint: expect.any(Object), leaseExpiresAt: null });
+      expect(await approvalGraph().run({ resume: { runId: "r1", answers: [yes] } }, { store })).toMatchObject({ status: "completed" });
+    });
+  });
+
+  it("a cancel the store fails once is stored on the second try, not as a failure", async () => {
+    const store = new MemoryGraphStore(), finish = store.finish.bind(store), control = new AbortController();
+    let refused = false;
+    store.finish = async (graphId, runId, version, outcome) => {
+      if (outcome.status === "cancelled" && !refused) { refused = true; throw new Error("database down"); }
+      return finish(graphId, runId, version, outcome);
+    };
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } }).node("a", waitForAbort(() => control.abort("stop"))).edge("a", END).start("a");
+    expect(await graph.run({}, { store, signal: control.signal, runId: "r1" })).toMatchObject({ status: "cancelled", reason: "stop" });
+    expect(await store.get("waits", "r1")).toMatchObject({ status: "cancelled", reason: "stop", error: null });
+  });
+
   it("an already-aborted signal rejects with Cancelled before graph.started and creates no run", async () => {
     const store = new MemoryGraphStore();
     const node = vi.fn(() => ({}));

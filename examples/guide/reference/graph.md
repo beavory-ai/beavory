@@ -257,7 +257,7 @@ The second argument of `run()` and `stream()`, for a run and a resume alike:
 | `runId` | `string` | generated | The new stored run's ID, so a retried call cannot create it twice: the store rejects a duplicate with `GraphRunConflict`. Needs `store`. A resume rejects it with `InvalidConfiguration`. |
 | `scope` | `Scope` | `{}` | The stored run's scope, and the scope a resume finds its run in. Needs `store`. |
 | `context` | the `contextSchema` input | none | Parsed by the graph's `contextSchema`. Required by the type of a new run's options when the `contextSchema` input has a required key, as on an Agent; optional on a resume, which keeps the checkpoint's. See [Run context](#run-context). |
-| `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`, also after a stream's consumer stopped reading; already aborted, it rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
+| `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`, also after a stream's consumer stopped reading or while the run is being stored as `suspended`; once it is suspended, the signal does nothing; already aborted, it rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
 | `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer, or `GraphInvalid`. A run that would start step `maxSteps` ends `stopped` with reason `GraphStepLimit`, as an Agent stops at a limit. |
 
 `runId` or `scope` without a `store` rejects with `InvalidConfiguration`. Without a store, each run, and each checkpoint resume, gets a generated UUID as its `runId`.
@@ -498,7 +498,7 @@ How a stored run behaves:
 | Saving | After every step, and the outcome at the end. |
 | A failure | Stored as `failed` with its `error`, and its code as `reason`; the outcome is `failed`. The error keeps its `cause`. A recover retries it. |
 | The step limit | Stored as `stopped` with reason `GraphStepLimit`; the outcome is `stopped`. |
-| A caller abort | Stored as `cancelled` with its reason; the outcome is `cancelled`. |
+| A caller abort | Stored as `cancelled` with its reason; the outcome is `cancelled`. A write that fails is tried once more. |
 | A consumer that leaves `stream()` early | Nothing changes: the run goes on to its end and is stored with its outcome. |
 | An outcome the store refuses | Stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects. |
 | A step write that fails | The run is stored as `failed` if the store still accepts that, then the store's error rejects. |

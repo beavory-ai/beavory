@@ -9,7 +9,8 @@ import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
 import { LEASE_TTL_MS } from "../../src/state/threads.js";
-import { Agent, Controller, defineInterruption } from "../../src/index.js";
+import { Agent, Controller, buildInstruction, defineInterruption } from "../../src/index.js";
+import { defineEffect } from "../../src/engine/tracked-effects.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 
 it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
@@ -52,6 +53,74 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
   } finally {
     await h.dispose();
   }
+});
+
+it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepares a tool call once when tool.before commits %s and the process is lost twice", async (commits) => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let lost = false, losses = 0, prepares = 0, commitsDone = 0;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    const receipt = await commit(batch, lease);
+    commitsDone++;
+    return receipt;
+  };
+  const Audit = defineEffect({ id: "audit", version: 1, inputSchema: z.object({}), outputSchema: z.object({}), execute: async () => ({}) });
+  const ran: number[] = [];
+  const model = { providerId: "mock", modelId: "test" };
+  const auxiliary = commits === "an auxiliary call" ? [{ text: "aux" }, { text: "aux" }, { text: "aux" }] : [];
+  const h = await MockRuntime.create({
+    backend,
+    modelScripts: [{ toolCalls: [{ name: "work", input: { prepared: 0 } }] }, ...auxiliary, { text: "done" }],
+    tools: {
+      work: defineTool({
+        name: "work", description: "Work", inputSchema: z.object({ prepared: z.number() }),
+        execute: ({ prepared }) => { ran.push(prepared); return "ok"; },
+      }),
+    },
+    plugins: [{
+      id: "policy",
+      setup(tessar) {
+        tessar.effects.register(Audit);
+        const asked = tessar.state.define({ namespace: "asked", version: 1, schema: z.number(), initial: 0 });
+        tessar.hook("tool.prepare", ({ payload }) => {
+          prepares++;
+          return { ...payload, arguments: { prepared: Number(payload.arguments.prepared) + 1 } };
+        });
+        tessar.hook("tool.before", async (_event, context) => {
+          if (commits === "plugin state") {
+            context.state.update(asked, (count) => count + 1);
+            await context.state.commit();
+          } else if (commits === "an effect") await context.effects.execute(Audit, {}, { key: "audit-" + losses });
+          else if (commits === "a signal") {
+            const before = commitsDone;
+            await h.agent.sendSignal({ streamId: String(context.streamId), content: "hurry" });
+            // It resolves once accepted; the write follows.
+            await vi.waitFor(() => expect(commitsDone).toBeGreaterThan(before));
+          }
+          else for await (const _ of context.models.stream({ model, instructions: buildInstruction([]), messages: [], tools: [] })) { /* consume */ }
+          lost = losses++ < 2;
+        });
+      },
+    }],
+  });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("ask"))],
+    });
+    await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
+    const recover = () => h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
+    lost = false;
+    await expect(recover()).rejects.toMatchObject({ code: "StorageUnavailable" });
+    lost = false;
+    await recover();
+    expect(losses).toBe(3);
+    expect(prepares).toBe(1);
+    expect(ran).toEqual([1]);
+    const { stream: ended, tools } = await h.records(stream.id!);
+    expect(ended.status).toBe("completed");
+    expect(tools[0]).toMatchObject({ arguments: { prepared: 1 }, status: "succeeded" });
+  } finally { await h.dispose(); }
 });
 
 it.each(["every later write", "only the next write"])("reuses a committed model response instead of issuing it again after %s fails", async (failing) => {

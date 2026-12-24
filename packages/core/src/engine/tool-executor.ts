@@ -270,6 +270,15 @@ export async function callTools(
           ));
       record.arguments = immutable(payload.arguments);
       const input = tool.inputSchema.parse(record.arguments);
+      // A commit during tool.before stores the prepared arguments: a recovery must not prepare them again.
+      if (!saved && !record.policyDecision)
+        position.handlerCursor = {
+          eventId: toolHooks.before,
+          handlerId: "",
+          nextIndex: 0,
+          payload: immutable(payload) as unknown as JsonValue,
+          decisions: [],
+        };
       const decision = record.policyDecision
         ? {
           decision:

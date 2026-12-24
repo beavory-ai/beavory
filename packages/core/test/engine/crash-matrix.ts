@@ -107,6 +107,10 @@ export const SCENARIOS = {
     scripts: [{ text: "no" }, { text: '{"ok":true}' }], runs: [], output: true,
     history: ["user:ask", "assistant:no", expect.stringMatching(/^user:Your answer did not match/), 'assistant:{"ok":true}'],
   },
+  "one tool, hooks save state": {
+    scripts: [work(0), ANSWER], runs: [0], saves: true,
+    history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:answer"],
+  },
   "model.select fails": {
     scripts: [ANSWER], history: ["user:ask", "assistant:answer"], runs: [], fail: { in: "model.select", at: [1] },
   },

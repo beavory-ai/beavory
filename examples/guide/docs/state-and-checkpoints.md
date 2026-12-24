@@ -164,6 +164,8 @@ A Thread's checkpoints form a chain. Each one has a `revision` one higher than i
 
 Plugins can observe every checkpoint with the `checkpoint.committed` event. A plain question and answer writes four: `InputCommitted`, one `ExecutionTransition` before the model call, `MessageCommitted` for the reply and `Terminal`. A turn that calls a tool adds five: before the tool runs, its result, its message, the next model call and its reply. What changes in between, such as a turn that starts or ends, is saved with the next checkpoint. A pause, `context.state.commit()`, an accepted signal and each decision a hook returns write a checkpoint at once. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
 
+This is how an Agent in a [Controller](controller.md) works, with or without a Session. A standalone Agent has no storage to recover from, so it does not write its steps. It writes a checkpoint when it pauses, which holds everything up to that point, and then one for each answer, for a signal sent while it waits, and for the end. An execution that never pauses writes none and sends no `checkpoint.committed`.
+
 Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit fails with `CommitConflict` instead of overwriting the first.
 
 Old checkpoints stay readable. `thread.listCheckpoints()` lists them oldest first, and you can read the history as it was at any of them:

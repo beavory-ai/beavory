@@ -30,7 +30,7 @@ input.prepare -> stream.started -> input.received -> stream.before
   -> next turn, or stream.end
 ```
 
-`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. `message.committed` and `checkpoint.committed` fire after the message or checkpoint is stored. `turn.start` and `turn.end` do not wait for a checkpoint of their own, and a recovery can send them again. A crash right after a message is stored can drop its `message.committed`, and the `tool.end` of a tool call: a recovery does not send them later, so read the stored records for a complete count. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
+`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. `message.committed` and `checkpoint.committed` fire after the message or checkpoint is stored. A standalone Agent stores a checkpoint only when it suspends, and after that when it is answered and ends: `checkpoint.committed` fires only then, and `message.committed` fires when the message joins the history. `turn.start` and `turn.end` do not wait for a checkpoint of their own, and a recovery can send them again. A crash right after a message is stored can drop its `message.committed`, and the `tool.end` of a tool call: a recovery does not send them later, so read the stored records for a complete count. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
 
 ## Runtime
 
@@ -140,6 +140,8 @@ Part identity is `messageId`, `partId` and `partIndex`; timing is `startedAt` an
 | `tool.result` | T | `MessageData` |
 | `tool.end` | N | `{ toolExecutionId, toolCallId, toolName, status: ToolExecutionStatus, result, output: JsonValue \| null, error: ErrorInfo \| null, startedAt: string \| null, endedAt: string \| null }` |
 | `checkpoint.committed` | N | `{ checkpointId, revision }` |
+
+`checkpointId` in any event names the last checkpoint that was stored. For a standalone Agent that has not suspended, that is the one its Thread was created with.
 
 `tool.end` carries `error` when the tool failed; the model still receives `result`. `output` is the value the tool returned after `outputSchema` parsing (the JSON value without a schema), and `null` for a `ToolMessage` result, a failure or a cancelled call. There is no separate `tool.error` event.
 

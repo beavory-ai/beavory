@@ -1,7 +1,7 @@
 import { getThread } from "../src/state/thread-operations.js";
 import { randomUUID } from "node:crypto";
 import { stream as streamHooks, model as modelHooks } from "../src/index.js";
-import { expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   Agent,
@@ -16,7 +16,30 @@ import {
   type ModelRequest,
   type ModelChunk,
   type ModelRef,
+  type StreamEvent,
 } from "../src/index.js";
+import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
+import { standaloneFor } from "../src/engine/continuation.js";
+import type { CommitBatch } from "../src/state/storage-ports.js";
+
+/** Every batch a memory backend stored in the running test: a standalone Agent opens its own. */
+const stored = vi.hoisted((): CommitBatch[] => []);
+vi.mock("../src/state/memory-backend.js", async (original) => {
+  const module = await original<typeof import("../src/state/memory-backend.js")>();
+  return {
+    ...module,
+    createMemoryBackend: (...args: Parameters<typeof module.createMemoryBackend>) => {
+      const backend = module.createMemoryBackend(...args), commit = backend.commits.commit;
+      backend.commits.commit = async (batch, lease) => {
+        const receipt = await commit(batch, lease);
+        stored.push(batch);
+        return receipt;
+      };
+      return backend;
+    },
+  };
+});
+beforeEach(() => { stored.length = 0; });
 
 class EchoModel implements ModelAdapter {
   readonly calls: ModelRequest[];
@@ -464,3 +487,167 @@ it.each(["handle", "signal"] as const)(
     expect((await agent.generate("again")).status).toBe("completed");
   },
 );
+
+describe("what a standalone execution stores", () => {
+  const ask = defineTool({
+    name: "ask",
+    description: "Ask",
+    inputSchema: z.object({}),
+    responseSchema: z.string(),
+    execute: (_input, context) => context.suspend(),
+    resume: (answer) => answer,
+  });
+  const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
+  const call = (name: string): MockModelScript => ({ toolCalls: [{ name, input: {} }] });
+  const DONE: MockModelScript = { text: "done" };
+  const standalone = (scripts: MockModelScript[]) => {
+    const model = new MockModel(scripts);
+    const agent: Agent = new Agent({ id: randomUUID(), model, tools: { ask, echo } });
+    return { model, agent };
+  };
+  async function collect(events: AsyncIterable<StreamEvent>): Promise<StreamEvent[]> {
+    const seen: StreamEvent[] = [];
+    for await (const event of events) seen.push(event);
+    return seen;
+  }
+  const causes = () => stored.map((batch) => batch.checkpoint.cause);
+  const checkpointsOf = (events: readonly StreamEvent[]) =>
+    events.flatMap((event) => event.type === "checkpoint.committed" ? [event.payload.checkpointId] : []);
+  const waiting = (events: readonly StreamEvent[]) => {
+    const event = events.find((value) => value.type === streamHooks.suspended);
+    if (event?.type !== streamHooks.suspended) throw new Error("Not suspended");
+    return { ...event.payload, answer: (value: string) => ({ resume: { interrupt: event.payload.interrupt!, value } }) };
+  };
+  const recordsOf = (batch: CommitBatch) =>
+    batch.records.map((record) => record.kind + ("status" in record.data ? " " + record.data.status : ""));
+
+  it.each<[string, MockModelScript[]]>([
+    ["plain", [DONE]],
+    ["tool", [call("echo"), DONE]],
+    ["streaming", [{ reasoning: ["a", "b"], text: ["c", "d"] }]],
+    ["failed", [{ error: new Error("provider down") }]],
+  ])("stores nothing after the Thread's creation for a %s call", async (_name, scripts) => {
+    const events = await collect(standalone(scripts).agent.stream("question"));
+    expect(events.at(-2)?.type).toBe(streamHooks.end);
+    expect(causes()).toEqual(["ThreadCreated"]);
+    expect(checkpointsOf(events)).toEqual([]);
+    // Other events name the last stored checkpoint: the one that created the Thread.
+    const created = stored[0]!.checkpoint.id;
+    const named = events.flatMap((event) =>
+      event.type === "message.committed" || event.type === streamHooks.started ? [event.payload.checkpointId] : []);
+    expect(new Set(named)).toEqual(new Set([created]));
+  });
+
+  it("stores one complete checkpoint when it suspends", async () => {
+    const { agent } = standalone([call("echo"), call("ask")]);
+    try {
+      const events = await collect(agent.stream("question", { context: { user: "u" } }));
+      expect(causes()).toEqual(["ThreadCreated", "Suspended"]);
+      const [created, snapshot] = stored as [CommitBatch, CommitBatch];
+      expect(snapshot.checkpoint).toMatchObject({
+        revision: 2,
+        parentCheckpointId: created.checkpoint.id,
+        execution: {
+          phase: "Suspended",
+          context: { user: "u" },
+          budgets: { turns: 2, modelAttempts: 2, toolCalls: 2 },
+          pendingInterruptId: waiting(events).interrupt!.id,
+        },
+      });
+      expect(snapshot.messages).toMatchObject({ keep: 0, openToolCalls: true });
+      expect(snapshot.messages.append.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+      expect(recordsOf(snapshot).sort()).toEqual([
+        "interrupts pending",
+        "model_attempts succeeded",
+        "model_attempts succeeded",
+        "streams suspended",
+        "tool_executions succeeded",
+        "tool_executions suspended",
+        "turns completed",
+        "turns running",
+      ]);
+      expect(checkpointsOf(events)).toEqual([snapshot.checkpoint.id]);
+      expect(waiting(events)).toMatchObject({
+        checkpointId: snapshot.checkpoint.id,
+        interrupt: { checkpointId: snapshot.checkpoint.id, revision: 2 },
+      });
+    } finally {
+      await agent.shutdown();
+    }
+  });
+
+  it("stores the answers, the next suspension and the end once it has suspended, without gaps", async () => {
+    const { agent, model } = standalone([call("ask"), call("echo"), call("ask"), DONE]);
+    const first = await collect(agent.stream("question"));
+    const second = await collect(agent.stream(waiting(first).answer("one")));
+    const last = await collect(agent.stream(waiting(second).answer("two")));
+    expect(last.at(-2)).toMatchObject({ type: streamHooks.end, payload: { status: "completed" } });
+    expect(causes()).toEqual(["ThreadCreated", "Suspended", "Resumed", "Suspended", "Resumed", "Terminal"]);
+    expect(stored.map((batch) => batch.checkpoint.revision)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(stored.slice(1).map((batch) => batch.checkpoint.parentCheckpointId))
+      .toEqual(stored.slice(0, -1).map((batch) => batch.checkpoint.id));
+    expect(checkpointsOf([...first, ...second, ...last])).toEqual(stored.slice(1).map((batch) => batch.checkpoint.id));
+    // Each message is stored once, by the first checkpoint after it, and the model read them all.
+    const messages = stored.flatMap((batch) => batch.messages.append);
+    expect(messages.map((message) => message.role))
+      .toEqual(["user", "assistant", "tool", "assistant", "tool", "assistant", "tool", "assistant"]);
+    expect(model.calls.at(-1)!.messages.map((message) => message.id)).toEqual(messages.slice(0, -1).map((message) => message.id));
+    // The stream closes just before its runtime is released.
+    await vi.waitFor(() => expect(standaloneFor(agent, waiting(first).threadId)).toBeUndefined());
+  });
+
+  it("accepts one of two answers to the same interruption", async () => {
+    const { agent, model } = standalone([call("ask"), DONE]);
+    const answer = waiting(await collect(agent.stream("question"))).answer("one");
+    const results = await Promise.allSettled([agent.generate(answer), agent.generate(answer)]);
+    expect(results).toMatchObject([
+      { status: "fulfilled", value: { status: "completed" } },
+      { status: "rejected", reason: { code: "Cancelled" } },
+    ]);
+    expect(causes()).toEqual(["ThreadCreated", "Suspended", "Resumed", "Terminal"]);
+    expect(model.calls).toHaveLength(2);
+  });
+
+  it("stores the end when it is aborted while suspended", async () => {
+    const { agent } = standalone([call("ask")]);
+    const { threadId, streamId, answer } = waiting(await collect(agent.stream("question")));
+    await agent.abort(streamId, { reason: "no" });
+    expect(causes()).toEqual(["ThreadCreated", "Suspended", "Terminal"]);
+    expect(recordsOf(stored.at(-1)!)).toEqual(expect.arrayContaining(["streams cancelled", "interrupts cancelled"]));
+    expect(standaloneFor(agent, threadId)).toBeUndefined();
+    await expect((async () => agent.generate(answer("late")))()).rejects.toMatchObject({ code: "ThreadNotFound" });
+  });
+
+  it("delivers a signal sent while suspended", async () => {
+    const { agent, model } = standalone([call("ask"), DONE]);
+    const { threadId, streamId, answer } = waiting(await collect(agent.stream("question")));
+    await agent.sendSignal({ streamId, content: "hurry" });
+    expect((await agent.generate(answer("one"))).status).toBe("completed");
+    expect(JSON.stringify(model.calls[1]!.messages)).toContain("hurry");
+    expect(causes()).toEqual(["ThreadCreated", "Suspended", "ExecutionTransition", "Resumed", "Terminal"]);
+    expect(stored.map((batch) => batch.checkpoint.revision)).toEqual([1, 2, 3, 4, 5]);
+    expect(standaloneFor(agent, threadId)).toBeUndefined();
+  });
+
+  it("keeps a signal sent as soon as the suspension is reported", async () => {
+    const { agent, model } = standalone([call("ask"), DONE]);
+    const events: StreamEvent[] = [];
+    let sent: Promise<void> | undefined;
+    // The execution still holds its Thread here: the signal comes after the snapshot and must join what is stored.
+    for await (const event of agent.stream("question")) {
+      events.push(event);
+      if (event.type === streamHooks.suspended) sent = agent.sendSignal({ streamId: event.payload.streamId, content: "hurry" });
+    }
+    await sent;
+    expect((await agent.generate(waiting(events).answer("one"))).status).toBe("completed");
+    expect(JSON.stringify(model.calls[1]!.messages)).toContain("hurry");
+  });
+
+  it("stores the end when it fails after an answer", async () => {
+    const { agent } = standalone([call("ask"), { error: new Error("provider down") }]);
+    const { threadId, answer } = waiting(await collect(agent.stream("question")));
+    expect(await agent.generate(answer("one"))).toMatchObject({ status: "failed", error: { message: "provider down" } });
+    expect(causes()).toEqual(["ThreadCreated", "Suspended", "Resumed", "Terminal"]);
+    expect(standaloneFor(agent, threadId)).toBeUndefined();
+  });
+});

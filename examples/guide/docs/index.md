@@ -243,7 +243,7 @@ turn.start      model.start  text.start  text.delta …  text.end  model.end   t
 stream.end
 ```
 
-The first turn ends with a tool call, so Tessar runs the tool and starts a second turn with the result. The second turn ends with text and no tool call, so the execution ends. Between the steps, Tessar commits a checkpoint (`checkpoint.committed`), which is why a stored execution can continue after a crash or a pause. [Streaming](streaming.md) explains each event and how to render them; [Events and hooks](../reference/events-and-hooks.md) lists them all.
+The first turn ends with a tool call, so Tessar runs the tool and starts a second turn with the result. The second turn ends with text and no tool call, so the execution ends. In a [Controller](controller.md), Tessar commits a checkpoint (`checkpoint.committed`) between the steps, which is why a stored execution can continue after a crash. An Agent on its own keeps the steps in memory and commits a checkpoint only when it pauses. [Streaming](streaming.md) explains each event and how to render them; [Events and hooks](../reference/events-and-hooks.md) lists them all.
 
 An execution ends with one of these statuses on `stream.end` and on the `generate()` result:
 

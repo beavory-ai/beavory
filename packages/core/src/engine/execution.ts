@@ -325,8 +325,8 @@ export async function execute(
       sink.rejected(finalError);
       return error;
     }
-    // In-memory status may be ahead of a commit that failed; report what storage holds.
-    const committed = frame?.committedRecords.get("streams:" + frame.stream.id);
+    // In-memory status may be ahead of a step that failed; report what the last one that succeeded holds.
+    const committed = frame?.lastStep.records.get("streams:" + frame.stream.id);
     const persisted = committed ? (JSON.parse(committed) as { data: StreamRecord }).data : null;
     const persistedStatus = persisted?.status ?? null;
     const context = {
@@ -338,7 +338,7 @@ export async function execute(
       context: frame?.cp.execution?.context ?? frame?.endedContext ?? null,
     };
     execution.runtime.report(finalError, context);
-    // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.
+    // The last step left the stream interrupted (it needs recover): that is its outcome, unless another owner took over.
     if (
       frame &&
       persistedStatus === INTERRUPTED_STATUS &&

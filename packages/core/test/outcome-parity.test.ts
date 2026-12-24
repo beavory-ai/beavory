@@ -5,7 +5,11 @@ import {
   Agent,
   AssistantMessage,
   Controller,
+  HumanMessage,
   MessageCodec,
+  buildInstruction,
+  defineEffect,
+  defineInterruption,
   defineTool,
   errorFromInfo,
   model as modelEvents,
@@ -23,7 +27,9 @@ import {
 } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { MockRuntime } from "../src/testing/mock-runtime.js";
+import { standaloneRuntime } from "../src/engine/runtime.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
+import { ThreadService } from "../src/state/threads.js";
 
 const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
 const VOLATILE_KEYS = new Set([
@@ -610,5 +616,197 @@ describe("Session state fields equal generate for the same script", () => {
     } finally {
       await Promise.all(controllers.map((controller) => controller.dispose()));
     }
+  });
+});
+
+describe("an execution that does not store its steps behaves like one that does", () => {
+  const MODEL = { providerId: "mock", modelId: "test" };
+  const counter = { namespace: "count", version: 1, schema: z.object({ text: z.string() }), initial: { text: "" } };
+  const effect = defineEffect({
+    id: "charge",
+    version: 1,
+    inputSchema: z.string(),
+    outputSchema: z.string(),
+    execute: async (value) => value + (value === "nul" ? "\u0000" : " charged"),
+  });
+  const agentFor = (scripts: MockModelScript[], tools: AgentOptions<ModelSelection>["tools"] = {}) =>
+    new Agent({ id: randomUUID(), model: new MockModel(scripts), tools: { ask, echo, write, ...tools } });
+
+  /** Event order, payloads and errors; checkpoints and the snapshots a slow consumer coalesces are left out. */
+  const observed = (events: readonly StreamEvent[]) => normalize(events.flatMap((event) => {
+    if (event.type === "checkpoint.committed" || event.type === stateChanged) return [];
+    return [JSON.parse(JSON.stringify([event.type, event.payload], (key, value) =>
+      /durationMs|OutputMs|lastKnownCheckpointId|^(messageId|attemptId|turnId|partId|parentToolExecutionId|interruptId)$/.test(key) ? null : value))];
+  }));
+  const NUL = "a\u0000b";
+  const thrower = (name: string, execute: Parameters<typeof defineTool>[0]["execute"]) =>
+    defineTool({ name, description: name, inputSchema: z.object({}), execute });
+  const nulPayload = defineTool({
+    name: "nulPayload", description: "Ask", inputSchema: z.object({}), payloadSchema: z.string(), responseSchema: z.string(),
+    execute: (_input, context) => context.suspend(NUL),
+  });
+  const aux = thrower("aux", async (_input, context) => {
+    let text = "";
+    for await (const chunk of context.models.stream({ model: MODEL, instructions: buildInstruction([]), messages: [], tools: [] }))
+      if (chunk.type === "text.delta") text += chunk.delta;
+    return text;
+  });
+
+  it.each<[string, string, () => { scripts: MockModelScript[]; tools?: AgentOptions<ModelSelection>["tools"]; input?: string }, object]>([
+    ["success", "completed", () => ({ scripts: [call("echo"), { text: "done" }] }), {}],
+    ["a model error", "failed", () => ({ scripts: [{ error: new Error("down") }] }), { source: "provider" }],
+    ["a tool error", "completed", () => ({
+      scripts: [call("broken"), { text: "done" }], tools: { broken: thrower("broken", () => { throw new Error("broke"); }) },
+    }), {}],
+    ["an unknown tool outcome", "interrupted", () => ({ scripts: [call("write")] }), { code: "StorageUnavailable" }],
+    ["an auxiliary model call", "completed", () => ({ scripts: [call("aux"), { text: "side" }, { text: "done" }], tools: { aux } }), {}],
+    ["U+0000 in the input", "stream.error", () => ({ scripts: [{ text: "unused" }], input: NUL }), { code: "InvalidMessage" }],
+    ["U+0000 in the reply", "failed", () => ({ scripts: [{ text: NUL }] }), { code: "InvalidMessage" }],
+    ["U+0000 in a suspension payload", "stream.error", () => ({ scripts: [call("nulPayload")], tools: { nulPayload } }), {
+      code: "InvalidData", details: { target: "record", issues: ["records.3.data: expected text without U+0000 or lone surrogates"] },
+    }],
+  ])("for %s", async (_name, status, fixture, error) => {
+    const runs = await Promise.all((["standalone", "controller"] as const).map(async (mode) => {
+      const { scripts, tools, input } = fixture();
+      const agent = agentFor(scripts, tools);
+      const controller = mode === "controller" ? new Controller({ id: randomUUID(), agent }) : undefined;
+      await controller?.initialize();
+      try {
+        return await drain(agent.stream(input ?? "question"));
+      } finally {
+        await (controller ? controller.dispose() : agent.shutdown());
+      }
+    }));
+    const end = runs[0]!.findLast((event) => event.type === streamEvents.end || event.type === streamEvents.error)!;
+    if (status === streamEvents.error) expect(end.type).toBe(status);
+    else expect(end.payload).toMatchObject({ status });
+    if (Object.keys(error).length) expect(end.payload).toMatchObject({ error });
+    // The Controller names itself in no payload, so the two sequences are equal, `persistedStatus` included.
+    expect(observed(runs[0]!)).toEqual(observed(runs[1]!));
+  });
+
+  it("for a payload that cannot be stored after an answer", async () => {
+    const runs = await Promise.all((["standalone", "controller"] as const).map(async (mode) => {
+      const { agent, dispose } = await start(mode, ["ask", "echo", "nulPayload"].map((name) => ({ toolCalls: [{ name, input: {} }] })), { tools: { ask, echo, nulPayload } });
+      try {
+        const { interrupt } = await agent.generate("question");
+        return await drain(agent.stream({ resume: { interrupt: interrupt!, value: { a: 1 } } }));
+      } finally {
+        await dispose();
+      }
+    }));
+    // The issue's path counts the records of the failing step, not everything a standalone execution stores at its end.
+    expect(runs[0]!.find((event) => event.type === streamEvents.error)?.payload)
+      .toMatchObject({ persistedStatus: "running", error: { code: "InvalidData", details: { target: "record" } } });
+    expect(observed(runs[0]!)).toEqual(observed(runs[1]!));
+  });
+
+  it("for an abort while a tool runs", async () => {
+    const runs = await Promise.all((["standalone", "controller"] as const).map(async (mode) => {
+      const running = Promise.withResolvers<void>();
+      const block = thrower("block", () => { running.resolve(); return new Promise<string>(() => { }); });
+      const { agent, dispose } = await start(mode, [call("block")], { tools: { block } });
+      try {
+        const stream = agent.stream("question"), events = drain(stream);
+        await running.promise;
+        await agent.abort(stream.id!, { reason: "stop" });
+        return await events;
+      } finally {
+        await dispose();
+      }
+    }));
+    expect(lastEnd(runs[0]!).payload).toMatchObject({ status: "cancelled", reason: "stop" });
+    expect(observed(runs[0]!)).toEqual(observed(runs[1]!));
+  });
+
+  /** A standalone Agent takes no plugins, so these give its runtime some, once storing every step and once not. */
+  async function withPlugin(plugin: () => Plugin, scripts: () => MockModelScript[], tools: AgentOptions<ModelSelection>["tools"] = {}) {
+    return Promise.all([false, true].map(async (storesSteps) => {
+      const agent = agentFor(scripts(), tools);
+      const { storesSteps: _storesSteps, ...runtime } = standaloneRuntime(agent.id, agent.listTools());
+      await runtime.hooks.initialize([plugin()]);
+      const thread = await new ThreadService(runtime.backend).create();
+      try {
+        const events = await drain(agent.admit(
+          { kind: "input", threadId: thread.id, model: MODEL, input: [MessageCodec.encode(new HumanMessage("question"))] },
+          { kind: "iterator" },
+          undefined,
+          storesSteps ? runtime : { ...runtime, storesSteps: false },
+        ));
+        return { events, thread, checkpoints: await runtime.backend.checkpoints.list(thread.id) };
+      } finally {
+        await agent.shutdown();
+      }
+    }));
+  }
+
+  it("for plugin state that cannot be stored", async () => {
+    const [unstored, stored] = await withPlugin(() => ({
+      id: "probe",
+      setup(tessar) {
+        const state = tessar.state.define(counter);
+        tessar.hook("tool.before", async (_event, context) => {
+          context.state.update(state, { text: NUL });
+          await context.state.commit();
+          return undefined;
+        });
+      },
+    }), () => [call("echo"), { text: "unused" }]);
+    const end = unstored!.events.find((event) => event.type === streamEvents.error);
+    expect(end).toMatchObject({
+      type: streamEvents.error,
+      payload: {
+        persistedStatus: "running",
+        error: { code: "InvalidData", details: { target: "state", namespace: "count" } },
+      },
+    });
+    expect(observed(unstored!.events)).toEqual(observed(stored!.events));
+  });
+
+  it("for a policy that suspends with a payload that cannot be stored", async () => {
+    const approval = defineInterruption({
+      id: "approval", version: 1, responseSchema: z.boolean(), payloadSchema: z.string(), resolve: () => ({ decision: "allow" }),
+    });
+    const [unstored, stored] = await withPlugin(() => ({
+      id: "probe",
+      setup(tessar) {
+        tessar.interruptions.register(approval);
+        tessar.hook("tool.before", (_event, context) => context.suspend(approval, NUL));
+      },
+    }), () => [call("echo"), { text: "unused" }]);
+    const issue = (events: readonly StreamEvent[]) => {
+      const event = events.find((value) => value.type === streamEvents.error);
+      return event?.type === streamEvents.error ? event.payload.error.details : undefined;
+    };
+    expect(issue(unstored!.events)).toMatchObject({ target: "record" });
+    expect(issue(unstored!.events)).toEqual(issue(stored!.events));
+    expect(observed(unstored!.events)).toEqual(observed(stored!.events));
+  });
+
+  it("for plugin state commits and effects", async () => {
+    const seen: unknown[][] = [];
+    const [unstored, stored] = await withPlugin(() => {
+      const log: unknown[] = [];
+      seen.push(log);
+      return {
+        id: "probe",
+        setup(tessar) {
+          const state = tessar.state.define(counter);
+          tessar.effects.register(effect);
+          tessar.hook("tool.before", async (_event, context) => {
+            context.state.update(state, { text: "kept" });
+            log.push(typeof await context.state.commit(), context.state.get(state));
+            const charge = (input: string, key: string) =>
+              context.effects.execute(effect, input, { key }).catch((error: { code: string }) => error.code);
+            log.push(await charge("one", "k"), await charge("one", "k"), await charge("two", "k"), await charge("nul", "n"));
+            return undefined;
+          });
+        },
+      };
+    }, () => [call("echo"), { text: "done" }]);
+    expect(seen[0]).toEqual(["string", { text: "kept" }, "one charged", "one charged", "EffectKeyConflict", "InvalidData"]);
+    expect(seen[1]).toEqual(seen[0]);
+    expect(observed(unstored!.events)).toEqual(observed(stored!.events));
+    expect(unstored!.checkpoints).toHaveLength(1);
   });
 });

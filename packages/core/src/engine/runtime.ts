@@ -14,6 +14,8 @@ export interface ExecutionRuntime {
   readonly backend: StorageBackend;
   readonly queries: StateQueries;
   readonly hooks: PluginHost;
+  /** `false` when nothing can read the state between two steps: an execution then stores only its suspensions and what follows them. */
+  readonly storesSteps?: false;
   report(error: ErrorInfo, context?: EventContext): void;
 }
 
@@ -42,6 +44,7 @@ export function standaloneRuntime(
     backend,
     queries: new StateQueries(backend),
     report,
+    storesSteps: false,
     hooks: new PluginHost({
       values: toolRegistrations(agentId, tools),
       diagnostics: report,

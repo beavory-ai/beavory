@@ -182,11 +182,16 @@ export function validateBatch(batch: CommitBatch): void {
   });
   if (jsonSnapshots.has(batch)) validBatches.add(batch);
 }
+/** Copies the batch into an immutable snapshot, then checks that. */
+export function checkedBatch(batch: CommitBatch): CommitBatch {
+  batch = immutable(batch);
+  validateBatch(batch);
+  return batch;
+}
 export class CommitCoordinator {
   constructor(private readonly backend: StorageBackend) { }
   async commit(batch: CommitBatch, lease: Lease): Promise<CommitReceipt> {
-    batch = immutable(batch);
-    validateBatch(batch);
+    batch = checkedBatch(batch);
     try {
       return await this.backend.commits.commit(batch, lease);
     } catch (error) {

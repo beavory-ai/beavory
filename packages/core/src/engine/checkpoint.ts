@@ -12,12 +12,13 @@ import { DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
-import { CommitCoordinator, historyChange, openToolCalls, validateMessageHistory } from "../state/commit.js";
+import { checkedBatch, CommitCoordinator, historyChange, openToolCalls, validateMessageHistory } from "../state/commit.js";
 import type {
   Checkpoint,
   CheckpointCause,
   RecordEntry,
 } from "../state/schema.js";
+import type { CommitBatch } from "../state/storage-ports.js";
 import type {
   ModelAttemptRecord,
   ToolExecutionRecord,
@@ -78,6 +79,15 @@ export async function commit(
   return queued;
 }
 
+/**
+ * Whether this commit is stored. A runtime that does not store its steps still stores what a resume reads: the suspension
+ * and a signal that joins it before the execution lets go of the Thread; then the answer and the end.
+ */
+function isStored(execution: ExecutionContext, frame: ExecutionFrame, cause: CheckpointCause): boolean {
+  return execution.runtime.storesSteps !== false || !!frame.cp.execution?.pendingInterruptId ||
+    (frame.committedRecords.size > 0 && (cause === "Resumed" || cause === "Terminal"));
+}
+
 async function commitNow(
   execution: ExecutionContext,
   frame: ExecutionFrame,
@@ -95,7 +105,6 @@ async function commitNow(
     createdAt: execution.clock.now(),
     cause,
     state: freezeSnapshot({ ...frame.cp.state, pluginStates: frame.state.snapshots() }, true),
-    execution: frame.cp.execution ? structuredClone(frame.cp.execution) : null,
   };
   if (cause === "Suspended" && cp.execution?.pendingInterruptId) {
     const record = frame.records.get(
@@ -106,24 +115,27 @@ async function commitNow(
       record.data.revision = cp.revision;
     }
   }
-  const versions = new Map<string, string>();
-  const records: RecordEntry[] = [];
   // Execution producers mutate records in place, including after their first commit.
-  for (const [key, record] of frame.records) {
-    const version = JSON.stringify(record);
-    versions.set(key, version);
-    if (frame.committedRecords.get(key) !== version) records.push(record);
-  }
+  const versions = new Map<string, string>();
+  for (const [key, record] of frame.records) versions.set(key, JSON.stringify(record));
   const { messages, ...state } = cp.state;
+  const batchSince = (step: ExecutionFrame["lastStep"]): CommitBatch => ({
+    commitId: execution.ids.next("commit"),
+    threadId: cp.threadId,
+    expectedRevision: frame.cp.revision,
+    checkpoint: { ...cp, state },
+    messages: historyChange(step.messages, messages, cause),
+    records: [...frame.records].flatMap(([key, record]) => step.records.get(key) === versions.get(key) ? [] : [record]),
+  });
+  const stored = isStored(execution, frame, cause);
+  // Checked as the step it is, so bad data fails with the same error whether or not the steps before it were stored.
+  if (!stored || frame.lastStep.records !== frame.committedRecords) checkedBatch(batchSince(frame.lastStep));
+  if (!stored) {
+    frame.lastStep = { messages, records: versions };
+    return;
+  }
   await new CommitCoordinator(execution.runtime.backend).commit(
-    {
-      commitId: execution.ids.next("commit"),
-      threadId: cp.threadId,
-      expectedRevision: frame.cp.revision,
-      checkpoint: { ...cp, state },
-      messages: historyChange(frame.storedMessages, messages, cause),
-      records,
-    },
+    batchSince({ messages: frame.storedMessages, records: frame.committedRecords }),
     frame.lease,
   );
   frame.committedRecords = versions;
@@ -133,6 +145,7 @@ async function commitNow(
     execution: frame.cp.execution,
   };
   frame.storedMessages = frame.cp.state.messages;
+  frame.lastStep = { messages: frame.storedMessages, records: versions };
   await execution.hook(frame, checkpointHooks.committed, {
     checkpointId: cp.id,
     revision: cp.revision,

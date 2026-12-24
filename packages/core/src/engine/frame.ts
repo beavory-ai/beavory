@@ -99,7 +99,10 @@ export interface ExecutionFrame {
   storedMessages: readonly MessageData[];
   stream: StreamRecord;
   records: Map<string, RecordEntry>;
+  /** Each record as the last stored checkpoint holds it, serialized; empty until the execution stores one. */
   committedRecords: Map<string, string>;
+  /** History and records at the last step. The same as the stored ones, unless the runtime does not store every step. */
+  lastStep: { messages: readonly MessageData[]; records: Map<string, string> };
   state: PluginStateAccess;
   admitted: boolean;
   sequence: number;
@@ -212,11 +215,13 @@ export function createFrame(
       complete: timing !== undefined && timing.complete && !timing.segmentOpen,
       segmentOpen: true,
     };
+  const committedRecords = new Map(
+    [...options.records].map(([key, record]) => [key, JSON.stringify(record)]),
+  );
   frame = {
     ...options,
-    committedRecords: new Map(
-      [...options.records].map(([key, record]) => [key, JSON.stringify(record)]),
-    ),
+    committedRecords,
+    lastStep: { messages: options.storedMessages, records: committedRecords },
     state,
     sequence: 0,
     activeSegmentStartedAt: performance.now(),

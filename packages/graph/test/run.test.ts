@@ -88,6 +88,13 @@ describe("run and stream parity", () => {
     expect(outcome).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null, endedAt: expect.any(String) });
   });
 
+  it.each([true, false])("cancelled: a reason that cannot be stored records core's default reason (store: %s)", async (stored) => {
+    const controller = new AbortController(), store = stored ? new MemoryGraphStore() : undefined;
+    const graph = new Graph({ id: "aborts", state: {} })
+      .node("a", waitForAbort(() => controller.abort("a\u0000b"))).edge("a", END).start("a");
+    expect(await graph.run({}, { store, signal: controller.signal })).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
+  });
+
   it("cancelled: a plain abort() records core's default reason too", async () => {
     const controller = new AbortController();
     const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })

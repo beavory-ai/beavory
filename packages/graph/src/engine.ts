@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
+import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, hasUnstorableText, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import {
   GRAPH_EVENT, GRAPH_OUTCOME_STATUS, GRAPH_STOP_REASON, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
@@ -52,8 +52,9 @@ export function checkNotAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) fail(CANCELLED, "Run cancelled before it started");
 }
 
-/** A cancelled run's reason, as the Agent records it: a nonempty string reason, else core's default. */
-const cancelReasonOf = (reason: unknown): string => typeof reason === "string" && reason ? reason : DEFAULT_CANCEL_REASON;
+/** A cancelled run's reason, as the Agent records it, with or without a store: a nonempty string that can be stored, else core's default. */
+const cancelReasonOf = (reason: unknown): string =>
+  typeof reason === "string" && reason && !hasUnstorableText(reason) ? reason : DEFAULT_CANCEL_REASON;
 
 /** A run without a store: a generated runId, started when iteration starts. */
 export async function* unstored(definition: GraphDefinition, start: Start, options: EngineOptions): AsyncGenerator<Event, void> {

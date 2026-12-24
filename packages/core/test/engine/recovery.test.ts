@@ -5,7 +5,7 @@ import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { TessarError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { defineTool, type ToolExecutionContext } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
 import { LEASE_TTL_MS } from "../../src/state/threads.js";
@@ -120,6 +120,49 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
     const { stream: ended, tools } = await h.records(stream.id!);
     expect(ended.status).toBe("completed");
     expect(tools[0]).toMatchObject({ arguments: { prepared: 1 }, status: "succeeded" });
+  } finally { await h.dispose(); }
+});
+
+it.each(["a hook", "a tool"])("ends an auxiliary model call that was running in %s when the process was lost", async (caller) => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let lost = false, calls = 0;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    const receipt = await commit(batch, lease);
+    lost = batch.records.some((record) => record.kind === "model_attempts" && record.data.purpose === "auxiliary" && record.data.status === "running") && calls++ === 0;
+    return receipt;
+  };
+  const model = { providerId: "mock", modelId: "test" };
+  const ask = async (context: Pick<ToolExecutionContext, "models">) => {
+    for await (const _ of context.models.stream({ model, instructions: buildInstruction([]), messages: [], tools: [] })) { /* consume */ }
+  };
+  const h = await MockRuntime.create({
+    backend,
+    modelScripts: [{ toolCalls: [{ name: "work", input: {} }] }, { text: "aux" }, { text: "aux" }, { text: "done" }],
+    tools: {
+      work: defineTool({
+        name: "work", description: "Work", inputSchema: z.object({}),
+        execute: async (_input, context) => { if (caller === "a tool") await ask(context); return "ok"; },
+      }),
+    },
+    plugins: [{ id: "policy", setup(tessar) { tessar.hook("tool.before", async (_event, context) => { if (caller === "a hook") await ask(context); }); } }],
+  });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("ask"))],
+    });
+    await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
+    lost = false;
+    const auxiliary = async () => (await h.records(stream.id!)).attempts.filter((attempt) => attempt.purpose === "auxiliary");
+    expect(await auxiliary()).toMatchObject([{ status: "running", endedAt: null }]);
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
+    const interrupted = { status: "interrupted", endedAt: expect.any(String), error: { code: "InterruptedModelCall" } };
+    const attempts = await auxiliary();
+    expect(attempts).toHaveLength(caller === "a hook" ? 2 : 1);
+    expect(attempts).toContainEqual(expect.objectContaining({ ...interrupted, error: expect.objectContaining(interrupted.error) }));
+    expect(attempts.filter((attempt) => attempt.status === "running")).toEqual([]);
+    expect((await h.records(stream.id!)).stream.status).toBe(caller === "a hook" ? "completed" : "cancelled");
   } finally { await h.dispose(); }
 });
 

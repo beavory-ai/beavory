@@ -2,7 +2,7 @@ import { checkToolContexts } from "./execution-context.js";
 import { bindExecutionModel } from "../models/stream.js";
 import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as turnHooks } from "../events/type.js";
 
-import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, type StreamRecord, type ToolExecutionRecord } from "../trace/records.js";
+import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, type ModelAttemptRecord, type StreamRecord, type ToolExecutionRecord } from "../trace/records.js";
 import type { Attachment } from "./delivery.js";
 import {
   createFrame,
@@ -16,7 +16,7 @@ import {
 import { LEASE_TTL_MS } from "../state/threads.js";
 import { planRecovery } from "./recovery.js";
 import { recoverTools } from "./tool-executor.js";
-import { fail } from "../errors.js";
+import { fail, type ErrorInfo } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import { checkJson, DATA_TARGET, invalid, parseData } from "../helpers/schema-data.js";
 import type { Tool } from "../tools/tool.js";
@@ -275,6 +275,18 @@ export async function restoreFrame(
   }
 }
 
+function interruptAttempt(execution: ExecutionContext, attempt: ModelAttemptRecord): ErrorInfo {
+  attempt.status = "interrupted";
+  attempt.endedAt = execution.clock.now();
+  return attempt.error = {
+    source: "tessar",
+    name: "TessarError",
+    code: "InterruptedModelCall",
+    message: "Provider outcome was not committed",
+    retryable: true,
+  };
+}
+
 export async function prepareRecovery(
   execution: ExecutionContext,
   request: Extract<ExecutionRequest, { kind: "recover" }>,
@@ -310,21 +322,16 @@ export async function prepareRecovery(
     frame.stream.status = "interrupted";
     if (plan.kind === "incompatible")
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Invalid recovery cursor");
+    // Whatever a hook or a tool was asking a model was lost with the process; what runs again asks again.
+    for (const attempt of execution.rows<ModelAttemptRecord>(frame, "model_attempts"))
+      if (attempt.purpose === "auxiliary" && attempt.status === "running") interruptAttempt(execution, attempt);
     // A retried attempt keeps its recorded failure; the caller's retry is the recovery decision.
     if (plan.kind === "model" && !retry) {
-      plan.attempt.status = "interrupted";
-      plan.attempt.endedAt = execution.clock.now();
-      plan.attempt.error = {
-        source: "tessar",
-        name: "TessarError",
-        code: "InterruptedModelCall",
-        message: "Provider outcome was not committed",
-        retryable: true,
-      };
+      const error = interruptAttempt(execution, plan.attempt);
       await execution.commit(frame, EXECUTION_TRANSITION);
       const decision = await execution.hook(frame, modelHooks.recover, {
         attemptId: plan.attempt.id,
-        error: plan.attempt.error,
+        error,
       });
       if (decision?.decision !== "retry")
         fail(

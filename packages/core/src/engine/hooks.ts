@@ -1,5 +1,5 @@
 import { ExecutionPhase } from "../state/schema.js";
-import { stream as streamHooks, tool as toolHooks } from "../events/type.js";
+import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as turnHooks } from "../events/type.js";
 import { fail } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import { parsePayload } from "../helpers/schema-data.js";
@@ -157,7 +157,8 @@ export async function hook<D extends AnyEvent>(
         value as ControlDecision,
         toolExecutionId,
       );
-    if (frame.cp.execution?.handlerCursor?.eventId === definition)
+    // The loop drops these two once their step is over: a commit before that must still hold the decision.
+    if (frame.cp.execution?.handlerCursor?.eventId === definition && definition !== modelHooks.select && definition !== turnHooks.decision)
       frame.cp.execution.handlerCursor = null;
   }
   if (execution.runtime.hooks.kind(definition) === "notification")

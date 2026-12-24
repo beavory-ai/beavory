@@ -111,6 +111,13 @@ export const SCENARIOS = {
     scripts: [work(0), ANSWER], runs: [0], saves: true,
     history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:answer"],
   },
+  "a signal at the turn's start, plugins decide": {
+    scripts: [ANSWER], history: ["user:ask", "user:hurry", "assistant:answer"], runs: [], signalIn: "turn.start", decide: () => ({ decision: "allow" }),
+  },
+  "a repair turn, plugins decide and save state": {
+    scripts: [{ text: "no" }, { text: '{"ok":true}' }], runs: [], output: true, saves: true, decide: () => ({ decision: "allow" }),
+    history: ["user:ask", "assistant:no", expect.stringMatching(/^user:Your answer did not match/), 'assistant:{"ok":true}'],
+  },
   "model.select fails": {
     scripts: [ANSWER], history: ["user:ask", "assistant:answer"], runs: [], fail: { in: "model.select", at: [1] },
   },

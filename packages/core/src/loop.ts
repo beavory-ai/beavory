@@ -134,6 +134,7 @@ export async function loop(
       };
       context.put(frame, "turns", turn);
       position.turnId = turn.id;
+      position.handlerCursor = null;
       position.phase = ExecutionPhase.BeforeModel;
       await context.hook(frame, turnHooks.start, {
         turnId: turn.id,
@@ -273,6 +274,7 @@ async function callModel(
   context.put(frame, "model_attempts", attempt);
   budgets.modelAttempts++;
   position.phase = ExecutionPhase.ModelPending;
+  position.handlerCursor = null;
   await context.commit(frame, EXECUTION_TRANSITION);
   await context.hook(frame, modelHooks.start, {
     attemptId: attempt.id,

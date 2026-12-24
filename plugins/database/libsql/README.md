@@ -282,6 +282,10 @@ and embedded replicas on the native database. Call native `sync()` directly;
 Tessar provides no sync wrapper. Live remote deployments have not been verified.
 The application owns and closes the database, including after initialization
 failure. Backend `close()` leaves your connection open; later calls reject `Disposed`.
+On Windows (x64), the native driver `libsql` 0.5.29 can end the whole process with an
+access violation when many databases are open and are closed together: in our
+runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close
+each when you no longer need it.
 Tessar does not override `journal_mode` or `busy_timeout`; foreign keys are enabled
 for data integrity.
 

@@ -15,6 +15,8 @@ Prerequisites: [Sessions and threads](../docs/sessions-and-threads.md) and [Stat
 npm install @tessar/core @tessar/libsql libsql@0.5.29
 ```
 
+On Windows (x64), the native `libsql` 0.5.29 driver can end the whole process when many databases are open and are closed together: in our runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close each when you no longer need it.
+
 The root entry covers state and checkpoints. Vector storage lives in `@tessar/libsql/vector` and needs `@tessar/rag`; see [Retrieve with RAG](../docs/rag.md).
 
 ## 2. Save and restore a Session

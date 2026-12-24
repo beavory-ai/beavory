@@ -117,8 +117,10 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
     expect(losses).toBe(3);
     expect(prepares).toBe(1);
     expect(ran).toEqual([1]);
-    const { stream: ended, tools } = await h.records(stream.id!);
+    const { stream: ended, tools, attempts } = await h.records(stream.id!);
     expect(ended.status).toBe("completed");
+    // Every model call had finished, the auxiliary ones too.
+    expect(new Set(attempts.map((attempt) => attempt.status))).toEqual(new Set(["succeeded"]));
     expect(tools[0]).toMatchObject({ arguments: { prepared: 1 }, status: "succeeded" });
   } finally { await h.dispose(); }
 });

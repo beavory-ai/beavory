@@ -34,6 +34,8 @@ const PROMPT = "ask";
 const SIGNAL = "hurry";
 /** Event-loop turns a sent signal gets to be stored; it never is when writes fail. */
 const SIGNAL_TURNS = 20;
+/** Requests one process may need to end an execution: a bound, so that a regression fails instead of looping. */
+const MAX_REQUESTS = 10;
 const ANSWER: MockModelScript = { text: "answer" };
 // Explicit call ids: a later process plays the scripts from another position.
 const work = (...indexes: (number | string)[]): MockModelScript => ({
@@ -317,8 +319,10 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
   });
   await controller.initialize();
   const output = scenario.output ? { outputSchema: OUTPUT, output: await outputSpec(OUTPUT) } : {};
+  let requests = 0;
   /** Runs a request, then retries the failure or answers the suspension it ended at, if any. */
   const run = async (request: ExecutionRequest, admitted?: (streamId: string) => void) => {
+    if (++requests > MAX_REQUESTS) throw new Error("The execution does not end");
     const { threadId } = request, stream = agent.admit({ ...request, ...output });
     admitted?.(stream.id!);
     let failed = false;

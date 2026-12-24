@@ -191,6 +191,42 @@ it("keeps a stored turn.decision answer when a recovery passes another model", a
   } finally { await h.dispose(); }
 });
 
+it.each(["a crash", "a failure"])("ends failed when a tool.result hook throws while a recovery after %s publishes a stored result", async (ended) => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let lost = false, runs = 0, asked = 0;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    return commit(batch, lease);
+  };
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ toolCalls: [{ name: "work", input: {} }] }, { text: "done" }],
+    tools: { work: defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { runs++; return "ok"; } }) },
+    plugins: [{
+      id: "results",
+      setup(tessar) {
+        tessar.hook("tool.result", () => {
+          lost = asked++ === 0 && ended === "a crash";
+          throw new Error("bad result");
+        });
+      },
+    }],
+  });
+  try {
+    const thread = await h.createThread();
+    const input = { kind: "input" as const, threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("ask"))] };
+    const stream = h.admit(input);
+    await h.collect(stream).catch((error) => { if (!lost) throw error; });
+    lost = false;
+    const events = await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
+    expect(events.find((event) => event.type === streamHooks.end)?.payload).toMatchObject({ status: "failed", error: { message: "bad result" } });
+    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "failed", endedAt: expect.any(String) });
+    expect([runs, asked]).toEqual([1, 2]);
+    // The Thread is free for new input.
+    await h.collect(h.admit({ ...input, input: [MessageCodec.encode(new HumanMessage("again"))] }));
+    expect(h.provider.calls).toHaveLength(2);
+  } finally { await h.dispose(); }
+});
+
 it("counts a turn once in Session state when turn.decision runs again after a crash", async () => {
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, asked = 0;

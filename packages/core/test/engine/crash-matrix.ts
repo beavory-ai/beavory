@@ -327,10 +327,8 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
     admitted?.(stream.id!);
     let failed = false;
     for await (const event of stream) {
-      // A hook that throws while a recovery finishes the stored tools rejects the recovery; the stream stays recoverable.
-      const planned = event.type === "stream.error" && event.payload.error.message === "failed in " + scenario.fail?.in;
-      if (event.type === "stream.error" && !planned) throw errorFromInfo(event.payload.error);
-      failed ||= planned || (event.type === "stream.end" && event.payload.status === "failed");
+      if (event.type === "stream.error") throw errorFromInfo(event.payload.error);
+      failed ||= event.type === "stream.end" && event.payload.status === "failed";
     }
     if (failed) return run({ kind: "recover", threadId, streamId: stream.id! });
     const interruptId = (await controller.queries.snapshot(threadId)).execution?.pendingInterruptId;

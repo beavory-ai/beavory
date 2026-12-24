@@ -532,9 +532,7 @@ export async function recoverTools(
     record.status = "pending";
     if (!record.response) frame.cp.execution!.budgets.toolCalls--;
   }
-  await publishResults(frame, context);
-  frame.cp.execution!.phase = frame.cp.execution!.pendingToolExecutionIds.length
-    ? ExecutionPhase.BeforeTool
-    : ExecutionPhase.TurnBoundary;
+  // The loop publishes the stored results, so a hook that throws there ends the execution like in any run.
+  frame.cp.execution!.phase = ExecutionPhase.BeforeTool;
   return true;
 }

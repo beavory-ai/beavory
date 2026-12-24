@@ -1,5 +1,17 @@
 # Repository Guidelines
 
+## Product Direction
+
+Every design must help answer one question: "Another framework can already do this, so why would I use Tessar?" If Tessar only follows the others, it is a fork of them.
+
+- Start from a problem that developers have, not from another framework's feature list. Look first at the cases others handle badly, leave to the developer or cannot handle at all.
+- Solve it in Tessar's own way. Study other frameworks to learn the problem and the limits of their answers, not to copy their API or architecture. "X does it this way" is not a reason.
+- A spec for a new capability or a public API states which problem it solves and for whom, how others handle it today and where that falls short, and what Tessar does better. If the last answer is missing, rethink the design or leave it out.
+- Some basics must simply exist, such as streaming, tools and provider adapters. Keep them small and conventional, say that they are basics, and spend the effort where Tessar differs.
+- Do not be different for its own sake. A difference must make something possible, safer or simpler for the developer.
+- Claim an advantage in the docs only when a test, a benchmark or a checked comparison shows it.
+- This section guides decisions on work that is already wanted. It is not a request to look for new features.
+
 ## Project Structure & Module Organization
 
 Tessar is a TypeScript ESM monorepo for building CLI agents and application integrations. Keep its core minimal; additional capabilities belong in plugins.
@@ -61,7 +73,6 @@ Use strict TypeScript, explicit type imports and `.js` extensions in relative im
 - Cost must follow the change, not the length of the conversation. Pin it with tests that count commits, rows and bytes, not wall time.
 - Never trade a guarantee for speed: crash recovery, tools that do not run twice and atomic commits stay.
 - Measure other frameworks to find waste and to learn what users pay, not to copy their design. Tessar solves problems in its own way, above all the cases others cannot handle. When a number is worse than theirs, first say what Tessar guarantees for that cost, then remove the part that buys nothing.
-- A proposal that only repeats what another framework does needs a reason of its own: which Tessar user's problem it solves, and what it does better.
 
 ## Testing Guidelines
 

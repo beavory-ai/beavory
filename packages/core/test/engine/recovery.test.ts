@@ -123,6 +123,46 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
   } finally { await h.dispose(); }
 });
 
+it("counts a turn once in Session state when turn.decision runs again after a crash", async () => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let lost = false, asked = 0;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    return commit(batch, lease);
+  };
+  const counts: unknown[] = [];
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ text: "done" }],
+    plugins: [{
+      id: "session-turns",
+      setup(tessar) {
+        const turns = tessar.state.define({
+          namespace: "session-turns", version: 1,
+          schema: z.object({ turns: z.number(), lastTurnId: z.string().nullable() }), initial: { turns: 0, lastTurnId: null },
+        });
+        tessar.hook("turn.decision", async ({ payload: { turnId } }, context) => {
+          const usage = context.state.owned({ type: "session", id: "s" });
+          const current = await usage.read(turns);
+          if (current.value.lastTurnId !== turnId)
+            await usage.update(turns, current.revision, { turns: current.value.turns + 1, lastTurnId: turnId });
+          counts.push((await usage.read(turns)).value.turns);
+          lost = asked++ === 0;
+        });
+      },
+    }],
+  });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("ask"))],
+    });
+    await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
+    lost = false;
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
+    expect(counts).toEqual([1, 1]);
+  } finally { await h.dispose(); }
+});
+
 it.each(["a hook", "a tool"])("ends an auxiliary model call that was running in %s when the process was lost", async (caller) => {
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, calls = 0;

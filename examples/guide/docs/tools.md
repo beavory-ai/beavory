@@ -484,9 +484,9 @@ Tessar calls the tool hooks in this order for each call:
 
 Things to know:
 
-- `tool.before` runs only for calls that passed `inputSchema`. A call with invalid arguments or an unknown tool name fails before it, so the hook never sees it. `tool.end` runs for every call, whatever happened.
-- A denied call gets no `tool.start`, but it does get `tool.result` and `tool.end` with status `"denied"`. Count denials in `tool.end`, or where you deny them.
-- `tool.before` runs once per call. When a suspended tool resumes, its earlier decision is reused and the hook doesn't run again.
+- `tool.before` runs only for calls that passed `inputSchema`. A call with invalid arguments or an unknown tool name fails before it, so the hook never sees it. `tool.end` runs for every call, whatever its status. The one exception is a crash right after the call's result was saved: `recover()` does not send `tool.end` later.
+- A denied call gets no `tool.start`, but it does get `tool.result` and `tool.end` with status `"denied"`. Watch denials in `tool.end`, or where you deny them; for an exact count, read the `status` of the stored `tool_executions` records.
+- `tool.before` runs once per call, or again after a crash if it had not returned a decision. When a suspended tool resumes, its earlier decision is reused and the hook doesn't run again.
 - `ToolDecision.stop(reason)` ends the execution with status `"stopped"` and your reason, without running the call.
 - `tool.result` changes what is stored, not only what the model reads: the history, the `tool.end` event and later requests all get your replacement.
 
@@ -531,6 +531,7 @@ for await (const event of shop.stream("Import the new supplier feed.")) {
 - `tool.call.start` and `tool.call.end` come while the model is still writing its response. They describe the call it is asking for; nothing has run yet, and the arguments haven't been checked.
 - `tool.start`, `tool.progress` and `tool.end` describe the run itself. Match them with `toolExecutionId`, which is also `context.toolExecutionId` inside your tool.
 - When several tools run in one turn, the `tool.end` events come after all of them have finished, in the order the model asked for them. For live per-call status, use `tool.start` and `tool.progress`.
+- `tool.end` is not sent later if the process stopped right after the result was saved. The tool execution record has the result.
 - A failed or denied tool doesn't end the run: `tool.end` carries the `status` and `error`, and the model receives the failure as the result.
 
 [Streaming](streaming.md) covers the other events, and how to render tool progress from snapshots instead.

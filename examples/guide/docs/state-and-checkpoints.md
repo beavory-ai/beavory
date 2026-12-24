@@ -235,7 +235,11 @@ if (activeStreamId && session.state.get().status !== "suspended") {
 | Running tools | Asks each unfinished tool's `recovery.reconcile()` what happened. Without a `recovery`, ends the answer as `cancelled` with reason `ToolOutcomeUnknown`. |
 | Paused for input | Emits `stream.suspended` again; answer it with `resume()`. |
 
-Hooks that ran after the last checkpoint run again: `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare` and `tool.before` before the next model call or tool, and `tool.result` until the tool's message is saved. They start from the plugin state of that checkpoint. A decision a hook returned is saved at once and not asked for again for the same step, a finished tool never runs again, and a saved reply is never asked for again. Put work that must happen once, such as sending a message from a hook, in an [effect](../reference/plugin.md#effects).
+Hooks that ran after the last checkpoint run again: `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare` and `tool.before` before the next model call or tool, `tool.result` until the tool's message is saved, and `message.prepare` until its message is saved. They start from the plugin state of that checkpoint; [Session and Agent state](#state-for-one-answer-a-session-or-an-agent) is saved outside checkpoints and keeps what they already wrote. A decision a hook returned is saved at once and not asked for again for the same step, a finished tool never runs again, and a saved reply is never asked for again.
+
+Put work that must happen once, such as sending a message, in an [effect](../reference/plugin.md#effects). Transformation and decision hooks have `context.effects`; `turn.start` and `turn.end` do not. Use `context.prepare` for work at the start of a turn and `turn.decision` for work at its end, with the `turnId` in the effect's key.
+
+Notifications are not sent again for something that was already saved. If the process stops right after a tool's message was saved, that call never gets its `message.committed` and `tool.end`. For a complete count, read the stored records with `controller.queries.listRecords("tool_executions", threadId)`.
 
 `recover()` also retries an answer that ended `failed`, from the last checkpoint before its `Terminal` one, as long as that `Terminal` checkpoint is still the Thread's current checkpoint; see [Retry a failed execution](executions.md#retry-a-failed-execution). The retry's checkpoints follow the `Terminal` one, which stays in `listCheckpoints()`, but carry the history and plugin state of the checkpoint the retry started from. It rejects with `InvalidTransition` once the Thread has moved on, and with `ResumeIncompatible` when the step it would continue from cannot be continued.
 
@@ -418,22 +422,24 @@ export const sessionTurnsPlugin: Plugin = {
     const sessionTurns = tessar.state.define({
       namespace: "session-turns",
       version: 1,
-      schema: z.object({ turns: z.number().int() }),
-      initial: { turns: 0 },
+      schema: z.object({ turns: z.number().int(), lastTurnId: z.string().nullable() }),
+      initial: { turns: 0, lastTurnId: null },
     });
 
-    tessar.hook(turn.start, async (_event, context) => {
+    tessar.hook(turn.decision, async (event, context) => {
+      const { turnId } = event.payload;
       if (!context.sessionId) return; // direct agent.generate() calls have no Session
       const usage = context.state.owned({ type: "session", id: context.sessionId });
       const current = await usage.read(sessionTurns); // { value, revision, version }
-      await usage.update(sessionTurns, current.revision, { turns: current.value.turns + 1 });
-      // → { value: { turns: 1 }, revision: 1 }, then { turns: 2 }, revision 2, ...
+      if (current.value.lastTurnId === turnId) return; // counted before a crash
+      await usage.update(sessionTurns, current.revision, { turns: current.value.turns + 1, lastTurnId: turnId });
+      // → { value: { turns: 1, ... }, revision: 1 }, then { turns: 2, ... }, revision 2, ...
     });
   },
 };
 ```
 
-If another writer changed the value since your `read()`, `update()` throws `CommitConflict`; read again and retry. Owned state is not atomic with a Thread checkpoint, and forks do not rewind it. The [Plugin reference](../reference/plugin.md#plugin-state) lists every method.
+If another writer changed the value since your `read()`, `update()` throws `CommitConflict`; read again and retry. Owned state is not atomic with a Thread checkpoint, and neither forks nor `recover()` rewind it: a hook that runs again after a crash finds what it wrote the first time, which is why the example keeps the last `turnId`. The [Plugin reference](../reference/plugin.md#plugin-state) lists every method.
 
 ## Store independent records
 

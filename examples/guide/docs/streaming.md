@@ -147,7 +147,7 @@ for await (const event of helper.stream("When do data exports run?")) {
 ```
 
 - `tool.call.start` and `tool.call.end` arrive while the model is still responding. At `tool.call.end` you know the name and arguments, but nothing has run yet and the arguments haven't been checked.
-- `tool.start` fires when your `execute` begins, `tool.progress` for each `context.progress(progress)`, and `tool.end` when the call is settled. Match them with `toolExecutionId`. After a crash and `recover()`, a call whose result was already saved may never get its `tool.end`; take its status from the snapshot's `tools`.
+- `tool.start` fires when your `execute` begins, `tool.progress` for each `context.progress(progress)`, and `tool.end` when the call is settled. Match them with `toolExecutionId`. Calls still open when the execution stops or fails, and a call whose result was saved right before a crash, get no `tool.end`; read their stored `tool_executions` records instead.
 - `tool.end` has a `status`: `"succeeded"`, `"failed"`, `"denied"` (a hook refused the call), `"interrupted"` (cancelled while running) or `"cancelled"` (cancelled before it started). A failed tool doesn't end the run: `tool.end` carries the `error`, and the model receives the failure as the tool result.
 - Calls that never start get only `tool.end`: a call with invalid arguments, an unknown tool name, a call a hook denied, or one cancelled before its turn came.
 - When several tools run in one turn, the `tool.start` events come as each call starts, but the `tool.end` events come after all of them have finished, in the order the model asked for them. Use `tool.progress`, or the snapshot's `tools`, for live per-call progress.

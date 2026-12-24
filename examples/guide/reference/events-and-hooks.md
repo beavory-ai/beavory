@@ -145,4 +145,4 @@ Part identity is `messageId`, `partId` and `partIndex`; timing is `startedAt` an
 
 - When the model asks for several tools in one turn, their `tool.end` events arrive after every call in that turn has finished, in call order.
 - A call that a hook denies, or whose arguments fail the schema, gets no `tool.start`.
-- When the run is cancelled, calls that had not started end with `tool.end` status `"cancelled"`.
+- When the run is cancelled, calls that had not started end with `tool.end` status `"cancelled"`. When it stops or fails, calls still open get no `tool.end`.

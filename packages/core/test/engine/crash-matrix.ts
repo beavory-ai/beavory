@@ -59,8 +59,8 @@ interface Scenario {
   suspendIn?: "tool.before" | "execute";
   /** The hook that throws, and at which of its calls, over all processes. A failed execution is retried. */
   fail?: { in: HookName; at: readonly number[] };
-  /** Every hook that can saves plugin state with `context.state.commit()`. */
-  saves?: boolean;
+  /** The hooks that save plugin state with `context.state.commit()`. */
+  saves?: readonly HookName[];
   /** Asks for `OUTPUT`. */
   output?: boolean;
 }
@@ -110,14 +110,15 @@ export const SCENARIOS = {
     history: ["user:ask", "assistant:no", expect.stringMatching(/^user:Your answer did not match/), 'assistant:{"ok":true}'],
   },
   "one tool, hooks save state": {
-    scripts: [work(0), ANSWER], runs: [0], saves: true,
+    scripts: [work(0), ANSWER], runs: [0], saves: HOOK_CRASHES,
     history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:answer"],
   },
   "a signal at the turn's start, plugins decide": {
     scripts: [ANSWER], history: ["user:ask", "user:hurry", "assistant:answer"], runs: [], signalIn: "turn.start", decide: () => ({ decision: "allow" }),
   },
+  // Saves in the hooks that follow a decision: saves in every hook are the one-tool scenario's.
   "a repair turn, plugins decide and save state": {
-    scripts: [{ text: "no" }, { text: '{"ok":true}' }], runs: [], output: true, saves: true, decide: () => ({ decision: "allow" }),
+    scripts: [{ text: "no" }, { text: '{"ok":true}' }], runs: [], output: true, saves: ["turn.start", "context.prepare", "message.prepare"], decide: () => ({ decision: "allow" }),
     history: ["user:ask", "assistant:no", expect.stringMatching(/^user:Your answer did not match/), 'assistant:{"ok":true}'],
   },
   "model.select fails": {
@@ -243,40 +244,40 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
     setup(tessar) {
       tessar.interruptions.register(Approval);
       const saves = tessar.state.define({ namespace: "saves", version: 1, schema: z.number(), initial: 0 });
-      const save = async ({ state, turnId }: { state: PluginStateContext; turnId?: unknown }) => {
+      const save = async (hook: HookName, { state, turnId }: { state: PluginStateContext; turnId?: unknown }) => {
         // Before the input is stored there is no execution to save.
-        if (!scenario.saves || !turnId) return;
+        if (!scenario.saves?.includes(hook) || !turnId) return;
         state.update(saves, (count) => count + 1);
         await state.commit();
       };
       const decide = (event: "stream.before" | "model.select" | "turn.decision") => tessar.hook(event, (_event, context) => inside(event, async () => {
         const key = event + " " + (context.turnId ?? null);
         if (shared.decided.has(key)) shared.repeated.push(key);
-        await save(context);
+        await save(event, context);
         return scenario.decide ? { decision: "allow" as const } : undefined;
       }));
       decide("stream.before");
       decide("model.select");
       decide("turn.decision");
       tessar.hook("turn.start", (_event, context) => inside("turn.start", async () => {
-        await save(context);
+        await save("turn.start", context);
         await signal("turn.start", context);
       }));
-      tessar.hook("context.prepare", (_event, context) => inside("context.prepare", async () => { await save(context); }));
-      tessar.hook("message.prepare", (_event, context) => inside("message.prepare", async () => { await save(context); }));
+      tessar.hook("context.prepare", (_event, context) => inside("context.prepare", async () => { await save("context.prepare", context); }));
+      tessar.hook("message.prepare", (_event, context) => inside("message.prepare", async () => { await save("message.prepare", context); }));
       tessar.hook("turn.end", (_event, context) => inside("turn.end", () => signal("turn.end", context)));
       tessar.hook("tool.prepare", ({ payload }, context) => inside("tool.prepare", async () => {
-        await save(context);
+        await save("tool.prepare", context);
         return { ...payload, arguments: { ...payload.arguments, prepared: Number(payload.arguments.prepared) + 1 } };
       }));
       tessar.hook("tool.before", ({ payload }, context) => inside("tool.before", async () => {
         const key = "tool.before " + payload.toolExecutionId, index = Number(payload.arguments.index);
         if (shared.decided.has(key)) shared.repeated.push(key);
-        await save(context);
+        await save("tool.before", context);
         return scenario.suspendIn === "tool.before" && index === 1 ? context.suspend(Approval) : scenario.decide?.(index);
       }));
       tessar.hook("tool.result", ({ payload }, context) => inside("tool.result", async () => {
-        await save(context);
+        await save("tool.result", context);
         return { ...payload, content: [{ type: "text" as const, text: line(payload).slice("tool:".length) + "!" }] };
       }));
       tessar.hook("model.recover", () => ({ decision: "retry" as const }));

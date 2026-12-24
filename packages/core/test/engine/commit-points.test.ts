@@ -205,6 +205,9 @@ describe("what still commits at once", () => {
   });
 });
 
+/** Hundreds of runs in one test: several seconds, more with other test files beside it. */
+const TWO_LOSSES_TIMEOUT_MS = 60_000;
+
 describe("a process lost at any point recovers", () => {
   const cases = (Object.keys(SCENARIOS) as ScenarioName[]).flatMap((name) => [...COMMIT_CRASHES, ...HOOK_CRASHES].map((at) => ({ name, at })));
   it.each(cases)("$name, lost at $at", async ({ name, at }) => {
@@ -216,5 +219,5 @@ describe("a process lost at any point recovers", () => {
 
   it.each(Object.keys(SCENARIOS) as ScenarioName[])("%s, and lost again at any commit while it recovers", async (name) => {
     expect(await runCrashes(name, "lost-answer", async () => createMemoryBackend(), "next-write")).toBeGreaterThan(0);
-  });
+  }, TWO_LOSSES_TIMEOUT_MS);
 });

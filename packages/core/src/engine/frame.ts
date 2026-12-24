@@ -252,7 +252,7 @@ export function createFrame(
       ? ((options.records.get("interrupts:" + interruptId)
         ?.data as import("../state/schema.js").InterruptRecord) ?? null)
       : null,
-  });
+  }, options.cp.id);
   return frame;
 }
 

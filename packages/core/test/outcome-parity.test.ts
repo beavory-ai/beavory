@@ -28,6 +28,7 @@ import {
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { standaloneRuntime } from "../src/engine/runtime.js";
+import { standaloneFor } from "../src/engine/continuation.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { ThreadService } from "../src/state/threads.js";
 
@@ -924,4 +925,28 @@ describe("an abort while a resume is on its way", () => {
       await dispose();
     }
   });
+});
+
+it.each(["standalone", "controller"] as const)("names the last stored checkpoint to a consumer that is too slow (%s)", async (mode) => {
+  let stored: string[] = [];
+  const look = defineTool({
+    name: "look", description: "Look", inputSchema: z.object({}),
+    execute: async (_input, { threadId }) => {
+      const { queries } = standaloneFor(agent, threadId) ?? agent["controller"]!;
+      stored = (await queries.backend.checkpoints.list(threadId)).map((checkpoint) => checkpoint.id);
+      return "ok";
+    },
+  });
+  const { agent, dispose } = await start(mode, [{ text: "x".repeat(9 * 1024 * 1024) }, { text: "unused" }].map((script, index) =>
+    index ? script : { ...script, toolCalls: [{ name: "look", input: {} }] }), { tools: { look } });
+  try {
+    const stream = agent.stream("question");
+    await vi.waitFor(() => expect(stored).not.toEqual([]), { timeout: 5000 });
+    const events = await drain(stream);
+    const error = events.find((event) => event.type === streamEvents.error)!;
+    expect(error.payload).toMatchObject({ target: "consumer", error: { code: "ConsumerTooSlow" } });
+    expect(stored).toContain((error.payload as { lastKnownCheckpointId: string }).lastKnownCheckpointId);
+  } finally {
+    await dispose();
+  }
 });

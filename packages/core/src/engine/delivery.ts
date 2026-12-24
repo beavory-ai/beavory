@@ -46,7 +46,8 @@ export interface Attachment {
   /** The payload of the last `stream.end` or `stream.suspended` (without `checkpointId`). */
   readonly outcome: StreamOutcome | undefined;
   setId(id: string): void;
-  seedState(state: Partial<RuntimeState>): void;
+  /** `checkpointId` is the last stored checkpoint before the first event. */
+  seedState(state: Partial<RuntimeState>, checkpointId?: string): void;
   emit<N extends AnyEvent>(
     definition: N,
     payload: PayloadOf<N>,
@@ -214,7 +215,8 @@ export function createDelivery(
     get outcome() {
       return outcome;
     },
-    seedState(state) {
+    seedState(state, checkpointId) {
+      if (checkpointId) lastCheckpoint = checkpointId;
       view.update(state);
     },
     setId(value) {

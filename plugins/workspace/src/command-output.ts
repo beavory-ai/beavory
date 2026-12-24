@@ -2,6 +2,8 @@ const MAX_OUTPUT_LINES = 2_000;
 const LINE_FEED = 0x0a;
 const UTF8_PREFIX_MASK = 0xc0;
 const UTF8_CONTINUATION_PREFIX = 0x80;
+const NUL = "\0";
+const REPLACEMENT_CHARACTER = "\uFFFD";
 
 type OutputStream = "stdout" | "stderr";
 type OutputChunk = { stream: OutputStream; data: Buffer };
@@ -12,10 +14,16 @@ function completeLines(data: Buffer, partialHead: boolean): Buffer {
   return data.subarray(newline === -1 ? data.length : newline + 1);
 }
 
+/** Commands such as `git ls-files -z` print U+0000, which a tool result cannot hold. */
+export function replaceNul(text: string): string {
+  return text.replaceAll(NUL, REPLACEMENT_CHARACTER);
+}
+
 // Prefer whole lines; a stream cut inside its only line keeps its decoded tail.
 function keptText(data: Buffer, partialHead: boolean): string {
   const lines = completeLines(data, partialHead);
-  return lines.length ? lines.toString() : decodeTail(data, partialHead);
+  const text = lines.length ? lines.toString() : decodeTail(data, partialHead);
+  return replaceNul(text);
 }
 
 function decodeTail(data: Buffer, partialHead: boolean): string {

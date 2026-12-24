@@ -3,7 +3,7 @@ import { defineTool } from "@tessar/core/tool";
 import type { Sandbox, SandboxProcess } from "@tessar/sandbox";
 import { z } from "zod";
 import type { BackgroundCommands } from "./background.js";
-import { CommandOutput, readOutput } from "./command-output.js";
+import { CommandOutput, readOutput, replaceNul } from "./command-output.js";
 import { invalidConfiguration, TessarWorkspaceError } from "./errors.js";
 import { spawnHost } from "./host-process.js";
 import { resolveWorkspaceRoot } from "./workspace.js";
@@ -81,7 +81,7 @@ function outputProgress(maxBytes: number, report: (progress: z.input<typeof comm
       const part = chunk.subarray(0, left);
       left -= part.length;
       pending += part.length;
-      texts[stream] += decoders[stream].decode(part, { stream: true });
+      texts[stream] += replaceNul(decoders[stream].decode(part, { stream: true }));
       if (pending >= PROGRESS_PIECE_BYTES || left === 0) flush();
       else timer ??= setTimeout(flush, PROGRESS_DELAY_MS);
     },

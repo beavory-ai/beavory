@@ -65,6 +65,27 @@ const exists = (path: string) => stat(path).then(() => true, () => false);
 const READY_THEN_GO = "const fs = require('fs'); fs.writeSync(1, 'ready\\n'); fs.writeFileSync('ready', '');"
   + " const t = setInterval(() => { if (fs.existsSync('go')) { clearInterval(t); console.log('done'); } }, 20)";
 
+it("reads background output that holds U+0000 with U+FFFD in its place", async () => {
+  const { harness, session } = await start([
+    call("exec_command", background("process.stdout.write('a' + String.fromCharCode(0) + 'b')")),
+    { text: "started" },
+    { text: "noticed" },
+    call("command_output", { jobId: "job-1" }),
+    { text: "read" },
+  ]);
+  try {
+    await session.followUp("list the files");
+    // The exit message arrives as its own input, or in the running turn when the command ends early.
+    await vi.waitFor(() => expect(harness.provider.calls.length).toBeGreaterThanOrEqual(3), WAIT);
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
+    await session.followUp("read it");
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(5), WAIT);
+    expect(output(lastMessage(harness, 4))).toEqual({ output: "a\uFFFDb", truncated: false, running: false, exitCode: 0 });
+  } finally {
+    await harness.dispose();
+  }
+});
+
 it("runs a command in the background, reports its output through command_output and wakes the Session when it exits", async () => {
   // The output arrives through a pipe shortly after the marker file.
   const ready = vi.waitFor(async () => expect(await exists(join(root, "ready"))).toBe(true), WAIT).then(() => delay(300));

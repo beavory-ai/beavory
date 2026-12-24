@@ -228,6 +228,37 @@ it("reports stdout and stderr as tool.progress events while the command runs and
   }
 });
 
+it("returns output that holds U+0000 with U+FFFD in its place instead of failing the tool", async () => {
+  await writeFile(join(root, "command.mjs"), 'process.stdout.write("a.ts\\0b.ts\\0"); process.stderr.write("\\0err");');
+  const progress: unknown[] = [];
+  const harness = await MockRuntime.create({
+    plugins: [new WorkspacePlugin({ root }), {
+      id: "progress",
+      setup(tessar) {
+        tessar.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
+      },
+    }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
+  });
+  try {
+    const result = await harness.agent.generate("Run the project fixture");
+    expect(result.messages.find(({ role }) => role === "tool")?.content).toEqual([
+      { type: "data", data: { stdout: "a.ts\uFFFDb.ts\uFFFD", stderr: "\uFFFDerr", exitCode: 0, truncated: false } },
+    ]);
+    expect(progress).toEqual(expect.arrayContaining([
+      { stream: "stdout", text: "a.ts\uFFFDb.ts\uFFFD" }, { stream: "stderr", text: "\uFFFDerr" },
+    ]));
+  } finally {
+    await harness.dispose();
+  }
+});
+
 type Progress = { stream: string; text: string };
 async function runWithProgress(script: Parameters<typeof fakeSandbox>[0], options: { maxOutputBytes?: number } = {}) {
   const { sandbox } = fakeSandbox(script);

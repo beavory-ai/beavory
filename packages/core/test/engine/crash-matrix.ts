@@ -7,9 +7,12 @@ import { Controller } from "../../src/controller.js";
 import { errorFromInfo, TessarError } from "../../src/errors.js";
 import type { ToolDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
+import { outputSpec } from "../../src/engine/output.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { HumanMessage, type MessageData } from "../../src/messages/message.js";
+import { AssistantMessage, HumanMessage, type MessageData } from "../../src/messages/message.js";
 import type { Plugin } from "../../src/plugins/context.js";
+import { openToolCalls } from "../../src/state/commit.js";
+import type { PluginStateContext } from "../../src/state/plugin-state.js";
 import type { CommitBatch, Lease, StorageBackend } from "../../src/state/storage-ports.js";
 import { ThreadService } from "../../src/state/threads.js";
 import { MockModel, type MockModelScript } from "../../src/testing/mock-model.js";
@@ -22,19 +25,24 @@ import { defineTool } from "../../src/tools/tool.js";
 export const COMMIT_CRASHES = ["next-write", "lost-answer", "failing-writes"] as const;
 export const HOOK_CRASHES = [
   "stream.before", "turn.start", "model.select", "context.prepare", "turn.end", "turn.decision",
-  "tool.prepare", "tool.before", "tool.result",
+  "tool.prepare", "tool.before", "tool.result", "message.prepare",
 ] as const;
 type HookName = (typeof HOOK_CRASHES)[number];
-type Crash = { at: (typeof COMMIT_CRASHES)[number] | HookName; n: number };
+export type Crash = { at: (typeof COMMIT_CRASHES)[number] | HookName; n: number };
 
 const PROMPT = "ask";
 const SIGNAL = "hurry";
 /** Event-loop turns a sent signal gets to be stored; it never is when writes fail. */
 const SIGNAL_TURNS = 20;
 const ANSWER: MockModelScript = { text: "answer" };
-const work = (...indexes: unknown[]): MockModelScript => ({
-  toolCalls: indexes.map((index) => ({ name: "work", input: { index, prepared: 0 } as never })),
+// Explicit call ids: a later process plays the scripts from another position.
+const work = (...indexes: (number | string)[]): MockModelScript => ({
+  response: {
+    message: MessageCodec.encode(new AssistantMessage(indexes.map((index) =>
+      ({ type: "tool-call", toolCallId: "call-" + index, toolName: "work", arguments: { index, prepared: 0 } })))),
+  },
 });
+const OUTPUT = z.object({ ok: z.boolean() });
 interface Scenario {
   scripts: readonly MockModelScript[];
   /** `role:text` of the finished history. */
@@ -47,6 +55,12 @@ interface Scenario {
   signalIn?: "turn.start" | "turn.end";
   /** Where tool call 1 suspends; whichever process finds it suspended answers it. */
   suspendIn?: "tool.before" | "execute";
+  /** The hook that throws, and at which of its calls, over all processes. A failed execution is retried. */
+  fail?: { in: HookName; at: readonly number[] };
+  /** Every hook that can saves plugin state with `context.state.commit()`. */
+  saves?: boolean;
+  /** Asks for `OUTPUT`. */
+  output?: boolean;
 }
 /** `prepared` is 1 when `tool.prepare` transformed the arguments once, and one `!` shows one `tool.result` transform. */
 export const SCENARIOS = {
@@ -85,6 +99,14 @@ export const SCENARIOS = {
   "a signal at the turn's end": {
     scripts: [ANSWER, ANSWER], history: ["user:ask", "assistant:answer", "user:hurry", "assistant:answer"], runs: [], signalIn: "turn.end",
   },
+  "two turns with a tool": {
+    scripts: [work(0), work(1), ANSWER], runs: [0, 1],
+    history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:work", "tool:ran 1 prepared 1!", "assistant:answer"],
+  },
+  "an answer that needs a repair turn": {
+    scripts: [{ text: "no" }, { text: '{"ok":true}' }], runs: [], output: true,
+    history: ["user:ask", "assistant:no", expect.stringMatching(/^user:Your answer did not match/), 'assistant:{"ok":true}'],
+  },
 } satisfies Record<string, Scenario>;
 export type ScenarioName = keyof typeof SCENARIOS;
 
@@ -93,20 +115,39 @@ const Approval = defineInterruption({ id: "approve", version: 1, responseSchema:
 const line = (message: MessageData) => message.role + ":" + message.content.map((part) =>
   part.type === "text" ? part.text : part.type === "tool-call" ? part.toolName : part.type).join(",");
 
+/** Whether one answer calls two tools that both run. */
+const parallel = ({ history, runs }: Scenario) => history[1] === "assistant:work,work" && runs.length > 1;
+
 /** Whether an accepted signal is stored, still pending or as a message. */
 async function signalStored(store: StorageBackend, threadId: string): Promise<boolean> {
   const { state, execution } = (await store.checkpoints.get((await store.threads.get(threadId))!.currentCheckpointId))!;
   return [...state.messages, ...(execution?.pendingSignals ?? [])].some((message) => line(message) === "user:" + SIGNAL);
 }
 
+/** What all processes of one case share. */
+interface Shared {
+  /** Calls of the hook that fails. */
+  failing: number;
+  /** Decisions in the stored checkpoints, by event and what it decided, and those asked for again. */
+  decided: Set<string>;
+  repeated: string[];
+}
+/** Follows what the stored checkpoints say was decided. A model call ends the step that `model.select` decided. */
+function noteDecisions({ decided }: Shared, { checkpoint: { execution }, records }: CommitBatch) {
+  for (const record of records) if (record.kind === "tool_executions" && record.data.policyDecision) decided.add("tool.before " + record.id);
+  if (!execution) return;
+  const { handlerCursor: cursor, turnId, phase } = execution;
+  if (cursor?.decisions.length)
+    decided.add(cursor.eventId + " " + (cursor.eventId === "tool.before" ? (cursor.payload as { toolExecutionId: string }).toolExecutionId : turnId));
+  if (phase === "ModelPending") decided.delete("model.select " + turnId);
+}
+
 /** One process over a shared store. Once lost, nothing it still runs has an effect: every store call, tool and hook hangs. */
-function startProcess(store: StorageBackend, crash?: Crash) {
+function startProcess(store: StorageBackend, scenario: Scenario, shared: Shared, crash?: Crash) {
   const gone = Promise.withResolvers<void>();
   const never = new Promise<never>(() => { });
   const process = {
-    lost: false, signalled: false, commits: 0, hooks: 0, runs: [] as number[],
-    /** Tool calls whose `tool.before` was asked, by index. */
-    asked: [] as unknown[],
+    lost: false, failing: false, signalled: false, commits: 0, hooks: 0, runs: [] as number[],
     /** What the committed events claimed is stored. */
     claimed: { messages: [] as string[], checkpoints: [] as string[] },
     leases: [] as Lease[], gone: gone.promise,
@@ -115,9 +156,13 @@ function startProcess(store: StorageBackend, crash?: Crash) {
   const commit = async (batch: CommitBatch, lease: Lease) => {
     const last = crash?.n === process.commits;
     if (last && crash?.at === "next-write") return process.lose();
-    if (last && crash?.at === "failing-writes") throw new TessarError("StorageUnavailable", "write lost");
+    if (last && crash?.at === "failing-writes") {
+      process.failing = true;
+      throw new TessarError("StorageUnavailable", "write lost");
+    }
     const receipt = await store.commits.commit(batch, lease);
     process.commits++;
+    noteDecisions(shared, batch);
     return crash?.at === "lost-answer" && crash.n === process.commits ? process.lose() : receipt;
   };
   const guard = <T extends object>(target: T, own: Partial<T> = {}): T => new Proxy(target, {
@@ -148,13 +193,14 @@ function startProcess(store: StorageBackend, crash?: Crash) {
   const inside = async <T>(name: HookName, result: () => T): Promise<Awaited<T>> => {
     if (process.lost) return never;
     if (crash?.at === name && ++process.hooks === crash.n) return process.lose();
+    if (scenario.fail?.in === name && scenario.fail.at.includes(++shared.failing)) throw new Error("failed in " + name);
     return await result();
   };
   return { process, backend, inside, never };
 }
 
-async function runtime(agentId: string, scenario: Scenario, store: StorageBackend, scripts: readonly MockModelScript[], crash?: Crash) {
-  const { process, backend, inside, never } = startProcess(store, crash);
+async function runtime(agentId: string, scenario: Scenario, store: StorageBackend, shared: Shared, scripts: readonly MockModelScript[], crash?: Crash) {
+  const { process, backend, inside, never } = startProcess(store, scenario, shared, crash);
   const signal = async (hook: "turn.start" | "turn.end", context: { readonly [key: string]: unknown }) => {
     const threadId = String(context.threadId), streamId = String(context.streamId);
     if (scenario.signalIn !== hook || await signalStored(store, threadId)) return;
@@ -168,22 +214,43 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
     id: "observer",
     setup(tessar) {
       tessar.interruptions.register(Approval);
-      const allow = () => scenario.decide ? { decision: "allow" as const } : undefined;
-      tessar.hook("stream.before", () => inside("stream.before", allow));
-      tessar.hook("turn.start", (_event, context) => inside("turn.start", () => signal("turn.start", context)));
-      tessar.hook("model.select", () => inside("model.select", allow));
-      tessar.hook("context.prepare", () => inside("context.prepare", () => undefined));
-      tessar.hook("turn.end", (_event, context) => inside("turn.end", () => signal("turn.end", context)));
-      tessar.hook("turn.decision", () => inside("turn.decision", allow));
-      tessar.hook("tool.prepare", ({ payload }) => inside("tool.prepare", () =>
-        ({ ...payload, arguments: { ...payload.arguments, prepared: Number(payload.arguments.prepared) + 1 } })));
-      tessar.hook("tool.before", ({ payload }, context) => inside("tool.before", () => {
-        process.asked.push(payload.arguments.index);
-        if (scenario.suspendIn === "tool.before" && payload.arguments.index === 1) return context.suspend(Approval);
-        return scenario.decide?.(Number(payload.arguments.index));
+      const saves = tessar.state.define({ namespace: "saves", version: 1, schema: z.number(), initial: 0 });
+      const save = async ({ state, turnId }: { state: PluginStateContext; turnId?: unknown }) => {
+        // Before the input is stored there is no execution to save.
+        if (!scenario.saves || !turnId) return;
+        state.update(saves, (count) => count + 1);
+        await state.commit();
+      };
+      const decide = (event: "stream.before" | "model.select" | "turn.decision") => tessar.hook(event, (_event, context) => inside(event, async () => {
+        const key = event + " " + (context.turnId ?? null);
+        if (shared.decided.has(key)) shared.repeated.push(key);
+        await save(context);
+        return scenario.decide ? { decision: "allow" as const } : undefined;
       }));
-      tessar.hook("tool.result", ({ payload }) => inside("tool.result", () =>
-        ({ ...payload, content: [{ type: "text" as const, text: line(payload).slice("tool:".length) + "!" }] })));
+      decide("stream.before");
+      decide("model.select");
+      decide("turn.decision");
+      tessar.hook("turn.start", (_event, context) => inside("turn.start", async () => {
+        await save(context);
+        await signal("turn.start", context);
+      }));
+      tessar.hook("context.prepare", (_event, context) => inside("context.prepare", async () => { await save(context); }));
+      tessar.hook("message.prepare", (_event, context) => inside("message.prepare", async () => { await save(context); }));
+      tessar.hook("turn.end", (_event, context) => inside("turn.end", () => signal("turn.end", context)));
+      tessar.hook("tool.prepare", ({ payload }, context) => inside("tool.prepare", async () => {
+        await save(context);
+        return { ...payload, arguments: { ...payload.arguments, prepared: Number(payload.arguments.prepared) + 1 } };
+      }));
+      tessar.hook("tool.before", ({ payload }, context) => inside("tool.before", async () => {
+        const key = "tool.before " + payload.toolExecutionId, index = Number(payload.arguments.index);
+        if (shared.decided.has(key)) shared.repeated.push(key);
+        await save(context);
+        return scenario.suspendIn === "tool.before" && index === 1 ? context.suspend(Approval) : scenario.decide?.(index);
+      }));
+      tessar.hook("tool.result", ({ payload }, context) => inside("tool.result", async () => {
+        await save(context);
+        return { ...payload, content: [{ type: "text" as const, text: line(payload).slice("tool:".length) + "!" }] };
+      }));
       tessar.hook("model.recover", () => ({ decision: "retry" as const }));
       tessar.hook("message.committed", ({ payload }) => { if (!process.lost) process.claimed.messages.push(payload.message.id); });
       tessar.hook("checkpoint.committed", ({ payload }) => { if (!process.lost) process.claimed.checkpoints.push(payload.checkpointId); });
@@ -206,7 +273,7 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
       // Parallel calls finish in the reverse of the call order; a recovery, or a process whose
       // writes fail, may run only one of them.
       if (index === 1) secondRan.resolve();
-      else if (crash && crash.at !== "failing-writes" && scenario.runs.length > 1) {
+      else if (crash && crash.at !== "failing-writes" && parallel(scenario)) {
         await secondRan.promise;
         await nextMacrotask();
       }
@@ -223,118 +290,160 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
     ],
   });
   await controller.initialize();
-  /** Runs a request, then answers the suspension it ended at, if any. */
+  const output = scenario.output ? { outputSchema: OUTPUT, output: await outputSpec(OUTPUT) } : {};
+  /** Runs a request, then retries the failure or answers the suspension it ended at, if any. */
   const run = async (request: ExecutionRequest, admitted?: (streamId: string) => void) => {
-    const { threadId } = request, stream = agent.admit(request);
+    const { threadId } = request, stream = agent.admit({ ...request, ...output });
     admitted?.(stream.id!);
-    for await (const event of stream) if (event.type === "stream.error") throw errorFromInfo(event.payload.error);
+    let failed = false;
+    for await (const event of stream) {
+      if (event.type === "stream.error") throw errorFromInfo(event.payload.error);
+      failed = event.type === "stream.end" && event.payload.status === "failed";
+    }
+    if (failed) return run({ kind: "recover", threadId, streamId: stream.id! });
     const interruptId = (await controller.queries.snapshot(threadId)).execution?.pendingInterruptId;
     if (interruptId) await run({ kind: "resume", threadId, interruptId, value: {} });
   };
   return { process, provider, agent, controller, run };
 }
 
-/** Loses a process at `crash`, checks what it left behind, recovers in a new one and checks the end. False when the run ended before the crash. */
-async function crashAndRecover(scenario: Scenario, createStore: () => Promise<StorageBackend>, crash: Crash): Promise<boolean> {
+/**
+ * Loses one process after another, each at its crash and the later ones while they recover, checks what each left behind,
+ * then recovers in a last one and checks the end. Returns how many of the crashes were reached before the run ended.
+ */
+async function loseAndRecover(scenario: Scenario, createStore: () => Promise<StorageBackend>, crashes: readonly Crash[]): Promise<number> {
   const store = await createStore(), agentId = randomUUID();
-  const first = await runtime(agentId, scenario, store, scenario.scripts, crash);
-  const thread = await new ThreadService(store).create();
-  let streamId = "";
-  const running = first.run({
-    kind: "input", threadId: thread.id, model: first.provider.ref, input: [MessageCodec.encode(new HumanMessage(PROMPT))],
-  }, (id) => { streamId = id; });
-  const failed = await Promise.race([first.process.gone, running.then(() => false, () => true)]);
-  const reached = first.process.lost || failed === true;
-  first.process.lost = true;
-  // A real lost process takes its ids with it; the recovery runs the same Agent.
-  first.agent["releaseId"]();
-  // What was already on its way when the process was lost settles here.
-  await nextMacrotask();
-  // Stands in for the lease's expiry.
-  for (const lease of first.process.leases) await store.ownership.release(lease).catch(() => { });
-
-  const target = { threadId: thread.id };
-  const head = async () => (await store.checkpoints.get((await store.threads.get(thread.id))!.currentCheckpointId))!;
+  const thread = await new ThreadService(store).create(), threadId = thread.id;
+  const shared: Shared = { failing: 0, decided: new Set(), repeated: [] };
   const read = async () => ({
-    messages: (await head()).state.messages,
-    stream: (await store.executions.get("streams", streamId, target))!,
-    turns: await store.executions.listRecords("turns", thread.id),
-    attempts: await store.executions.listRecords("model_attempts", thread.id),
-    tools: await store.executions.listRecords("tool_executions", thread.id),
+    messages: (await store.checkpoints.get((await store.threads.get(threadId))!.currentCheckpointId))!.state.messages,
+    stream: (await store.executions.get("streams", streamId, { threadId }))!,
+    turns: await store.executions.listRecords("turns", threadId),
+    attempts: await store.executions.listRecords("model_attempts", threadId),
+    tools: await store.executions.listRecords("tool_executions", threadId),
   });
-  const left = { ...await read(), decided: [] as unknown[] };
-  const cursor = (await head()).execution?.handlerCursor;
-  if (cursor?.eventId === "tool.before" && cursor.decisions.length) left.decided.push((cursor.payload as { arguments: { index: number } }).arguments.index);
-  for (const tool of left.tools) if (tool.policyDecision) left.decided.push(tool.arguments.index);
-  const signalled = await signalStored(store, thread.id);
-  const answers = left.messages.filter((message) => message.role === "assistant").length;
-  const unknown = left.tools.some((tool) => tool.status === "running" && !tool.result);
-  // An accepted message is stored, and an event claims only what is stored.
-  expect(line(left.messages[0]!)).toBe("user:" + PROMPT);
-  for (const id of first.process.claimed.messages) expect(left.messages.map((message) => message.id)).toContain(id);
-  for (const id of first.process.claimed.checkpoints) expect(await store.checkpoints.get(id)).not.toBeNull();
-  // A model call or a tool run that began is visible as one.
-  expect(left.attempts).toHaveLength(Math.max(first.provider.calls.length, left.attempts.length));
-  for (const index of first.process.runs)
-    expect(left.tools.find((tool) => tool.arguments.index === index)).toMatchObject({ startedAt: expect.any(String) });
-  // Of two parallel calls, the second finishes and is stored first, unless it waits for an answer.
-  const finished = left.tools.filter((tool) => tool.result);
-  if (!scenario.suspendIn && crash.at !== "failing-writes" && first.process.runs.length === 2 && finished.length === 1)
-    expect(finished[0]!.arguments.index).toBe(1);
-  // No hook runs while a tool does, and what a hook follows is stored: a loss inside one never leaves an unknown outcome.
-  if (HOOK_CRASHES.includes(crash.at as HookName)) expect(unknown).toBe(false);
+  const answersOf = (messages: readonly MessageData[]) => messages.filter((message) => message.role === "assistant").length;
+  const start = (crash?: Crash) => runtime(agentId, scenario, store, shared, scenario.scripts.slice(answersOf(left?.messages ?? [])), crash);
+  let streamId = "", left: Awaited<ReturnType<typeof read>> | undefined;
+  let unknown = false, signalled = false, calls = 0, reached = 0;
+  const runs: number[] = [], completed = new Map<string, unknown>();
+  const go = ({ run, provider }: Awaited<ReturnType<typeof start>>) => left
+    ? run({ kind: "recover", threadId, streamId })
+    : run({ kind: "input", threadId, model: provider.ref, input: [MessageCodec.encode(new HumanMessage(PROMPT))] }, (id) => { streamId = id; });
 
-  const next = await runtime(agentId, scenario, store, scenario.scripts.slice(answers));
+  for (const crash of crashes) {
+    const { process, provider, agent, ...rest } = await start(crash);
+    // Only failing writes may end a run with an error.
+    await Promise.race([process.gone, go({ process, provider, agent, ...rest }).catch((error) => { if (!process.failing) throw error; })]);
+    const lost = process.lost || process.failing;
+    process.lost = true;
+    // A real lost process takes its ids with it; the recovery runs the same Agent.
+    agent["releaseId"]();
+    // What was already on its way when the process was lost settles here.
+    await nextMacrotask();
+    // Stands in for the lease's expiry.
+    for (const lease of process.leases) await store.ownership.release(lease).catch(() => { });
+    if (!lost) return reached;
+    reached++;
+
+    const before = left;
+    left = await read();
+    // Lost before the input was accepted: nothing is stored, and there is nothing to recover.
+    if (!left.stream) {
+      expect(left.messages).toEqual([]);
+      return reached;
+    }
+    signalled ||= await signalStored(store, threadId);
+    calls += provider.calls.length;
+    runs.push(...process.runs);
+    // An accepted message is stored, and an event claims only what is stored.
+    expect(line(left.messages[0]!)).toBe("user:" + PROMPT);
+    for (const id of process.claimed.messages) expect(left.messages.map((message) => message.id)).toContain(id);
+    for (const id of process.claimed.checkpoints) expect(await store.checkpoints.get(id)).not.toBeNull();
+    // A model call or a tool run that began is visible as one.
+    expect(left.attempts.filter((attempt) => attempt.purpose === "primary").length).toBeGreaterThanOrEqual(calls);
+    for (const index of process.runs)
+      expect(left.tools.find((tool) => tool.arguments.index === index)).toMatchObject({ startedAt: expect.any(String) });
+    // Of two parallel calls, the second finishes and is stored first, unless it waits for an answer.
+    const finished = left.tools.filter((tool) => tool.result);
+    if (parallel(scenario) && !scenario.suspendIn && crash.at !== "failing-writes" && process.runs.length === 2 && finished.length === 1)
+      expect(finished[0]!.arguments.index).toBe(1);
+    // Once an outcome is unknown nothing runs any more.
+    if (unknown) expect([process.runs, provider.calls]).toEqual([[], []]);
+    else unknown = left.tools.some((tool) => (tool.status === "running" || tool.status === "interrupted") && !tool.result);
+    // No hook runs while a tool does, and what a hook follows is stored: a loss inside one never leaves an unknown outcome.
+    if (HOOK_CRASHES.includes(crash.at as HookName)) expect(unknown).toBe(false);
+    if (before && before.stream.status !== "failed") expect(left.messages.slice(0, before.messages.length)).toEqual(before.messages);
+    for (const turn of left.turns) if (turn.status === "completed" && !completed.has(turn.id)) completed.set(turn.id, turn);
+    // Ended for good: there is no recovery to lose.
+    if (left.stream.endedAt && left.stream.status !== "failed") break;
+  }
+
+  const last = await start();
   try {
-    const recovery = next.run({ kind: "recover", threadId: thread.id, streamId });
-    if (left.stream.endedAt) await expect(recovery).rejects.toMatchObject({ code: "AlreadyTerminal" });
+    const recovery = go(last);
+    if (left!.stream.endedAt && left!.stream.status !== "failed") await expect(recovery).rejects.toMatchObject({ code: "AlreadyTerminal" });
     else await recovery;
     const end = await read();
+    runs.push(...last.process.runs);
     // A decision that is stored is not asked for again.
-    for (const index of left.decided) expect(next.process.asked).not.toContain(index);
-    const runs = [...first.process.runs, ...next.process.runs].sort();
-    // An accepted signal is not lost; one that never was accepted and is not sent again leaves its line and answer out.
-    const history = scenario.signalIn && !signalled && !next.process.signalled ? ["user:ask", "assistant:answer"] : scenario.history;
-    const turns = history.filter((entry) => typeof entry === "string" && entry.startsWith("assistant:")).length;
-    // An answer that is stored is not asked again; one that is not, once.
-    expect(next.provider.calls).toHaveLength(unknown ? 0 : turns - answers);
+    expect(shared.repeated).toEqual([]);
+    // A completed turn stays as it was stored.
+    for (const [id, turn] of completed) expect(end.turns.find((entry) => entry.id === id)).toEqual(turn);
+    expect(end.attempts.filter((attempt) => attempt.status === "running" || !attempt.endedAt)).toEqual([]);
     expect(new Set(end.messages.map((message) => message.id)).size).toBe(end.messages.length);
-    expect(end.messages.slice(0, left.messages.length)).toEqual(left.messages);
     expect(end.stream.outputMessageIds).toEqual(end.messages.filter((message) => message.role !== "user").map((message) => message.id));
+    const kept = left!.stream.status === "failed" ? [] : left!.messages;
+    expect(end.messages.slice(0, kept.length)).toEqual(kept);
     if (unknown) {
       expect(end.stream).toMatchObject({ status: "cancelled", reason: "ToolOutcomeUnknown" });
       expect(new Set(runs).size).toBe(runs.length);
-      expect(next.process.runs).toEqual([]);
-      expect(end.messages.map((message) => message.role)).toEqual(["user", "assistant", ...left.tools.map(() => "tool")]);
+      expect([last.process.runs, last.provider.calls]).toEqual([[], []]);
+      expect(end.messages.slice(kept.length).every((message) => message.role === "tool")).toBe(true);
+      expect(openToolCalls(end.messages).size).toBe(0);
       return reached;
     }
+    // An accepted signal is not lost; one that never was accepted and is not sent again leaves its line and answer out.
+    const history = scenario.signalIn && !signalled && !last.process.signalled ? ["user:ask", "assistant:answer"] : scenario.history;
     expect(end.messages.map(line)).toEqual(history);
-    expect(runs).toEqual(scenario.runs);
+    expect(runs.sort()).toEqual(scenario.runs);
+    // An answer that is stored is not asked again; one that is not, once.
+    const turns = answersOf(end.messages);
+    expect(last.provider.calls).toHaveLength(turns - answersOf(kept));
     // Every record reached the store in its final state.
     expect(end.stream).toMatchObject({ status: "completed", error: null, endedAt: expect.any(String) });
     expect(end.turns.map((turn) => [turn.index, turn.status, !!turn.endedAt]).sort())
       .toEqual(Array.from({ length: turns }, (_, index) => [index, "completed", true]));
     expect(end.turns.map((turn) => turn.assistantMessageId).sort())
       .toEqual(end.messages.filter((message) => message.role === "assistant").map((message) => message.id).sort());
-    expect(end.attempts.filter((attempt) => attempt.status === "succeeded")).toHaveLength(turns);
-    expect(end.attempts.every((attempt) => ["succeeded", "interrupted", "failed"].includes(attempt.status) && attempt.endedAt)).toBe(true);
+    expect(end.attempts.filter((attempt) => attempt.purpose === "primary" && attempt.status === "succeeded")).toHaveLength(turns);
     for (const tool of end.tools) {
       expect(end.messages.find((message) => message.id === tool.resultMessageId)).toEqual(tool.result);
       expect(tool).toMatchObject({ status: expect.stringMatching(/succeeded|denied|failed/), endedAt: expect.any(String) });
     }
     return reached;
   } finally {
-    await next.controller.dispose();
+    await last.controller.dispose();
   }
 }
 
-/** Loses the process at every occurrence of `at` in the scenario, one run each. Returns the number of cases. */
-export async function runCrashes(name: ScenarioName, at: Crash["at"], createStore: () => Promise<StorageBackend>): Promise<number> {
-  for (let n = 1; ; n++) {
-    try {
-      if (!(await crashAndRecover(SCENARIOS[name], createStore, { at, n }))) return n - 1;
-    } catch (error) {
-      throw new Error(`${name}, lost at ${at} ${n}`, { cause: error });
+/**
+ * Loses the process at every occurrence of `at` in the scenario, one run each; with `then`, a second one at every
+ * occurrence of `then` while it recovers from each. Returns the number of cases.
+ */
+export async function runCrashes(
+  name: ScenarioName, at: Crash["at"], createStore: () => Promise<StorageBackend>, then?: Crash["at"],
+): Promise<number> {
+  let cases = 0;
+  for (let n = 1; ; n++)
+    for (let m = 1; ; m++) {
+      const crashes = [{ at, n }, ...(then ? [{ at: then, n: m }] : [])];
+      const reached = await loseAndRecover(SCENARIOS[name], createStore, crashes).catch((cause: unknown) => {
+        throw new Error(`${name}, lost at ${crashes.map((crash) => crash.at + " " + crash.n).join(", then ")}`, { cause });
+      });
+      if (!reached) return cases;
+      if (reached < crashes.length) break;
+      cases++;
+      if (!then) break;
     }
-  }
 }

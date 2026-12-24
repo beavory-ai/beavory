@@ -210,7 +210,11 @@ describe("a process lost at any point recovers", () => {
   it.each(cases)("$name, lost at $at", async ({ name, at }) => {
     const count = await runCrashes(name, at, async () => createMemoryBackend());
     // The matrix reached the point: tool hooks run only for a call, and tool.before only for one with valid input.
-    const reached = !at.startsWith("tool.") || (SCENARIOS[name].history.some((entry) => typeof entry !== "string" || entry.startsWith("tool:")) && !(at === "tool.before" && name === "a tool call with invalid input"));
+    const reached = !at.startsWith("tool.") || (SCENARIOS[name].history.some((entry) => typeof entry === "string" && entry.startsWith("assistant:work")) && !(at === "tool.before" && name === "a tool call with invalid input"));
     expect(count > 0).toBe(reached);
+  });
+
+  it.each(Object.keys(SCENARIOS) as ScenarioName[])("%s, and lost again at any commit while it recovers", async (name) => {
+    expect(await runCrashes(name, "lost-answer", async () => createMemoryBackend(), "next-write")).toBeGreaterThan(0);
   });
 });

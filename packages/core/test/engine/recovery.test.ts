@@ -54,13 +54,16 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
   }
 });
 
-it("reuses a committed model response instead of issuing it again after attachment failure", async () => {
+it.each(["every later write", "only the next write"])("reuses a committed model response instead of issuing it again after %s fails", async (failing) => {
   let tools = 0,
     failNext = false;
   const backend = createMemoryBackend(),
     commit = backend.commits.commit;
   backend.commits.commit = async (batch, lease) => {
-    if (failNext) throw new TessarError("StorageUnavailable", "simulated crash");
+    if (failNext) {
+      failNext = failing === "every later write";
+      throw new TessarError("StorageUnavailable", "simulated crash");
+    }
     const receipt = await commit(batch, lease);
     if (
       batch.checkpoint.cause === "MessageCommitted" &&
@@ -116,9 +119,11 @@ it("reuses a committed model response instead of issuing it again after attachme
         input: [MessageCodec.encode(new HumanMessage("ask"))],
         model: { providerId: "mock", modelId: "test" },
       });
-    await expect(harness.collect(stream)).rejects.toMatchObject({
-      code: "StorageUnavailable",
-    });
+    if (failing === "every later write")
+      await expect(harness.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
+    else
+      expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload)
+        .toMatchObject({ status: "interrupted", error: { code: "StorageUnavailable" } });
     expect(tools).toBe(0);
     expect(harness.provider.calls).toHaveLength(1);
     failNext = false;

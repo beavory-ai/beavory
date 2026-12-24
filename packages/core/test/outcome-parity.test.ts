@@ -956,9 +956,9 @@ describe("an abort that is accepted is not lost", () => {
       for await (const event of first) if (event.type === streamEvents.suspended) {
         interrupt = event.payload.interrupt;
         const { threads } = standaloneFor(agent, first.threadId)!.backend, get = threads.get.bind(threads);
-        // The run reads its head once more as it lets go; the cancel's own read is the one that fails.
+        // Letting go of a suspended run reads nothing: the cancel's own read is the first.
         let reads = 0;
-        threads.get = async (id) => { if (++reads === 2) throw new Error("lost"); return get(id); };
+        threads.get = async (id) => { if (++reads === 1) throw new Error("lost"); return get(id); };
         first.abort("leave");
       }
       await new Promise((resolve) => setImmediate(resolve));
@@ -1116,6 +1116,293 @@ describe("an abort that is accepted is not lost", () => {
       expect(calls.ran).toBe(1);
     } finally {
       await controller.dispose();
+    }
+  });
+
+  /** A Controller whose storage answers late, with a Session or a direct run that waits for an answer. */
+  async function slowly(kind: "session" | "agent", settled: boolean, plugins: Plugin[] = []) {
+    const backend = createMemoryBackend(), { calls, tools } = counted();
+    const agent = new Agent({ id: randomUUID(), model: new MockModel([ASK, { text: "done" }, { text: "done" }]), tools });
+    const late = <T extends object>(port: T, name: keyof T, ms: number) => {
+      const run = (port[name] as (...args: unknown[]) => Promise<unknown>).bind(port);
+      port[name] = (async (...args: unknown[]) => {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        return run(...args);
+      }) as T[keyof T];
+    };
+    backend.close = async () => { }; // Still readable after the Controller is disposed.
+    late(backend.ownership, "release", 20);
+    late(backend.commits, "commit", 2);
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [
+        { id: "slow", setup(tessar) { tessar.storage.register(backend); } }, ...plugins,
+      ]
+    });
+    await controller.initialize();
+    const session = kind === "session" ? await controller.createSession() : undefined;
+    let threadId: string, streamId: string;
+    if (session) {
+      threadId = (await session.thread.create()).id;
+      const suspended = new Promise<void>((resolve) => { session.subscribe(streamEvents.suspended, () => resolve()); });
+      ({ streamId } = await session.followUp("question"));
+      await suspended;
+      if (settled) await new Promise((resolve) => setTimeout(resolve, 60));
+    } else {
+      ({ threadId, streamId } = await agent.generate("question"));
+    }
+    const abort = (reason: string) => session ? session.abort({ reason }) : agent.abort(streamId, { reason });
+    return { agent, backend, controller, session, calls, threadId, streamId, abort, stored: () => backend.executions.get("streams", streamId, { threadId }) };
+  }
+
+  it("cancels a Session's execution as soon as it is suspended, before it let go of its Thread", async () => {
+    const { controller, abort, stored } = await slowly("session", false);
+    try {
+      await abort("stop");
+      expect(await stored()).toMatchObject({ status: "cancelled", reason: "stop" });
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["session", "agent"] as const)("shares one cancel between aborts of the same waiting execution (%s)", async (kind) => {
+    for (const ms of [0, 1, 5, 10, 20]) {
+      const { backend, controller, session, threadId, abort, stored } = await slowly(kind, true);
+      try {
+        const first = abort("first");
+        if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+        const second = abort("second");
+        await second;
+        expect([ms, await stored()]).toMatchObject([ms, { status: "cancelled", reason: "first" }]);
+        // The Thread is free once an abort resolves.
+        if (session) {
+          await session.followUp("next");
+          await vi.waitFor(() => expect(session.state.get().status).toBe("completed"));
+        } else await backend.ownership.acquire({ threadId, ownerToken: "next", ttlMs: 1000 });
+        await first;
+      } finally {
+        await controller.dispose();
+      }
+    }
+  });
+
+  it("finishes the cancel a stream.suspended hook asked of the Session before the Controller is disposed", async () => {
+    for (let turns = 0; turns <= 20; turns += 2) {
+      const backend = createMemoryBackend(), agent = agentWithAsk();
+      // Still readable after the Controller is disposed.
+      backend.close = async () => { };
+      let session!: Awaited<ReturnType<Controller["createSession"]>>, aborted = Promise.withResolvers<void>();
+      const controller = new Controller({
+        id: randomUUID(), agent, plugins: [
+          { id: "kept", setup(tessar) { tessar.storage.register(backend); } },
+          onSuspended(() => { void session.abort({ reason: "stop" }).then(aborted.resolve, aborted.reject); }),
+        ]
+      });
+      await controller.initialize();
+      session = await controller.createSession();
+      const thread = await session.thread.create(), { streamId } = await session.followUp("question");
+      await aborted.promise;
+      for (let turn = 0; turn < turns; turn++) await null;
+      await controller.dispose();
+      expect([turns, await backend.executions.get("streams", streamId, { threadId: thread.id })]).toMatchObject([turns, { status: "cancelled", reason: "stop" }]);
+    }
+  });
+
+  it("shares the cancel in progress with an abort that finds a refused resume waiting behind it", async () => {
+    const { backend, controller, agent, threadId, abort, stored } = await slowly("agent", true);
+    try {
+      const interrupt = { id: (await controller.queries.snapshot(threadId)).execution!.pendingInterruptId!, threadId };
+      // The resume is refused only after the cancel has ended.
+      const get = backend.executions.get.bind(backend.executions);
+      backend.executions.get = (async (...args: Parameters<typeof get>) => {
+        if (args[0] === "interrupts") await new Promise((resolve) => setTimeout(resolve, 150));
+        return get(...args);
+      }) as typeof get;
+      const first = abort("first");
+      const refused = agent.generate(answer(interrupt)).catch((error) => error.code);
+      await expect(Promise.all([first, abort("second")])).resolves.toBeDefined();
+      expect(await stored()).toMatchObject({ status: "cancelled", reason: "first" });
+      expect(["AlreadyResumed", "OwnerActive"]).toContain(await refused);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["session", "agent"] as const)("shutdown waits for the cancel of an abort nobody awaits (%s)", async (kind) => {
+    const { controller, abort, stored } = await slowly(kind, true);
+    const aborting = abort("stop"), disposing = controller.dispose();
+    await aborting;
+    await disposing;
+    expect(await stored()).toMatchObject({ status: "cancelled", reason: "stop" });
+  });
+
+  it("shutdown waits for a cancel that starts once the execution it found running is suspended", async () => {
+    const backend = createMemoryBackend(), agent = agentWithAsk(), suspended = Promise.withResolvers<string>();
+    backend.close = async () => { };
+    const commit = backend.commits.commit.bind(backend.commits);
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [
+        { id: "kept", setup(tessar) { tessar.storage.register(backend); } },
+        onSuspended(({ streamId }) => { suspended.resolve(streamId); }),
+      ]
+    });
+    await controller.initialize();
+    const running = agent.stream("question");
+    const streamId = await suspended.promise;
+    backend.commits.commit = (async (...args: Parameters<typeof commit>) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return commit(...args);
+    }) as typeof commit;
+    running.abort("stop");
+    await controller.dispose();
+    expect(await backend.executions.get("streams", streamId, { threadId: running.threadId })).toMatchObject({ status: "cancelled", reason: "stop" });
+  });
+
+  it("a Session's dispose() waits for an abort nobody awaits, so its observers see the end", async () => {
+    const run = await slowly("session", true), seen: string[] = [];
+    try {
+      run.session!.subscribe((event) => { seen.push(event.type); });
+      const aborting = run.abort("stop");
+      await run.session!.dispose();
+      await aborting;
+      expect(seen).toContain("stream.end");
+      expect(seen.indexOf("session.closed")).toBeGreaterThan(seen.indexOf("stream.end"));
+    } finally {
+      await run.controller.dispose();
+    }
+  });
+
+  it("a Session's dispose() waits for the abort its hook asked for", async () => {
+    const seen: string[] = [], disposed = Promise.withResolvers<void>();
+    let session!: Awaited<ReturnType<Controller["createSession"]>>;
+    const controller = new Controller({
+      id: randomUUID(), agent: agentWithAsk(), plugins: [
+        onSuspended(() => { void session.abort({ reason: "stop" }); }),
+      ]
+    });
+    await controller.initialize();
+    try {
+      session = await controller.createSession();
+      await session.thread.create();
+      session.subscribe((event) => {
+        seen.push(event.type);
+        if (event.type === "stream.suspended") session.dispose().then(disposed.resolve, disposed.reject);
+      });
+      await session.followUp("question");
+      await disposed.promise;
+      expect(seen).toContain("stream.end");
+      expect(seen.indexOf("session.closed")).toBeGreaterThan(seen.indexOf("stream.end"));
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["stream.cancel", "state.changed", "checkpoint.committed"] as const)("a %s hook of a waiting cancel can await another abort of it", async (event) => {
+    for (const kind of ["session", "agent"] as const) {
+      let abort: ((reason: string) => Promise<void>) | undefined, seen: string | undefined;
+      const run = await slowly(kind, true, [{
+        id: "again",
+        setup(tessar) {
+          tessar.hook(event, async () => {
+            const once = abort;
+            abort = undefined;
+            if (once) seen = await Promise.race([once("again").then(() => "resolved", (error) => error.code), new Promise<string>((resolve) => setTimeout(resolve, 500, "pending"))]);
+          });
+        },
+      }]);
+      try {
+        abort = run.abort;
+        await run.abort("stop");
+        expect([kind, seen]).toEqual([kind, "resolved"]);
+        expect(await run.stored()).toMatchObject({ status: "cancelled", reason: "stop" });
+      } finally {
+        await run.controller.dispose();
+      }
+    }
+  });
+
+  it("refuses a standalone resume while the execution is being cancelled", async () => {
+    const codes = new Set<string>();
+    for (let turns = 0; turns <= 30; turns++) {
+      const { calls, tools } = counted(), { agent, dispose } = await start("standalone", [ASK, { text: "unused" }], { tools });
+      try {
+        const { streamId, threadId, interrupt } = await agent.generate("question") as { streamId: string; threadId: string; interrupt: { id: string } | null };
+        const aborting = agent.abort(streamId, { reason: "stop" });
+        for (let turn = 0; turn < turns; turn++) await null;
+        codes.add(await agent.generate(answer({ ...interrupt!, threadId } as never)).then((outcome) => outcome.status, (error) => error.code));
+        await aborting;
+        expect(calls.ran).toBe(0);
+      } finally {
+        await dispose();
+      }
+    }
+    expect([...codes].filter((code) => code !== "Cancelled" && code !== "ThreadNotFound")).toEqual([]);
+  });
+
+  it("an abort awaited from one of two hooks that run at once does not deadlock when the other ends first", async () => {
+    let seen = "not called", calls = 0, streamId = "";
+    const { tools } = counted();
+    const quick = Object.fromEntries(["a", "b"].map((name) => [name, defineTool({ name, description: name, inputSchema: z.object({}), execute: () => name })]));
+    const agent: Agent<any, any, any> = new Agent({ id: randomUUID(), tools: { ...tools, ...quick }, model: new MockModel([{ toolCalls: [{ name: "a", input: {} }, { name: "b", input: {} }] }, { text: "done" }]) });
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [{
+        id: "two",
+        setup(tessar) {
+          tessar.hook("tool.start", async (event) => {
+            streamId = event.streamId!;
+            if (++calls === 1) return new Promise<void>((resolve) => setTimeout(resolve, 5));
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            seen = await Promise.race([agent.abort(streamId, { reason: "stop" }).then(() => "resolved"), new Promise<string>((resolve) => setTimeout(resolve, 500, "pending"))]);
+          });
+        },
+      }]
+    });
+    await controller.initialize();
+    try {
+      expect(await agent.generate("both")).toMatchObject({ status: "cancelled", reason: "stop" });
+      expect([calls, seen]).toEqual([2, "resolved"]);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("lets a stream.cancel hook of a waiting Session's cancel await its dispose()", async () => {
+    let disposing: Promise<void> | undefined;
+    const run = await slowly("session", true, [{
+      id: "disposes",
+      setup(tessar) { tessar.hook("stream.cancel", async () => { await (disposing = run.session!.dispose()); }); },
+    }]);
+    try {
+      await run.abort("stop");
+      await disposing;
+      expect(run.session!.isDisposed()).toBe(true);
+      expect(await run.stored()).toMatchObject({ status: "cancelled", reason: "stop" });
+    } finally {
+      await run.controller.dispose();
+    }
+  });
+
+  it.each(["session", "agent"] as const)("does not deadlock when a checkpoint.committed hook of a resume awaits the abort (%s)", async (kind) => {
+    let abort: ((reason: string) => Promise<void>) | undefined, seen = "not called";
+    const run = await slowly(kind, true, [{
+      id: "aborts",
+      setup(tessar) {
+        tessar.hook("checkpoint.committed", async () => {
+          const once = abort;
+          abort = undefined;
+          if (once) seen = await Promise.race([once("stop").then(() => "resolved"), new Promise<string>((resolve) => setTimeout(resolve, 1000, "pending"))]);
+        });
+      },
+    }]);
+    try {
+      const snapshot = await run.controller.queries.snapshot(run.threadId), interrupt = { id: snapshot.execution!.pendingInterruptId!, threadId: run.threadId };
+      abort = run.abort;
+      if (run.session) await run.session.resume({ interrupt: { id: interrupt.id } as never, value: { a: 1 } });
+      else await run.agent.generate(answer(interrupt));
+      await vi.waitFor(async () => expect(await run.stored()).toMatchObject({ status: "cancelled", reason: "stop" }));
+      expect(seen).toBe("resolved");
+      expect(run.calls.ran).toBe(0);
+    } finally {
+      await run.controller.dispose();
     }
   });
 

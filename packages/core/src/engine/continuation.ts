@@ -33,7 +33,6 @@ interface Continuation {
   runtime: ExecutionRuntime;
   current?: AttachmentState; // Admission tail, including rejected attempts.
   owner?: AttachmentState; // Last admitted handle owns waiting cancellation.
-  canceling?: Promise<void>;
   disposal?: Promise<void>;
 }
 const runtimes = new WeakMap<Agent<any, any, any>, Map<string, Continuation>>();
@@ -76,25 +75,20 @@ export async function cancelRetained(
   if (entry?.current?.closed) await dispose(agent, threadId, entry);
 }
 
-async function cancelWaiting(
+function cancelWaiting(
   agent: Agent<any, any, any>,
   threadId: string,
   entry: Continuation,
   reason: string,
 ): Promise<void> {
-  entry.canceling ??= (async () => {
+  return agent.cancelOnce(threadId, async () => {
     await entry.current?.done;
     if (entry.disposal) return entry.disposal;
     const head = await entry.runtime.backend.threads.get(threadId);
     if (head?.activeStreamId)
       await agent.cancel(threadId, head.activeStreamId, reason);
     await dispose(agent, threadId, entry);
-  })().catch((error) => {
-    // A cancel that failed, such as for a reason that cannot be stored, leaves the execution waiting, as under a Controller.
-    entry.canceling = undefined;
-    throw error;
   });
-  return entry.canceling;
 }
 
 export function abortStandalone(agent: Agent<any, any, any>, threadId: string, reason: string): Promise<void> | undefined {
@@ -173,9 +167,11 @@ export function retainStandalone(
           return;
         }
         if (retained.owner !== state) return;
-        const head = await runtime.backend.threads.get(threadId);
+        const suspended = outcome?.status === "suspended";
+        // A run that ended suspended needs no read, whose failure would lose its abort.
+        const head = suspended ? null : await runtime.backend.threads.get(threadId);
         const waiting =
-          outcome?.status === "suspended" ||
+          suspended ||
           (!!head?.activeStreamId &&
             (await runtime.queries.snapshot(threadId)).execution
               ?.pendingInterruptId);
@@ -225,7 +221,7 @@ export function resumeAgent(
       { kind: "iterator" },
       async () => {
         await lifecycle?.ready;
-        if (entry?.canceling || entry?.disposal)
+        if (entry && (agent.canceling.has(options.threadId) || entry.disposal))
           fail(CANCELLED_CODE, "Waiting execution was canceled");
         await runtime.queries.requireThread(options.threadId, {
           scope: options.scope,

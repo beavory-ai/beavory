@@ -241,6 +241,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private controlPending = false;
   /** While a resume or recover is on its way: settles once it is admitted or failed. */
   private continuing?: Promise<void>;
+  /** Settles once the aborts this Session accepted have ended. */
+  private aborting: Promise<unknown> = Promise.resolve();
   private signalAdmission?: Promise<void>;
   private pendingAdmissions = 0;
   /** @internal */ selectsSignalThread(threadId: string): boolean {
@@ -1027,7 +1029,12 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   async abort(options: { reason?: string } = {}): Promise<void> {
     this.check();
-    return this.end(requireCancelReason(options.reason));
+    return this.accepted(this.end(requireCancelReason(options.reason)));
+  }
+  /** close() waits for an accepted abort, also for what follows one that a hook asked for. */
+  private accepted(abort: Promise<void>): Promise<void> {
+    this.aborting = Promise.allSettled([this.aborting, abort]);
+    return abort;
   }
   private async end(reason: string): Promise<void> {
     const foreground = this.foreground;
@@ -1041,7 +1048,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         : foreground.continues && !foreground.admitted ? this.cancelWaiting(reason) : undefined;
       if (ended) return rest();
       // The caller may be a hook that this execution waits for.
-      void foreground.done.then(rest).catch((error) => this.controller.report(errorInfo(error)));
+      void this.accepted(foreground.done.then(rest).catch((error) => this.controller.report(errorInfo(error))));
       return;
     }
     if (this.continuing) {
@@ -1052,22 +1059,25 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     return this.cancelWaiting(reason);
   }
   private async cancelWaiting(reason: string): Promise<void> {
-    const thread = await this.target(),
-      snapshot = await thread.readSnapshot();
-    if (!snapshot.activeStreamId) return;
-    await this.agent.cancel(
-      thread.id,
-      snapshot.activeStreamId,
-      reason,
-      {
-        kind: "observer",
-        observe: (event) => this.emit(event),
-      },
-      { session: this, thread },
-    );
-    this.blocked.delete(thread.id);
-    this.foreground = undefined;
-    this.discard(DISCARD_CAUSE.CANCELLED);
+    const id = this.selected(), thread = this.selection!;
+    return this.agent.cancelOnce(id, async () => {
+      // Not through the Thread handle: an accepted abort also ends its execution while the Controller is shutting down.
+      const { activeStreamId } = await this.controller.queries.requireThread(id, { scope: this.scope() });
+      if (!activeStreamId) return;
+      await this.agent.cancel(
+        id,
+        activeStreamId,
+        reason,
+        {
+          kind: "observer",
+          observe: (event) => this.emit(event),
+        },
+        { session: this, thread },
+      );
+      this.blocked.delete(id);
+      this.foreground = undefined;
+      this.discard(DISCARD_CAUSE.CANCELLED);
+    });
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;
@@ -1088,6 +1098,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     this.disposal = (async () => {
       try {
         await this.foreground?.done;
+        // A hook of the cancel in progress may await this close; the Agent's shutdown waits for that cancel itself.
+        if (!this.selection || !this.agent.hooksRunning.has(this.selection.id)) await this.aborting;
         this.discard(DISCARD_CAUSE.CLOSED);
         this.disposed = true;
         this.publishState({ status: "closed" });

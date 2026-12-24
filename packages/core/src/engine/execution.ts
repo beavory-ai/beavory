@@ -360,7 +360,7 @@ export async function execute(
       startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };
-    await awaitedHook(frame, () => execution.runtime.hooks
+    await awaitedHook(execution, frame, () => execution.runtime.hooks
       .dispatch(streamHooks.error, payload, context, registry))
       .catch((cause) => execution.runtime.report(errorInfo(cause), context));
     sink.emit(streamHooks.error, payload, context);
@@ -453,13 +453,14 @@ export async function cancel(
     );
     watchLease(execution, frame);
     await finishCancellation(execution, frame, reason);
-    if (snapshot)
-      await execution.runtime.hooks.dispatch(
+    const last = snapshot;
+    if (last)
+      await awaitedHook(execution, frame, () => execution.runtime.hooks.dispatch(
         stateChanged,
-        { state: snapshot.state },
-        { ...snapshot.context, ...context },
+        { state: last.state },
+        { ...last.context, ...context },
         registry,
-      ).catch(error => execution.runtime.report(errorInfo(error)));
+      )).catch(error => execution.runtime.report(errorInfo(error)));
     execution.pendingModels.delete(threadId);
   } finally {
     if (frame) {

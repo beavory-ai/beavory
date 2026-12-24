@@ -84,8 +84,6 @@ export interface ExecutionFrame {
   stopHeartbeat?: () => void;
   ownershipError?: ErrorInfo;
   cancelReason?: string;
-  /** Hook dispatches in flight: an abort requested from one cannot wait for the execution to end. */
-  hooksRunning?: number;
   /** The position's context, kept when the Terminal checkpoint clears the position so end hooks still see it. */
   endedContext?: JsonObject | null;
   request: ExecutionRequest;
@@ -116,6 +114,8 @@ export type ExecutionContext = Omit<LoopContext, "finish"> & {
   active: Map<string, ExecutionFrame>;
   pendingModels: Map<string, ModelAdapter>;
   resumeAdmissions: Map<string, Promise<ExecutionFrame>>;
+  /** Awaited hook dispatches in flight per Thread: an abort requested from one cannot wait for the execution to end. */
+  hooksRunning: Map<string, number>;
   prepareMessage(
     frame: ExecutionFrame,
     message: MessageData,

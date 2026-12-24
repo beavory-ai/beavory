@@ -319,6 +319,9 @@ export async function prepareRecovery(
         await execution.commit(frame, EXECUTION_TRANSITION);
       return frame;
     }
+    // The stored answer was given for the model this one replaces.
+    if (request.model && frame.cp.execution!.handlerCursor?.eventId === modelHooks.select)
+      frame.cp.execution!.handlerCursor = null;
     frame.stream.status = "interrupted";
     if (plan.kind === "incompatible")
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Invalid recovery cursor");

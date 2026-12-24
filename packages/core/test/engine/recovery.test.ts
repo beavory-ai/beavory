@@ -125,6 +125,72 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
   } finally { await h.dispose(); }
 });
 
+it.each(["a crash", "a failure"].flatMap((ended) => ["allows", "blocks", "selects"].map((policy) => ({ ended, policy }))))("asks model.select again for the model a recovery passes after $ended, when the policy $policy", async ({ ended, policy }) => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let lost = false, prepared = 0;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    return commit(batch, lease);
+  };
+  const asked: string[] = [];
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ text: "done" }],
+    plugins: [{
+      id: "policy",
+      setup(tessar) {
+        const seen = tessar.state.define({ namespace: "seen", version: 1, schema: z.number(), initial: 0 });
+        tessar.hook("model.select", ({ payload: { model } }) => {
+          asked.push(model.modelId);
+          if (policy === "blocks" && model.modelId === "second") throw new Error("not this model");
+          return policy === "selects" ? { decision: "select", model: { ...model, modelId: model.modelId + "-chosen" } } : { decision: "allow" };
+        });
+        tessar.hook("context.prepare", async (_event, context) => {
+          if (prepared++) return;
+          // Saved after the decision, so the decision is in the checkpoint a recovery starts from.
+          context.state.update(seen, () => 1);
+          await context.state.commit();
+          if (ended === "a failure") throw new Error("not now");
+          lost = true;
+        });
+      },
+    }],
+  });
+  try {
+    const thread = await h.createThread(), first = { providerId: "mock", modelId: "first" };
+    const stream = h.admit({ kind: "input", threadId: thread.id, model: first, input: [MessageCodec.encode(new HumanMessage("ask"))] });
+    await h.collect(stream).catch((error) => { if (!lost) throw error; });
+    lost = false;
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id!, model: { providerId: "mock", modelId: "second" } }));
+    expect(asked).toEqual(["first", "second"]);
+    expect(h.provider.calls.map((call) => call.model.modelId)).toEqual(policy === "blocks" ? [] : [policy === "selects" ? "second-chosen" : "second"]);
+    expect((await h.records(stream.id!)).stream.status).toBe(policy === "blocks" ? "failed" : "completed");
+  } finally { await h.dispose(); }
+});
+
+it("keeps a stored turn.decision answer when a recovery passes another model", async () => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let asked = 0, lost = false;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    const receipt = await commit(batch, lease);
+    lost = batch.checkpoint.execution?.handlerCursor?.eventId === "turn.decision";
+    return receipt;
+  };
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ text: "done" }],
+    plugins: [{ id: "policy", setup(tessar) { tessar.hook("turn.decision", () => { asked++; return { decision: "stop", reason: "enough" }; }); } }],
+  });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("ask"))] });
+    await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
+    backend.commits.commit = commit;
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id!, model: { providerId: "mock", modelId: "second" } }));
+    expect(asked).toBe(1);
+    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "stopped", reason: "enough" });
+  } finally { await h.dispose(); }
+});
+
 it("counts a turn once in Session state when turn.decision runs again after a crash", async () => {
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, asked = 0;

@@ -85,7 +85,7 @@ export async function commit(
  */
 function isStored(execution: ExecutionContext, frame: ExecutionFrame, cause: CheckpointCause): boolean {
   return execution.runtime.storesSteps !== false || !!frame.cp.execution?.pendingInterruptId ||
-    (frame.committedRecords.size > 0 && (cause === "Resumed" || cause === "Terminal"));
+    (frame.stored.records.size > 0 && (cause === "Resumed" || cause === "Terminal"));
 }
 
 async function commitNow(
@@ -129,23 +129,18 @@ async function commitNow(
   });
   const stored = isStored(execution, frame, cause);
   // Checked as the step it is, so bad data fails with the same error whether or not the steps before it were stored.
-  if (!stored || frame.lastStep.records !== frame.committedRecords) checkedBatch(batchSince(frame.lastStep));
+  if (!stored || frame.lastStep !== frame.stored) checkedBatch(batchSince(frame.lastStep));
   if (!stored) {
     frame.lastStep = { messages, records: versions };
     return;
   }
-  await new CommitCoordinator(execution.runtime.backend).commit(
-    batchSince({ messages: frame.storedMessages, records: frame.committedRecords }),
-    frame.lease,
-  );
-  frame.committedRecords = versions;
+  await new CommitCoordinator(execution.runtime.backend).commit(batchSince(frame.stored), frame.lease);
   // Frozen native descendants still need copy isolation when they are not proven JSON.
   frame.cp = {
     ...(jsonSnapshots.has(cp.state) ? cp : structuredClone(cp)),
     execution: frame.cp.execution,
   };
-  frame.storedMessages = frame.cp.state.messages;
-  frame.lastStep = { messages: frame.storedMessages, records: versions };
+  frame.stored = frame.lastStep = { messages: frame.cp.state.messages, records: versions };
   await execution.hook(frame, checkpointHooks.committed, {
     checkpointId: cp.id,
     revision: cp.revision,

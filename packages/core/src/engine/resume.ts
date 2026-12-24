@@ -259,7 +259,7 @@ export async function restoreFrame(
       admitted: true,
     });
     // Rows rewound to the position differ from what storage holds: write them all with the next commit.
-    if (retry) frame.committedRecords.clear();
+    if (retry) frame.stored.records.clear();
     if (recovering)
       bindExecutionModel(
         registry,

@@ -95,14 +95,15 @@ export interface ExecutionFrame {
   /** This process's `Date.now()` just before the lease was acquired or last renewed; its expiry counts from here. */
   leaseSentAt: number;
   cp: Checkpoint;
-  /** The history at the last stored checkpoint. `cp.state.messages` is built from it, so a commit finds by identity what is new. */
-  storedMessages: readonly MessageData[];
   stream: StreamRecord;
   records: Map<string, RecordEntry>;
-  /** Each record as the last stored checkpoint holds it, serialized; empty until the execution stores one. */
-  committedRecords: Map<string, string>;
-  /** History and records at the last step. The same as the stored ones, unless the runtime does not store every step. */
-  lastStep: { messages: readonly MessageData[]; records: Map<string, string> };
+  /**
+   * The last stored step; no records until the execution stores some. `cp.state.messages` is built from its history, so a
+   * commit finds by identity what is new.
+   */
+  stored: Step;
+  /** The last step: `stored` itself, unless the runtime does not store every step. */
+  lastStep: Step;
   state: PluginStateAccess;
   admitted: boolean;
   sequence: number;
@@ -126,6 +127,12 @@ export type ExecutionContext = Omit<LoopContext, "finish"> & {
     error?: ErrorInfo | null,
   ): Promise<void>;
 };
+
+/** What a step left: the history, and each record as it was then, serialized. */
+interface Step {
+  messages: readonly MessageData[];
+  records: Map<string, string>;
+}
 
 /** The stream record is always the stored one; `atCheckpointId` rewinds its execution rows to that checkpoint. */
 export async function loadRecords(
@@ -175,11 +182,10 @@ export function createFrame(
     | "lease"
     | "leaseSentAt"
     | "cp"
-    | "storedMessages"
     | "stream"
     | "records"
     | "admitted"
-  >,
+  > & { storedMessages: readonly MessageData[] },
 ): ExecutionFrame {
   // Admission and recovery loaders have detached this checkpoint from storage.
   options.cp.state = freezeSnapshot(options.cp.state, true);
@@ -215,13 +221,15 @@ export function createFrame(
       complete: timing !== undefined && timing.complete && !timing.segmentOpen,
       segmentOpen: true,
     };
-  const committedRecords = new Map(
-    [...options.records].map(([key, record]) => [key, JSON.stringify(record)]),
-  );
+  const { storedMessages, ...fields } = options;
+  const stored: Step = {
+    messages: storedMessages,
+    records: new Map([...options.records].map(([key, record]) => [key, JSON.stringify(record)])),
+  };
   frame = {
-    ...options,
-    committedRecords,
-    lastStep: { messages: options.storedMessages, records: committedRecords },
+    ...fields,
+    stored,
+    lastStep: stored,
     state,
     sequence: 0,
     activeSegmentStartedAt: performance.now(),

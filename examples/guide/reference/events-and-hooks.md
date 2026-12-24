@@ -30,7 +30,7 @@ input.prepare -> stream.started -> input.received -> stream.before
   -> next turn, or stream.end
 ```
 
-`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
+`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. `message.committed` and `checkpoint.committed` fire after the message or checkpoint is stored. `turn.start` and `turn.end` do not wait for a checkpoint of their own, and a recovery can send them again. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
 
 ## Runtime
 

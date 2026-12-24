@@ -114,6 +114,34 @@ it("retries a failure on a later turn without running its earlier tool again", a
   } finally { await controller.dispose(); }
 });
 
+it("retries a turn that failed before its model call, keeping the failed turn's record and the finished tool", async () => {
+  let runs = 0, fail = true;
+  const { controller, provider } = await fixture([{ toolCalls: [{ name: "lookup", input: {} }] }, ANSWER], [{
+    id: "lookup",
+    setup(tessar) {
+      tessar.tools.register(defineTool({
+        name: "lookup", description: "Lookup", inputSchema: z.object({}),
+        execute: () => { runs++; return "found"; },
+      }));
+      tessar.hook("context.prepare", ({ payload }) => {
+        if (fail && payload.messages.length > 1) throw new Error("no context");
+      });
+    },
+  }]);
+  try {
+    const failed = await controller.agent.generate("Hello");
+    expect(failed).toMatchObject({ status: "failed" });
+    fail = false;
+    const { threadId, streamId } = failed;
+    expect(await controller.agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: "completed" });
+    expect(runs).toBe(1);
+    expect(provider.calls).toHaveLength(2);
+    const turns = (await controller.queries.listRecords("turns", threadId, { streamId })).items;
+    expect(turns.map((turn) => turn.index + " " + turn.status).sort()).toEqual(["0 completed", "1 completed", "1 failed"]);
+    expect((await controller.queries.getHistory(threadId)).items.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+  } finally { await controller.dispose(); }
+});
+
 it("refuses to retry a failed execution once the Thread moved on, and cancel still refuses it", async () => {
   const h = await MockRuntime.create({ modelScripts: [RATE_LIMITED, ANSWER] });
   try {

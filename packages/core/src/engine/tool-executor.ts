@@ -181,28 +181,17 @@ async function publishResults(
       record.result = message;
       record.resultMessageId = message.id;
     }
-    const existing = frame.cp.state.messages.find(
-      (existing) => existing.id === message.id,
-    );
-    if (
-      existing &&
-      (existing.role !== "tool" || existing.toolCallId !== record.toolCallId)
-    )
+    if (frame.cp.state.messages.some((existing) => existing.id === message.id))
       throw new TessarError(
         "InvalidMessage",
         "Tool result ID already belongs to another message",
       );
-    if (!existing)
-      await context.appendMessage(frame, await context.prepareMessage(frame, message));
-    frame.cp.execution!.pendingToolExecutionIds =
-      frame.cp.execution!.pendingToolExecutionIds.filter(
-        (id) => id !== record.id,
-      );
-    frame.cp.execution!.phase = frame.cp.execution!.pendingToolExecutionIds
-      .length
-      ? ExecutionPhase.BeforeTool
-      : ExecutionPhase.TurnBoundary;
-    await context.commit(frame, EXECUTION_TRANSITION);
+    // In the message's own commit: a recovery never finds a published result still pending.
+    await context.appendMessage(frame, await context.prepareMessage(frame, message), () => {
+      const position = frame.cp.execution!;
+      position.pendingToolExecutionIds = position.pendingToolExecutionIds.filter((id) => id !== record.id);
+      position.phase = position.pendingToolExecutionIds.length ? ExecutionPhase.BeforeTool : ExecutionPhase.TurnBoundary;
+    });
     await context.hook(
       frame,
       toolHooks.end,
@@ -327,7 +316,6 @@ export async function callTools(
     } catch (error) {
       saveResult(record, toolFailure(record, error), context);
     }
-    await context.commit(frame, EXECUTION_TRANSITION);
   }
 
   let next = 0,
@@ -484,7 +472,6 @@ export async function callTools(
   position.phase = position.pendingToolExecutionIds.length
     ? ExecutionPhase.BeforeTool
     : ExecutionPhase.TurnBoundary;
-  await context.commit(frame, EXECUTION_TRANSITION);
   if (
     position.pendingToolExecutionIds.length &&
     position.budgets.toolCalls >= position.budgets.limits.maxToolCalls

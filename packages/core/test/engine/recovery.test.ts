@@ -60,10 +60,7 @@ it("reuses a committed model response instead of issuing it again after attachme
   const backend = createMemoryBackend(),
     commit = backend.commits.commit;
   backend.commits.commit = async (batch, lease) => {
-    if (failNext) {
-      failNext = false;
-      throw new TessarError("StorageUnavailable", "simulated crash");
-    }
+    if (failNext) throw new TessarError("StorageUnavailable", "simulated crash");
     const receipt = await commit(batch, lease);
     if (
       batch.checkpoint.cause === "MessageCommitted" &&
@@ -124,6 +121,7 @@ it("reuses a committed model response instead of issuing it again after attachme
     });
     expect(tools).toBe(0);
     expect(harness.provider.calls).toHaveLength(1);
+    failNext = false;
     await harness.collect(
       harness.admit({
         kind: "recover",

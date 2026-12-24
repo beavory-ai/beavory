@@ -212,6 +212,7 @@ Every event has one kind. The kind sets what a handler may return and how severa
 - `context.prepare` and `provider.request` change what is sent to the model. They never rewrite stored history.
 - Instruction sections from `buildInstruction()` sort by ascending `order` (missing counts as 0), then by ID. Section IDs must be unique, content a string and `order` finite; otherwise `buildInstruction()` throws `InvalidConfiguration`. The final request is normalized after `context.prepare`, so section position does not depend on hook order. Give stable content a low `order` and content that changes often a high one.
 - The final assistant message returned by `message.prepare` decides which tool calls run. The prepared message and its tool records are committed together.
+- After a crash, `recover` runs the hooks since the last checkpoint again; see [Recover after a crash](../docs/state-and-checkpoints.md#recover-after-a-crash). A decision a handler returned is saved at once: only the handlers after it run again.
 - Recovery applies the initial `stream.before` decision before opening the first turn. If the decision chain has not saved a cursor yet, recovery supplies the initial messages from committed history.
 
 ## Hook contexts

@@ -5,7 +5,7 @@ description: What Tessar saves while an agent runs, how checkpoints let an answe
 
 # State and checkpoints
 
-Tessar saves a conversation's progress while it runs. Each save is a **checkpoint**: a snapshot of the Thread's messages, plugin state and, while an answer is running, exactly where that answer stands. Checkpoints are written at safe points, such as after the model replies or a tool returns, and each one replaces the previous one as the Thread's current state in a single atomic step.
+Tessar saves a conversation's progress while it runs. Each save is a **checkpoint**: a snapshot of the Thread's messages, plugin state and, while an answer is running, exactly where that answer stands. Checkpoints are written at the points a recovery needs, such as before each model call and after a tool returns, and each one replaces the previous one as the Thread's current state in a single atomic step.
 
 Because of checkpoints, an answer can wait days for a person's approval, continue after your process restarts, be recovered after a crash, or be forked to try another direction. By default checkpoints live in memory and disappear with the process; add a storage plugin to the [Controller](controller.md) and they survive restarts. This page explains what is saved, how to continue unfinished work, and the guarantees and limits you need to know before you rely on it.
 
@@ -116,7 +116,7 @@ Most of the time checkpoints work without your involvement. These are the situat
 | Saved | Read it with |
 | --- | --- |
 | Messages, including tool calls and tool results | `session.thread.getHistory()` |
-| Checkpoints: one after each step, with where a running answer stands | `thread.listCheckpoints()`, `thread.getCheckpoint(id)`, `thread.snapshot()` |
+| Checkpoints: one at each point a recovery needs, with where a running answer stands | `thread.listCheckpoints()`, `thread.getCheckpoint(id)`, `thread.snapshot()` |
 | Execution records: each answer (a **Stream**), its turns, model attempts and tool executions, with status, timing, usage and errors | `thread.listStreams()`, `listTurns()`, `listModelAttempts()`, `listToolExecutions()` |
 | Pending and answered questions from paused tools or hooks | `session.state.get().interrupt`, `thread.listInterrupts()` |
 | The Session: its scope, metadata, selected Thread and model | `controller.listSessions()`, `controller.getSession()` |
@@ -157,12 +157,12 @@ A Thread's checkpoints form a chain. Each one has a `revision` one higher than i
 | `ThreadCreated`, `ForkCreated` | A Thread is created or forked |
 | `InputCommitted` | An answer starts and its input is added to the history |
 | `MessageCommitted` | The model's reply, or a tool result, is added to the history |
-| `ExecutionTransition` | The answer moves to its next step, for example from waiting for the model to running tools |
+| `ExecutionTransition` | A model call or a tool is about to run, a tool returned its result, a model call failed, a hook returned a decision, or a signal was accepted |
 | `PluginStateCommitted` | A plugin saves its state on purpose with `context.state.commit()` |
 | `Suspended`, `Resumed` | An answer pauses for input, or continues after it |
 | `Terminal` | An answer ends: completed, stopped, failed or cancelled |
 
-Plugins can observe every checkpoint with the `checkpoint.committed` event. One short exchange writes several checkpoints. A plain question and answer writes `InputCommitted`, a few `ExecutionTransition`s, `MessageCommitted` and `Terminal`. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
+Plugins can observe every checkpoint with the `checkpoint.committed` event. A plain question and answer writes four: `InputCommitted`, one `ExecutionTransition` before the model call, `MessageCommitted` for the reply and `Terminal`. A turn that calls a tool adds five: before the tool runs, its result, its message, the next model call and its reply. What changes in between, such as a turn that starts or ends, is saved with the next checkpoint. A pause, `context.state.commit()`, an accepted signal and each decision a hook returns write a checkpoint at once. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
 
 Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit fails with `CommitConflict` instead of overwriting the first.
 
@@ -234,6 +234,8 @@ if (activeStreamId && session.state.get().status !== "suspended") {
 | Waiting for the model's reply | Marks that model call `interrupted` and asks `model.recover` hooks. Calls the model again only if one returns `retry`; otherwise rejects with `RecoveryRequired`. |
 | Running tools | Asks each unfinished tool's `recovery.reconcile()` what happened. Without a `recovery`, ends the answer as `cancelled` with reason `ToolOutcomeUnknown`. |
 | Paused for input | Emits `stream.suspended` again; answer it with `resume()`. |
+
+Hooks that ran after the last checkpoint run again: `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare` and `tool.before` before the next model call or tool, and `tool.result` until the tool's message is saved. They start from the plugin state of that checkpoint. A decision a hook returned is saved at once and not asked for again for the same step, a finished tool never runs again, and a saved reply is never asked for again. Put work that must happen once, such as sending a message from a hook, in an [effect](../reference/plugin.md#effects).
 
 `recover()` also retries an answer that ended `failed`, from the last checkpoint before its `Terminal` one, as long as that `Terminal` checkpoint is still the Thread's current checkpoint; see [Retry a failed execution](executions.md#retry-a-failed-execution). The retry's checkpoints follow the `Terminal` one, which stays in `listCheckpoints()`, but carry the history and plugin state of the checkpoint the retry started from. It rejects with `InvalidTransition` once the Thread has moved on, and with `ResumeIncompatible` when the step it would continue from cannot be continued.
 

@@ -134,7 +134,6 @@ export async function loop(
       context.put(frame, "turns", turn);
       position.turnId = turn.id;
       position.phase = ExecutionPhase.BeforeModel;
-      await context.commit(frame, EXECUTION_TRANSITION);
       await context.hook(frame, turnHooks.start, {
         turnId: turn.id,
         index: turn.index,
@@ -163,7 +162,6 @@ export async function loop(
           frame.turnStartedAt === undefined
             ? null
             : Math.max(0, performance.now() - frame.turnStartedAt);
-        await context.commit(frame, EXECUTION_TRANSITION);
         await context.hook(frame, turnHooks.end, {
           turnId: turn.id,
           usage: turn.usage,
@@ -191,7 +189,6 @@ export async function loop(
         if (frame.stream.endedAt) return;
       }
       position.phase = ExecutionPhase.BeforeTurn;
-      await context.commit(frame, EXECUTION_TRANSITION);
       continue;
     }
     fail("RecoveryRequired", "Execution is at a pending operation boundary");

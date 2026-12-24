@@ -98,7 +98,7 @@ turn.end
 stream.end
 ```
 
-Two more kinds of event are mixed in throughout. `checkpoint.committed` follows each step Tessar saves, and `state.changed` follows each event that changes the render snapshot; see [Render from snapshots](#render-from-snapshots). Ignore both if you don't need them.
+Two more kinds of event are mixed in throughout. `checkpoint.committed` follows each [checkpoint](state-and-checkpoints.md#how-checkpoints-are-written) Tessar saves, and `state.changed` follows each event that changes the render snapshot; see [Render from snapshots](#render-from-snapshots). Ignore both if you don't need them.
 
 What to expect from the order:
 

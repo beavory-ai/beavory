@@ -543,8 +543,27 @@ describe("graph routes", () => {
     const other = (await call("/api/graphs/approval/run", "POST", { input: {} })).data.runId;
     refusals = 2;
     expect((await call(`/api/graphs/approval/runs/${other}/abort`, "POST", {})).status).toBe(500);
-    // Claimed but not cancelled: it stays running until its lease expires, when a recover suspends it again.
-    expect(await store.get("approval", other)).toMatchObject({ status: "running" });
+    // Claimed but not cancelled: the claim is given back, so the run can still be answered or aborted.
+    expect(await store.get("approval", other)).toMatchObject({ status: "suspended", checkpoint: expect.any(Object), leaseExpiresAt: null });
+    expect((await call(`/api/graphs/approval/runs/${other}/abort`, "POST", {})).status).toBe(204);
+  });
+
+  it("an abort whose reason cannot be stored is refused before anything stops, for a suspended and a running run", async () => {
+    const store = new MemoryGraphStore(), go = Promise.withResolvers<object>(), started = Promise.withResolvers<void>();
+    const waits = new Graph({ id: "waits", state: {} }).node("a", () => { started.resolve(); return go.promise; }).edge("a", END).start("a");
+    const { call } = await serve([{ graph: approvalGraph(), store }, { graph: waits, store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    const running = call("/api/graphs/waits/run", "POST", { input: {}, options: { runId: "slow" } });
+    await started.promise;
+    for (const reason of ["a\u0000b", "a\ud800"]) {
+      expect(await call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason })).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
+      expect(await call("/api/graphs/waits/runs/slow/abort", "POST", { reason })).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
+    }
+    expect(await store.get("approval", runId)).toMatchObject({ status: "suspended" });
+    go.resolve({});
+    expect(await running).toMatchObject({ status: 200, data: { status: "completed" } });
+    expect((await call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason: "leave" })).status).toBe(204);
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "leave" });
   });
 
   it("an abort that arrives before a resumed run starts waits for its start, then cancels it", async () => {

@@ -1,4 +1,4 @@
-import { DEFAULT_CANCEL_REASON, errorInfo, systemClock, type JsonObject } from "@tessar/core";
+import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, type JsonObject } from "@tessar/core";
 import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus } from "@tessar/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
@@ -202,10 +202,12 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const run = required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
     // Nodes see the reason as an Agent's tools do: the string given, or core's default.
     const reason = value.reason || DEFAULT_CANCEL_REASON;
+    // InvalidData before anything stops or is claimed, as for an Agent abort.
+    assertStorableJson(reason);
     if (await runtime.abortGraphRun(graph.id, runId, reason)) return noContent();
     if (run.status !== RUN_STATUS.SUSPENDED) notRunningHere(run);
     // A suspended run has no writer, so it is cancelled in the store, as an Agent abort cancels a waiting execution.
-    // shortcut: claim and finish are two writes; a crash between them, or a finish that fails twice, leaves the run
+    // shortcut: claim and finish are two writes; a crash between them, or a store that stays down, leaves the run
     // running until its lease expires, when a recover suspends it again. Upgrade if a store gains a single-write cancel.
     const claimed = await store.claim(graph.id, runId, run.version, { scope });
     const cancel = () => store.finish(graph.id, runId, claimed.version, { status: RUN_STATUS.CANCELLED, reason });
@@ -213,7 +215,14 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     catch {
       // This request holds the claimed run's live lease, so one retry at the same version is safe unless it committed.
       const stored = await store.get(graph.id, runId, { scope }).catch(() => null);
-      if (stored?.status !== RUN_STATUS.CANCELLED) await cancel();
+      if (stored?.status !== RUN_STATUS.CANCELLED)
+        await cancel().catch(async (error: unknown) => {
+          // Give the claim back, so the run can still be answered or aborted; a cancel that did commit wins by its version.
+          await store.finish(graph.id, runId, claimed.version, {
+            status: RUN_STATUS.SUSPENDED, state: run.state, interrupts: run.interrupts, checkpoint: run.checkpoint!,
+          }).catch(() => undefined);
+          throw error;
+        });
     }
     return noContent();
   });

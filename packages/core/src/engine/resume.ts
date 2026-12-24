@@ -238,6 +238,11 @@ export async function restoreFrame(
     const records = await loadRecords(
       execution, request.threadId, request.streamId, retry ? position.id : undefined,
     );
+    // The position does not hold how its turn ended or a turn that began after it: a completed turn stays completed, and a
+    // turn that never reached its model call starts again under its own id.
+    if (retry)
+      for (const [key, record] of await loadRecords(execution, request.threadId, request.streamId))
+        if (record.kind === "turns" && (record.data.status === "completed" || !records.has(key))) records.set(key, record);
     const stream = (
       records.get("streams:" + request.streamId) as { data: StreamRecord }
     ).data;

@@ -114,30 +114,48 @@ it("retries a failure on a later turn without running its earlier tool again", a
   } finally { await controller.dispose(); }
 });
 
-it("retries a turn that failed before its model call, keeping the failed turn's record and the finished tool", async () => {
-  let runs = 0, fail = true;
+it.each([
+  { hook: "context.prepare", turn: 0, failures: 1 }, { hook: "model.select", turn: 0, failures: 1 },
+  { hook: "context.prepare", turn: 1, failures: 1 }, { hook: "context.prepare", turn: 1, failures: 2 },
+  { hook: "turn.decision", turn: 0, failures: 1 }, { hook: "turn.decision", turn: 1, failures: 2 },
+] as const)("keeps one record per turn when $hook of turn $turn fails $failures time(s) and is retried", async ({ hook, turn, failures }) => {
+  let runs = 0, failed = 0;
+  const events: string[] = [];
   const { controller, provider } = await fixture([{ toolCalls: [{ name: "lookup", input: {} }] }, ANSWER], [{
     id: "lookup",
     setup(tessar) {
+      let index = 0;
       tessar.tools.register(defineTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: () => { runs++; return "found"; },
       }));
-      tessar.hook("context.prepare", ({ payload }) => {
-        if (fail && payload.messages.length > 1) throw new Error("no context");
+      tessar.hook("turn.start", ({ payload }) => { index = payload.index; events.push(`start ${index} ${payload.turnId}`); });
+      tessar.hook("turn.end", ({ payload }) => { events.push(`end ${payload.turnId}`); });
+      tessar.hook(hook, () => {
+        if (index === turn && failed < failures) { failed++; throw new Error("not now"); }
       });
     },
   }]);
   try {
-    const failed = await controller.agent.generate("Hello");
-    expect(failed).toMatchObject({ status: "failed" });
-    fail = false;
-    const { threadId, streamId } = failed;
-    expect(await controller.agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: "completed" });
+    const { threadId, streamId, status } = await controller.agent.generate("Hello");
+    expect(status).toBe("failed");
+    const turns = async () => (await controller.queries.listRecords("turns", threadId, { streamId })).items.toSorted((a, b) => a.index - b.index);
+    const before = await turns();
+    for (let retry = 1; retry <= failures; retry++)
+      expect(await controller.agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: retry < failures ? "failed" : "completed" });
+    const after = await turns();
+    expect(after.map((record) => [record.index, record.status])).toEqual([[0, "completed"], [1, "completed"]]);
+    // A turn that had ended keeps its end, its duration and its one turn.end.
+    for (const record of before.filter((entry) => entry.status === "completed")) {
+      expect(record.durationMs).toEqual(expect.any(Number));
+      expect(after[record.index]).toEqual(record);
+      expect(events.filter((event) => event === "end " + record.id)).toHaveLength(1);
+    }
+    // The retried turn starts again under its own id.
+    const starts = (index: number) => new Set(events.filter((event) => event.startsWith(`start ${index} `)));
+    expect([...starts(0), ...starts(1)]).toEqual(after.map((record) => `start ${record.index} ${record.id}`));
     expect(runs).toBe(1);
     expect(provider.calls).toHaveLength(2);
-    const turns = (await controller.queries.listRecords("turns", threadId, { streamId })).items;
-    expect(turns.map((turn) => turn.index + " " + turn.status).sort()).toEqual(["0 completed", "1 completed", "1 failed"]);
     expect((await controller.queries.getHistory(threadId)).items.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
   } finally { await controller.dispose(); }
 });

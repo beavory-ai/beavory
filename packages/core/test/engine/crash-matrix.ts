@@ -107,6 +107,21 @@ export const SCENARIOS = {
     scripts: [{ text: "no" }, { text: '{"ok":true}' }], runs: [], output: true,
     history: ["user:ask", "assistant:no", expect.stringMatching(/^user:Your answer did not match/), 'assistant:{"ok":true}'],
   },
+  "model.select fails": {
+    scripts: [ANSWER], history: ["user:ask", "assistant:answer"], runs: [], fail: { in: "model.select", at: [1] },
+  },
+  "context.prepare fails twice after a tool": {
+    scripts: [work(0), ANSWER], runs: [0], fail: { in: "context.prepare", at: [2, 3] },
+    history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:answer"],
+  },
+  "turn.decision fails after a tool": {
+    scripts: [work(0), ANSWER], runs: [0], fail: { in: "turn.decision", at: [1] },
+    history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:answer"],
+  },
+  "tool.result fails": {
+    scripts: [work(0), ANSWER], runs: [0], fail: { in: "tool.result", at: [1] },
+    history: ["user:ask", "assistant:work", "tool:ran 0 prepared 1!", "assistant:answer"],
+  },
 } satisfies Record<string, Scenario>;
 export type ScenarioName = keyof typeof SCENARIOS;
 
@@ -297,8 +312,10 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
     admitted?.(stream.id!);
     let failed = false;
     for await (const event of stream) {
-      if (event.type === "stream.error") throw errorFromInfo(event.payload.error);
-      failed = event.type === "stream.end" && event.payload.status === "failed";
+      // A hook that throws while a recovery finishes the stored tools rejects the recovery; the stream stays recoverable.
+      const planned = event.type === "stream.error" && event.payload.error.message === "failed in " + scenario.fail?.in;
+      if (event.type === "stream.error" && !planned) throw errorFromInfo(event.payload.error);
+      failed ||= planned || (event.type === "stream.end" && event.payload.status === "failed");
     }
     if (failed) return run({ kind: "recover", threadId, streamId: stream.id! });
     const interruptId = (await controller.queries.snapshot(threadId)).execution?.pendingInterruptId;
@@ -409,7 +426,7 @@ async function loseAndRecover(scenario: Scenario, createStore: () => Promise<Sto
     expect(runs.sort()).toEqual(scenario.runs);
     // An answer that is stored is not asked again; one that is not, once.
     const turns = answersOf(end.messages);
-    expect(last.provider.calls).toHaveLength(turns - answersOf(kept));
+    expect(last.provider.calls).toHaveLength(turns - answersOf(left!.messages));
     // Every record reached the store in its final state.
     expect(end.stream).toMatchObject({ status: "completed", error: null, endedAt: expect.any(String) });
     expect(end.turns.map((turn) => [turn.index, turn.status, !!turn.endedAt]).sort())

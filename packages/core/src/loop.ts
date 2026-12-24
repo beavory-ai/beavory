@@ -117,7 +117,8 @@ export async function loop(
       }
       frame.turnStartedAt = performance.now();
       const turn: TurnRecord = {
-        id: context.ids.next("turn"),
+        // A retry holds the record of the turn that failed before its model call.
+        id: context.rows<TurnRecord>(frame, "turns").find((t) => t.index === position.budgets.turns)?.id ?? context.ids.next("turn"),
         streamId: frame.stream.id,
         scope: frame.cp.state.scope,
         index: position.budgets.turns++,

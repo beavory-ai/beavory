@@ -79,11 +79,11 @@ turn.start                        turn 0
     tool.call.start               the model starts writing a tool call
     tool.call.end                 ...and finishes it: name and arguments
     model.usage                   token counts for this request
-    message.committed             the assistant message is saved
+    message.committed             the assistant message joins the history
   model.end
   tool.start                      your execute() begins
     tool.progress                   one per context.progress(), if any
-    message.committed             the tool result is saved
+    message.committed             the tool result joins the history
   tool.end
 turn.end
 turn.start                        turn 1

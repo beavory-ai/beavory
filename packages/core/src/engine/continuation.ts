@@ -83,10 +83,9 @@ function cancelWaiting(
 ): Promise<void> {
   return agent.cancelOnce(threadId, async () => {
     await entry.current?.done;
-    if (entry.disposal) return entry.disposal;
-    const head = await entry.runtime.backend.threads.get(threadId);
-    if (head?.activeStreamId)
-      await agent.cancel(threadId, head.activeStreamId, reason);
+    return entry.disposal ? null : (await entry.runtime.backend.threads.get(threadId))?.activeStreamId;
+  }, async (streamId) => {
+    if (streamId) await agent.cancel(threadId, streamId, reason);
     await dispose(agent, threadId, entry);
   });
 }
@@ -145,7 +144,7 @@ export function retainStandalone(
         const reason = cancelReasonOf(given);
         if (state.closed) void cancelHeld(reason);
         else if (!retained.disposal) {
-          state.abortReason = reason;
+          state.abortReason ??= reason;
           state.abortedFirst ||= retained.current === state;
           abort(reason);
         }

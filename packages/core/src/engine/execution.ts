@@ -123,7 +123,7 @@ export async function execute(
         await finishCancellation(
           execution,
           frame,
-          frame.cancelReason ?? TOOL_OUTCOME_UNKNOWN,
+          TOOL_OUTCOME_UNKNOWN,
         );
         return;
       }
@@ -294,7 +294,7 @@ export async function execute(
     if (frame?.ownershipError)
       error = new TessarError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
     const info = errorInfo(error);
-    const cancelReason = frame?.cancelReason ?? sink.cancelReason;
+    const { cancelReason } = sink;
     if (
       frame?.admitted &&
       info.source !== "storage" &&
@@ -360,7 +360,7 @@ export async function execute(
       startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };
-    await awaitedHook(execution, frame, () => execution.runtime.hooks
+    await awaitedHook(execution, frame, streamHooks.error, () => execution.runtime.hooks
       .dispatch(streamHooks.error, payload, context, registry))
       .catch((cause) => execution.runtime.report(errorInfo(cause), context));
     sink.emit(streamHooks.error, payload, context);
@@ -455,7 +455,7 @@ export async function cancel(
     await finishCancellation(execution, frame, reason);
     const last = snapshot;
     if (last)
-      await awaitedHook(execution, frame, () => execution.runtime.hooks.dispatch(
+      await awaitedHook(execution, frame, stateChanged, () => execution.runtime.hooks.dispatch(
         stateChanged,
         { state: last.state },
         { ...last.context, ...context },

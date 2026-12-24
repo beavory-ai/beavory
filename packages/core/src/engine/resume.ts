@@ -24,7 +24,7 @@ import { canonicalJson } from "../state/commit.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import { isSuspension, type InterruptionDefinition } from "./interrupt.js";
-import { bindSignals } from "./signal-delivery.js";
+import { bindSignals, detachSignals } from "./signal-delivery.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
 import { ExecutionPhase, type Checkpoint, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
@@ -328,6 +328,8 @@ export async function prepareRecovery(
     // Whatever a hook or a tool was asking a model was lost with the process; what runs again asks again.
     for (const attempt of execution.rows<ModelAttemptRecord>(frame, "model_attempts"))
       if (attempt.purpose === "auxiliary" && attempt.status === "running") interruptAttempt(execution, attempt);
+    // Before the first commit and hook, which may abort it.
+    bindSignals(execution, frame);
     // A retried attempt keeps its recorded failure; the caller's retry is the recovery decision.
     if (plan.kind === "model" && !retry) {
       const error = interruptAttempt(execution, plan.attempt);
@@ -351,13 +353,10 @@ export async function prepareRecovery(
     return frame;
   } catch (error) {
     frame.stopHeartbeat?.();
-    await execution.runtime.backend.ownership.release(frame.lease);
     // model.recover suspended it: keep the suspended stream's signal mailbox, as for a run that suspends in its loop, so
-    // agent.abort() and signals find it. Without the frame, whose lease is gone: signals take their own lease.
-    if (isSuspension(error)) {
-      bindSignals(execution, frame);
-      frame.signals!.frame = undefined;
-    }
+    // agent.abort() and signals find it. Otherwise the failed admission drops it, after an abort that waits for that.
+    if (frame.signals && !isSuspension(error)) frame.signals.accepting = false;
+    await detachSignals(frame, () => execution.runtime.backend.ownership.release(frame.lease));
     throw error;
   }
 }

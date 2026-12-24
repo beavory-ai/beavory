@@ -83,7 +83,6 @@ export interface ExecutionFrame {
   /** Stops renewing the lease; set once watchLease started. */
   stopHeartbeat?: () => void;
   ownershipError?: ErrorInfo;
-  cancelReason?: string;
   /** The position's context, kept when the Terminal checkpoint clears the position so end hooks still see it. */
   endedContext?: JsonObject | null;
   request: ExecutionRequest;

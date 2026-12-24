@@ -242,7 +242,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   /** While a resume or recover is on its way: settles once it is admitted or failed. */
   private continuing?: Promise<void>;
   /** Settles once the aborts this Session accepted have ended. */
-  private aborting: Promise<unknown> = Promise.resolve();
+  private aborting: Promise<void> = Promise.resolve();
   private signalAdmission?: Promise<void>;
   private pendingAdmissions = 0;
   /** @internal */ selectsSignalThread(threadId: string): boolean {
@@ -1033,7 +1033,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   /** close() waits for an accepted abort, also for what follows one that a hook asked for. */
   private accepted(abort: Promise<void>): Promise<void> {
-    this.aborting = Promise.allSettled([this.aborting, abort]);
+    this.aborting = Promise.allSettled([this.aborting, abort]).then(() => { });
     return abort;
   }
   private async end(reason: string): Promise<void> {
@@ -1060,9 +1060,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   private async cancelWaiting(reason: string): Promise<void> {
     const id = this.selected(), thread = this.selection!;
-    return this.agent.cancelOnce(id, async () => {
-      // Not through the Thread handle: an accepted abort also ends its execution while the Controller is shutting down.
-      const { activeStreamId } = await this.controller.queries.requireThread(id, { scope: this.scope() });
+    // Not through the Thread handle: an accepted abort also ends its execution while the Controller is shutting down.
+    const find = async () => (await this.controller.queries.requireThread(id, { scope: this.scope() })).activeStreamId;
+    return this.agent.cancelOnce(id, find, async (activeStreamId) => {
       if (!activeStreamId) return;
       await this.agent.cancel(
         id,
@@ -1098,7 +1098,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     this.disposal = (async () => {
       try {
         await this.foreground?.done;
-        // A hook of the cancel in progress may await this close; the Agent's shutdown waits for that cancel itself.
+        // A hook of the cancel in progress may await this close.
         if (!this.selection || !this.agent.hooksRunning.has(this.selection.id)) await this.aborting;
         this.discard(DISCARD_CAUSE.CLOSED);
         this.disposed = true;

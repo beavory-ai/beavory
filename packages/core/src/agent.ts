@@ -368,10 +368,9 @@ export class Agent<
   /** @internal */ readonly clock: Clock;
   private readonly configuredLimits: StreamLimits;
   private readonly instructions: Instruction;
-  /** Work shutdown waits for; an execution's controller lets shutdown abort it. */
-  private readonly jobs = new Map<Promise<void>, AbortController | undefined>();
-  /** @internal Cancels of waiting executions in progress, per Thread. */
-  readonly canceling = new Map<string, Promise<void>>();
+  private readonly jobs = new Map<Promise<void>, AbortController>();
+  /** @internal Cancels of waiting executions in progress, per Thread. A cancel still looking for its stream has no `streamId` yet. */
+  readonly canceling = new Map<string, { streamId?: string | null; done: Promise<void> }>();
   /** @internal */ readonly hooksRunning = new Map<string, number>();
   private readonly outcomes = new WeakMap<Stream, Promise<StreamOutcome>>();
   /** The cancel a suspended handle issued, so abort can wait for it. */
@@ -521,8 +520,6 @@ export class Agent<
       // Abort once admitted; an execution that ends before its admission leaves nothing to abort.
       return this.unlessInHook(box, box.ready.then(() => this.abort(streamId, { reason, scope }), () => undefined));
     }
-    const canceling = this.joinCancel(box.threadId);
-    if (canceling) return canceling;
     // Not even a microtask when there is nothing to wait for: a shutdown that starts right after this call then waits for the cancel.
     if (box.detaching) await box.detaching;
     const owns = () => !box.sessionOwned && findSignalTarget(this, { streamId }) === box;
@@ -531,17 +528,18 @@ export class Agent<
     if (frame && frame.request.threadId === box.threadId) {
       // A Controller handle cancels the stream if it ends suspended while unwinding.
       return this.unlessInHook(box, this.endStream(frame.sink.stream, reason).then(() => {
-        // A resume that was on its way while this one suspended continues the same execution: end that too.
-        if ((this.active.get(streamId) ?? frame) !== frame) return this.abort(streamId, { reason, scope });
+        // Still waiting, as after a cancel that failed, or continued by a resume that was on its way: end that too.
+        if (findSignalTarget(this, { streamId }) === box) return this.abort(streamId, { reason, scope });
       }));
     }
     // Like a suspended handle's cancel: a pending continuation holds the Thread lease, so wait and abort what it left.
-    const pending = this.continuations.get(box.threadId);
-    if (pending) {
+    const pending = this.continuations.get(box.threadId), canceling = this.canceling.get(box.threadId);
+    // A cancel that is still looking for its stream ends the one that is active now.
+    if (pending && !(canceling && (canceling.streamId ?? streamId) === streamId)) {
       // Not all of them: of two answers, a standalone Agent admits the second only after the first one's run.
       return this.unlessInHook(box, Promise.race(pending).then(() => this.abort(streamId, { reason, scope })));
     }
-    await (abortStandalone(this, box.threadId, reason) ?? this.cancelOnce(box.threadId, () => this.cancel(box.threadId, streamId, reason)));
+    await (abortStandalone(this, box.threadId, reason) ?? this.cancelStream(box.threadId, streamId, reason));
   }
   /** A hook of this execution cannot wait for what it delays: its abort is accepted and ends the execution later. */
   private unlessInHook({ threadId, runtime }: { threadId: string; runtime: ExecutionRuntime }, work: Promise<void>): Promise<void> {
@@ -549,24 +547,31 @@ export class Agent<
     void work.catch((error) => runtime.report(errorInfo(error)));
     return Promise.resolve();
   }
-  private track(work: Promise<unknown>, controller?: AbortController): void {
-    const job = work.then(() => { }, () => { });
-    this.jobs.set(job, controller);
-    void job.then(() => this.jobs.delete(job));
-  }
-  /** The cancel in progress on this Thread, if any. A hook that cancel waits for does not wait for it. */
-  private joinCancel(threadId: string): Promise<void> | undefined {
-    const canceling = this.canceling.get(threadId);
-    return canceling && this.hooksRunning.has(threadId) ? Promise.resolve() : canceling;
+  private cancelStream(threadId: string, streamId: string, reason: string): Promise<void> {
+    return this.cancelOnce(threadId, async () => streamId, () => this.cancel(threadId, streamId, reason));
   }
   /** @internal Everyone who cancels the same waiting execution shares one cancel, with the first one's reason. */
-  cancelOnce(threadId: string, cancel: () => Promise<void>): Promise<void> {
-    const joined = this.joinCancel(threadId);
-    if (joined) return joined;
-    const done = cancel().finally(() => this.canceling.delete(threadId));
-    this.canceling.set(threadId, done);
-    this.track(done);
-    return done;
+  async cancelOnce(
+    threadId: string,
+    find: () => Promise<string | null | undefined>,
+    cancel: (streamId: string | null | undefined) => Promise<void>,
+  ): Promise<void> {
+    const canceling = this.canceling.get(threadId);
+    if (canceling) {
+      const streamId = await find(), same = () => !streamId || streamId === canceling.streamId;
+      // A hook that cancel waits for does not wait for it.
+      if (same() && this.hooksRunning.has(threadId)) return;
+      await canceling.done.catch(() => { });
+      // A cancel holds the Thread until its lease is released: another Session's execution may have begun by then.
+      return same() ? canceling.done : this.cancelOnce(threadId, find, cancel);
+    }
+    const started: { streamId?: string | null; done: Promise<void> } = { done: Promise.resolve() };
+    this.canceling.set(threadId, started);
+    started.done = (async () => {
+      started.streamId = await find();
+      await cancel(started.streamId);
+    })().finally(() => this.canceling.delete(threadId));
+    return started.done;
   }
   /** An execution stored as ended in `scope` is AlreadyTerminal (409 over HTTP); one never stored, or outside `scope`, StreamNotFound. */
   private async notAbortable(streamId: string, scope: Scope | undefined): Promise<never> {
@@ -849,7 +854,8 @@ export class Agent<
         throw error;
       } finally {
         settle?.();
-        if (sink.stream.id && (request.kind === "input" || admittedExecution))
+        // A recovery that failed before its admission had bound its stream already.
+        if (sink.stream.id && (request.kind === "input" || admittedExecution || findSignalTarget(this, { streamId: sink.stream.id })?.accepting === false))
           releaseSignals(this, sink.stream.id, result);
         if (
           (request.kind === "input" || admittedExecution) &&
@@ -861,7 +867,12 @@ export class Agent<
       }
     })();
     this.outcomes.set(sink.stream, outcome);
-    this.track(outcome, sink.controller);
+    const job = outcome.then(
+      () => { },
+      () => { },
+    );
+    this.jobs.set(job, sink.controller);
+    void job.then(() => this.jobs.delete(job));
     return sink.stream;
   }
   private executionContext(
@@ -934,7 +945,7 @@ export class Agent<
   }
   private cancelSuspended(stream: Stream, reason: string, runtime: ExecutionRuntime): Promise<void> {
     this.releaseSuspended(stream.id!);
-    return this.cancelOnce(stream.threadId, () => this.cancel(stream.threadId, stream.id!, reason)).catch((error) =>
+    return this.cancelStream(stream.threadId, stream.id!, reason).catch((error) =>
       runtime.report(errorInfo(error)),
     );
   }
@@ -946,14 +957,8 @@ export class Agent<
     await ended;
     return true;
   }
-  private frameOf(stream: Stream): ExecutionFrame | undefined {
-    const frame = stream.id ? this.active.get(stream.id) : undefined;
-    return frame?.sink.stream === stream ? frame : undefined;
-  }
   /** Cancel a running stream; resolves once the cancel is committed. */
   private async endStream(stream: Stream, reason: string): Promise<void> {
-    const frame = this.frameOf(stream);
-    if (frame) frame.cancelReason = reason;
     stream.abort(reason);
     // The cancel is committed once the outcome settles, and for a stream that ended suspended once its held cancel does.
     await Promise.race([this.outcomes.get(stream)?.catch(() => undefined), this.admissionFailures.get(stream)]);
@@ -986,9 +991,11 @@ export class Agent<
     // Also those not active yet: an answer on its way must not run its tool first.
     // An error with a code: where the engine or a provider throws the reason, the run records that code.
     const disposed = new TessarError(ERROR_CODE.CANCELLED, "Controller disposed");
-    for (const controller of this.jobs.values()) controller?.abort(disposed);
-    // An execution that ends suspended can still start its cancel.
-    while (this.jobs.size) await Promise.allSettled(this.jobs.keys());
+    for (const controller of this.jobs.values()) controller.abort(disposed);
+    await Promise.allSettled([...this.jobs.keys()]);
+    // Also those the executions above started as they ended suspended; not while one of its hooks runs, which may await this shutdown.
+    // shortcut: a hook that starts to await a shutdown already waiting here waits forever; upgrade if shutdown can tell who awaits it.
+    for (const [threadId, { done }] of this.canceling) if (!this.hooksRunning.has(threadId)) await done.catch(() => { });
     await clearSignals(this);
     await closeStandalone(this);
     this.pendingModels.clear();

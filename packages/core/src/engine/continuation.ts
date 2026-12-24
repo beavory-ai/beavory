@@ -6,7 +6,7 @@ import type { Stream } from "./delivery.js";
 import type { ExecutionRuntime } from "./runtime.js";
 import type { JsonObject, JsonValue } from "../helpers/json.js";
 import type { ModelAdapter, ModelRef } from "../models/contract.js";
-import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./abort.js";
+import { cancelReasonOf } from "./abort.js";
 
 const CANCELLED_CODE = "Cancelled";
 const RECOVERY_UNSUPPORTED = "RecoveryUnsupported";
@@ -20,10 +20,13 @@ type ContinuationOptions = Omit<AgentCallOptions, "id" | "model" | "modelOptions
 
 interface AttachmentState {
   done: Promise<void>;
-  finish(): void;
+  /** Resolves once this attachment is admitted or ended. */
+  settled: Promise<void>;
   closed: boolean;
   admitted: boolean;
   abortReason?: string;
+  /** Aborted before a resume was on its way: the resume cannot take the suspended handle over. */
+  abortedFirst?: boolean;
   unsubscribe?: () => void;
 }
 interface Continuation {
@@ -82,14 +85,15 @@ async function cancelWaiting(
   entry.canceling ??= (async () => {
     await entry.current?.done;
     if (entry.disposal) return entry.disposal;
-    try {
-      const head = await entry.runtime.backend.threads.get(threadId);
-      if (head?.activeStreamId)
-        await agent.cancel(threadId, head.activeStreamId, reason);
-    } finally {
-      await dispose(agent, threadId, entry);
-    }
-  })();
+    const head = await entry.runtime.backend.threads.get(threadId);
+    if (head?.activeStreamId)
+      await agent.cancel(threadId, head.activeStreamId, reason);
+    await dispose(agent, threadId, entry);
+  })().catch((error) => {
+    // A cancel that failed, such as for a reason that cannot be stored, leaves the execution waiting, as under a Controller.
+    entry.canceling = undefined;
+    throw error;
+  });
   return entry.canceling;
 }
 
@@ -110,31 +114,42 @@ export function retainStandalone(
   const retained = entry;
   const ready = entry.current?.done ?? Promise.resolve();
   const { promise: done, resolve: finish } = Promise.withResolvers<void>();
+  const { promise: taken, resolve: take } = Promise.withResolvers<void>();
   const state: AttachmentState = {
     done,
-    finish,
+    settled: Promise.race([done, taken]),
     closed: false,
     admitted: false,
   };
   entry.current = state;
+  /** Cancels through the suspended handle once a newer continuation settles: admitted, it took the handle over. */
+  const cancelHeld = (reason: string): Promise<void> | undefined => {
+    if (retained.disposal || retained.owner !== state) return;
+    const newest = retained.current!;
+    return newest.closed || state.abortedFirst
+      ? cancelWaiting(agent, threadId, retained, reason).catch((error) => runtime.report(errorInfo(error)))
+      : newest.settled.then(() => cancelHeld(reason));
+  };
+  const close = () => {
+    state.closed = true;
+    finish();
+  };
   return {
     ready,
     admitted(): void {
       retained.owner?.unsubscribe?.();
       retained.owner = state;
       state.admitted = true;
+      take();
     },
     bind(stream: Stream, signal?: AbortSignal): Stream {
       const abort = stream.abort.bind(stream);
-      stream.abort = (reason = DEFAULT_CANCEL_REASON) => {
-        if (retained.disposal || (state.closed && retained.owner !== state))
-          return;
-        if (state.closed)
-          void cancelWaiting(agent, threadId, retained, reason).catch((error) =>
-            runtime.report(errorInfo(error)),
-          );
-        else {
+      stream.abort = (given) => {
+        const reason = cancelReasonOf(given);
+        if (state.closed) void cancelHeld(reason);
+        else if (!retained.disposal) {
           state.abortReason = reason;
+          state.abortedFirst ||= retained.current === state;
           abort(reason);
         }
       };
@@ -161,13 +176,13 @@ export function retainStandalone(
           (!!head?.activeStreamId &&
             (await runtime.queries.snapshot(threadId)).execution
               ?.pendingInterruptId);
-        if (waiting && !state.abortReason) return;
-        if (waiting && head?.activeStreamId)
-          await agent.cancel(threadId, head.activeStreamId, state.abortReason);
-        await dispose(agent, threadId, retained);
+        if (!waiting) return await dispose(agent, threadId, retained);
+        if (!state.abortReason) return;
+        // Aborted while it was suspending. Let go first: a resume that is on its way waits for this one to end.
+        close();
+        await cancelHeld(state.abortReason);
       } finally {
-        state.closed = true;
-        state.finish();
+        close();
       }
     },
   };
@@ -260,7 +275,7 @@ export function recoverAgent(
 export async function closeStandalone(agent: Agent<any, any, any>): Promise<void> {
   await Promise.all(
     [...(runtimes.get(agent) ?? [])].map(([id, entry]) =>
-      cancelWaiting(agent, id, entry, "Agent shut down"),
+      cancelWaiting(agent, id, entry, "Agent shut down").finally(() => dispose(agent, id, entry)),
     ),
   );
 }

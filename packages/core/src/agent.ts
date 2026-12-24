@@ -367,7 +367,7 @@ export class Agent<
   /** @internal */ readonly clock: Clock;
   private readonly configuredLimits: StreamLimits;
   private readonly instructions: Instruction;
-  private readonly jobs = new Set<Promise<void>>();
+  private readonly jobs = new Map<Promise<void>, AbortController>();
   private readonly outcomes = new WeakMap<Stream, Promise<StreamOutcome>>();
   /** The cancel a suspended handle issued, so abort can wait for it. */
   private readonly cancellations = new WeakMap<Stream, Promise<void>>();
@@ -378,7 +378,7 @@ export class Agent<
   /** Controller handles whose stream is waiting suspended; each can still cancel it. */
   private readonly suspendedHandles = new Map<string, { stream: Stream; detach(): void }>();
   private readonly pendingModels = new Map<string, ModelAdapter>();
-  /** Controller continuations per Thread that are not yet admitted or rejected. */
+  /** Continuations per Thread, without a Session's, that are not yet admitted or rejected. */
   private readonly continuations = new Map<string, Set<Promise<void>>>();
   private readonly signalCapacity = new InputCapacity();
   private closed = false;
@@ -526,12 +526,15 @@ export class Agent<
     if (frame && frame.request.threadId === box.threadId) {
       // A Controller handle cancels the stream if it ends suspended while unwinding.
       await this.abortSessionStream(frame.sink.stream, reason);
+      // A resume that was on its way while this one suspended continues the same execution: end that too.
+      if (!frame.hooksRunning && (this.active.get(streamId) ?? frame) !== frame) await this.abort(streamId, { reason, scope });
       return;
     }
     // Like a suspended handle's cancel: a pending continuation holds the Thread lease, so wait and abort what it left.
     const pending = this.continuations.get(box.threadId);
     if (pending) {
-      await Promise.all(pending);
+      // Not all of them: of two answers, a standalone Agent admits the second only after the first one's run.
+      await Promise.race(pending);
       return this.abort(streamId, { reason, scope });
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
@@ -726,7 +729,7 @@ export class Agent<
     reserveSignals(this, request, environment);
     let settle: (() => void) | undefined;
     let admittedExecution = false;
-    if (handled && request.kind !== "input") {
+    if (!request.session && request.kind !== "input") {
       // Until this continuation is admitted or rejected, the suspended handle's cancel waits for it.
       const threadId = request.threadId,
         settled = Promise.withResolvers<void>(),
@@ -832,7 +835,7 @@ export class Agent<
       () => { },
       () => { },
     );
-    this.jobs.add(job);
+    this.jobs.set(job, sink.controller);
     void job.then(() => this.jobs.delete(job));
     return sink.stream;
   }
@@ -945,9 +948,9 @@ export class Agent<
   }
   async shutdown(): Promise<void> {
     this.closed = true;
-    for (const frame of this.active.values())
-      frame.sink.controller.abort("Controller disposed");
-    await Promise.allSettled([...this.jobs]);
+    // Also those not active yet: an answer on its way must not run its tool first.
+    for (const controller of this.jobs.values()) controller.abort("Controller disposed");
+    await Promise.allSettled([...this.jobs.keys()]);
     await clearSignals(this);
     await closeStandalone(this);
     this.pendingModels.clear();

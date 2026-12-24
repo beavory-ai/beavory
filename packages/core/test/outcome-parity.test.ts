@@ -810,3 +810,118 @@ describe("an execution that does not store its steps behaves like one that does"
     expect(unstored!.checkpoints).toHaveLength(1);
   });
 });
+
+describe("an abort while a resume is on its way", () => {
+  /** Microtasks between the resume and what follows it. After a macrotask its tool may have run already. */
+  const DELAYS = [0, 1, 3, 6, 10, 20, 40, 100, 400];
+  const counting = (ran: () => void) => defineTool({
+    name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
+    execute: (_input, context) => context.suspend({ q: 1 }),
+    resume: () => { ran(); return "ok"; },
+  });
+  // Without a fixed call id, so that it can ask twice.
+  const ASK: MockModelScript = { toolCalls: [{ name: "ask", input: {} }] };
+  /** Suspends, resumes without waiting, and says how the resumed run ended and how often its tool ran. */
+  async function resuming(mode: Mode, value: { a: number }, act: (agent: Agent, first: Stream) => Promise<unknown>, turns: number) {
+    let ran = 0;
+    const { agent, dispose } = await start(mode, [ASK, ASK, { text: "done" }], { tools: { ask: counting(() => { ran++; }) } });
+    try {
+      const first = agent.stream("question");
+      const interrupt = lastEnd(await drain(first)).payload.interrupt!;
+      const resumed = agent.generate({ resume: { interrupt, value } })
+        .then(({ status, reason }) => ({ status, reason }), (error: TessarError) => ({ code: error.code }));
+      for (let turn = 0; turn < turns; turn++) await null;
+      const acted = await act(agent, first).then(() => "accepted", (error: TessarError) => error.code);
+      return { ...(await resumed), acted, ran };
+    } finally {
+      await dispose();
+    }
+  }
+  const BOTH = ["standalone", "controller"] as const;
+
+  it.each(BOTH)("cancels the resumed run with the reason and runs no tool (%s)", async (mode) => {
+    for (const turns of DELAYS)
+      expect([turns, await resuming(mode, { a: 1 }, (agent, first) => agent.abort(first.id!, { reason: "stop" }), turns)])
+        .toEqual([turns, { status: "cancelled", reason: "stop", acted: "accepted", ran: 0 }]);
+  });
+
+  it.each(BOTH)("cancels the resumed run also while the suspended one still unwinds (%s)", async (mode) => {
+    let ran = 0;
+    const { agent, dispose } = await start(mode, [ASK, { text: "done" }], { tools: { ask: counting(() => { ran++; }) } });
+    try {
+      let resumed: Promise<unknown> | undefined, aborted: Promise<void> | undefined;
+      for await (const event of agent.stream("question"))
+        if (event.type === streamEvents.suspended) {
+          resumed = agent.generate({ resume: { interrupt: event.payload.interrupt!, value: { a: 1 } } });
+          aborted = agent.abort(event.payload.streamId, { reason: "stop" });
+        }
+      await aborted;
+      expect(await resumed).toMatchObject({ status: "cancelled", reason: "stop" });
+      expect(ran).toBe(0);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each(BOTH)("does not wait for a second answer to the same question (%s)", async (mode) => {
+    let ran = 0;
+    const { agent, dispose } = await start(mode, [call("ask"), { text: "done" }], { tools: { ask: counting(() => { ran++; }) } });
+    try {
+      const { interrupt, streamId } = await agent.generate("question");
+      const answer = { resume: { interrupt: interrupt!, value: { a: 1 } } };
+      const results = Promise.allSettled([agent.generate(answer), agent.generate(answer)]);
+      await agent.abort(streamId, { reason: "stop" });
+      expect((await results)[0]).toMatchObject({ status: "fulfilled", value: { status: "cancelled", reason: "stop" } });
+      expect(ran).toBe(0);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each(BOTH)("cancels what a rejected answer left waiting (%s)", async (mode) => {
+    for (const turns of DELAYS)
+      expect([turns, await resuming(mode, { a: "bad" } as never, (agent, first) => agent.abort(first.id!, { reason: "stop" }), turns)])
+        .toEqual([turns, { code: "InvalidData", acted: "accepted", ran: 0 }]);
+  });
+
+  it.each(BOTH)("lets the resume win over the old handle, also when the run suspends again (%s)", async (mode) => {
+    for (const turns of DELAYS)
+      expect([turns, await resuming(mode, { a: 1 }, async (_agent, first) => first.abort("stale"), turns)])
+        .toEqual([turns, { status: "suspended", reason: null, acted: "accepted", ran: 1 }]);
+  });
+
+  it.each(BOTH)("refuses a resume that comes after the old handle's abort (%s)", async (mode) => {
+    for (const [settled, reason] of [[false, "leave"], [true, "leave"], [false, ""], [true, ""]] as const) {
+      const { agent, dispose } = await start(mode, [ASK, { text: "unused" }]);
+      try {
+        const first = agent.stream("question");
+        const interrupt = lastEnd(await drain(first)).payload.interrupt!;
+        if (settled) await new Promise((resolve) => setImmediate(resolve));
+        first.abort(reason);
+        await expect((async () => agent.generate({ resume: { interrupt, value: { a: 1 } } }))()).rejects.toMatchObject({ code: expect.any(String) });
+      } finally {
+        await dispose();
+      }
+    }
+  });
+
+  it.each(BOTH)("ends the resumed run on shutdown before its tool runs (%s)", async (mode) => {
+    for (const turns of DELAYS) {
+      const { ran, ...end } = await resuming(mode, { a: 1 }, (agent) => agent.shutdown(), turns);
+      expect([turns, ran]).toEqual([turns, 0]);
+      expect([{ code: "Disposed", acted: "accepted" }, { status: "cancelled", reason: "Cancelled", acted: "accepted" }]).toContainEqual(end);
+    }
+  });
+
+  it.each(BOTH)("keeps the run waiting when the abort's reason cannot be stored (%s)", async (mode) => {
+    const { agent, dispose } = await start(mode, [call("ask"), { text: "done" }]);
+    try {
+      const { interrupt, streamId } = await agent.generate("question", { id: "again" });
+      await expect(agent.abort(streamId, { reason: "a\u0000b" })).rejects.toMatchObject({ code: "InvalidData" });
+      expect(await agent.generate({ resume: { interrupt: interrupt!, value: { a: 1 } } })).toMatchObject({ status: "completed" });
+      expect([agent["reservedStreamIds"].size, agent["pendingModels"].size]).toEqual([0, 0]);
+    } finally {
+      await dispose();
+    }
+  });
+});

@@ -618,6 +618,14 @@ describe("what a standalone execution stores", () => {
     await expect((async () => agent.generate(answer("late")))()).rejects.toMatchObject({ code: "ThreadNotFound" });
   });
 
+  it("releases its runtime on shutdown when the cancel fails", async () => {
+    const { agent } = standalone([call("ask")]);
+    const { threadId } = waiting(await collect(agent.stream("question")));
+    standaloneFor(agent, threadId)!.backend.threads.get = async () => { throw new Error("lost"); };
+    await expect(agent.shutdown()).rejects.toThrow("lost");
+    expect(standaloneFor(agent, threadId)).toBeUndefined();
+  });
+
   it("delivers a signal sent while suspended", async () => {
     const { agent, model } = standalone([call("ask"), DONE]);
     const { threadId, streamId, answer } = waiting(await collect(agent.stream("question")));

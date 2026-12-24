@@ -53,6 +53,16 @@ Use strict TypeScript, explicit type imports and `.js` extensions in relative im
 - Do not extract every string or number. Single-use prose, ordinary object keys, type literals and obvious structural values such as zero or one can stay inline unless they encode a configurable default, behavioral limit or protocol meaning above.
 - Before finishing a change, check new and touched literals against these rules without waiting for a separate audit or reminder. Update affected examples and documentation when a default or protocol value changes; tests should still independently assert the expected behavior.
 
+## Performance
+
+- Correct but wasteful is a defect. A change to the execution loop, commits or a storage backend records the commits, transactions, rows and bytes per turn before and after, for a plain and a one-tool turn. This is a working rule, not a CI gate.
+- Optimize in this order: remove work nobody needs, do it once instead of repeatedly, write only what changed, then make what remains cheaper. Engine or database settings come last and never replace the first three.
+- Ask what each commit protects. Keep it only if a crash without it loses data, repeats a paid model call or a tool's effect, or reports something as stored that is not. Otherwise its state goes with the next commit.
+- Cost must follow the change, not the length of the conversation. Pin it with tests that count commits, rows and bytes, not wall time.
+- Never trade a guarantee for speed: crash recovery, tools that do not run twice and atomic commits stay.
+- Measure other frameworks to find waste and to learn what users pay, not to copy their design. Tessar solves problems in its own way, above all the cases others cannot handle. When a number is worse than theirs, first say what Tessar guarantees for that cost, then remove the part that buys nothing.
+- A proposal that only repeats what another framework does needs a reason of its own: which Tessar user's problem it solves, and what it does better.
+
 ## Testing Guidelines
 
 Name Vitest tests `*.test.ts` and place them beside other tests in the relevant test directory. Add focused regression coverage for behavioral fixes. No numeric coverage threshold is configured. Database tests skip when their URLs are absent; skipped tests do not verify a backend.

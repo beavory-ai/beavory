@@ -49,7 +49,9 @@ export function awaitedHook<T>(
   dispatch: () => Promise<T>,
 ): Promise<T> {
   if (!frame?.registry.handlers.some((handler) => handler.name === definition)) return dispatch();
-  const { threadId } = frame.cp;
+  return countHook(hooksRunning, frame.cp.threadId, dispatch);
+}
+export function countHook<T>(hooksRunning: Map<string, number>, threadId: string, dispatch: () => Promise<T>): Promise<T> {
   // Counted before dispatching: a handler's synchronous first step can already call abort().
   hooksRunning.set(threadId, (hooksRunning.get(threadId) ?? 0) + 1);
   let running: Promise<T>;

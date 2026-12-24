@@ -2,10 +2,12 @@ import type { Agent } from "../agent.js";
 import type { Controller } from "../controller.js";
 import { Thread, type AgentThread } from "../thread.js";
 import { thread as threadHooks } from "../events/type.js";
+import type { AnyEvent } from "../events/definition.js";
 import { fail } from "../errors.js";
 import { immutable } from "../helpers/json.js";
 import { matchesScope } from "./scope.js";
 import { canonicalJson } from "./commit.js";
+import { countHook } from "../engine/hooks.js";
 import { ThreadService, type CreateThreadOptions } from "./threads.js";
 import { ForkService, type ForkOptions } from "./fork.js";
 import type { PageOptions, StateQuery, ThreadInfo } from "./schema.js";
@@ -64,13 +66,16 @@ export async function prepareThread(
 ): Promise<ThreadInfo> {
   controller.requireReady();
   const id = reservedId ?? options.id;
-  const prepared = await dispatchPrepare(controller, options, id, session);
+  // A direct call reserves its Thread: an abort from one of these hooks cannot wait for the admission the hook delays.
+  const counted = <T>(event: AnyEvent, dispatch: () => Promise<T>) =>
+    reservedId && controller.hooks.handles(event) ? countHook(controller.agent.hooksRunning, reservedId, dispatch) : dispatch();
+  const prepared = await counted(threadHooks.prepare, () => dispatchPrepare(controller, options, id, session));
   const info = await new ThreadService(controller.backend).create({
     ...prepared,
     ...(id !== undefined ? { id } : {}),
   });
   if (!session)
-    await dispatchStarted(controller, info);
+    await counted(threadHooks.started, () => dispatchStarted(controller, info));
   return info;
 }
 

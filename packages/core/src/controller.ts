@@ -402,7 +402,10 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     return this.backend.sessions.page({ ...query, agentId: this.agent.id });
   }
   dispose(): Promise<void> {
-    if (this.disposal) return this.disposal;
+    if (this.disposal) {
+      this.agent.askAgain();
+      return this.disposal;
+    }
     this.disposal = (async () => {
       if (this.initialization) await this.initialization.catch(() => { });
       this.phase = "closing";

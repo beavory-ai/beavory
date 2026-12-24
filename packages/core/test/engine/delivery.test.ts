@@ -225,7 +225,8 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
         },
       );
     await start;
-    await harness.agent.cancel(thread.id, stream.id!);
+    // Only a shutdown leaves it interrupted; an abort records the cancel.
+    void harness.agent.shutdown();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

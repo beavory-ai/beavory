@@ -243,6 +243,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private continuing?: Promise<void>;
   /** Settles once the aborts this Session accepted have ended. */
   private aborting: Promise<void> = Promise.resolve();
+  private abortingThreadId?: string;
+  /** The Thread whose waiting execution this Session is cancelling; its next input waits until the lease is released. */
+  private canceling?: string;
   private signalAdmission?: Promise<void>;
   private pendingAdmissions = 0;
   /** @internal */ selectsSignalThread(threadId: string): boolean {
@@ -772,7 +775,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         this.check();
         if (this.controlPending || this.selection !== selected)
           fail(ERROR_CODE.SESSION_BUSY, "Session selection changed while checking Thread activity");
-        if (!head.activeStreamId) this.blocked.delete(selected.id);
+        if (!head.activeStreamId && this.canceling !== selected.id) this.blocked.delete(selected.id);
       }
       if (signal?.aborted) fail(ERROR_CODE.CANCELLED, "Follow-up cancelled before it was queued");
       const receipt = immutable({
@@ -794,7 +797,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         detach: () => signal?.removeEventListener("abort", cancelQueued),
       };
       // Aborted while waiting, the input never starts; once started, the signal cancels its execution.
-      const cancelQueued = () => this.discard(DISCARD_CAUSE.CANCELLED, entry);
+      const cancelQueued = () => this.discard(DISCARD_CAUSE.CANCELLED, [entry]);
       signal?.addEventListener("abort", cancelQueued, { once: true });
       this.queued.push(entry);
       queued = true;
@@ -811,11 +814,12 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     count: (): number => this.queued.length,
     isEmpty: (): boolean => this.queued.length === 0,
   });
-  /** Drop every queued input, or only `only` while it is still queued. */
-  private discard(cause: DiscardCause, only?: QueuedInput): void {
-    const index = only ? this.queued.indexOf(only) : 0;
-    if (index < 0) return;
-    for (const entry of this.queued.splice(index, only ? 1 : this.queued.length)) {
+  /** Drop every queued input, or those of `only` that are still queued. */
+  private discard(cause: DiscardCause, only?: readonly QueuedInput[]): void {
+    const dropped = only ? only.filter((entry) => this.queued.includes(entry)) : [...this.queued];
+    if (only && !dropped.length) return;
+    for (const entry of dropped) {
+      this.queued.splice(this.queued.indexOf(entry), 1);
       entry.release();
       entry.detach();
       this.notify(sessionHooks.input.discarded, {
@@ -915,11 +919,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
             this.blocked.add(thread.id);
           else {
             this.foreground = undefined;
-            if (foreground.status !== "completed" && discardQueued) {
-              const cause = discardCause(foreground.status);
-              if (queuedAtEnd) for (const entry of queuedAtEnd) this.discard(cause, entry);
-              else this.discard(cause);
-            }
+            // An abort that came too late to cancel the execution still drops the queue.
+            if ((foreground.abortedBySession || foreground.status !== "completed") && discardQueued)
+              this.discard(foreground.abortedBySession ? DISCARD_CAUSE.CANCELLED : discardCause(foreground.status), queuedAtEnd);
           }
         }
         queueMicrotask(() => this.pump());
@@ -1029,14 +1031,17 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   async abort(options: { reason?: string } = {}): Promise<void> {
     this.check();
-    return this.accepted(this.end(requireCancelReason(options.reason)));
+    const reason = requireCancelReason(options.reason), threadId = this.selected();
+    return this.accepted(this.end(reason), threadId);
   }
   /** close() waits for an accepted abort, also for what follows one that a hook asked for. */
-  private accepted(abort: Promise<void>): Promise<void> {
+  private accepted(abort: Promise<void>, threadId: string): Promise<void> {
+    this.abortingThreadId = threadId;
     this.aborting = Promise.allSettled([this.aborting, abort]).then(() => { });
     return abort;
   }
-  private async end(reason: string): Promise<void> {
+  /** `thread` and `queued` are as they were when the abort was asked: the Session may select another Thread, or take input, meanwhile. */
+  private async end(reason: string, thread = this.selection!, queued: readonly QueuedInput[] = [...this.queued]): Promise<void> {
     const foreground = this.foreground;
     if (foreground?.status === "running") {
       foreground.abortedBySession = true;
@@ -1044,44 +1049,66 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       if (!foreground.stream) await foreground.admitting;
       const ended = !foreground.stream || await this.agent.abortSessionStream(foreground.stream, reason);
       // A continuation that was not admitted leaves its execution waiting. Its stream.error hooks may await this abort, so do not wait for it to close.
-      const rest = async () => foreground.status === "suspended" ? this.end(reason)
-        : foreground.continues && !foreground.admitted ? this.cancelWaiting(reason) : undefined;
+      const rest = async () => foreground.status === "suspended" ? this.end(reason, thread, queued)
+        : foreground.continues && !foreground.admitted ? this.cancelWaiting(reason, thread, queued) : undefined;
       if (ended) return rest();
       // The caller may be a hook that this execution waits for.
-      void this.accepted(foreground.done.then(rest).catch((error) => this.controller.report(errorInfo(error))));
+      void this.accepted(foreground.done.then(rest).catch((error) => this.controller.report(errorInfo(error))), thread.id);
       return;
     }
     if (this.continuing) {
       await this.continuing;
-      return this.end(reason);
+      return this.end(reason, thread, queued);
     }
-    await foreground?.done;
-    return this.cancelWaiting(reason);
+    // Not even a microtask without one: the next queued input would start.
+    if (foreground) await foreground.done;
+    return this.cancelWaiting(reason, thread, queued);
   }
-  private async cancelWaiting(reason: string): Promise<void> {
-    const id = this.selected(), thread = this.selection!;
+  private async cancelWaiting(reason: string, thread: Thread, queued: readonly QueuedInput[]): Promise<void> {
+    const { id } = thread;
+    // Nothing waits for an answer here, so the queue would run next.
+    if (!this.blocked.has(id)) this.discard(DISCARD_CAUSE.CANCELLED, queued);
     // Not through the Thread handle: an accepted abort also ends its execution while the Controller is shutting down.
     const find = async () => (await this.controller.queries.requireThread(id, { scope: this.scope() })).activeStreamId;
-    return this.agent.cancelOnce(id, find, async (activeStreamId) => {
+    const settled = (discarded: readonly QueuedInput[]) => {
+      this.blocked.delete(id);
+      if (this.foreground?.closed && this.foreground.thread.id === id) this.foreground = undefined;
+      this.discard(DISCARD_CAUSE.CANCELLED, discarded);
+      queueMicrotask(() => this.pump());
+    };
+    await this.agent.cancelOnce(id, find, async (activeStreamId) => {
       if (!activeStreamId) return;
+      this.blocked.add(id);
+      this.canceling = id;
       await this.agent.cancel(
         id,
         activeStreamId,
         reason,
         {
           kind: "observer",
-          observe: (event) => this.emit(event),
+          observe: (event) => {
+            // Input sent after the end, even from its listener, still runs.
+            if (event.type === streamHooks.end) queued = [...this.queued];
+            this.emit(event);
+          },
         },
         { session: this, thread },
-      );
-      this.blocked.delete(id);
-      this.foreground = undefined;
-      this.discard(DISCARD_CAUSE.CANCELLED);
+      ).finally(() => { this.canceling = undefined; });
+      settled(queued);
     });
+    // Another caller cancelled it, without this Session's events. A cancel still in progress waits for the hook that asks.
+    if (!this.blocked.has(id) || this.agent.canceling.has(id)) return;
+    settled(queued);
+    if (this.selection !== thread) return;
+    await this.restoreState();
+    this.publishState();
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;
-    if (this.disposal) return this.disposal;
+    if (this.disposal) {
+      this.agent.askAgain();
+      return this.disposal;
+    }
     if (this.controlPending)
       fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
     this.checkSelectionChange();
@@ -1098,8 +1125,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     this.disposal = (async () => {
       try {
         await this.foreground?.done;
-        // A hook of the cancel in progress may await this close.
-        if (!this.selection || !this.agent.hooksRunning.has(this.selection.id)) await this.aborting;
+        if (this.abortingThreadId) await this.agent.outlast(this.abortingThreadId, this.aborting);
         this.discard(DISCARD_CAUSE.CLOSED);
         this.disposed = true;
         this.publishState({ status: "closed" });

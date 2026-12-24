@@ -330,6 +330,9 @@ export class PluginHost {
       if (!captured) await lease.release();
     }
   }
+  handles(definition: AnyEvent): boolean {
+    return this.slots.some((slot) => !slot.detached && slot.handlers.some((handler) => handler.name === definition));
+  }
   registrations(): readonly ValueRegistration[] {
     return [
       ...this.values,

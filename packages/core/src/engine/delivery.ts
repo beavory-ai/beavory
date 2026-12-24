@@ -46,6 +46,8 @@ export interface Attachment {
   /** The payload of the last `stream.end` or `stream.suspended` (without `checkpointId`). */
   readonly outcome: StreamOutcome | undefined;
   setId(id: string): void;
+  /** Keeps the reason of an abort accepted before it can reach this execution: the first reason is recorded. */
+  keepReason(reason: string): void;
   /** `checkpointId` is the last stored checkpoint before the first event. */
   seedState(state: Partial<RuntimeState>, checkpointId?: string): void;
   emit<N extends AnyEvent>(
@@ -218,6 +220,9 @@ export function createDelivery(
     seedState(state, checkpointId) {
       if (checkpointId) lastCheckpoint = checkpointId;
       view.update(state);
+    },
+    keepReason(reason) {
+      cancelReason ??= reason;
     },
     setId(value) {
       id = value;

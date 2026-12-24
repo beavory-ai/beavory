@@ -371,7 +371,6 @@ export async function execute(
       if (TERMINAL_STREAM_STATUSES.includes(frame.stream.status) || !frame.admitted)
         execution.pendingModels.delete(frame.request.threadId);
       frame.stopHeartbeat?.();
-      execution.active.delete(frame.stream.id);
       try {
         await detachSignals(frame, () =>
           execution.runtime.backend.ownership.release(frame!.lease),
@@ -379,6 +378,8 @@ export async function execute(
       } catch {
         /* recovery uses lease expiry */
       }
+      // Findable until here, so an abort waits for this run's end; a resume may have replaced it once the lease was free.
+      if (execution.active.get(frame.stream.id) === frame) execution.active.delete(frame.stream.id);
     } else if (pendingLease) {
       try {
         await execution.runtime.backend.ownership.release(pendingLease);
@@ -420,14 +421,6 @@ export async function cancel(
   target: DeliveryTarget = { kind: "observer", observe: () => { } },
   context: Pick<ExecutionRequest, "session" | "thread"> = {},
 ): Promise<void> {
-  const active = execution.active.get(streamId);
-  if (active) {
-    if (active.cp.threadId !== threadId)
-      fail("InvalidTransition", "Execution belongs to a different thread");
-    await execution.hook(active, streamHooks.cancel, { reason });
-    active.sink.controller.abort(reason);
-    return;
-  }
   let snapshot: { state: RuntimeState; context: EventContext } | undefined;
   const registry = execution.runtime.hooks.capture(),
     sink = createDelivery(
@@ -462,12 +455,18 @@ export async function cancel(
         registry,
       )).catch(error => execution.runtime.report(errorInfo(error)));
     execution.pendingModels.delete(threadId);
+  } catch (error) {
+    // Still waiting, so it keeps taking signals and aborts.
+    if (frame?.signals) frame.signals.accepting = true;
+    throw error;
   } finally {
     if (frame) {
       frame.stopHeartbeat?.();
       await detachSignals(frame, () =>
         execution.runtime.backend.ownership.release(frame!.lease),
-      );
+      ).catch(() => {
+        /* the cancel's own result stands; lease expiry remains authoritative */
+      });
     }
     await registry.release();
     sink.close();

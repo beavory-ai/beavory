@@ -78,7 +78,7 @@ The model decides how many turns it needs. A simple question takes one turn; a r
 | `"suspended"` | A tool is [waiting for a person](tools.md#ask-the-user-before-continuing) | `result.interrupt` holds the question; answer it with `agent.generate({ resume: { interrupt, value } })` |
 | `"cancelled"` | Someone [cancelled](executions.md#cancel-an-execution) the execution | The work done before the cancel |
 | `"failed"` | The model provider failed (for example a rate limit), a plugin failed, or the model sent an invalid response | `result.error` describes it |
-| `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](state-and-checkpoints.md#recover-after-a-crash) or abort the execution |
+| `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](state-and-checkpoints.md#recover-after-a-crash) the execution |
 
 `generate()` returns in all of these cases, including provider failures, so always check `result.status` before you use the answer. It throws only when nothing ran or the outcome couldn't be recorded: an invalid option, a `signal` that was already aborted, or Tessar unable to start or record the execution (for example `StorageUnavailable`). [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
 

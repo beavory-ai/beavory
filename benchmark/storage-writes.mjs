@@ -21,6 +21,8 @@ const JOURNALS = {
   wal: ["PRAGMA journal_mode=WAL"],
   "wal-normal": ["PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL"],
 };
+/** Taking the lease, and releasing that of the previous turn, which happens after the Session is idle. */
+const LEASE_TRANSACTIONS = 2;
 const WRITE = /^\s*(?:INSERT|REPLACE|UPDATE|DELETE)\b/i;
 
 const sizeOf = value => typeof value === "string" ? Buffer.byteLength(value) : value == null ? 0 : value.byteLength ?? 8;
@@ -93,6 +95,7 @@ async function run({ name, tools, commits }, journal) {
       assert.equal(outcome.status, "completed", JSON.stringify(outcome.error));
       assert.equal(outcome.messages.at(-1).content[0].text, ANSWER);
       assert.equal(stored, commits);
+      if (turn > 1) assert.equal(counts.transactions, commits + LEASE_TRANSACTIONS);
       turns.push({ turn, commits: stored, ...counts });
     }
     assert.equal(toolRuns, tools * TURNS);

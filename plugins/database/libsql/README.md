@@ -292,8 +292,9 @@ are enabled for data integrity.
 ## Write-ahead logging (WAL)
 
 Tessar commits several times in a turn, and with SQLite's default journal each commit
-waits for the disk more than once. For a local file, WAL makes this cheaper. It is
-a setting of your connection, so you make it, before you create the backend:
+waits for the disk more than once. For a local file, WAL makes this cheaper.
+Tessar does not set it, because the database is yours; set it before you create the
+backend:
 
 ```ts
 import Database from "libsql";
@@ -315,8 +316,10 @@ Median time per turn on one Windows laptop, with a model that answers at once
 | WAL | 8.9 ms | 19.1 ms |
 | WAL and `synchronous=NORMAL` | 6.2 ms | 13.6 ms |
 
-These times depend on your disk. On the same laptop the first two settings sometimes
-took 4 to 6 times longer for a while; run the script on your own machine.
+These are medians of three runs on the performance cores of the processor only. In
+seven more runs without that, a turn with one tool took 46-50 ms by default in four
+and 202-280 ms in three; with WAL 19-22 ms in five and 81-83 ms in two; with WAL and
+NORMAL 13-14 ms in four and 22-27 ms in three. Run the script on your own machine.
 
 What you accept with WAL:
 

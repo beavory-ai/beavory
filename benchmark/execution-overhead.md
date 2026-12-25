@@ -3,7 +3,8 @@
 What a call costs in Tessar itself, outside the model and the tools, before and
 after three changes of December 2026:
 
-- a standalone Agent stores a checkpoint only when it suspends;
+- a standalone Agent stores nothing until it suspends, and after that only signals
+  sent while it waits, each answer and the end;
 - a commit is one transaction and carries only the change, not the history;
 - a turn commits only where a recovery needs it: 4 commits for a plain turn
   (before: 6), 9 for a turn with one tool (before: 17).
@@ -40,14 +41,16 @@ Microseconds per call, 2,000 sequential calls after 300 warmups.
 | one tool call | 8148 [7895-8169] | 1613 [1599-1643] | 1459-1480 | 2039 [2028-2070] | 880 [878-941] |
 | 100 deltas | 4895 [4841-4913] | 1918 [1888-1977] | 1805 | 1547 [1511-1715] | 1143 [1139-1155] |
 
-The result is 6-19% slower than the estimate. The estimate came from a prototype
-that skipped every commit and could not suspend; the real code can.
+The first two cases are 9-19% slower than the estimate. The estimate came from a
+prototype that skipped every commit and could not suspend; the real code can. The
+design has no estimate for 100 deltas; 1805 is the better of two prototype runs,
+and the other (4091) ran while the machine was slow.
 
 LangChain is faster in all three cases, Mastra in the streaming case. Tessar
 still builds and validates its messages and its turn and tool records during the
 call, because a standalone run can suspend for an approval and be resumed.
 
-Peak memory of the process did not change: 181-187 MB before and after.
+Peak memory hardly changed: 181-187 MB before, 181-183 MB after.
 
 ## Conversation in a SQLite file
 
@@ -62,7 +65,7 @@ Counts are those of turn 30; bytes are the bound SQL parameters.
 | | Tessar after | 22.4 [21.9-91.0] | 7.2 [6.9-7.4] | 6 | 31 | 19,679 | 1,120 KB |
 | | LangGraph | 2.8 [2.7-2.9] | 2.9 [2.8-2.9] | 5 | 6 | 49,188 | 868 KB |
 | | Mastra | 7.4 [6.9-8.2] | 7.4 [7.1-7.7] | 2 | 3 | 564 | 584 KB |
-| one tool | Tessar before | 162.9 [156.3-170.4] | 72.7 [67.4-198.7] | 36 | 133 | 422,053 | 2,976 KB |
+| one tool | Tessar before | 162.9 [156.3-170.4] | 72.7 [67.4-198.7] | 36 | 133 | 422,053 | 2,980 KB |
 | | Tessar after | 47.4 [44.8-269.1] | 15.0 [14.9-15.2] | 11 | 69 | 47,364 | 2,184 KB |
 | | LangGraph | 7.0 [6.8-7.0] | 7.2 [7.0-7.3] | 9 | 12 | 185,963 | 2,992 KB |
 | | Mastra | 10.0 [10.0-11.3] | 10.3 [10.1-10.5] | 2 | 3 | 819 | 592 KB |
@@ -70,23 +73,40 @@ Counts are those of turn 30; bytes are the bound SQL parameters.
 - The estimate for a turn with one tool was about 55 ms by default and 22 ms with
   WAL. The result is better: 47 ms and 15 ms. The baseline in the design was 168
   and 76 ms; it measured 163 and 73 ms again here.
-- The high ends of the brackets (91, 176, 199 and 269 ms) are not noise to ignore.
-  On this laptop's SSD, settings that wait for a disk flush sometimes took 4 to 6
-  times longer for a while. In 7 runs of `storage-writes.mjs`, a turn with one tool
-  took 46-51 ms by default in 5 runs, and 202 and 280 ms in the other two. With WAL
-  and `synchronous=NORMAL` it took 13.0-14.3 ms in all 7. We did not look for the
-  cause in the disk. The fewer commits wait, the less this matters.
-- **Compare the WAL column.** `SqliteSaver` and `LibSQLStore` switch the file to
-  WAL themselves, which is why their two columns are the same. Tessar leaves the
-  journal mode of your connection alone, and SQLite's default waits for the disk
-  more often. See the
+- **Tessar is slower than LangGraph with both settings.** With WAL a plain turn takes
+  7.2 against 2.9 ms (2.5 times) and a turn with one tool 15.0 against 7.2 ms (2.1
+  times). By default it is 22.4 against 2.8 ms and 47.4 against 7.0 ms (7 to 8
+  times). It is slower than Mastra too (one tool: 1.5 times with WAL, 4.7 times by
+  default), except for a plain turn with WAL, where they are about equal.
+- **The WAL column is the closer comparison.** `SqliteSaver` and `LibSQLStore` switch
+  the file to WAL themselves, which is why their two columns are the same. Tessar
+  leaves the journal mode to you, and SQLite's default waits for the disk more
+  often. See the
   [libSQL README](../plugins/database/libsql/README.md#write-ahead-logging-wal).
-- Tessar's bytes per turn no longer grow with the conversation: 47,317 at turn 2
-  and 47,364 at turn 30 (before: 145,584 and 422,053). LangGraph writes 14,326
+- In the WAL column Tessar and LangGraph run with `synchronous=NORMAL`: a power cut
+  can lose the last commits, a crash of the process cannot. Mastra's connection read
+  `synchronous=FULL` after its runs, because our harness passes its own client to
+  count writes. A `LibSQLStore` opened from a `url` sets NORMAL itself; we did not
+  measure that.
+- The high ends of the brackets (91, 176, 199 and 269 ms) are 3 to 6 times the
+  median. Three are with the default journal, one (199 ms, before the change) is with
+  WAL and NORMAL, so that setting is not free of it. We did not look for the cause.
+- `storage-writes.mjs` ran 10 times: 3 on the performance cores and 7 without that. A
+  turn with one tool took, in ms:
+
+  | | Performance cores only | Any core |
+  | --- | --- | --- |
+  | default | 45.5, 45.7, 50.7 | 46.0, 47.0, 47.9, 49.8, 202, 213, 280 |
+  | WAL | 18.8, 19.1, 19.8 | 19.0, 19.5, 20.2, 21.5, 21.6, 81.0, 83.1 |
+  | WAL and NORMAL | 13.0, 13.6, 14.3 | 13.5, 13.6, 13.9, 14.1, 22.4, 22.9, 26.5 |
+
+- Tessar's bytes per turn no longer grow with the conversation: 47,315 at turn 2
+  and 47,364 at turn 30 (before: 145,582 and 422,053). LangGraph writes 14,326
   at turn 2 and 185,963 at turn 30, because each checkpoint holds the whole
   state.
 - Tessar's transactions are its commits plus two: taking and releasing the lease
-  that keeps a second process from running the same Thread.
+  that keeps a second process from running the same Thread. A turn longer than 10
+  seconds adds one for each renewal of the lease.
 
 The same turns with each project's in-memory store, in ms:
 
@@ -95,8 +115,9 @@ The same turns with each project's in-memory store, in ms:
 | plain | 6.1 [6.1-6.5] | 2.4 [2.2-2.5] | 2.4 [2.2-2.4] | 4.6 [4.5-4.7] |
 | one tool | 23.4 [23.1-23.9] | 5.2 [5.0-5.3] | 5.9 [5.9-6.3] | 8.1 [8.0-8.2] |
 
-So what is left of the difference on SQLite is writing: more transactions and
-more rows.
+In memory Tessar takes about as long as LangGraph, so most of the difference on
+SQLite comes from the storage side. We did not measure how much of it is
+transactions, rows, reads or waiting.
 
 ## What the cost pays for
 
@@ -106,7 +127,7 @@ in a new process, on SQLite with each project's defaults.
 
 | Process lost | Tessar | LangGraph | Mastra (regular Agent with Memory) |
 | --- | --- | --- | --- |
-| Inside a tool, after its effect | The reply and the tool's `running` record are stored. `recover` does not run the tool again; without a tool `recovery` the run ends `cancelled` with `ToolOutcomeUnknown` | The reply is stored. Continuing runs the tool again | No message of the turn is stored, not even the user's |
+| Inside a tool, after its effect | The reply and the tool's `running` record are stored. `recover` runs the tool again only if its `recovery` answers `safeToRetry`; without a `recovery` the run ends `cancelled` with `ToolOutcomeUnknown` | The reply is stored. Continuing runs the tool again | No message of the turn is stored, not even the user's |
 | Inside the model call after the tool | The result is stored. The tool does not run again; the model is asked again if a `model.recover` hook allows it | The result is stored. The tool does not run again; the model is asked again | No message of the turn is stored |
 
 - **Tessar** writes before a model call and before a tool runs, not only after,
@@ -137,6 +158,7 @@ node benchmark/storage-writes.mjs
 process to compare timings. It fails if a call stores a checkpoint.
 `storage-writes.mjs` prints commits, write transactions, rows and bytes of an
 early and a late turn, with SQLite's default journal, with WAL and with WAL and
-`synchronous=NORMAL`. It fails if a turn makes more or fewer than 4 or 9 commits.
+`synchronous=NORMAL`. It fails if a turn makes more or fewer than 4 or 9 commits, or if a commit takes
+more than one transaction.
 The counts are the result; times depend on the disk. The scripts and the
 comparison use different prompts, so their bytes differ slightly.

@@ -1,14 +1,14 @@
 ---
-title: defineTool
-description: defineTool defines a typed tool the model can call, with input and output validation, progress, suspension, resume, retry and recovery.
+title: createTool
+description: createTool defines a typed tool the model can call, with input and output validation, progress, suspension, resume, retry and recovery.
 ---
 
-# defineTool
+# createTool
 
-`defineTool()` returns a `Tool`: a name, a description, a Zod input schema, an optional Zod output schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
+`createTool()` returns a `Tool`: a name, a description, a Zod input schema, an optional Zod output schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
 
 ```ts
-import { defineTool, Tool, ToolSuspension } from "@beavory/core/tool";
+import { createTool, Tool, ToolSuspension } from "@beavory/core/tool";
 ```
 
 The same exports are also available from `@beavory/core`.
@@ -17,10 +17,10 @@ The same exports are also available from `@beavory/core`.
 
 ```ts
 import { Agent } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
-const add = defineTool({
+const add = createTool({
   name: "add",
   description: "Add two numbers and return their sum.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -38,7 +38,7 @@ const agent = new Agent({ id: "calculator", model, tools: { add } });
 ## Signature
 
 ```ts
-function defineTool<I, R, O, S, C, P, Y>(
+function createTool<I, R, O, S, C, P, Y>(
   definition: ToolDefinition<I, R, O, S, C, P, Y>,
 ): Tool<I, R, O, S, C, P, Y>
 ```
@@ -59,7 +59,7 @@ Every type parameter is inferred from the definition; you never write one. `I` i
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `progressSchema` | `z.ZodType` | | Validates each `context.progress()` value. `progress` exists only on a tool that declares it. |
 | `payloadSchema` | `z.ZodType` | | Validates the payload given to `context.suspend()`, which exists only with `responseSchema`. Without it, `suspend()` takes no payload and the interrupt payload is `null`. A changed payload shape makes a waiting call `ResumeIncompatible`. |
-| `responseSchema` | `z.ZodType` | | Validates the answer to a suspension; a mismatch rejects the resume with `InvalidData` (`details.target` is `"response"`). Required when the tool has `resume`, or `defineTool` throws `InvalidConfiguration`, and to suspend at all: a tool without it is not resumable, has no `context.suspend`, and a suspension it returns anyway fails the call with `InvalidConfiguration`. Like `inputSchema`, it must be representable as JSON Schema. |
+| `responseSchema` | `z.ZodType` | | Validates the answer to a suspension; a mismatch rejects the resume with `InvalidData` (`details.target` is `"response"`). Required when the tool has `resume`, or `createTool` throws `InvalidConfiguration`, and to suspend at all: a tool without it is not resumable, has no `context.suspend`, and a suspension it returns anyway fails the call with `InvalidConfiguration`. Like `inputSchema`, it must be representable as JSON Schema. |
 | `resume` | `(response: z.output<responseSchema>, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. See [errors and retries](#errors-and-retries). |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
@@ -100,7 +100,7 @@ What the model receives for each kind of failure:
 A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.
 
 ```ts
-const fetchPrice = defineTool({
+const fetchPrice = createTool({
   name: "fetch_price",
   description: "Fetch the latest price for a product.",
   inputSchema: z.object({ sku: z.string() }),
@@ -118,7 +118,7 @@ When the model asks for several tools in one turn, up to three run at the same t
 Set `exclusive: true` on a tool that must not overlap other calls, such as one that writes files or runs commands. Calls before it finish first, it runs alone, and later calls wait until it is done.
 
 ```ts
-const writeNote = defineTool({
+const writeNote = createTool({
   name: "write_note",
   description: "Save a note to disk.",
   inputSchema: z.object({ path: z.string(), content: z.string() }),
@@ -137,7 +137,7 @@ Beavory saves progress between steps, but that does not make an outside side eff
 Declare `outputSchema` to type and validate what a tool returns. `execute` and `resume` must then return a value the schema accepts (its input type, so fields with defaults may be omitted) or a suspension; returning a `ToolMessage` is a type error.
 
 ```ts
-const weather = defineTool({
+const weather = createTool({
   name: "weather",
   description: "Current temperature for a city.",
   inputSchema: z.object({ city: z.string() }),
@@ -221,7 +221,7 @@ Emits a notification event by name, including custom events declared in `EventMa
 Return `context.suspend(payload)` to ask for input; declare `payloadSchema` to check the payload and `responseSchema`, which a suspending tool requires, to check the answer. Beavory saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
 
 ```ts
-const publishReport = defineTool({
+const publishReport = createTool({
   name: "publish_report",
   description: "Publish a report after the user approves.",
   inputSchema: z.object({ reportId: z.string() }),
@@ -260,7 +260,7 @@ A `Tool` exposes its configuration as read-only properties: `name`, `description
 
 ## Related
 
-- [Tools guide](../docs/agents/tools/index.md)
+- [Tools guide](../docs/agents/tools.md)
 - [Agent](agent.md)
 - [Messages](messages.md)
 - [Events and hooks](events-and-hooks.md)

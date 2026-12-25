@@ -18,7 +18,7 @@ new CodeModePlugin({
 });
 ```
 
-The `codemode` description then tells the model that some calls pause, and those tools' declarations carry a `/** Requires approval. */` note. When a script reaches `mail.sendEmail`, the run suspends before the tool runs, the same way as for any [tool that asks a person](../../docs/agents/tools/index.md). `agent.generate()` returns `status: "suspended"`, and the interrupt's payload is a `CodeModePending` value with the exact input the script passed:
+The `codemode` description then tells the model that some calls pause, and those tools' declarations carry a `/** Requires approval. */` note. When a script reaches `mail.sendEmail`, the run suspends before the tool runs, the same way as for any [tool that asks a person](../../docs/agents/tools.md). `agent.generate()` returns `status: "suspended"`, and the interrupt's payload is a `CodeModePending` value with the exact input the script passed:
 
 ```ts
 const outcome = await agent.generate("Email Ana my schedule for today.");
@@ -62,7 +62,7 @@ The `codemode` description tells the model not to let `Date.now()` or `Math.rand
 
 ### Inner tools that suspend on their own
 
-A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema` (and a `payloadSchema` if it passes a payload), pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseJsonSchema`; answer it as that tool expects. See [Tools](../../docs/agents/tools/index.md) for writing such a tool.
+A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema` (and a `payloadSchema` if it passes a payload), pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseJsonSchema`; answer it as that tool expects. See [Tools](../../docs/agents/tools.md) for writing such a tool.
 
 ### What approval costs
 

@@ -7,7 +7,7 @@ description: The Controller owns one Agent, its plugins and storage lifecycle, a
 
 A `Controller` owns one [Agent](agent.md). It initializes plugins and the storage backend, and creates and restores [Sessions](session.md). Without a storage plugin it uses an in-memory backend.
 
-Creating or registering an Agent never creates a Controller. A Controller binds its Agent for life: an Agent can belong to one Controller only, even after that Controller is disposed. Once bound, direct `agent.generate()` and `agent.stream()` calls run with the Controller's plugins and storage, each in a new Thread, and throw `ControllerNotReady` until `initialize()` resolves. Delegation and subagents are plugin behavior: a plugin that registers another Agent with [`agent.register()`](plugin.md#agentregister) decides how it runs. The [Controller guide](../docs/controller/index.md) explains when you need one.
+Creating or registering an Agent never creates a Controller. A Controller binds its Agent for life: an Agent can belong to one Controller only, even after that Controller is disposed. Once bound, direct `agent.generate()` and `agent.stream()` calls run with the Controller's plugins and storage, each in a new Thread, and throw `ControllerNotReady` until `initialize()` resolves. Delegation and subagents are plugin behavior: a plugin that registers another Agent with [`agent.register()`](plugin.md#agentregister) decides how it runs. The [Controller guide](../docs/controller.md) explains when you need one.
 
 ## Usage example
 
@@ -143,7 +143,7 @@ Waits for initialization, closes live Sessions (discarding queued input and emit
 
 ## Related
 
-- [Controller guide](../docs/controller/index.md)
+- [Controller guide](../docs/controller.md)
 - [Sessions guide](../docs/sessions/index.md)
 - [Plugin](plugin.md)
 - [Storage](storage.md)

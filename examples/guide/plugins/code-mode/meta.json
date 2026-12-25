@@ -4,8 +4,6 @@
     "index",
     "tools",
     "scripts",
-    "suspend-and-resume",
-    "hooks",
-    "without-plugin"
+    "suspend-and-resume"
   ]
 }

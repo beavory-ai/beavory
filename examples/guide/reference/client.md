@@ -105,7 +105,7 @@ declare module "@beavory/client" {
 }
 ```
 
-An empty interface that an application augments once with its server's `Beavory` type; see [Types from your server](../docs/client/types.md#import-the-servers-type). The client reads the `Beavory`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Beavory` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle. `AgentTypes` and `GraphTypes` are the constraints of those type parameters, exported so a generic helper can take any handle: `function label<A extends AgentTypes>(agent: AgentClient<A>) { ... }`.
+An empty interface that an application augments once with its server's `Beavory` type; see [Types from your server](../docs/client/index.md#types-from-your-server). The client reads the `Beavory`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Beavory` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle. `AgentTypes` and `GraphTypes` are the constraints of those type parameters, exported so a generic helper can take any handle: `function label<A extends AgentTypes>(agent: AgentClient<A>) { ... }`.
 
 ## AgentClient
 
@@ -368,20 +368,20 @@ Cancels the Session's current execution, or the question it waits for, like core
 
 Route: `POST /abort`.
 
-### queue.count()
+### followUp.count()
 
 ```ts
-queue.count(options?: ScopedRequestOptions): Promise<number>
+followUp.count(options?: ScopedRequestOptions): Promise<number>
 ```
 
 The number of inputs waiting in the queue.
 
 Route: `GET /queue`.
 
-### queue.isEmpty()
+### followUp.isEmpty()
 
 ```ts
-queue.isEmpty(options?: ScopedRequestOptions): Promise<boolean>
+followUp.isEmpty(options?: ScopedRequestOptions): Promise<boolean>
 ```
 
 `true` when no input is waiting.

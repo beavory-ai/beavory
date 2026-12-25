@@ -138,4 +138,4 @@ Failures of the tool itself are `BeavoryCodeModeError`, a [`BeavoryError`](error
 
 - [Code Mode guide](../plugins/code-mode/index.md)
 - [Sandbox](sandbox.md)
-- [defineTool](define-tool.md)
+- [createTool](create-tool.md)

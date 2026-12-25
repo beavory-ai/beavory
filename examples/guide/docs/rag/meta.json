@@ -3,14 +3,8 @@
   "pages": [
     "index",
     "documents",
-    "chunking",
-    "vector-stores",
     "search",
     "agents",
-    "reranking",
-    "custom-stores",
-    "embeddings",
-    "testing",
-    "errors"
+    "custom-stores"
   ]
 }

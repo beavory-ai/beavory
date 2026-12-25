@@ -1,9 +1,8 @@
 ---
-title: Plugin state
-description: "Let a plugin remember values that belong to a conversation, an answer, a Session or an Agent."
+title: State and effects
+description: "Let a plugin remember values, and run outside work only once."
 ---
-
-# Plugin state
+# State and effects
 
 A plugin often has to remember something: how many refunds a customer got, or which documents were already shown.
 
@@ -111,4 +110,10 @@ export const sessionTurnsPlugin: Plugin = {
 
 If another writer changed the value since your `read()`, `update()` throws `CommitConflict`; read again and retry. Owned state is not atomic with a Thread checkpoint, and neither forks nor `recover()` rewind it: a hook that runs again after a crash finds what it wrote the first time, which is why the example keeps the last `turnId`. The [Plugin reference](../../reference/plugin.md#plugin-state) lists every method.
 
-For data that should not rewind with a conversation, such as an audit trail, use [records](../../docs/storage/records.md).
+For data that should not rewind with a conversation, such as an audit trail, use [records](../../docs/storage.md#records).
+
+## Effects
+
+A hook can run again after a crash. That is fine for a counter, but not for a payment.
+
+A tool or hook that charges a card or starts a deploy must not do it twice if the process restarts halfway. Register the work as an effect with `defineEffect()` and run it with `context.effects.execute(definition, input, { key })`. Beavory saves that it started, saves the result in the Thread's checkpoints, and returns the saved result for the same key instead of running again, in this stream or any later one on the same Thread. Keys are once per Thread: to avoid duplicates across Threads, pass `key` or `operationId` to the external service as its own idempotency key. If it cannot know whether the work finished, it asks your `reconcile` function. The [Plugin reference](../../reference/plugin.md#effects) shows a complete deploy plugin.

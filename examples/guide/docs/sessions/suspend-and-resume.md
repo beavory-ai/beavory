@@ -13,11 +13,11 @@ The tool asks for approval, and the Session tells you with `stream.suspended`. Y
 
 ```ts
 import { Agent, Controller, stream, text } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
-const refundOrder = defineTool({
+const refundOrder = createTool({
   name: "refund_order",
   description: "Refund an order after a person approves.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -59,13 +59,13 @@ This script asks for approval before it publishes a report, then exits. A second
 
 ```ts
 import { Agent, Controller, stream, text } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { LibsqlStoragePlugin } from "@beavory/libsql";
 import { OpenAIChat } from "@beavory/openai";
 import Database from "libsql";
 import { z } from "zod";
 
-const publishReport = defineTool({
+const publishReport = createTool({
   name: "publish_report",
   description: "Publish a report. Asks the user for approval first.",
   inputSchema: z.object({ reportId: z.string() }),
@@ -138,7 +138,7 @@ Here is what happens across the two processes:
 
 The history now holds four messages: your request, the assistant's tool call, the tool result, and the final answer.
 
-The second run works because three things are the same as in the first: the database, the Agent `id` and the model's `connectionId`. [Restore a Session after a restart](restore.md#what-must-match-and-what-to-do-next) explains why each matters.
+The second run works because three things are the same as in the first: the database, the Agent `id` and the model's `connectionId`. [Restore a Session after a restart](index.md#what-must-match-and-what-to-do-next) explains why each matters.
 
 ## Find a waiting question
 
@@ -161,9 +161,9 @@ An interrupt has the question in `payload`. Its `responseJsonSchema` is the JSON
 
 ## While a question waits
 
-- New messages wait in the [queue](queue.md) and are answered after the paused answer has ended.
+- New messages wait in the [queue](messages.md#message-queue) and are answered after the paused answer has ended.
 - The Session counts as idle, so you can switch to another Thread. The question stays with its own Thread.
 - `session.dispose()` and `controller.dispose()` leave the question in storage.
-- Nothing holds the Thread, so any process with the same database, Agent `id` and model connection can take the answer. [Restore after a restart](restore.md) explains what must match.
+- Nothing holds the Thread, so any process with the same database, Agent `id` and model connection can take the answer. [Restore after a restart](index.md#restore-after-a-restart) explains what must match.
 
-To answer from a browser, use the [client](../client/suspend-and-resume.md).
+To answer from a browser, use the [client](../client/sessions.md#suspend-and-resume).

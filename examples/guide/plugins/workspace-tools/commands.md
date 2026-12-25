@@ -58,7 +58,7 @@ for await (const event of agent.stream("Run the tests and fix what fails")) {
 }
 ```
 
-`event.payload.progress` is typed as `{ stream: "stdout" | "stderr"; text: string }` without a cast: see [Types](configure.md#types).
+`event.payload.progress` is typed as `{ stream: "stdout" | "stderr"; text: string }` without a cast: see [Types](index.md#types).
 
 ## Run background commands
 

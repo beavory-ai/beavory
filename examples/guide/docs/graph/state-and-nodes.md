@@ -1,9 +1,8 @@
 ---
-title: State, nodes and routes
-description: "Declare what the steps share, and write nodes that return updates."
+title: Nodes and routes
+description: "Build a workflow from steps in order, branches, loops, parallel steps and Agents."
 ---
-
-# State, nodes and routes
+# Nodes and routes
 
 A graph has three parts: a state that all steps share, nodes that do the work, and edges or routes that choose the next node.
 
@@ -32,7 +31,7 @@ A node is a function `(state, ctx) => update`, sync or async. It reads a frozen 
 - Returning nothing, or `{}`, changes nothing.
 - An update that is not an object, writes a field that is not in the state, or fails a field's schema fails the run with core's `InvalidData` (`details.target` `"update"`, `details.node`).
 - `ctx.signal` aborts when the run is cancelled or another node of the same step fails. Pass it to every Agent call and `fetch`.
-- `ctx.progress(value)` sends a live value to [`stream()`](streaming.md#read-a-runs-events) as a `node.progress` event. `ctx.step` is the step index, from 0. `ctx.context` is the [run context](context-and-input.md#pass-run-context).
+- `ctx.progress(value)` sends a live value to [`stream()`](streaming.md#read-a-runs-events) as a `node.progress` event. `ctx.step` is the step index, from 0. `ctx.context` is the [run context](index.md#pass-run-context).
 - `ctx.suspend(definition, payload)` pauses the run for a person; see [Wait for a person](suspend-and-resume.md#wait-for-a-person).
 
 ### Routes are synchronous, pure functions
@@ -45,4 +44,283 @@ A route reads the state and returns the name of the next node. You pass it to `.
 
 ### Steps
 
-A graph runs in steps. In each step, every node that is ready runs at the same time on the same snapshot. When they have all finished, their updates merge in the order you added the nodes with `.node()`, not the order they finished. The routes and edges of those nodes then pick the nodes of the next step. [How a run executes](execution.md#step-by-step) walks through it in detail.
+A graph runs in steps. In each step, every node that is ready runs at the same time on the same snapshot. When they have all finished, their updates merge in the order you added the nodes with `.node()`, not the order they finished. The routes and edges of those nodes then pick the nodes of the next step. [How a run executes](index.md#step-by-step) walks through it in detail.
+
+## Sequential steps
+
+The simplest graph is a line: load the ticket, write the reply, save it.
+
+Use a fixed edge, `.edge(from, to)`, when one node always runs after another.
+
+```ts
+import { append, END, Graph, last, reduce } from "@beavory/graph";
+import { z } from "zod";
+
+const words = new Graph({
+  id: "words",
+  state: {
+    text: last(z.string()),
+    words: append(z.string()),
+    count: reduce(z.number().int(), (total, added) => total + added, 0),
+  },
+})
+  .node("trim", (s) => ({ text: s.text.trim() }))
+  .node("split", (s) => {
+    const parts = s.text.split(" ");
+    return { words: parts, count: parts.length };
+  })
+  .start("trim")
+  .edge("trim", "split")
+  .edge("split", END);
+
+const outcome = await words.run({ text: "  hello graph world " });
+```
+
+`.start("trim")` sets the first step. Each edge adds the next one: `trim` runs in step 0, `split` in step 1, and `END` ends the run.
+
+**Output structure**
+
+```ts
+// outcome →
+// {
+//   graphId: "words",
+//   runId: "…",
+//   status: "completed",
+//   state: { text: "hello graph world", words: ["hello", "graph", "world"], count: 3 },
+//   interrupts: [],
+//   checkpoint: null,
+//   error: null,
+//   startedAt: "…",
+//   endedAt: "…"
+// }
+```
+
+The outcome holds the state at the end. To see each step's nodes, updates and merged state, read [`stream()`](streaming.md#read-a-runs-events), or [store the run](storage.md#use-a-graph-store) and read its steps.
+
+**Key points**
+
+- `split` reads the trimmed text because the update of step 0 merged before step 1 started.
+- `text` needs no `!`: `last(z.string())` is required in the run input, so nodes read it as a `string`.
+- Add a node with `.node()` before any edge that names it. Node names are checked by TypeScript, so a typo in an edge does not compile.
+- Every node needs an outgoing edge, even if it is only `END`. A node without one rejects the call with `GraphInvalid` before anything runs.
+
+## Conditional routes
+
+Many workflows split: a large refund needs a manager, a small one does not. A route makes that choice in your code.
+
+Use a route when the next node depends on the state: an amount over a limit, a classifier's answer, a check that failed.
+
+```ts
+import { append, END, Graph, last } from "@beavory/graph";
+import { z } from "zod";
+
+const REVIEW_THRESHOLD = 100;
+const AFTER_PRICE = ["review", "ship"] as const;
+
+function afterPrice(s: Readonly<{ amount: number }>): (typeof AFTER_PRICE)[number] {
+  return s.amount > REVIEW_THRESHOLD ? "review" : "ship";
+}
+
+const order = new Graph({ id: "order", state: { amount: last(z.number()), log: append(z.string()) } })
+  .node("price", () => ({ log: "priced" }))
+  .node("review", () => ({ log: "reviewed" }))
+  .node("ship", () => ({ log: "shipped" }))
+  .start("price")
+  .edge("price", afterPrice, AFTER_PRICE)
+  .edge("review", "ship")
+  .edge("ship", END);
+
+const large = await order.run({ amount: 250 });
+const small = await order.run({ amount: 40 });
+```
+
+**Output structure**
+
+```ts
+// large.state → { amount: 250, log: ["priced", "reviewed", "shipped"] }
+// small.state → { amount: 40, log: ["priced", "shipped"] }
+```
+
+**Key points**
+
+- A route runs after its node's step, on the state with that step's updates merged.
+- It returns one target, `END`, or an array of targets to run together in the next step. An empty array ends that branch.
+- The target list is checked while the run executes. A route that returns a target outside it fails the run with `GraphUnknownNode`. `toMermaid()` and `npx @beavory/cli graph draw` draw each listed target as a dashed arrow.
+- A node can have a fixed edge and a route at the same time; the next step runs the targets of both.
+
+## Loops
+
+Research that is too thin should go back for another round. A loop does that, and a counter keeps it from running forever.
+
+A route that returns an earlier node makes a loop. Keep a counter in state and stop at a limit, as the [quickstart](index.md#quickstart) does with `rounds`:
+
+```ts
+import { END, Graph, last, reduce } from "@beavory/graph";
+import { z } from "zod";
+
+const GOOD_ENOUGH = 3;
+const MAX_ATTEMPTS = 5;
+const AFTER_IMPROVE = ["improve", END] as const;
+
+function afterImprove(s: Readonly<{ quality: number | undefined; attempts: number }>): (typeof AFTER_IMPROVE)[number] {
+  if ((s.quality ?? 0) >= GOOD_ENOUGH) return END;
+  return s.attempts < MAX_ATTEMPTS ? "improve" : END;
+}
+
+const draft = new Graph({
+  id: "draft",
+  state: {
+    quality: last(z.number().optional()),
+    attempts: reduce(z.number().int(), (total, added) => total + added, 0),
+  },
+})
+  .node("improve", (s) => ({ quality: (s.quality ?? 0) + 1, attempts: 1 }))
+  .start("improve")
+  .edge("improve", afterImprove, AFTER_IMPROVE);
+
+const outcome = await draft.run({});
+```
+
+**Output structure**
+
+```ts
+// outcome.state → { quality: 3, attempts: 3 }
+// three steps ran, each with ["improve"]
+```
+
+**Key points**
+
+- Each pass through the loop is a new step, with its own `step.start` and `step.end` events and its own stored step.
+- A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default: the outcome is `stopped` with `reason` `"GraphStepLimit"`, as an Agent stops at a limit. Pass `{ maxSteps }` in the options of `run()` or `stream()` to change it. The limit counts every step of the run, including the ones before a resume.
+- Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit stops; a route that returns `END` completes.
+
+## Parallel steps
+
+Steps that don't need each other's results can run together, which makes the whole run faster.
+
+An edge to an array of nodes runs them in the same step. An edge from an array, called a fan-in, waits for all of them:
+
+```ts
+import { append, END, Graph, last } from "@beavory/graph";
+import { z } from "zod";
+
+const PII = /\b\d{3}-\d{2}-\d{4}\b/;
+const MAX_LENGTH = 2000;
+
+const checks = new Graph({
+  id: "checks",
+  state: { text: last(z.string()), findings: append(z.string()), verdict: last(z.enum(["accept", "reject"]).optional()) },
+})
+  .node("checkPii", (s) => (PII.test(s.text) ? { findings: "pii" } : {}))
+  .node("checkLength", (s) => (s.text.length > MAX_LENGTH ? { findings: "long" } : {}))
+  .node("decide", (s) => ({ verdict: s.findings.length ? "reject" : "accept" }))
+  .start(["checkPii", "checkLength"])
+  .edge(["checkPii", "checkLength"], "decide")
+  .edge("decide", END);
+
+const outcome = await checks.run({ text: "Call me at 123-45-6789" });
+```
+
+**Output structure**
+
+```ts
+// outcome.state → { text: "Call me at 123-45-6789", findings: ["pii"], verdict: "reject" }
+// step 0 ran ["checkPii", "checkLength"], step 1 ran ["decide"]
+```
+
+**Key points**
+
+- **Fan-out.** `.start([a, b])`, `.edge(x, [a, b])` or a route that returns `[a, b]` runs `a` and `b` in the same step. They read the same snapshot, so neither sees the other's update.
+- **Fan-in.** `.edge([a, b], c)` runs `c` once both have finished, however many steps each branch takes. A fan-in needs at least two sources. A run that ends while a fan-in still waits for a source fails with `GraphJoinIncomplete`.
+- **Shared fields.** Two nodes that write the same `last()` field in one step fail the run with `GraphStateConflict`. Use `append()` or `reduce()` for fields that parallel nodes share, as `findings` does.
+- **Order.** Updates merge in the order the nodes were added, so `findings` has the same order on every run, however fast each check is.
+- **One run per step.** If two nodes both lead to the same node, it runs once in the next step.
+
+## Agents in a graph
+
+A graph fixes the order of the work. Inside a step, an Agent can still decide how to do it.
+
+A node is a function, so it can do anything your code can. Choose by what the step needs.
+
+**Plain TypeScript nodes** do the work that has one right answer: load a record, validate data, call an API, save a result. They are fast, free and easy to test. This node saves the summary and changes no state:
+
+```ts
+// src/nodes/save.ts
+import { mkdir, writeFile } from "node:fs/promises";
+import type { State } from "../state.js";
+
+const REPORTS_DIR = "reports";
+
+export async function save(state: Readonly<State>): Promise<void> {
+  await mkdir(REPORTS_DIR, { recursive: true });
+  await writeFile(`${REPORTS_DIR}/${state.topic}.md`, state.summary ?? "");
+}
+```
+
+**Agent nodes** do the work that needs a model: research, writing, judging. Define the Agent once, outside the node, and call it with `generate()` or `stream()` as `research` and `analyze` do. Things to know:
+
+- **Pass `ctx.signal`.** Then a cancelled run, or a failure in another node of the same step, also stops the model call.
+- **Read the text from `result.messages`.** Store the text or a decision in state, not the whole result: state is merged, stored and sent to clients.
+- **Failures.** Neither `generate()` nor `stream()` throws for a failed model call: `generate()` resolves with `status: "failed"` and `error` set, and `stream()` ends with a `stream.end` event whose `error` is set. Check it, as `analyze` and `research` do, and throw, so the graph turns it into `GraphNodeFailed`; otherwise a failed call looks like an empty answer.
+- **Status.** An execution that ends early has `result.status` `"stopped"` (a limit ended it) or `"suspended"` (a tool is waiting for an answer). The graph cannot answer an Agent's tool interruption. Check the status and throw, or route on it. For an approval step, use a [graph interruption](suspend-and-resume.md#wait-for-a-person) instead of a tool that waits.
+- **No memory between calls.** Each call is a new execution. Put everything the Agent needs into the prompt from state, as `research` does with the notes it already has.
+
+A good split is to let the Agent produce text and a plain node or route make the decision: `analyze` turns the answer into `ready`, and `afterAnalyze` reads `ready`.
+
+## Choose a pattern
+
+Most workflows can be built in several ways. These tables help you pick the simple one.
+
+### Quick reference
+
+| You want | Write |
+| --- | --- |
+| Run `b` after `a` | `.edge("a", "b")` |
+| Choose the next node from the state | `.edge("a", route, TARGETS)` |
+| Run `b` and `c` at the same time | `.edge("a", ["b", "c"])`, `.start(["b", "c"])` or a route that returns `["b", "c"]` |
+| Run `d` once `b` and `c` have both finished | `.edge(["b", "c"], "d")` |
+| Repeat a node | A route that returns it again, with a counter in state |
+| End a branch | `END` as an edge target or a route's return value |
+| Wait for a person | `ctx.suspend()` in a node, `.interruption()` on the graph |
+| Give every node per-run data that is not state | `contextSchema` on the graph, `{ context }` on the call |
+
+### When does the next node run?
+
+| Edge | The target runs |
+| --- | --- |
+| Fixed edge `.edge(a, b)` | In the step after `a`'s step |
+| Route `.edge(a, route, targets)` | In the step after `a`'s step, after the whole step has merged |
+| Fan-out `.edge(a, [b, c])` | Both in the step after `a`'s step, on the same snapshot |
+| Fan-in `.edge([b, c], d)` | In the step after the later of `b` and `c` finishes |
+
+### Graph or Agent loop?
+
+| | Agent loop | Graph |
+| --- | --- | --- |
+| Who decides the next action | The model | Your code: edges and routes |
+| Good for | Open-ended tasks, conversations, picking among tools | Known processes with fixed steps, checks and approvals |
+| Pauses for a person | A tool that suspends, answered through the Agent | `ctx.suspend()` in a node, answered with `{ resume }` |
+| Progress you can store and list | Threads, with a Controller and storage | Runs and steps, with a `GraphStore` |
+
+Combine them: let a node call an Agent for the part that needs judgment, and keep the order of the work in the graph.
+
+### Route or logic inside a node?
+
+| Put it in a route when | Put it in a node when |
+| --- | --- |
+| It chooses which node runs next | It computes a value other steps read |
+| It reads state and nothing else | It needs I/O, an Agent call or `await` |
+| You want it drawn as a branch in `toMermaid()` and visible as its own step | The choice only changes how the node does its own work |
+
+A node can make a decision and store it, as `analyze` stores `ready`, and a route can then act on it. That keeps the route synchronous and the decision visible in the step's update.
+
+### When to split a node
+
+Split a node into two when:
+
+- the parts can run in parallel, such as independent checks;
+- a part may need a person's answer, because the paused node's own work is not repeated after resume, only its answer is merged;
+- you want to retry, loop back to or skip one part;
+- one part calls a model and the other is plain code you want to test without one.
+
+Keep work in one node when the parts always run together and share local values that do not belong in state. Every node adds a step, a stored step record and an event, and everything one node passes to the next has to go through state.

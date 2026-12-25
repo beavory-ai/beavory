@@ -2,10 +2,8 @@
   "title": "TypeSafe",
   "pages": [
     "index",
-    "questions",
     "graphs",
     "tool-guard",
-    "records",
-    "errors-and-configuration"
+    "records"
   ]
 }

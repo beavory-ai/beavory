@@ -21,7 +21,7 @@ The model sees the signal as a user message before its next request. If the Thre
 
 | | `session.sendSignal()` | `session.followUp()` |
 | --- | --- | --- |
-| While an answer runs | The model sees it before its next request | Waits in the [queue](queue.md) |
+| While an answer runs | The model sees it before its next request | Waits in the [queue](messages.md#message-queue) |
 | When nothing runs | Starts an answer | Starts an answer |
 | If the current answer fails | Belongs to that answer | Is discarded with `session.input.discarded` |
 | Good for | A finished build, a price that changed, "I meant order 43" | The next question |

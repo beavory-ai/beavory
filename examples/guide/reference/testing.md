@@ -11,11 +11,11 @@ description: Test agents, tools and plugins without a model provider using MockM
 
 ```ts
 import { Agent } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 
-const add = defineTool({
+const add = createTool({
   name: "add",
   description: "Add two numbers.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),

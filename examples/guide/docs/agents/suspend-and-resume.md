@@ -15,11 +15,11 @@ This agent cancels an order only after a person agrees. The question and the ans
 // cancel.ts
 import { createInterface } from "node:readline/promises";
 import { Agent } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
-const cancelOrder = defineTool({
+const cancelOrder = createTool({
   name: "cancel_order",
   description: "Cancel an order after the customer confirms.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -75,10 +75,10 @@ Your application answers both in the same way.
 
 ## Ask from a tool
 
-A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer. A tool must declare `responseSchema` to suspend: without it, `context.suspend` does not exist, a suspension returned anyway fails the call with `InvalidConfiguration`, and a tool with `resume` makes `defineTool` throw `InvalidConfiguration`. `context.suspend` takes the `payloadSchema` input. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload is a type error and fails the tool with `InvalidData`:
+A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer. A tool must declare `responseSchema` to suspend: without it, `context.suspend` does not exist, a suspension returned anyway fails the call with `InvalidConfiguration`, and a tool with `resume` makes `createTool` throw `InvalidConfiguration`. `context.suspend` takes the `payloadSchema` input. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload is a type error and fails the tool with `InvalidData`:
 
 ```ts
-const cancelOrder = defineTool({
+const cancelOrder = createTool({
   name: "cancel_order",
   description: "Cancel an order after the customer confirms.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -121,7 +121,7 @@ The final `stream.end` carries the messages of the whole execution, including th
 - **An invalid answer** is rejected without changing anything: the stream from `stream({ resume })` emits `stream.error` with the code `InvalidData`, and the interrupt stays pending, so you can ask again and resume with a corrected value.
 - **Ask again** by returning `context.suspend(...)` from `resume`, for example when the answer is empty. A new interrupt with a new ID replaces the old one.
 - **Without `resume`**, the checked answer itself is the tool result, and it is checked against `outputSchema` if you declared one.
-- **Where the wait lives.** A standalone Agent keeps the waiting execution in memory: it survives as long as the process, and `agent.abort(streamId)` or `agent.shutdown()` cancels it. The `signal` of the call that asked does not. To wait across a restart, use a [Controller](../controller/index.md) with [storage](../../integrations/storage.md) and answer with `session.resume({ interrupt, value })`; see [Sessions: suspend and resume](../sessions/suspend-and-resume.md). If you change the tool's name or schemas while an interrupt is pending, resuming fails with `ResumeIncompatible`.
+- **Where the wait lives.** A standalone Agent keeps the waiting execution in memory: it survives as long as the process, and `agent.abort(streamId)` or `agent.shutdown()` cancels it. The `signal` of the call that asked does not. To wait across a restart, use a [Controller](../controller.md) with [storage](../../integrations/storage.md) and answer with `session.resume({ interrupt, value })`; see [Sessions: suspend and resume](../sessions/suspend-and-resume.md). If you change the tool's name or schemas while an interrupt is pending, resuming fails with `ResumeIncompatible`.
 
 To require approval for tools you did not write, such as [workspace tools](../../plugins/workspace-tools/index.md), pause from a `tool.before` hook instead; see [Plugins and hooks](../../plugins/plugins-and-hooks/suspend-and-resume.md#ask-a-person-before-a-tool-runs).
 
@@ -158,5 +158,5 @@ A timeout or a closed request does not cancel it: the `signal` of the first call
 | The Agent runs | The question is kept | Answer it with |
 | --- | --- | --- |
 | Alone, as on this page | In memory, until the process stops | `agent.generate({ resume })` or `agent.stream({ resume })` |
-| In a [Controller](../controller/index.md) with [storage](../controller/storage.md) | In the database, also across restarts | The same, or `session.resume()` in a [Session](../sessions/suspend-and-resume.md) |
-| Behind the [server](../server/index.md) | As in its Controller | `resume()` of the [client](../client/suspend-and-resume.md) |
+| In a [Controller](../controller.md) with [storage](../storage.md#choose-storage) | In the database, also across restarts | The same, or `session.resume()` in a [Session](../sessions/suspend-and-resume.md) |
+| Behind the [server](../server/index.md) | As in its Controller | `resume()` of the [client](../client/sessions.md#suspend-and-resume) |

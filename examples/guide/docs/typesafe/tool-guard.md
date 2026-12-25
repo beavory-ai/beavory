@@ -9,7 +9,7 @@ An Agent can ask for an action your policy does not allow. A plugin can ask Type
 
 ## Guard tool calls with a plugin
 
-A `tool.before` hook runs before every tool call of a [Controller](../controller/index.md)'s Agent. This plugin asks TypeSafe whether the call follows a policy and denies it below a threshold:
+A `tool.before` hook runs before every tool call of a [Controller](../controller.md)'s Agent. This plugin asks TypeSafe whether the call follows a policy and denies it below a threshold:
 
 ```ts
 import { tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";

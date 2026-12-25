@@ -1,9 +1,9 @@
 ---
-title: Stream answers
+title: Streaming
 description: "Show the answers of a conversation as they are written, from events or from the Session's state."
 ---
 
-# Stream answers
+# Streaming
 
 `followUp()` returns before the model answers. The answer arrives as events, which every subscriber of the Session receives.
 
@@ -31,7 +31,7 @@ off();
 - **An error in your observer doesn't stop the answer.** It is reported as a diagnostic event.
 - **Observers only watch.** Beavory does not wait for them. To change or block something, write a [plugin hook](../../plugins/plugins-and-hooks/hooks.md).
 - **The Session adds its own events**, such as `session.input.queued` and `session.thread.switched`, to those of the running answer.
-- **Subscriptions are not stored.** Subscribe again after you [restore a Session](restore.md).
+- **Subscriptions are not stored.** Subscribe again after you [restore a Session](index.md#restore-after-a-restart).
 
 The events of one answer, and their order, are the same as for a direct Agent call: see [Events and their order](../agents/streaming.md#events-and-their-order).
 
@@ -62,7 +62,7 @@ session.subscribe(stateChanged, event => draw(event.payload.state));
 declare function draw(state: object): void;
 ```
 
-The state holds the messages, the answer being written, the running tools and a pending question. [History and state](history-and-state.md) lists every field.
+The state holds the messages, the answer being written, the running tools and a pending question. [History and state](messages.md#history-and-state) lists every field.
 
 ## In a browser
 

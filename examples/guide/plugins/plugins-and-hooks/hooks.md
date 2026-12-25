@@ -1,9 +1,8 @@
 ---
-title: How hooks work
-description: "The kinds of hooks, every hook point, their order, and what happens when one fails."
+title: Hooks
+description: "Change prompts, block tool calls, control the loop and guard Sessions."
 ---
-
-# How hooks work
+# Hooks
 
 A hook is a function that Beavory calls at a fixed point of a run. What it returns can change what happens next.
 
@@ -107,3 +106,202 @@ What a thrown error does depends on the kind:
 A decision value an event does not accept, such as `deny` from `turn.decision`, fails with `InvalidHookResult`. So does a `suspend` decision without a registered interruption's identity; always build one with `execution.suspend()`. After an execution is cancelled, transformation and decision handlers are no longer called; notifications and barriers still are.
 
 To see failures from notifications and cleanups, hook `diagnostic`. A `diagnostic` handler that throws is ignored, so it cannot loop.
+
+## Prompts and input
+
+Hooks can change what goes to the model, without a change to the Agent.
+
+### Change what the model sees
+
+`context.prepare` receives the complete request for the next model call: `instructions`, `messages`, `tools`, `model` and `options`. Return a changed copy to change what the model sees. It runs before every model request, so a value you compute there, like the time, stays current through a long run.
+
+#### Add instructions
+
+`buildInstruction()` takes sections and sorts them by `order`, lowest first, with a missing `order` counted as 0 and ties broken by ID. Position therefore does not depend on which plugin registered first. Put stable text low and text that changes on every request high, so providers that cache the start of a prompt can reuse it. Section IDs must be unique across the final instruction, and `buildInstruction()` throws `InvalidConfiguration` on a duplicate, so prefix them with your plugin ID.
+
+#### Hide tools for some requests
+
+Filter `tools` to take tools away from the model for a request. This plugin hides refunds from users on the free plan:
+
+```ts
+import { context, type Plugin } from "@beavory/core";
+
+const planTools: Plugin = {
+  id: "plan-tools",
+  setup(beavory) {
+    beavory.hook(context.prepare, (event, execution) => {
+      const plan = (execution.context as { plan?: string } | null)?.plan;
+      if (plan !== "free") return;
+      return { ...event.payload, tools: event.payload.tools.filter(tool => tool.name !== "issue_refund") };
+    });
+  },
+};
+```
+
+You can remove tools but not add them: a request that names a tool nobody registered fails with `UnknownTool`. Changing `model` here fails with `ModelContextIncompatible`; choose models in `model.select` instead. A hidden tool is still registered, so if the model calls it anyway from an earlier turn, `tool.before` is where you refuse it.
+
+#### Pass request data to hooks
+
+`agent.generate(input, { context })` and `agent.stream(input, { context })` take a JSON object that every execution and decision hook reads as `execution.context`:
+
+```ts
+const result = await agent.generate("Refund order 42.", { context: { plan: "free", userId: "u-7" } });
+```
+
+Use it for facts your app knows and the model should not decide: the user's plan, their locale, a request ID. Give the Agent a `contextSchema` (a Zod schema) to check it: an invalid value rejects the call with `InvalidData` before anything runs, and hooks see the parsed value, defaults included. Without a schema any plain JSON object is accepted, and `execution.context` is `null` when no context was passed.
+
+The context is saved in the checkpoint while the execution lives, so a resume or recovery, even in a new process, sees it without passing it again. Pass `context` to a continuation to replace it. It is not part of the conversation, but it is not transient either: every checkpoint the execution writes stores it, and they stay in the Thread's history (`listCheckpoints`, `getCheckpoint` and the HTTP checkpoint routes) until the Thread is deleted, and in the database until you `purge()` it. Only the `Terminal` checkpoint has `execution: null`. Do not put secrets in it. Hooks that run while the execution ends, such as `turn.end`, `tool.end` and `stream.end`, and `stream.error` handlers still see it.
+
+#### What context.prepare does not change
+
+`context.prepare` changes only the request. The stored conversation stays as it was, so a section you add is not in the history and the next request starts from the original again. To change what is stored, use `message.prepare` for messages or `tool.result` for tool results.
+
+### Handle input before the model sees it
+
+`input.prepare` runs once when new input arrives, before it is stored and before the execution starts. Return one of the `InputDecision` helpers:
+
+```ts
+import { AssistantMessage, MessageCodec, input, InputDecision, type Plugin } from "@beavory/core";
+
+const slashCommands: Plugin = {
+  id: "slash-commands",
+  setup(beavory) {
+    beavory.hook(input.prepare, event => {
+      const first = event.payload.messages[0]?.content[0];
+      if (first?.type === "text" && first.text === "/help")
+        return InputDecision.handled({
+          output: [MessageCodec.encode(new AssistantMessage("Commands: /help, /reset"))],
+        });
+    });
+  },
+};
+```
+
+- `InputDecision.handled({ output })` answers without calling the model. The execution completes with `output`, which is stored; the input itself is not.
+- `InputDecision.continue(messages)` replaces the input, for example to strip a prefix or attach metadata. What you return is what gets stored.
+- `InputDecision.reject(error)` refuses the input. `agent.generate()` throws the error, built from the `ErrorInfo` you pass (use `errorInfo(new BeavoryError(code, message, { source: "application" }))`), and nothing is stored.
+- Returning nothing keeps the input unchanged.
+
+## Tool calls
+
+Every tool call passes through hooks, also for tools you did not write. This is the place for rules.
+
+Each tool call passes three hooks: `tool.prepare` may rewrite its arguments, `tool.before` decides whether it runs, and `tool.result` may rewrite what comes back. All three see tools you did not write, including tools from other plugins.
+
+### Rewrite arguments with tool.prepare
+
+The payload is `{ tool, toolCallId, toolExecutionId, arguments }`. Return a copy with new `arguments` to change what the tool receives:
+
+```ts
+import { tool, type Plugin } from "@beavory/core";
+
+const MAX_PAGE_SIZE = 50;
+
+const pageLimit: Plugin = {
+  id: "page-limit",
+  setup(beavory) {
+    beavory.hook(tool.prepare, event => {
+      const limit = Number(event.payload.arguments.limit);
+      if (event.payload.tool.name !== "search_orders" || !(limit > MAX_PAGE_SIZE)) return;
+      return { ...event.payload, arguments: { ...event.payload.arguments, limit: MAX_PAGE_SIZE } };
+    });
+  },
+};
+```
+
+The new arguments are stored on the call, then checked against the tool's `inputSchema`. Arguments that fail the schema never reach `tool.before` or the tool: the model gets `Tool failed:` followed by the validation errors as the result and can try again.
+
+### Decide with tool.before
+
+`tool.before` gets the same payload after the arguments passed the schema. `arguments` is still the JSON the model sent, not the parsed input, so schema defaults and transforms are not applied yet. Return one of:
+
+| Return | What happens |
+| --- | --- |
+| Nothing, or `ToolDecision.allow()` | The call runs, unless another handler decides otherwise. |
+| `ToolDecision.deny(reason)` | The call is skipped. The model gets `reason` as the tool result and the run continues. `tool.start` does not fire; `tool.end` fires with `status: "denied"`. |
+| `ToolDecision.stop(reason)` | The whole execution ends with status `"stopped"`. `stream.end` carries `reason`; open tool calls are closed with an `Execution stopped` result. |
+| `execution.suspend(definition, payload?)` | The execution pauses until a person answers. Pass a payload only when the definition has a `payloadSchema`. See [Suspend and resume](suspend-and-resume.md). |
+
+Write the `deny` reason for the model, not for a log: it reads it and decides what to say next. Say what happened and what it may do instead, as the [quickstart](index.md#quickstart) does. After a `stop`, `agent.generate()` resolves with `status: "stopped"` and the reason in `result.reason`; `stream.end` carries the same outcome when you stream.
+
+### Rewrite results with tool.result
+
+`tool.result` receives the tool message that will be stored and sent to the model. Return a new one to redact or shorten it:
+
+```ts
+import { tool, type Plugin } from "@beavory/core";
+
+const redactEmails: Plugin = {
+  id: "redact-emails",
+  setup(beavory) {
+    beavory.hook(tool.result, event => ({
+      ...event.payload,
+      content: event.payload.content.map(part =>
+        part.type === "text" ? { ...part, text: part.text.replace(/\S+@\S+/g, "[email]") } : part),
+    }));
+  },
+};
+```
+
+Unlike `context.prepare`, this changes the stored history: the model and every later reader see the rewritten result. The returned message must keep `role: "tool"` and the same `toolCallId`, or the run fails with `InvalidMessage`. `tool.result` runs for denied and failed calls too, so check `event.payload` before assuming a successful result. Structured results arrive as `data` parts, not text.
+
+To only observe results, use the `tool.end` notification. It carries `status` (`succeeded`, `failed` or `denied`), the result and, for a failure, `error`.
+
+## Control the loop
+
+The Agent normally decides when it is done. A plugin can overrule it.
+
+### Run another turn or stop with turn.decision
+
+After every turn, `turn.decision` receives `{ turnId, hadTools }`. By default the run continues when the model called tools and completes when it did not. `TurnDecision.continue()` forces another turn even without tool calls, for example to make the model check its own answer. `TurnDecision.stop(reason)` ends the execution as `"stopped"`. Agent `limits` (`maxTurns`, `maxModelAttempts`, `maxToolCalls`) still apply and end the execution as `"stopped"` when reached.
+
+### Retry failed model calls with model.recover
+
+When a model call fails, `model.recover` receives `{ attemptId, error }`. Return `{ decision: "retry" }` to call the model again, `{ decision: "deny" }` or nothing to let the error fail the execution:
+
+```ts
+import { model, type Plugin } from "@beavory/core";
+
+const MAX_RETRIES = 2;
+const HTTP_TOO_MANY_REQUESTS = 429;
+
+const retryRateLimits: Plugin = {
+  id: "retry-rate-limits",
+  setup(beavory) {
+    const retries = new Map<string, number>();
+    beavory.hook(model.recover, event => {
+      const { error } = event.payload;
+      const count = (retries.get(event.streamId!) ?? 0) + 1;
+      retries.set(event.streamId!, count);
+      if (error.source === "provider" && error.details?.status === HTTP_TOO_MANY_REQUESTS && count <= MAX_RETRIES)
+        return { decision: "retry" };
+    });
+  },
+};
+```
+
+Decide from `error.code`, `error.source` and `error.details` (for an HTTP error from the OpenAI SDK, `details.status` holds the status code); `error.retryable` is `true` for an error with HTTP status 408, 429 or 500 and above, such as an OpenAI SDK error, and for an error that sets `retryable` itself (see [ErrorInfo](../../reference/errors.md#errorinfo)). Every retry counts against `maxModelAttempts`. Wait before retrying yourself if the provider needs it.
+
+### Choose the model with model.select
+
+`model.select` runs before each model request with `{ model }`, the model the execution would use. Return `{ decision: "select", model: { providerId, modelId } }` to use another model from a provider registered on the Controller, for example a cheaper model for short follow-up turns. The selected model becomes the execution's model from that request on: `context.prepare` sees it, and later `model.select` calls receive it as `model`.
+
+## Session gates
+
+Not everything happens inside a run. These hooks guard what users do with their conversations.
+
+The operation gates are decision hooks for actions your app or a client takes outside a run: changing a Session's model, switching, forking, renaming or deleting a Thread. They accept `allow` and `deny`. A denial throws `OperationDenied` with your reason to the caller:
+
+```ts
+import { thread, type Plugin } from "@beavory/core";
+
+const keepThreads: Plugin = {
+  id: "keep-threads",
+  setup(beavory) {
+    beavory.hook(thread.beforeDelete, () => ({ decision: "deny", reason: "Threads are kept for audits." }));
+  },
+};
+// await session.thread.delete("t-1") → throws OperationDenied: Threads are kept for audits.
+```
+
+The context of these hooks has `session` or `thread`, and the payload says which Thread and what change. Use them for rules about data, not for authentication: who may call the operation at all is your server's job.

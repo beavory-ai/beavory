@@ -1,9 +1,9 @@
 ---
-title: Stream progress
+title: Streaming
 description: "Follow a run step by step, and send typed progress from a node."
 ---
 
-# Stream progress
+# Streaming
 
 A workflow with several Agents can take minutes. Stream it to show which step is running.
 

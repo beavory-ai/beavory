@@ -32,7 +32,7 @@ Every generator follows the same rules:
 | Kind | Writes | Export | Use it by |
 | --- | --- | --- | --- |
 | `agent` | `src/agents/<name>.ts` | `create<Name>Agent(model)` returns an `Agent` typed with its ID | Calling it with a model, such as an `OpenAIChat` |
-| `tool` | `src/tools/<name>.ts` | `<name>Tool`, made with `defineTool()` | Adding it to an Agent's `tools` |
+| `tool` | `src/tools/<name>.ts` | `<name>Tool`, made with `createTool()` | Adding it to an Agent's `tools` |
 | `controller` | `src/controllers/<name>.ts` | `create<Name>Controller({ agent, plugins? })` returns a `Controller` typed by its Agent | Calling `initialize()` before use and `dispose()` when done |
 | `session` | `src/sessions/<name>.ts` | `create<Name>Session(controller, options?)` returns a `Promise` of a `Session` typed by the Controller's Agent | Passing an initialized Controller |
 | `plugin` | `src/plugins/<name>.ts` | `<Name>Plugin`, a class implementing `Plugin` | Passing an instance to a Controller's `plugins` |
@@ -55,10 +55,10 @@ The Agent ID is the name you gave. Agent IDs must be unique in a process, so cal
 ### Tools
 
 ```ts
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
-export const webSearchTool = defineTool({
+export const webSearchTool = createTool({
   name: "web-search",
   description: "TODO: Describe this tool.",
   inputSchema: z.object({ input: z.string() }),
@@ -69,7 +69,7 @@ export const webSearchTool = defineTool({
 });
 ```
 
-The template echoes its input. Write a `description` that tells the model when to call the tool, replace `inputSchema` with the arguments you need and implement `execute`. Then add it to an Agent: the key in `tools` is the name the model sees, for example `tools: { web_search: webSearchTool }`. See [Tools](../agents/tools/index.md).
+The template echoes its input. Write a `description` that tells the model when to call the tool, replace `inputSchema` with the arguments you need and implement `execute`. Then add it to an Agent: the key in `tools` is the name the model sees, for example `tools: { web_search: webSearchTool }`. See [Tools](../agents/tools.md).
 
 ### Controllers and Sessions
 

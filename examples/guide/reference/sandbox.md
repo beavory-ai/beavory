@@ -5,7 +5,7 @@ description: The Sandbox interface, LocalSandbox, DockerSandbox and the conforma
 
 # Sandbox
 
-`@beavory/sandbox` runs the commands of [Workspace](workspace.md) and [Code Mode](code-mode.md) away from the host. This page lists the API; [Sandbox](../plugins/sandbox/index.md) in the plugin guides explains how to choose one and what each protects.
+`@beavory/sandbox` runs the commands of [Workspace](workspace.md) and [Code Mode](code-mode.md) away from the host. This page lists the API; [Sandbox](../plugins/sandbox.md) in the plugin guides explains how to choose one and what each protects.
 
 ## Usage example
 
@@ -147,6 +147,6 @@ Errors are `BeavorySandboxError`, a [`BeavoryError`](errors.md).
 
 ## Related
 
-- [Sandbox guide](../plugins/sandbox/index.md)
+- [Sandbox guide](../plugins/sandbox.md)
 - [Workspace](workspace.md)
 - [Code Mode](code-mode.md)

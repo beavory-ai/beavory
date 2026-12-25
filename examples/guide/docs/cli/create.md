@@ -20,7 +20,7 @@ beavory: Use a lowercase kebab-case name, at most 100 characters (no paths or re
 
 The questions decide how much of Beavory the starter uses:
 
-- **Use Controller?** No gives you an Agent alone, which answers one prompt per run. Yes wraps it in a [Controller](../controller/index.md), which adds plugins and storage.
+- **Use Controller?** No gives you an Agent alone, which answers one prompt per run. Yes wraps it in a [Controller](../controller.md), which adds plugins and storage.
 - **Use Session?** Asked only with a Controller. Yes talks to the Agent through a [Session](../sessions/index.md) and streams the answer; No calls `generate()` on the Agent and prints the result.
 - **Storage backend?** Asked only with a Controller. Memory keeps state in the process. libSQL, PostgreSQL and MongoDB store it in a database; see [Storage backends](#storage-backends).
 

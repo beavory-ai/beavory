@@ -66,7 +66,7 @@ Things to know:
 - Pending interrupts survive a restart when the Controller has persistent [storage](../../integrations/storage.md). Keep the interruption's `id` and `version`, and the plugin's `id`, unchanged while interrupts are pending; resuming under another version fails with `ResumeIncompatible`.
 - `stream.before`, `turn.decision`, `model.select` and `model.recover` can suspend the same way.
 
-A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../../docs/agents/tools/index.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](../examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
+A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../../docs/agents/tools.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](../examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
 
 ### Type plugin tools and interruptions
 

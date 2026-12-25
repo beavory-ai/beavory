@@ -14,7 +14,7 @@ import {
   defineEffect, defineInterruption, tool, ToolDecision,
   type Plugin, type PluginContext,
 } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 // Ask a person before the deploy tool runs.
@@ -60,7 +60,7 @@ export class DeployPlugin implements Plugin {
     beavory.interruptions.register(Approval);
     beavory.effects.register(Deploy);
 
-    beavory.tools.register(defineTool({
+    beavory.tools.register(createTool({
       name: "deploy",
       description: "Deploy one service.",
       inputSchema: z.object({ service: z.string() }),
@@ -108,7 +108,7 @@ The `beavory` argument of `setup()`.
 
 | Member | Description |
 | --- | --- |
-| `tools.register(tool)` | Adds a [tool](define-tool.md) under `tool.name`. |
+| `tools.register(tool)` | Adds a [tool](create-tool.md) under `tool.name`. |
 | `models.register(provider)` | Adds a model provider. See [model providers](model-provider.md). |
 | `storage.register(backend)` | Selects the storage backend. See [Storage](storage.md). |
 | `storage.records` | Typed independent records (`Records`) on the selected backend. See [records](#storagerecords). |
@@ -129,7 +129,7 @@ Every registration is keyed by kind and ID. Registering a key that already exist
 tools.register(tool: Tool): void
 ```
 
-Adds a [tool](define-tool.md) under `tool.name`.
+Adds a [tool](create-tool.md) under `tool.name`.
 
 ### models.register()
 
@@ -300,7 +300,7 @@ Every event has one kind. The kind sets what a handler may return and how severa
 - `context.prepare` and `provider.request` change what is sent to the model. They never rewrite stored history.
 - Instruction sections from `buildInstruction()` sort by ascending `order` (missing counts as 0), then by ID. Section IDs must be unique, content a string and `order` finite; otherwise `buildInstruction()` throws `InvalidConfiguration`. The final request is normalized after `context.prepare`, so section position does not depend on hook order. Give stable content a low `order` and content that changes often a high one.
 - The final assistant message returned by `message.prepare` decides which tool calls run. The prepared message and its tool records are committed together.
-- After a crash, `recover` runs the hooks since the last checkpoint again; see [Recover after a crash](../docs/sessions/recovery.md#recover-an-answer). A decision a handler returned is saved at once: only the handlers after it run again.
+- After a crash, `recover` runs the hooks since the last checkpoint again; see [Recover after a crash](../docs/sessions/errors-and-retries.md#recover-an-answer). A decision a handler returned is saved at once: only the handlers after it run again.
 - Recovery applies the initial `stream.before` decision before opening the first turn. If the decision chain has not saved a cursor yet, recovery supplies the initial messages from committed history.
 
 ## Hook contexts
@@ -465,7 +465,7 @@ The returned definition also has `responseJsonSchema`, the JSON Schema of the an
 - Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
 - After the answer, the decision chain continues with the next handler. The suspending handler does not run again.
 
-Tools ask for input differently, with `context.suspend(payload)`, `payloadSchema` and `responseSchema`; see [defineTool](define-tool.md#suspend-and-resume).
+Tools ask for input differently, with `context.suspend(payload)`, `payloadSchema` and `responseSchema`; see [createTool](create-tool.md#suspend-and-resume).
 
 ## Custom events
 
@@ -590,6 +590,6 @@ Removes the import hooks. Call it after the Controller is disposed. Later calls 
 - [Package and load plugins](../plugins/authoring.md)
 - [Events and hooks](events-and-hooks.md)
 - [Decisions](decisions.md)
-- [Storage overview](../docs/storage/index.md)
+- [Storage overview](../docs/storage.md)
 - [Controller](controller.md)
 - [Storage](storage.md)

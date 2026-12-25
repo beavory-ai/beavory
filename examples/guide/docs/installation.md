@@ -226,7 +226,7 @@ For another API, implement `ModelAdapter` yourself: one object that streams the 
 
 ## Choose storage
 
-Storage matters only once you use a [Controller](controller/index.md). An Agent alone keeps its state in memory, and so does a Controller without a storage plugin. Start there; add a database when conversations must survive a restart or be inspected later.
+Storage matters only once you use a [Controller](controller.md). An Agent alone keeps its state in memory, and so does a Controller without a storage plugin. Start there; add a database when conversations must survive a restart or be inspected later.
 
 | Backend | Install | You pass | Use it when |
 | --- | --- | --- | --- |

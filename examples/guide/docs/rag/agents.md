@@ -15,13 +15,13 @@ Wrap the search in a tool. The model decides when to search and what to search f
 
 ```ts
 import { Agent } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const PASSAGES_PER_SEARCH = 5;
 
-const searchHandbook = defineTool({
+const searchHandbook = createTool({
   name: "search_handbook",
   description: "Search the team handbook. Returns the most relevant passages with their source.",
   inputSchema: z.object({ query: z.string().describe("What to look for, in your own words") }),
@@ -84,7 +84,7 @@ export class HandbookContextPlugin implements Plugin {
 }
 ```
 
-The hook changes only what is sent to the model. The passages are not saved in the conversation, so each model call gets fresh ones. It runs before every model call, including the calls after a tool result, so it searches more than once per message when the Agent uses tools. Plugins need a [Controller](../controller/index.md); see [Plugins and hooks](../../plugins/plugins-and-hooks/index.md).
+The hook changes only what is sent to the model. The passages are not saved in the conversation, so each model call gets fresh ones. It runs before every model call, including the calls after a tool result, so it searches more than once per message when the Agent uses tools. Plugins need a [Controller](../controller.md); see [Plugins and hooks](../../plugins/plugins-and-hooks/index.md).
 
 | | Tool | `context.prepare` hook |
 | --- | --- | --- |

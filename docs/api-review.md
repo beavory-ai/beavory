@@ -301,8 +301,8 @@ Nhận Session từ `controller.createSession()` hoặc `controller.getSession()
 | `.subscribe(observer)` | `(event: StreamEvent) => unknown` | `() => void` để hủy subscription |
 | `.subscribe(name, observer)` | `name: AnyEvent`, callback nhận envelope đúng payload event | `() => void` |
 | `.followUp(input, options?)` | `StartInput`, `SessionCallOptions` | `Promise<ExecutionReceipt>`; nhận/xếp hàng input, chưa phải kết quả model |
-| `.queue.count()` | Không có | `number`; input đang chờ, không tính execution hiện tại |
-| `.queue.isEmpty()` | Không có | `boolean`; hàng đợi trống |
+| `.followUp.count()` | Không có | `number`; input đang chờ, không tính execution hiện tại |
+| `.followUp.isEmpty()` | Không có | `boolean`; hàng đợi trống |
 | `.state.get()` | Không có | `RuntimeState`; snapshot render bất biến trong RAM |
 | `.isIdle()` | Không có | `boolean`; không có execution đang chạy hoặc input đang xếp hàng; suspended không có queue cũng idle |
 | `.isDisposed()` | Không có | `boolean`; handle đã đóng |

@@ -2,19 +2,11 @@
   "title": "Agents",
   "pages": [
     "index",
-    "instructions",
-    "models",
-    "messages",
-    "tools",
     "streaming",
     "structured-output",
+    "tools",
     "suspend-and-resume",
     "signals",
-    "limits",
-    "cancel",
-    "errors-and-retries",
-    "recovery",
-    "request-context",
-    "scripts-and-handlers"
+    "errors-and-retries"
   ]
 }

@@ -16,11 +16,11 @@ This agent searches a help center and streams its answer to the terminal, with a
 ```ts
 // stream.ts
 import { Agent, stream, text, tool } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
-const searchHelp = defineTool({
+const searchHelp = createTool({
   name: "search_help",
   description: "Search the help center articles.",
   inputSchema: z.object({ query: z.string() }),
@@ -98,7 +98,7 @@ turn.end
 stream.end
 ```
 
-Two more kinds of event are mixed in throughout. `checkpoint.committed` follows each [checkpoint](../storage/checkpoints.md#how-checkpoints-are-written) Beavory saves (a standalone Agent saves none until it pauses), and `state.changed` follows each event that changes the render snapshot; see [Render from snapshots](#render-from-snapshots). Ignore both if you don't need them.
+Two more kinds of event are mixed in throughout. `checkpoint.committed` follows each [checkpoint](../storage.md#how-checkpoints-are-written) Beavory saves (a standalone Agent saves none until it pauses), and `state.changed` follows each event that changes the render snapshot; see [Render from snapshots](#render-from-snapshots). Ignore both if you don't need them.
 
 What to expect from the order:
 
@@ -153,7 +153,7 @@ for await (const event of helper.stream("When do data exports run?")) {
 - When several tools run in one turn, the `tool.start` events come as each call starts, but the `tool.end` events come after all of them have finished, in the order the model asked for them. Use `tool.progress`, or the snapshot's `tools`, for live per-call progress.
 - A tool with `retry` that succeeds on its third attempt shows one `tool.start` and one `tool.end`; retries are not streamed.
 
-See [Report progress](tools/progress.md#report-progress-and-stream-tool-events) for the tool side.
+See [Report progress](tools.md#report-progress-and-stream-tool-events) for the tool side.
 
 ## Handle the end of a run
 
@@ -162,10 +162,10 @@ Every stream ends with exactly one of these events, and the loop finishes after 
 | Last event | Meaning | `generate()` |
 | --- | --- | --- |
 | `stream.end`, status `"completed"` | The model gave its final answer | Returns |
-| `stream.end`, status `"stopped"` | A [limit](limits.md#limit-how-long-a-run-can-go) was reached, or a plugin stopped the run; `reason` says which | Returns |
-| `stream.end`, status `"cancelled"` | The execution was [cancelled](cancel.md#cancel-an-execution); `reason` holds the reason | Returns |
+| `stream.end`, status `"stopped"` | A [limit](index.md#limit-how-long-a-run-can-go) was reached, or a plugin stopped the run; `reason` says which | Returns |
+| `stream.end`, status `"cancelled"` | The execution was [cancelled](signals.md#cancel-an-execution); `reason` holds the reason | Returns |
 | `stream.end`, status `"failed"` | The model provider or a plugin failed; `error` is set | Returns |
-| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](recovery.md) it, or in a Session recover or abort it | Returns |
+| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](errors-and-retries.md#recover-after-a-crash) it, or in a Session recover or abort it | Returns |
 | `stream.suspended` | A tool is [waiting for an answer](suspend-and-resume.md#ask-from-a-tool); `payload.interrupt` holds the question | Returns with status `"suspended"` |
 | `stream.error` | No outcome: Beavory could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidData`) | Throws that error |
 
@@ -274,7 +274,7 @@ for await (const event of run) {
 }
 ```
 
-After `abort()`, keep reading: the stream delivers `stream.cancel` and `stream.end` with status `"cancelled"`, and the loop then ends by itself. [Cancel an execution](cancel.md#cancel-an-execution) compares the ways to cancel and explains what happens to a tool that is running.
+After `abort()`, keep reading: the stream delivers `stream.cancel` and `stream.end` with status `"cancelled"`, and the loop then ends by itself. [Cancel an execution](signals.md#cancel-an-execution) compares the ways to cancel and explains what happens to a tool that is running.
 
 ## Stream over HTTP
 
@@ -296,10 +296,7 @@ To show a run in a browser, put the Agent behind the [server](../server/index.md
 | Goal | Start here |
 | --- | --- |
 | Stream a conversation | [Sessions](../sessions/index.md) |
-| Stream a typed JSON answer as it fills in | [Structured output](structured-output.md) |
 | Stream from a browser through a server | [Client](../client/index.md) |
-| Answer a paused tool and continue the stream | [Ask the user before continuing](suspend-and-resume.md#ask-from-a-tool) |
-| Cancel a run or send it new information | [Cancel a run](cancel.md), [Signals](signals.md) |
 | Log or trace every event | [Logger](../../plugins/logger.md) |
 | Test the events an Agent emits without a real model | [Reference: Testing](../../reference/testing.md) |
 

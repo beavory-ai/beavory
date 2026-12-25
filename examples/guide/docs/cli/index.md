@@ -111,9 +111,9 @@ The CLI is not a dependency of your project; `beavory new` does not add it. `bea
 | Goal | Start here |
 | --- | --- |
 | Understand the generated Agent and its options | [Agents](../agents/index.md) |
-| Fill in a generated tool | [Tools](../agents/tools/index.md) |
+| Fill in a generated tool | [Tools](../agents/tools.md) |
 | Fill in a generated plugin | [Plugins and hooks](../../plugins/plugins-and-hooks/index.md) |
-| Use the generated Controller and Session | [Controller](../controller/index.md), [Sessions](../sessions/index.md) |
+| Use the generated Controller and Session | [Controller](../controller.md), [Sessions](../sessions/index.md) |
 | Store conversations in a database | [Storage](../../integrations/storage.md) |
 | Build a real graph | [Graphs](../graph/index.md) |
 | Serve the project over HTTP | [Server](../server/index.md) |

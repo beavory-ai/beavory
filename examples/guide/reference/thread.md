@@ -173,7 +173,7 @@ Invalidates this handle. Later calls throw `Disposed`. Stored data is not change
 
 ## Related
 
-- [Storage overview](../docs/storage/index.md)
+- [Storage overview](../docs/storage.md)
 - [Sessions guide](../docs/sessions/index.md)
 - [Session](session.md)
 - [Messages](messages.md)

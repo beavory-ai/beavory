@@ -43,7 +43,7 @@ input.prepare -> stream.started -> input.received -> stream.before
 | Not asked again once a decision is stored, also with a new `context` | `stream.before`, `model.select` (unless you pass a `model`), `turn.decision`, `tool.before`, `model.recover` |
 | Can be missing | `stream.started`, `input.received`, `model.start`, `message.committed`, `model.end`, `model.error`, `tool.start`, `tool.end`, `turn.end` of a turn that was cut off, `checkpoint.committed`, `stream.end` |
 
-The table in [Recover after a crash](../docs/sessions/recovery.md#recover-an-answer) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events. After a lost `stream.end`, read the stored Stream: `recover` rejects an ended answer with `AlreadyTerminal`, unless it `failed`.
+The table in [Recover after a crash](../docs/sessions/errors-and-retries.md#recover-an-answer) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events. After a lost `stream.end`, read the stored Stream: `recover` rejects an ended answer with `AlreadyTerminal`, unless it `failed`.
 
 ## Runtime
 

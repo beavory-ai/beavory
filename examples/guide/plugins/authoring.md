@@ -15,14 +15,14 @@ Put a plugin file in a plugin directory. Save this as `.beavory/plugins/greeting
 
 ```ts
 import { type Plugin, type PluginContext } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 class GreetingPlugin implements Plugin {
   readonly id = "greeting";
 
   setup(beavory: PluginContext): void {
-    beavory.tools.register(defineTool({
+    beavory.tools.register(createTool({
       name: "greet",
       description: "Greet one person by name.",
       inputSchema: z.object({ name: z.string() }),

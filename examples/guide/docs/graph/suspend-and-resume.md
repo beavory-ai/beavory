@@ -78,7 +78,9 @@ export const report = new Graph({ id: "report", state })
   .edge("approve", END);
 ```
 
-Now `run()` resolves with `status: "suspended"` once the summary is ready. Answer each interrupt with `{ resume }` as the first argument of `run()` or `stream()`:
+## Answer and continue
+
+`run()` resolves with `status: "suspended"` once the summary is ready. Answer each interrupt with `{ resume }` as the first argument of `run()` or `stream()`:
 
 ```ts
 // src/approve-run.ts
@@ -102,6 +104,8 @@ if (paused.status === "suspended" && paused.checkpoint) {
 - **Register it.** A node that suspends with an interruption the graph did not register with `.interruption()` fails the run with `GraphInvalid`.
 - **Versions.** A checkpoint names the interruption's `id` and `version`. When the answer changes shape, add a new version and keep the old one registered until its paused runs are answered.
 - **Keep checkpoints in the process.** A checkpoint is plain JSON that holds the whole state and context. Anyone who can edit it can change the state, so never accept one from a client. A [graph store](storage.md#use-a-graph-store) keeps it for you, and the server never sends it.
+
+## When an answer is rejected
 
 A resume is checked before anything runs, and a rejected one changes nothing, so you can answer again:
 

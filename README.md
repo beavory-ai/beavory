@@ -89,10 +89,10 @@ conversation, or pass the messages you want each call to receive.
 ## Add your own tools
 
 ```ts
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
-const add = defineTool({
+const add = createTool({
   name: "add",
   description: "Add two numbers.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -134,7 +134,7 @@ public SDK and credentials you supply.
 | ---------------------------------------------------- | ------------------------------------------------------------------ |
 | [Agent](examples/guide/docs/agents/index.md)                     | Generate, messages, instructions and model overrides               |
 | [Streaming](examples/guide/docs/agents/streaming.md)                | Text/reasoning deltas, tools and token usage                       |
-| [Tools and messages](examples/guide/docs/agents/tools/index.md)        | Zod schemas, tool context and `ToolMessage`                        |
+| [Tools and messages](examples/guide/docs/agents/tools.md)        | Zod schemas, tool context and `ToolMessage`                        |
 | [Controller and Session](examples/guide/docs/sessions/index.md) | Conversations, queues, subscriptions and threads                   |
 | [Plugins](examples/guide/plugins/plugins-and-hooks/index.md)                 | Custom plugins, hooks, logging and loading plugins after packaging |
 | [OpenTelemetry](examples/guide/integrations/opentelemetry.md)    | Trace model calls, tools, retries and resumed executions           |

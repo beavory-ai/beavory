@@ -1,8 +1,7 @@
 ---
 title: Graphs overview
-description: "Run steps in an order you decide: a first graph with two Agents and a loop."
+description: "What a graph is, a first workflow, how it runs, and its input and context."
 ---
-
 # Graphs overview
 
 A graph runs a workflow as a set of steps, called nodes, that share one typed state. A node can call an Agent, run plain TypeScript or wait for a person's answer. Edges and routes between the nodes decide what runs next, so the order of the work is fixed in your code instead of being left to a model.
@@ -186,7 +185,7 @@ A run where the analyst asked for more once prints:
 2 Solid-state batteries replace the liquid electrolyte with a solid one, which ...
 ```
 
-`run()` resolves with the run's outcome: `graphId`, `runId`, `status`, the whole `state` at the end, `interrupts`, `checkpoint`, `error`, `startedAt` and `endedAt`. See [The outcome](execution.md#the-outcome).
+`run()` resolves with the run's outcome: `graphId`, `runId`, `status`, the whole `state` at the end, `interrupts`, `checkpoint`, `error`, `startedAt` and `endedAt`. See [The outcome](#the-outcome).
 
 To start from one file instead, `npx @beavory/cli g graph review` writes a small graph to `src/graphs/review.ts` and prints how to register it.
 
@@ -200,34 +199,143 @@ Use a graph when you know the steps and their order, and want each one to be a f
 | A conversation that continues across messages | A [Session](../sessions/index.md) |
 | Fixed steps, branches you decide, checks that run in parallel, a person's approval, runs you can list and resume later | A graph |
 
-The two work together: each node that needs a model calls an Agent, and the graph decides what happens around those calls. See [Choosing the right pattern](patterns.md#choosing-the-right-pattern) for more detailed comparisons.
+The two work together: each node that needs a model calls an Agent, and the graph decides what happens around those calls. See [Choosing the right pattern](state-and-nodes.md#choose-a-pattern) for more detailed comparisons.
+
+## How a run executes
+
+Read this part when you need to know exactly what runs when, for example to understand a trace or a stored run.
+
+### Step by step
+
+1. **Before anything runs.** `run()` and `stream()` check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge), the options and the `signal`, then parse the input and the [context](#pass-run-context). A resume checks its checkpoint and answers instead of the input. Any error here rejects `run()`, and `stream()` throws when you call it, except for a resume by `runId`: it reads the stored run when iteration starts, so `stream()` throws the store's and the answers' errors on the first iteration.
+2. **Initial state.** Each input field is the schema's output. Every other field starts at its reducer's initial value.
+3. **Start.** The run emits `graph.started` with its `runId` and `startedAt`.
+4. **Start a step.** If the run has already used `maxSteps` steps, it ends `stopped` with reason `GraphStepLimit`. Otherwise it emits `step.start` with the nodes of the step.
+5. **Run the nodes.** Every node of the step starts at once with the same frozen snapshot. Each one that finishes emits `node.end` with its update, in the order they finish. The first node that throws aborts its siblings through `ctx.signal` and fails the run.
+6. **Pause, if asked.** If any node returned `ctx.suspend()`, the run waits for the other nodes of the step, then ends with `graph.suspended`. The updates of the step are kept in the checkpoint, not merged, but they are checked as a merge would check them: an invalid update or two writes to one `last()` field fail the run instead of pausing it.
+7. **Merge.** Each update is parsed by the field schemas, then merges in the order the nodes were added, and the step emits `step.end` with the new state.
+8. **Pick the next step.** Each node's fixed edges and routes run on the merged state. A fan-in whose sources have all finished adds its target. Nodes that several edges point to run once.
+9. **End.** When the next step has no nodes, the run ends with `graph.end` and a `completed` outcome. Otherwise it goes back to 4. A failure or an abort at any point after 3 also ends with `graph.end`, with a `failed` or `cancelled` outcome.
+
+### End a run
+
+`END` is a target, not a node. Use it in a fixed edge, `.edge("decide", END)`, or return it from a route. It ends that branch. The run completes when no node is left to run, so with parallel branches the run continues until every branch has ended.
+
+#### The outcome
+
+`run()` resolves with one outcome, and the last event of `stream()` carries the same one. Its `status` says how the run ended, and `reason` why, with the same values an [Agent outcome](../agents/index.md#how-an-execution-runs) uses; an Agent's `interrupted` has no graph equivalent:
+
+| `status` | When | What you have |
+| --- | --- | --- |
+| `"completed"` | No node was left to run | `state` is the final state; `reason` and `error` are `null` |
+| `"suspended"` | A node is [waiting for a person](suspend-and-resume.md#wait-for-a-person) | `interrupts` lists what it waits for, `checkpoint` continues it, `endedAt` is `null` |
+| `"stopped"` | The run reached `maxSteps` | `reason` is `"GraphStepLimit"`, `error` is `null`; `state` is the state after the last step |
+| `"failed"` | A node, route, reducer or update failed | `error` says why and `reason` is its code; `state` is the state before the step that failed. See [Handle failures](errors.md#handle-failures) |
+| `"cancelled"` | The `signal` aborted after the run started | `reason` is a string abort reason, else `"Cancelled"`, as an Agent records it; `error` is `null`; `state` is the state before the step that was running |
+
+`run()` resolves in all of these cases, so check `status` before you use the state. It rejects only when nothing ran or the run could not be stored; see [Handle failures](errors.md#handle-failures).
+
+## Input and run context
+
+The state is what the workflow is about. A database client, a user ID or a tenant is something its nodes need to do their work, and goes in the context.
+
+### Validate input
+
+The field schemas compose one strict object schema, which is the run input's schema. You write no separate input schema:
+
+```ts
+import { append, END, Graph, last } from "@beavory/graph";
+import { z } from "zod";
+
+const ticket = new Graph({
+  id: "ticket",
+  state: {
+    subject: last(z.string().min(1)),
+    priority: last(z.number().int().min(1).max(3).default(2)),
+    labels: append(z.string()),
+  },
+})
+  .node("triage", () => ({}))
+  .start("triage")
+  .edge("triage", END);
+
+const outcome = await ticket.run({ subject: "Login fails" });
+// outcome.state → { subject: "Login fails", priority: 2, labels: [] }
+```
+
+- **Rejected input** rejects the call with `InvalidData` (`details.target` `"input"`) before anything runs. `{}` fails with the issue `subject: expected string`, and `{ subject: "x", labels: "bug" }` with `labels: expected array`, because an `append()` field's input is an array. A field the state does not have, or a required field set to `undefined`, is rejected too.
+- **The schema's output is the input,** so defaults and transforms apply, as `priority` shows. Nodes read the output types.
+- **`GraphInput<typeof ticket>`** is the input type callers pass: `{ subject: string; priority?: number; labels?: string[] }`.
+- **`describe().inputJsonSchema`** is the composed schema's input side as JSON Schema, which the server and CLI use. A schema JSON Schema cannot represent, such as `z.date()`, throws `InvalidConfiguration` when you create the graph.
+
+### Pass run context
+
+Context is per-run data that is not state: the tenant, the user's plan, a request ID. Declare its schema with `contextSchema` and pass it with the `context` option; nodes read the parsed value as `ctx.context`:
+
+```ts
+import { END, Graph, last } from "@beavory/graph";
+import { z } from "zod";
+
+const tickets = new Graph({
+  id: "tickets",
+  state: { subject: last(z.string()), queue: last(z.string().optional()) },
+  contextSchema: z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") }),
+})
+  .node("assign", (s, ctx) => ({ queue: ctx.context.plan === "pro" ? `${ctx.context.tenantId}:priority` : "shared" }))
+  .start("assign")
+  .edge("assign", END);
+
+const outcome = await tickets.run({ subject: "Login fails" }, { context: { tenantId: "acme", plan: "pro" } });
+// outcome.state.queue → "acme:priority"
+```
+
+- **Required when the schema needs it.** On a new run, leaving out `context` is a type error when the schema's input has a required key, as on an Agent. A resume can leave it out: it keeps the checkpoint's.
+- **Parsed when the call starts.** A context the schema rejects rejects the call with `InvalidData` (`details.target` `"context"`). The schema's output must be a JSON object.
+- **No schema, no context.** Without a `contextSchema`, `ctx.context` is `null`, and passing `context` rejects with `InvalidConfiguration`. An Agent without a `contextSchema` accepts any JSON object as context; a graph does not.
+- **Kept with the run.** The checkpoint and a stored run keep the parsed context. A resume without `context` runs with the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.
+- **`describe().contextJsonSchema`** is the schema's input side as JSON Schema, or `null`.
+
+## Types from the graph
+
+You declare the state once, with Zod. TypeScript takes the other types from it.
+
+Derive types from the graph value instead of writing type arguments:
+
+| Type | Is |
+| --- | --- |
+| `GraphInput<typeof report>` | The run input: each field's schema input |
+| `GraphState<typeof report>` | The state nodes read: each field's schema output |
+| `GraphOutcome<typeof report>` | What `run()` resolves with, with typed `state` and `interrupts` |
+| `GraphEvent<typeof report>` | A `stream()` event; `node.progress` narrows by `node` |
+| `GraphInterruptOf<typeof report>` | One interrupt per registered interruption, narrowed by `definitionId` |
+| `GraphAnswer<typeof report>` | One answer, with `value` typed by its interruption's `responseSchema` |
+
+```ts
+import type { GraphOutcome } from "@beavory/graph";
+import { report } from "./graph.js";
+
+export function summaryOf(outcome: GraphOutcome<typeof report>): string {
+  return outcome.status === "completed" ? (outcome.state.summary ?? "") : "";
+}
+```
 
 ## In this section
 
 | Page | What it covers |
 | --- | --- |
-| [State, nodes and routes](state-and-nodes.md) | Declare what the steps share, and write nodes that return updates. |
-| [Sequential steps](sequential.md) | Run one node after another. |
-| [Conditional routes](conditional.md) | Choose the next node from the state. |
-| [Loops](loops.md) | Repeat nodes until the result is good enough, with a limit. |
-| [Parallel steps](parallel.md) | Run nodes at the same time and wait for all of them. |
-| [Agents in a graph](agents.md) | Call Agents from nodes, and mix them with plain TypeScript. |
-| [How a run executes](execution.md) | The order of a run, how it ends and what the outcome holds. |
-| [Input and run context](context-and-input.md) | Check a run's input, and pass data to nodes that is not part of the state. |
-| [Stream progress](streaming.md) | Follow a run step by step, and send typed progress from a node. |
+| [Nodes and routes](state-and-nodes.md) | Build a workflow from steps in order, branches, loops, parallel steps and Agents. |
+| [Streaming](streaming.md) | Follow a run step by step, and send typed progress from a node. |
 | [Suspend and resume](suspend-and-resume.md) | Pause a graph for a person's answer, and continue the run with it. |
 | [Errors and retries](errors.md) | What happens when a node fails, and how to retry a failed run. |
 | [Store runs](storage.md) | Save a run after every step, so it survives a restart. |
-| [Types from the graph](types.md) | Use a graph's input, state and outcome types in your own code. |
 | [Server and CLI](server-and-cli.md) | Start graphs over HTTP or from the command line. |
 | [Test a graph](testing.md) | Test nodes, routes and whole runs without a real model. |
-| [Choose a pattern](patterns.md) | Decide between a graph and an Agent, a route and a node, one node and two. |
 
 ## Next steps
 
 | Goal | Start here |
 | --- | --- |
-| Give a node's Agent tools | [Tools](../agents/tools/index.md) |
+| Give a node's Agent tools | [Tools](../agents/tools.md) |
 | Show an Agent's text as it streams | [Streaming](../agents/streaming.md) |
 | Serve graphs beside your Agents | [Server](../server/index.md) |
 | Call graphs from a browser or another service | [Client](../client/index.md) |

@@ -1,8 +1,7 @@
 ---
 title: Sessions
-description: "Hold a conversation, reload it and manage its Threads and models."
+description: "Hold a conversation, reload it, reconnect to it and answer its questions."
 ---
-
 # Sessions
 
 For a chat, use a Session: the server keeps the messages and the client follows its state.
@@ -81,3 +80,67 @@ await session.model.switch(models[0]!.id, { modelOptions: { temperature: 0.2 } }
 - **`model.list()`** returns the models the Session may switch to, and **`model.switch(model, { modelOptions })`** selects one for the Session: an id from the list, a model ID on the current provider, or a `{ providerId, modelId }` reference. `modelOptions` apply over the model's defaults. `model.setEffort(level)` sets the reasoning effort when the model supports it.
 
 Creating, switching or renaming a Thread while a turn runs fails with 409 `SessionBusy` or `ThreadBusy`; wait for the turn to end, or abort it first. A model switch during a turn is accepted.
+
+## Reconnect
+
+Phones change networks and laptops sleep. The run goes on without the browser, so you only need to look at it again.
+
+Connections drop: a laptop sleeps, a phone changes networks, a proxy closes a stream that was silent too long, a server restarts. The client does not reconnect for you, and how you recover depends on the stream.
+
+**A Session's state stream** is the one built for reconnecting. Each new stream starts with the current state, and every snapshot is complete, so opening it again is all you need:
+
+```ts
+import { BeavoryClientError, type SessionClient, type State } from "@beavory/client";
+
+const RECONNECT_DELAY_MS = 1000;
+const SERVER_ERROR = 500;
+
+async function watch(session: SessionClient, render: (state: State) => void, signal: AbortSignal): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      for await (const event of await session.state.stream({ signal })) render(event.payload.state);
+    } catch (error) {
+      if (signal.aborted) return;
+      // 401, 403 or 404 will fail again: let the caller handle them.
+      if (BeavoryClientError.isInstance(error) && error.status !== undefined && error.status < SERVER_ERROR) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS));
+  }
+}
+```
+
+- **Nothing is replayed, and nothing needs to be.** The first snapshot after reconnecting shows the whole conversation, including a turn that finished while you were away.
+- **Reconnecting never sends input again.** Input you queued before the drop is already on the server. If a `followUp()` itself failed with a network error, read `session.state.get()` or the history before you send it again: the server may have received it.
+- **The stream also ends normally** when the server shuts down or a client disposes the Session. The loop above reconnects in that case too; the next request reopens the Session from storage.
+- **Wait between attempts**, and back off longer after repeated failures, so a server that is down is not flooded with requests.
+
+**A direct run's stream**, from `agent.stream()`, cannot be reattached; the server has no route to watch a run that a Session does not own. The run itself goes on after the drop. If the conversation matters, run it in a Session. If you only need to stop it, call `agent.abort(streamId)`.
+
+**A graph stream** cannot be reattached either, but the run is stored: read it with `getGraph(id).runs.get(runId).info()`, using the stream's `runId`.
+
+## Suspend and resume
+
+When a tool or a hook asks a person, the question reaches the browser with the state. Show it, and send back the answer.
+
+A tool can pause a run to ask a person, for example to approve a refund. The run's status becomes `suspended`, and `state.interrupt` holds the question: its `id`, `payload` and the `responseJsonSchema` the answer must match. Answer it with `resume()`:
+
+```ts
+const state = await session.state.get();
+if (state.status === "suspended" && state.interrupt) {
+  await session.resume({ interrupt: state.interrupt, value: { approved: true } });
+}
+```
+
+`resume()` returns a receipt; the rest of the turn arrives on the state stream. A direct run is answered like in core, through `generate()` or `stream()` with a `resume` input; the outcome's `interrupt` carries the `threadId` it needs:
+
+```ts
+const outcome = await agent.generate("Refund order 42.");
+if (outcome.status === "suspended" && outcome.interrupt) {
+  const done = await agent.generate({ resume: { interrupt: outcome.interrupt, value: { approved: true } } });
+  console.log(done.status);
+}
+```
+
+`stream({ resume })` returns a new state stream instead, and `generate({ recover: { threadId, streamId } })` or `stream({ recover })` continues or retries a direct run of an Agent the server registered through a Controller.
+
+`session.recover({ streamId })` continues a turn that was cut off, for example by a server restart, and retries one that ended `failed`, for a Retry button, as long as it is still the Thread's latest work; otherwise it fails with 409 `InvalidTransition`, or 409 `AlreadyTerminal` for a turn that completed, stopped or was cancelled. It takes `{ streamId }` and the same call options as `followUp()`, so `{ limits: { maxModelAttempts: 8 } }` can raise a limit the failed turn hit; it returns a receipt and never happens by itself. See [Retry a failed execution](../agents/errors-and-retries.md#retry-a-failed-execution) and [Recover after a crash](../sessions/errors-and-retries.md#recover-an-answer).

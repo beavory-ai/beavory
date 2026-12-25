@@ -3,8 +3,6 @@
   "pages": [
     "index",
     "files",
-    "commands",
-    "configure",
-    "recovery"
+    "commands"
   ]
 }

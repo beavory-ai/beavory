@@ -178,10 +178,10 @@ search(query: string, options?: VectorSearchOptions<Metadata>): Promise<SearchRe
 
 Embeds `query` and returns the nearest records.
 
-### searchText()
+### searchBM25()
 
 ```ts
-searchText(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>
+searchBM25(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>
 ```
 
 Keyword search. Makes no model call.
@@ -218,25 +218,25 @@ The database's own keyword search. Only the PostgreSQL and MongoDB stores add it
 | `scoreThreshold` | `number` | none | Lowest cosine similarity to keep, from -1 to 1. |
 | `filter` | `VectorFilter` | | Applied before `topK`. |
 
-`SearchResult` has `id`, `createdAt`, `content` and `score`. From `search()` the score is the cosine similarity (1 minus the cosine distance), where higher is closer; it is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; from `searchText()` the `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
+`SearchResult` has `id`, `createdAt`, `content` and `score`. From `search()` the score is the cosine similarity (1 minus the cosine distance), where higher is closer; it is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; from `searchBM25()` the `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
 
 `VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@beavory/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it. The built-in stores default `limit` to 50 and accept 1 to 200; other values fail with `InvalidConfiguration`. Their cursor marks the last record returned, so records inserted or deleted between pages never make a page skip or repeat a record, and a cursor that is not a `nextCursor` from the same collection fails with `InvalidData`.
 
 `VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store (metadata type `JsonObject`), `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly. A value of `undefined` is a malformed filter, which the built-in stores reject with `InvalidConfiguration` like any other malformed option; TypeScript catches it at compile time only with `exactOptionalPropertyTypes`.
 
-The built-in stores reject malformed `list`, `search`, `searchText` and `delete` options with `InvalidConfiguration`, and so does `searchNative(query, options?)`, which only the PostgreSQL and MongoDB stores add and which returns `Promise<SearchResult<Metadata>[]>` with the same `topK` and `filter` options as `searchText()`.
+The built-in stores reject malformed `list`, `search`, `searchBM25` and `delete` options with `InvalidConfiguration`, and so does `searchNative(query, options?)`, which only the PostgreSQL and MongoDB stores add and which returns `Promise<SearchResult<Metadata>[]>` with the same `topK` and `filter` options as `searchBM25()`.
 
 A collection saves the `ref` of its embedding model. Opening it with another model rejects, so vectors from different models never mix. The vector length is fixed by the first insert.
 
 Every built-in store applies the same limits, and a store you write should too:
 
 - `topK` is a positive safe integer of at most 1000, default 5. Anything else is `InvalidConfiguration`. `search` returns `min(topK, matching records)` before `scoreThreshold` is applied: an approximate index may change which records come back, not how many. The only exceptions are a store whose search index lags (MongoDB, right after a write) and PostgreSQL's note on dead tuples.
-- Text, metadata keys and values, source values and query strings must not contain U+0000 or lone surrogates (core's `hasUnstorableText`). `insert` rejects them with `InvalidData` before calling the embedding model, and so do `search`, `searchText` and `searchNative` for the query. `details` holds `target` (`"metadata"` for metadata, `"input"` for text, source and queries), `issues: ["value: expected text without U+0000 or lone surrogates"]` and, on insert, the content's `index`. Values never appear in the error.
+- Text, metadata keys and values, source values and query strings must not contain U+0000 or lone surrogates (core's `hasUnstorableText`). `insert` rejects them with `InvalidData` before calling the embedding model, and so do `search`, `searchBM25` and `searchNative` for the query. `details` holds `target` (`"metadata"` for metadata, `"input"` for text, source and queries), `issues: ["value: expected text without U+0000 or lone surrogates"]` and, on insert, the content's `index`. Values never appear in the error.
 - Each source value and each top-level scalar metadata value has a filter token, `canonicalJson([scope, key, value])` with `scope` `"source"` or `"metadata"`; MongoDB stores it, libSQL and PostgreSQL only measure it. A token longer than 32766 UTF-8 bytes, MongoDB Search's term limit, is rejected with `InvalidData` before embedding, on every backend, with `issues: ["value: expected a filter token of at most 32766 UTF-8 bytes"]`.
-- A filter whose key or value holds U+0000 or a lone surrogate, or whose token would exceed 32766 bytes, could never match a stored record, so `list`, `search`, `searchText`, `searchNative` and `delete` reject it with `InvalidConfiguration`, like any other malformed filter.
+- A filter whose key or value holds U+0000 or a lone surrogate, or whose token would exceed 32766 bytes, could never match a stored record, so `list`, `search`, `searchBM25`, `searchNative` and `delete` reject it with `InvalidConfiguration`, like any other malformed filter.
 - Vectors longer than the backend's native maximum are rejected with `InvalidData` before anything is written: 65536 dimensions on libSQL, 2000 on PostgreSQL (pgvector HNSW) and 8192 on MongoDB (Vector Search).
 - After `close()` (idempotent), every method rejects `Disposed`.
-- Once `insert` resolves, `get`, `list` and `delete` see the records. `search` and `searchText` can lag on a backend whose search index updates asynchronously (MongoDB).
+- Once `insert` resolves, `get`, `list` and `delete` see the records. `search` and `searchBM25` can lag on a backend whose search index updates asynchronously (MongoDB).
 - `searchNative` exists only on the PostgreSQL and MongoDB stores.
 
 ### Built-in stores
@@ -267,7 +267,7 @@ interface Reranker {
 interface RerankResult<T> { document: T; score: number }
 ```
 
-Implement this interface to use another reranking API; no base class is needed. Return the original candidates as `document`, best first, at most `topK` of them, without those below `scoreThreshold`. An aborted `signal` rejects with its reason. The [RAG guide](../docs/rag/reranking.md#write-your-own-reranker) shows an implementation.
+Implement this interface to use another reranking API; no base class is needed. Return the original candidates as `document`, best first, at most `topK` of them, without those below `scoreThreshold`. An aborted `signal` rejects with its reason. The [RAG guide](../docs/rag/search.md#write-your-own-reranker) shows an implementation.
 
 ## OpenAIReranker
 
@@ -327,11 +327,11 @@ Registers a Vitest `describe(name)` block with the contract every `VectorStore` 
 - `topK` 0, 1.5 or 1001 and a `scoreThreshold` of 2 reject `InvalidConfiguration`; `scoreThreshold` is inclusive.
 - `list` with `limit: 2` returns every record once, in insertion order; `limit` 0 or 201 rejects `InvalidConfiguration`; a garbled cursor or one from another collection rejects `InvalidData`.
 - `delete` by ids or by filter returns the count, and the records leave `get`, `list` and `search`.
-- U+0000, lone surrogates and a filter token (`canonicalJson([scope, key, value])`) over 32766 UTF-8 bytes reject `InvalidData` with `details.target`, the fixed issue and the content's `index`, before the embedding model is called, and with nothing stored. A query holding U+0000 rejects the same way from `search` and `searchText`.
+- U+0000, lone surrogates and a filter token (`canonicalJson([scope, key, value])`) over 32766 UTF-8 bytes reject `InvalidData` with `details.target`, the fixed issue and the content's `index`, before the embedding model is called, and with nothing stored. A query holding U+0000 rejects the same way from `search` and `searchBM25`.
 - With `maxDimensions`, vectors one longer than it reject `InvalidData` with nothing stored. Without it the case is skipped, for a store that has no maximum.
-- `close()` twice resolves, then every method, `searchText` included, rejects `Disposed`.
+- `close()` twice resolves, then every method, `searchBM25` included, rejects `Disposed`.
 
-`searchText` and `searchNative` results are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once searches reflect every insert and delete. With `settle`, each test may run for up to 5 minutes instead of Vitest's `testTimeout`, because a search index can take that long to build. `maxDimensions` must be a positive safe integer, or registering the suite throws `InvalidConfiguration`. Pass `maxDimensions` when your store has a largest vector length. Beavory runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
+`searchBM25` and `searchNative` results are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once searches reflect every insert and delete. With `settle`, each test may run for up to 5 minutes instead of Vitest's `testTimeout`, because a search index can take that long to build. `maxDimensions` must be a positive safe integer, or registering the suite throws `InvalidConfiguration`. Pass `maxDimensions` when your store has a largest vector length. Beavory runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
 
 ```ts
 import { randomUUID } from "node:crypto";

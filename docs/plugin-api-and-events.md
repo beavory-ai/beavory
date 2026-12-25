@@ -580,7 +580,7 @@ ToolExecutionContext có `signal`, `threadId`, `streamId`, `turnId`,
 đăng ký InterruptionDefinition. `resumeSchema` validate câu trả lời; `resume()`
 xử lý câu trả lời đó. ToolRecovery có `idempotencyKey(input, { toolExecutionId })`
 và `reconcile({ id, input, key })`, trả completed/result, safeToRetry hoặc unknown.
-Xem ví dụ chạy thật trong [tool guide](../examples/guide/docs/agents/tools/index.md).
+Xem ví dụ chạy thật trong [tool guide](../examples/guide/docs/agents/tools.md).
 
 Provider đăng ký qua `beavory.models.register()` có `id`,
 `create(modelId): ModelAdapter` và optional `metadata`.

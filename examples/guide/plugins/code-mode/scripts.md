@@ -19,7 +19,7 @@ return late.map(event => event.title);
 // → { result: ["Review"], logs: ["found 2"] }
 ```
 
-- **Globals.** The only extra globals are your namespaces, `codemode` and a `console` whose output is captured into `logs` and reported as [progress](hooks.md#hooks-and-inner-calls) as the script writes it. There is no `require`, `import`, `fetch`, `process` or `setTimeout`, and no file access. `eval` and `new Function` throw.
+- **Globals.** The only extra globals are your namespaces, `codemode` and a `console` whose output is captured into `logs` and reported as [progress](index.md#hooks-and-inner-calls) as the script writes it. There is no `require`, `import`, `fetch`, `process` or `setTimeout`, and no file access. `eval` and `new Function` throw.
 - **Input.** A call without an argument, such as `crm.listCustomers()`, sends `{}`. The input must be JSON.
 - **Results.** A tool that returns an object or array gives the script that value. A tool that returns text gives a string. A tool whose result holds other content, such as an image, rejects with `UnsupportedToolResult`.
 - **Order.** Inner calls run one at a time, in the order the script makes them, even under `Promise.all`. Writing `Promise.all` is fine; it does not make the calls parallel.
@@ -93,7 +93,7 @@ The marker tells the model there is more, so it can write a narrower script. If 
 
 Each script runs in a new `node` process with Node's permission model (`--permission`: no file access, no child processes, no worker threads), code generation from strings disabled and a 128 MiB heap. Inside it, the script runs in a `node:vm` context with only your namespaces, `codemode` and `console`. Without a sandbox, that process is the host's own Node binary, started with an empty environment.
 
-That is a guard against mistakes, not against an attacker. `node:vm` is not a security boundary, and a script that escapes it reaches a process that can still open network connections. To run model-written code you do not trust, pass a [sandbox](../sandbox/index.md). One sandbox can serve both Workspace and Code Mode:
+That is a guard against mistakes, not against an attacker. `node:vm` is not a security boundary, and a script that escapes it reaches a process that can still open network connections. To run model-written code you do not trust, pass a [sandbox](../sandbox.md). One sandbox can serve both Workspace and Code Mode:
 
 ```ts
 import { Agent, Controller } from "@beavory/core";
@@ -126,6 +126,6 @@ try {
 - **Startup.** The plugin starts the sandbox during `controller.initialize()`, so an unavailable sandbox fails there, not on the first script. The host then waits up to 30 seconds for each new process to answer; the run's `timeoutMs` still applies.
 - **You own the sandbox.** The plugin starts it but never closes it. Close it after the Controller.
 
-A sandbox you write yourself works with Code Mode when its processes have two-way stdio: `stdin` reaches the process and `stdout` comes back while it runs. See [Sandbox](../sandbox/index.md).
+A sandbox you write yourself works with Code Mode when its processes have two-way stdio: `stdin` reaches the process and `stdout` comes back while it runs. See [Sandbox](../sandbox.md).
 
 The host kills the script's process on a timeout, an oversized value, a pending approval, or when the run is cancelled. If the host process itself dies while a script loops, the child can keep running until something outside stops it.

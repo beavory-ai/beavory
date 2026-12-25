@@ -5,7 +5,7 @@ description: What @beavory/server exposes for registered Agents, Controllers and
 
 # Serve agents over HTTP
 
-`@beavory/server` lets a browser, a mobile app or another service call your Agents over HTTP. You register Agents, [Controllers](../controller/index.md) and [graphs](../graph/index.md) on a `Beavory` runtime, then serve it: on its own port, or inside an Express, Fastify or Hono app you already run. Every host serves the same JSON routes, the same server-sent event (SSE) streams and an OpenAPI document, so you write no route for the runtime yourself. Beavory serves what you registered and nothing more: it creates no Controllers or Sessions for you, and who may call what stays your decision.
+`@beavory/server` lets a browser, a mobile app or another service call your Agents over HTTP. You register Agents, [Controllers](../controller.md) and [graphs](../graph/index.md) on a `Beavory` runtime, then serve it: on its own port, or inside an Express, Fastify or Hono app you already run. Every host serves the same JSON routes, the same server-sent event (SSE) streams and an OpenAPI document, so you write no route for the runtime yourself. Beavory serves what you registered and nothing more: it creates no Controllers or Sessions for you, and who may call what stays your decision.
 
 ## Quickstart
 
@@ -13,11 +13,11 @@ This support Agent looks up orders. Put it in `src/agents/assistant.ts`:
 
 ```ts
 import { Agent } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
-const getOrder = defineTool({
+const getOrder = createTool({
   name: "get_order",
   description: "Look up an order by its number.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -121,7 +121,7 @@ Each registration is checked when you create the runtime. An Agent registered tw
 
 ## Add Sessions with a Controller
 
-Conversations that last need a [Controller](../controller/index.md), because it owns storage and plugins. Register the Controller instead of the bare Agent:
+Conversations that last need a [Controller](../controller.md), because it owns storage and plugins. Register the Controller instead of the bare Agent:
 
 ```ts
 import { Controller } from "@beavory/core";
@@ -213,7 +213,7 @@ id: 3
 For both kinds:
 
 - **Disconnecting only stops viewing.** A client that closes the connection detaches from the stream. The run goes on and is recorded. To stop work, call the abort route: `POST .../streams/:streamId/abort` for an Agent run, `POST .../sessions/:sessionId/abort` for a Session, `POST /api/graphs/:graphId/runs/:runId/abort` for a graph run.
-- **There is no replay.** The `id` field counts events within one connection; the server does not resume from a `Last-Event-ID`. A client that reconnects to a Session's state stream gets the current snapshot, which is all it needs. A direct run or a graph stream cannot be reattached: read the run's result afterwards instead. [Client: reconnect a stream](../client/reconnect.md#reconnect-a-stream) shows both.
+- **There is no replay.** The `id` field counts events within one connection; the server does not resume from a `Last-Event-ID`. A client that reconnects to a Session's state stream gets the current snapshot, which is all it needs. A direct run or a graph stream cannot be reattached: read the run's result afterwards instead. [Client: reconnect a stream](../client/sessions.md#reconnect) shows both.
 - **There are no keep-alive messages.** A Session's stream is silent between turns. A proxy or load balancer with an idle timeout may close it; raise the timeout for these paths, or let the client reconnect.
 
 ## Errors

@@ -30,7 +30,7 @@ await session.followUp("What is my name?");
 
 | Task | Member |
 | --- | --- |
-| Send input | [`followUp()`](#followup), [`sendSignal()`](#sendsignal), `queue.count()`, `queue.isEmpty()` |
+| Send input | [`followUp()`](#followup), [`sendSignal()`](#sendsignal), `followUp.count()`, `followUp.isEmpty()` |
 | Receive events | [`subscribe()`](#subscribe) |
 | Render the current state | [`state.get()`](#stateget) |
 | Answer or continue paused work | [`resume()`](#resume), [`recover()`](#recover) |
@@ -48,7 +48,6 @@ await session.followUp("What is my name?");
 | `agent` | `Agent` | The Controller's Agent. |
 | `controller` | `Controller` | The owning Controller. |
 | `state` | `{ get(): AgentState<typeof agent> }` | Latest render snapshot. See [state.get()](#stateget). |
-| `queue` | `{ count(): number; isEmpty(): boolean }` | Length of the follow-up queue. |
 | `model` | object | Model selection. See [model](#model). |
 | `thread` | object | Thread selection and management. See [thread](#thread). |
 
@@ -71,8 +70,8 @@ Control operations run one at a time: Thread create, switch, rename, fork, delet
 
 ```ts
 followUp<M extends ModelSelection>(input: string | MessageData | readonly MessageData[], options?: SessionCallOptions<typeof agent, M>): Promise<ExecutionReceipt>
-queue.count(): number
-queue.isEmpty(): boolean
+followUp.count(): number
+followUp.isEmpty(): boolean
 
 type SessionCallOptions<A, M> = Omit<AgentCallOptions<M, ContextInput<A>>, "id" | "scope">;
 // { model?, modelOptions?, context?, limits?, signal?, outputSchema? }
@@ -88,7 +87,7 @@ Queues input on the selected Thread and resolves with `{ streamId, threadId }` o
 - While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
 - The queue lives in memory. Input that has not started is lost if the process stops.
 - If an execution fails or stops, or `abort()` cancels it, queued input is discarded with `session.input.discarded` and the matching cause. An execution cancelled through its own `signal` keeps the queue, as described above.
-- `queue.count()` and `queue.isEmpty()` read the queue length.
+- `followUp.count()` and `followUp.isEmpty()` read the queue length.
 
 Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a control operation is pending, `InvalidConfiguration` for invalid `limits` or `modelOptions` or an `outputSchema` that is not a Zod schema, and `InputQueueFull` beyond 100 queued admissions or 4 MiB.
 
@@ -142,18 +141,18 @@ The latest render snapshot. It never reads storage: it is restored once when the
 
 A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `partId`, `partIndex` and `status` (`streaming`, `completed` or `interrupted`). A streamed `tool-call` part has `toolCallId` and `toolName` like a stored one, and `arguments` once completed. `RuntimeDraft` is a message whose content is only `RuntimePart`s; `RuntimeMessage` mixes stored [content parts](messages.md) and `RuntimePart`s.
 
-### queue.count()
+### followUp.count()
 
 ```ts
-queue.count(): number
+followUp.count(): number
 ```
 
 The number of inputs waiting in the follow-up queue.
 
-### queue.isEmpty()
+### followUp.isEmpty()
 
 ```ts
-queue.isEmpty(): boolean
+followUp.isEmpty(): boolean
 ```
 
 `true` when no input is waiting in the follow-up queue.

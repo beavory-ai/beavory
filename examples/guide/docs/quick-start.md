@@ -33,7 +33,7 @@ Save this as `agent.ts`:
 
 ```ts
 import { Agent } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
@@ -46,7 +46,7 @@ const FORECASTS: Record<string, { temperature: number; conditions: string }> = {
   tokyo: { temperature: 24, conditions: "sunny" },
 };
 
-const getWeather = defineTool({
+const getWeather = createTool({
   name: "get_weather",
   description: "Get the current weather for a city. Temperatures are in °C.",
   inputSchema: z.object({ city: z.string().describe("City name, such as Paris") }),
@@ -76,7 +76,7 @@ for (const message of result.messages) {
 
 The file has three parts.
 
-**The tool.** A tool is a function the model can ask to call. `defineTool()` takes four things:
+**The tool.** A tool is a function the model can ask to call. `createTool()` takes four things:
 
 - `name` identifies the tool. The model sees the key you use in the Agent's `tools`, so keep them the same.
 - `description` is what the model reads to decide whether to call the tool. Say what it does and what it returns; a vague description is the most common reason a model ignores a tool.
@@ -248,7 +248,7 @@ How the pieces work together:
 | `ERR_PACKAGE_PATH_NOT_EXPORTED` | The file runs as CommonJS. Set `"type": "module"` in `package.json`. |
 | An error from OpenAI, such as 401 or "model not found" | The key or the model ID is wrong, or your account cannot use that model. `generate()` resolves and `stream()` ends with status `failed`; `result.error` holds the provider's error. |
 | The model answers without calling the tool | Make the tool's `description` and the Agent's `instructions` say when to use it. |
-| Status `stopped` with reason `MaxTurns` or `MaxToolCalls` | The model kept calling tools until a limit stopped it. See [Limits](agents/limits.md). |
+| Status `stopped` with reason `MaxTurns` or `MaxToolCalls` | The model kept calling tools until a limit stopped it. See [Limits](agents/index.md#limits). |
 
 ## Next
 
@@ -256,7 +256,7 @@ How the pieces work together:
 | --- | --- |
 | Understand how the building blocks fit | [Introduction](index.md) |
 | Configure instructions, limits and models | [Agents](agents/index.md) |
-| Validate results, handle tool errors, ask the user | [Tools](agents/tools/index.md) |
+| Validate results, handle tool errors, ask the user | [Tools](agents/tools.md) |
 | React to tool calls and render a UI | [Streaming](agents/streaming.md) |
 | Keep a conversation going across restarts | [Sessions](sessions/index.md), [Storage](../integrations/storage.md) |
 | Generate a project with the same pieces | [CLI](cli/index.md) |

@@ -3,13 +3,7 @@
   "pages": [
     "index",
     "hooks",
-    "prompts-and-input",
-    "tool-calls",
     "suspend-and-resume",
-    "loop-control",
-    "state",
-    "effects",
-    "session-gates",
-    "manage"
+    "state"
   ]
 }

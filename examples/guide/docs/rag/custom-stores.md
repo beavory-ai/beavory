@@ -11,7 +11,7 @@ The built-in stores share one interface, so you can change the database without 
 
 All three stores implement `VectorStore`, so the rest of your code does not change. Each takes a connection you own, and each accepts `metadataSchema` and pages `list()` the same way.
 
-PostgreSQL needs the pgvector extension, which an administrator installs. Keyword search also needs `pg_search`; without it only `searchText()` fails:
+PostgreSQL needs the pgvector extension, which an administrator installs. Keyword search also needs `pg_search`; without it only `searchBM25()` fails:
 
 ```ts
 import pg from "pg";

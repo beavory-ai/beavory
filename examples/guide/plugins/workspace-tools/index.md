@@ -2,12 +2,11 @@
 title: Workspace overview
 description: "Let an Agent read and edit files and run commands in a project."
 ---
-
 # Workspace overview
 
-`@beavory/workspace` gives an agent the tools a coding agent needs in a project directory: `read_file`, `edit_file` and `apply_patch` to work with files, and `exec_command` to run shell commands, with `command_output` and `stop_command` for commands that keep running in the background. `WorkspacePlugin` registers all six on a [Controller](../../docs/controller/index.md).
+`@beavory/workspace` gives an agent the tools a coding agent needs in a project directory: `read_file`, `edit_file` and `apply_patch` to work with files, and `exec_command` to run shell commands, with `command_output` and `stop_command` for commands that keep running in the background. `WorkspacePlugin` registers all six on a [Controller](../../docs/controller.md).
 
-Where those tools act is your most important decision. With a [sandbox](../sandbox/index.md), commands run isolated from the rest of your machine and the file tools stay inside the project. With only a `root` directory, every tool runs on your machine with your operating-system permissions.
+Where those tools act is your most important decision. With a [sandbox](../sandbox.md), commands run isolated from the rest of your machine and the file tools stay inside the project. With only a `root` directory, every tool runs on your machine with your operating-system permissions.
 
 ## Quickstart
 
@@ -99,7 +98,7 @@ const workspace = new WorkspacePlugin({ sandbox });
 | File tools confined to the project | Yes, by default | No, by default | No, by default; you may turn it on |
 | Use it when | The model writes the commands. This is the normal case. | You trust the model with your user account, or each call is approved | The agent only reads and edits files |
 
-`LocalSandbox` runs on Linux and macOS; on Windows use `DockerSandbox`. [Sandbox](../sandbox/index.md) explains how each one isolates commands and how to pick.
+`LocalSandbox` runs on Linux and macOS; on Windows use `DockerSandbox`. [Sandbox](../sandbox.md) explains how each one isolates commands and how to pick.
 
 You own the sandbox. The plugin calls `sandbox.start()` during `controller.initialize()`, so a sandbox that cannot start fails initialization instead of the first command, but it never closes the sandbox. Close it yourself after `controller.dispose()`. This lets one sandbox serve both Workspace and [Code Mode](../code-mode/index.md).
 
@@ -131,24 +130,116 @@ const filesOnly = new WorkspacePlugin({
 
 Keep in mind:
 
-- **File tools ignore the sandbox's `denyRead`.** They run on the host and can read and edit any file under the root, `.env` included. `denyRead` and the default secret list hide files from commands only. To keep `.env` from the model, turn off `read_file` or deny such paths in a `tool.before` hook, as shown in [Gate tool calls](configure.md#gate-tool-calls).
+- **File tools ignore the sandbox's `denyRead`.** They run on the host and can read and edit any file under the root, `.env` included. `denyRead` and the default secret list hide files from commands only. To keep `.env` from the model, turn off `read_file` or deny such paths in a `tool.before` hook, as shown in [Gate tool calls](#gate-tool-calls).
 - **`confine` checks the path, then opens it.** A command running at the same time, such as a background command, could swap a directory for a link in between. Treat `confine` as a guard against mistakes, not a hard boundary against a hostile command.
 - **Paths are translated for Docker on Windows.** `DockerSandbox` on Windows mounts the project at `/workspace`. The file tools accept both `/workspace/src/a.ts` and the Windows path, and report paths, also in errors, in the `/workspace` form that commands see. Translation happens before the `confine` check, so `/workspace/../x` is still outside the root.
+
+## Configure and approve
+
+Not every Agent needs all six tools, and some calls should not run without a check.
+
+### Choose and rename tools
+
+Every tool is on by default. In `tools`, set a tool to `false` to remove it, set `name` to change the name the model sees, and pass the tool's options:
+
+```ts
+import { WorkspacePlugin } from "@beavory/workspace";
+
+const workspace = new WorkspacePlugin({
+  sandbox,
+  tools: {
+    apply_patch: false,
+    edit_file: { name: "update_file" },
+    exec_command: { name: "shell", timeoutMs: 60_000 },
+    command_output: { name: "shell_output" },
+  },
+});
+```
+
+- A tool you leave out keeps its name and defaults. An unknown key in `tools` throws `InvalidConfiguration`.
+- `exec_command` takes `true` (the defaults), `false` or an options object. Anything else, such as `null`, throws `InvalidConfiguration`.
+- `stop_command` and `command_output` take only `name`. They exist only while `exec_command` is on.
+- Renaming flows through: the `exec_command` description and the exit message name the renamed output tool. Hooks see the new name in `event.payload.tool.name`.
+
+A renamed tool keeps the types of its default name: see [Types](#types).
+
+The plugin's `configurationId` records the root, the write tools' names, which of them are confined, and the sandbox's isolation and root. Work saved under one setup does not resume under another: an interrupted or suspended run started before you change these fails with `ResumeIncompatible`. Turning off `exec_command` also removes a hook the plugin registers, which has the same effect. Finish or abort pending work before you change the setup.
+
+### Gate tool calls
+
+The plugin does not ask before it acts. Add your own policy with a `tool.before` hook in a [plugin](../plugins-and-hooks/index.md). It sees the tool name and the model's arguments, including the command's `reason`, before the tool runs:
+
+```ts
+import { tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";
+
+class WorkspacePolicyPlugin implements Plugin {
+  readonly id = "workspace-policy";
+
+  setup(beavory: PluginContext): void {
+    beavory.hook(tool.before, event => {
+      const { tool: called, arguments: args } = event.payload;
+      const path = String(args.path ?? "").replaceAll("\\", "/");
+      if (called.name === "read_file" && /(^|\/)\.env/.test(path))
+        return ToolDecision.deny("Environment files are private. Ask the user for the value you need.");
+      if (called.name === "exec_command" && /\bgit\s+push\b/.test(String(args.command)))
+        return ToolDecision.deny("Do not push. Tell the user the branch is ready.");
+    });
+  }
+}
+```
+
+Pass it next to the workspace plugin: `plugins: [new WorkspacePlugin({ sandbox }), new WorkspacePolicyPlugin()]`. A denied call does not run; the model gets your reason as the tool result and the run continues. To pause until a person approves instead, return a suspension from the hook; [Plugins and hooks](../plugins-and-hooks/index.md) shows how.
+
+A hook checks the text the model sent, not what a command does. `cat .env` or a script can still read a file your `read_file` rule blocks. Use the sandbox's `denyRead` for files commands must not read, and the hook for the file tools.
+
+### Use the tools without the plugin
+
+To give an Agent only some tools, register the factories directly. Each takes exactly one of `sandbox` or `root`, with the same defaults as the plugin, and the key in `tools` is the name the model sees:
+
+```ts
+import { Agent } from "@beavory/core";
+import { createEditFile, createExecCommand, createReadFile } from "@beavory/workspace";
+
+const agent = new Agent({
+  id: "workspace-editor",
+  model,
+  tools: {
+    read_file: createReadFile({ sandbox }),
+    update_file: createEditFile({ sandbox }),
+    exec_command: createExecCommand({ sandbox, timeoutMs: 60_000 }),
+  },
+});
+```
+
+`createReadFile`, `createEditFile` and `createApplyPatch` take `confine`. `createEditFile` takes `reconcileEdit` and `createApplyPatch` takes `reconcilePatch`, the recovery callbacks described next. `createExecCommand` has no background mode: that needs the plugin and a Session. The file factories never start the sandbox, since they only need its host path; `createExecCommand` starts it on the first command, so a broken sandbox surfaces then instead of at startup.
+
+### Types
+
+Importing `@beavory/workspace` declares its six tools in core's `ToolMap` under their default names. A typed Agent, one whose type you take with `typeof agent` (see [Types from your Agent](../../reference/agent.md#types-from-your-agent)), then lists them in its state's `tools`, its `tool.*` events and its tool records, with each tool's output type:
+
+| Tool | Output | Progress |
+| --- | --- | --- |
+| `read_file` | `{ text: string; nextLine: number \| null }` | none |
+| `edit_file` | `string` | none |
+| `apply_patch` | `{ paths: string[] }` | none |
+| `exec_command` | `{ stdout, stderr, exitCode, truncated }`, or `{ jobId }` in the background | `{ stream, text }` |
+| `stop_command` | `{ stopped: string }` | none |
+| `command_output` | `{ output, truncated, running, exitCode }` | none |
+
+The declaration applies to the whole program, so every typed Agent lists these tools, whether or not its Controller has the plugin. A tool you rename runs under its new name, but the types know it only by its default name.
 
 ## In this section
 
 | Page | What it covers |
 | --- | --- |
-| [Files](files.md) | Read, edit, create and move files. |
+| [Files](files.md) | Read, edit and create files, and recover an edit that was cut off. |
 | [Commands](commands.md) | Run shell commands, also in the background. |
-| [Configure and approve](configure.md) | Choose the tools, rename them, and check a call before it runs. |
-| [Recover an edit](recovery.md) | Find out what happened when the process stopped during a write. |
 
 ## Related
 
 | Goal | Start here |
 | --- | --- |
-| Pick and configure a sandbox | [Sandbox](../sandbox/index.md) |
+| Pick and configure a sandbox | [Sandbox](../sandbox.md) |
 | Write a policy or approval hook | [Plugins and hooks](../plugins-and-hooks/index.md) |
 | Let the model script many tools in one call | [Code Mode](../code-mode/index.md) |
 | Run background commands in a conversation | [Sessions](../../docs/sessions/index.md) |

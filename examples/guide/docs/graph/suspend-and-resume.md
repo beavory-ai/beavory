@@ -13,12 +13,12 @@ A node pauses the run by returning `ctx.suspend(definition, payload)`. The defin
 
 ```mermaid
 %% The report graph with an approve step after analyze.
-%% run Example
-%% step research | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1 | The researcher adds its notes.
-%% step analyze | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | ready is true, so the route picks approve.
-%% pause approve | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | approve returns ctx.suspend(). The run stops here, for a minute or a week, and nothing is running.
-%% answer approve | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true; approved = true | You call run() with the answer. approve does not run again: resolve() turns the answer into its update.
-%% end done | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true; approved = true | The fixed edge leads to END, and the run is completed.
+%% run An editor approves
+%% step research | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1 | The researcher adds its notes.
+%% step analyze | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true | ready is true, so the route picks approve.
+%% pause approve | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true | approve returns ctx.suspend(). The run stops here, for a minute or a week, and nothing is running.
+%% answer approve | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true; approved = true | You call run() with the answer. approve does not run again: resolve() turns the answer into its update.
+%% end done | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true; approved = true | The fixed edge leads to END, and the run is completed.
 flowchart TD
   start(["start"]) --> research
   research --> analyze
@@ -100,8 +100,8 @@ export const report = new Graph({ id: "report", state })
 ```mermaid
 %% Your app runs the graph, gets a suspended outcome, asks a person and resumes the run with the answer.
 sequenceDiagram
-  participant App as Your app
   participant Graph
+  participant App as Your app
   participant Person
   App->>Graph: run(input)
   Graph-->>App: suspended

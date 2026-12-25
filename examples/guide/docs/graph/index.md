@@ -1,6 +1,6 @@
 ---
 title: Graphs overview
-description: "What a graph is, a first workflow, how it runs, and its input and context."
+description: "The problems a graph solves, a first workflow, and how a run executes."
 ---
 # Graphs overview
 
@@ -8,22 +8,119 @@ A graph runs a workflow as a set of steps, called nodes, that share one typed st
 
 `@beavory/graph` needs no Controller or Session. A node calls an Agent the same way any other code does. You can run a graph in a script, store its runs in a database, serve it over HTTP and run it from the CLI.
 
+## What you can build
+
+Find the shape that looks like your problem. Each one links to a complete example with code that you can step through.
+
+### Chain: the same steps, in the same order
+
+"Load the ticket, let an Agent write a reply, save it as a draft." Each step uses the result of the one before.
+
+```mermaid
+%% Load the ticket, write a reply, save the draft.
+flowchart LR
+  load["Load ticket"] --> write["Write reply"]
+  write --> save["Save draft"]
+```
+
+[Build a chain](state-and-nodes.md#chain)
+
+### Routing: different cases need different work
+
+"A refund, a bug report and a question all arrive in one inbox." A step classifies the email, and your code picks what runs next. When the classifier is not sure, a person takes over.
+
+```mermaid
+%% Classify an email, then handle it as a refund, a bug, a question, or hand it to a person.
+flowchart LR
+  classify["Classify email"] -.-> refund["Start refund"]
+  classify -.-> bug["Open issue"]
+  classify -.-> question["Answer question"]
+  classify -.-> person["Ask a person"]
+```
+
+[Build a router](state-and-nodes.md#routing)
+
+### Parallel: several jobs that do not need each other
+
+"Check a pull request for security, tests and performance." Run them at the same time (fan-out), then combine the results when all have finished (fan-in). You wait for the slowest one, not for the sum.
+
+```mermaid
+%% Three reviews run at the same time and lead to one summary.
+flowchart LR
+  diff["Pull request"] --> security["Security"]
+  diff --> tests["Tests"]
+  diff --> performance["Performance"]
+  security --> summary["One comment"]
+  tests --> summary
+  performance --> summary
+```
+
+[Run steps in parallel](state-and-nodes.md#parallel)
+
+### Loop: try, check, try again
+
+"The Agent writes SQL, and the database says the column does not exist." Send the error back and let the Agent fix its query, up to a limit you set.
+
+```mermaid
+%% Write SQL, run it, and go back when it fails.
+flowchart TD
+  write["Write SQL"] --> run["Run query"]
+  run -. "failed" .-> write
+  run -. "worked" .-> rows["Return rows"]
+```
+
+[Build a loop](state-and-nodes.md#loop)
+
+### Approval: a person decides before it goes on
+
+"Nobody publishes a report before an editor has read it." The run pauses, for a minute or a week, and continues with the answer. With a store, it survives a restart in between.
+
+```mermaid
+%% Write a report, wait for an editor, then publish it.
+flowchart LR
+  write["Write report"] --> approve(["Wait for editor"])
+  approve --> publish["Publish"]
+```
+
+[Pause for a person](suspend-and-resume.md#wait-for-a-person)
+
+### All of them in one graph
+
+Real workflows mix these shapes. This one answers a customer: it routes the message, looks things up in parallel, checks its own draft in a loop, and asks a person before money moves.
+
+```mermaid
+%% A customer message is routed; a question is answered from two lookups and a checked draft, a refund waits for approval.
+flowchart TD
+  classify["Classify message"] -. "question" .-> order["Load order"]
+  classify -. "question" .-> docs["Search help pages"]
+  classify -. "refund" .-> approve(["Wait for approval"])
+  order --> both(["both finished"])
+  docs --> both
+  both --> write["Write reply"]
+  write --> check["Check reply"]
+  check -. "not good enough" .-> write
+  check -. "good" .-> send["Send reply"]
+  approve --> refund["Pay refund"]
+```
+
+A solid arrow always runs. A dashed arrow is a choice your code makes from the state. All diagrams on these pages read this way.
+
 ## Quickstart
 
 This graph, `report`, researches a topic with one Agent and summarizes the notes with a second one. If the notes are too thin, it goes back to research:
 
 ```mermaid
 %% The report graph: research, then analyze, which goes back to research or ends.
-%% run One round too few
-%% step research | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1 | The researcher adds its first notes.
-%% step analyze | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "NEED MORE"; ready = false | The notes are too thin. ready is false and rounds is 1, so the route picks research again.
-%% step research | topic = "batteries"; notes = ["facts, round 1", "facts, round 2"]; rounds = 2; summary = "NEED MORE"; ready = false | A new step runs the same node. append() keeps the first notes and adds the new ones.
-%% step analyze | topic = "batteries"; notes = ["facts, round 1", "facts, round 2"]; rounds = 2; summary = "Solid-state batteries…"; ready = true | Now the notes are enough. The route returns END.
-%% end done | topic = "batteries"; notes = ["facts, round 1", "facts, round 2"]; rounds = 2; summary = "Solid-state batteries…"; ready = true | No node is left to run, so the run is completed.
-%% run Enough at once
-%% step research | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1 | The researcher adds its first notes.
-%% step analyze | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | The notes are enough. ready is true, so the route returns END.
-%% end done | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | The run is completed after two steps.
+%% run Needs a second round
+%% step research | topic = "solid-state batteries"; notes = ["The electrolyte is solid, not liquid."]; rounds = 1 | The researcher adds its first notes.
+%% step analyze | topic = "solid-state batteries"; notes = ["The electrolyte is solid, not liquid."]; rounds = 1; summary = "NEED MORE"; ready = false | The notes are too thin. ready is false and rounds is 1, so the route picks research again.
+%% step research | topic = "solid-state batteries"; notes = ["The electrolyte is solid, not liquid.", "It does not burn, but costs more to make."]; rounds = 2; summary = "NEED MORE"; ready = false | A new step runs the same node. append() keeps the first notes and adds the new ones.
+%% step analyze | topic = "solid-state batteries"; notes = ["The electrolyte is solid, not liquid.", "It does not burn, but costs more to make."]; rounds = 2; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true | Now the notes are enough. The route returns END.
+%% end done | topic = "solid-state batteries"; notes = ["The electrolyte is solid, not liquid.", "It does not burn, but costs more to make."]; rounds = 2; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true | No node is left to run, so the run is completed.
+%% run Enough after one round
+%% step research | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1 | The researcher adds its first notes.
+%% step analyze | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true | The notes are enough. ready is true, so the route returns END.
+%% end done | topic = "solid-state batteries"; notes = ["The electrolyte is solid. It does not burn, but costs more to make."]; rounds = 1; summary = "Solid-state batteries are safer than liquid ones, but cost more to make."; ready = true | The run is completed after two steps.
 flowchart TD
   start(["start"]) --> research
   research --> analyze
@@ -31,7 +128,7 @@ flowchart TD
   analyze -. "ready, or 3 rounds" .-> done(["end"])
 ```
 
-A solid arrow always runs. A dashed arrow is a choice your code makes from the state. The diagrams on these pages all read this way. On the Beavory website, press **Next step** under a graph to follow an example run: which nodes run together, which way it goes and what the state holds after each step.
+On the Beavory website, press **Next step** to follow an example run: which nodes run together, which way it goes and what the state holds after each step.
 
 Install the package in a project created with `npx @beavory/cli new` (see [Installation](../installation.md)):
 

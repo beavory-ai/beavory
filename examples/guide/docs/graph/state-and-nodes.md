@@ -1,6 +1,6 @@
 ---
 title: Nodes and routes
-description: "Build a workflow from steps in order, branches, loops, parallel steps and Agents."
+description: "Build a chain, a router, a loop or parallel branches, with a complete example of each."
 ---
 # Nodes and routes
 
@@ -19,7 +19,7 @@ A graph's state is one object. You declare each field with a reducer that takes 
 | `reduce(schema, fn, initial)` | Optional, the schema's input | The input value, or `initial` parsed by the schema | `fn(current, update)` | Totals, counters, merged objects |
 
 - **Types come from the schemas.** Nodes read each field as its schema's output, and callers pass its input; you never write a type argument. `StateOf<typeof state>` is the state a node reads. `UpdateOf<typeof state>` is what it returns: every field is optional, and an `append()` field takes one item or an array.
-- **Every write is checked.** The run input is parsed by the composed schema, and each update is parsed field by field when its step merges. A field set to `undefined` is not a write, so `{ summary: undefined }` leaves `summary` as it was.
+- **Every write is checked.** The run input is parsed by the composed schema, and each update is parsed field by field when its step merges. A field set to `undefined` is not a write, so `{ summary: undefined }` leaves `summary` as it was. A schema's `.default()` fills in the run input; it never overwrites a field that a node leaves out.
 - **`reduce()` checks its start.** `initial` must match the schema, or `reduce()` throws `InvalidConfiguration`. `fn` gets parsed values and must return JSON.
 - **State is JSON.** Schema outputs must be JSON (strings, numbers, booleans, `null`, arrays and plain objects), because runs are [stored](storage.md#use-a-graph-store) and [checkpointed](suspend-and-resume.md#wait-for-a-person). Keep Dates, class instances and functions out of it.
 - **`resume` and `recover` are reserved.** `run({ resume })` continues a paused run and `run({ recover })` a crashed or failed one, so no field can have those names: `new Graph()` throws `GraphInvalid`.
@@ -46,59 +46,85 @@ A route reads the state and returns the name of the next node. You pass it to `.
 
 A graph runs in steps. In each step, every node that is ready runs at the same time on the same snapshot. When they have all finished, their updates merge in the order you added the nodes with `.node()`, not the order they finished. The routes and edges of those nodes then pick the nodes of the next step. [How a run executes](index.md#step-by-step) walks through it in detail.
 
-## Sequential steps
+## Chain
 
-The simplest graph is a line: load the ticket, write the reply, save it.
-
-Use a fixed edge, `.edge(from, to)`, when one node always runs after another.
+A support ticket comes in: load it, write a reply and save the reply as a draft for the team. The steps never change order, so join them with fixed edges, `.edge(from, to)`.
 
 ```mermaid
-%% Two steps in a line: trim, then split.
-%% run Example
-%% step trim | text = "hello graph world"; words = []; count = 0 | trim returns only text. The other fields keep their start values.
-%% step split | text = "hello graph world"; words = ["hello", "graph", "world"]; count = 3 | split reads the trimmed text, because the update of trim was merged first.
-%% end done | text = "hello graph world"; words = ["hello", "graph", "world"]; count = 3 | END: no node is left, so the run is completed.
+%% A chain: load the ticket, write a reply, save it.
+%% run Ticket T-1042
+%% step load | ticketId = "T-1042"; question = "How do I change my delivery address?" | load fetches the ticket and stores the customer's question.
+%% step write | ticketId = "T-1042"; question = "How do I change my delivery address?"; reply = "Open Orders, choose your order and select Change address." | The Agent reads the question from the state and writes the reply.
+%% step save | ticketId = "T-1042"; question = "How do I change my delivery address?"; reply = "Open Orders, choose your order and select Change address." | save stores the draft in the help desk. It returns nothing, so the state stays the same.
+%% end done | ticketId = "T-1042"; question = "How do I change my delivery address?"; reply = "Open Orders, choose your order and select Change address." | END: no node is left, so the run is completed.
 flowchart LR
-  start(["start"]) --> trim
-  trim --> split
-  split --> done(["end"])
+  start(["start"]) --> load
+  load --> write
+  write --> save
+  save --> done(["end"])
 ```
 
 ```ts
-import { append, END, Graph, last, reduce } from "@beavory/graph";
+import { Agent } from "@beavory/core";
+import { END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
+import { ask } from "./ask.js";
+import { model } from "./model.js";
+import { loadTicket, saveDraft } from "./support.js";
 
-const words = new Graph({
-  id: "words",
+const writer = new Agent({
+  id: "support-writer",
+  model,
+  instructions: "Answer the customer's question in a friendly tone. Never promise a refund.",
+});
+
+export const reply = new Graph({
+  id: "reply",
   state: {
-    text: last(z.string()),
-    words: append(z.string()),
-    count: reduce(z.number().int(), (total, added) => total + added, 0),
+    ticketId: last(z.string()),
+    question: last(z.string().optional()),
+    reply: last(z.string().optional()),
   },
 })
-  .node("trim", (s) => ({ text: s.text.trim() }))
-  .node("split", (s) => {
-    const parts = s.text.split(" ");
-    return { words: parts, count: parts.length };
+  .node("load", async (s) => {
+    const ticket = await loadTicket(s.ticketId);
+    return { question: ticket.question };
   })
-  .start("trim")
-  .edge("trim", "split")
-  .edge("split", END);
+  .node("write", (s, ctx) => ask(writer, s.question!, z.object({ reply: z.string() }), ctx.signal))
+  .node("save", async (s) => {
+    await saveDraft(s.ticketId, s.reply!);
+  })
+  .start("load")
+  .edge("load", "write")
+  .edge("write", "save")
+  .edge("save", END);
 
-const outcome = await words.run({ text: "  hello graph world " });
+const outcome = await reply.run({ ticketId: "T-1042" });
 ```
 
-`.start("trim")` sets the first step. Each edge adds the next one: `trim` runs in step 0, `split` in step 1, and `END` ends the run.
+`support.ts` stands for your own code, such as a call to your help desk. `ask()` is a small helper that the samples on this page share. It returns an Agent's [structured output](../agents/structured-output.md), and throws when the call did not complete:
+
+```ts
+// ask.ts
+import type { Agent } from "@beavory/core";
+import type { z } from "zod";
+
+export async function ask<S extends z.ZodType>(agent: Agent, prompt: string, outputSchema: S, signal: AbortSignal): Promise<z.output<S>> {
+  const result = await agent.generate(prompt, { outputSchema, signal });
+  if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+  return result.output as z.output<S>;
+}
+```
 
 **Output structure**
 
 ```ts
 // outcome →
 // {
-//   graphId: "words",
+//   graphId: "reply",
 //   runId: "…",
 //   status: "completed",
-//   state: { text: "hello graph world", words: ["hello", "graph", "world"], count: 3 },
+//   state: { ticketId: "T-1042", question: "How do I change my delivery address?", reply: "Open Orders, …" },
 //   interrupts: [],
 //   checkpoint: null,
 //   error: null,
@@ -111,184 +137,253 @@ The outcome holds the state at the end. To see each step's nodes, updates and me
 
 **Key points**
 
-- `split` reads the trimmed text because the update of step 0 merged before step 1 started.
-- `text` needs no `!`: `last(z.string())` is required in the run input, so nodes read it as a `string`.
+- `write` reads the question because the update of `load` merged before the next step started.
+- `ticketId` is required in the run input, so nodes read it as a `string`. `question` is empty until `load` has run, so its schema is optional and `write` reads `s.question!`.
+- `save` returns nothing: it does work and changes no state.
 - Add a node with `.node()` before any edge that names it. Node names are checked by TypeScript, so a typo in an edge does not compile.
 - Every node needs an outgoing edge, even if it is only `END`. A node without one rejects the call with `GraphInvalid` before anything runs.
 
-## Conditional routes
+## Routing
 
-Many workflows split: a large refund needs a manager, a small one does not. A route makes that choice in your code.
+A shared inbox gets all kinds of email. A refund request, a bug report and a question each need different work, and an unclear email needs a person. Use a route when the next node depends on what an earlier one found.
 
-Use a route when the next node depends on the state: an amount over a limit, a classifier's answer, a check that failed.
+[TypeSafe](../typesafe/index.md) makes the decision here. It answers with a label and how sure it is, so your code can act on both:
 
 ```mermaid
-%% After price, a large order goes to review first; a small one goes straight to ship.
-%% run Large order: 250
-%% step price | amount = 250; log = ["priced"] | 250 is over 100, so the route picks review.
-%% step review | amount = 250; log = ["priced", "reviewed"] | A fixed edge leads from review to ship.
-%% step ship | amount = 250; log = ["priced", "reviewed", "shipped"] | A fixed edge leads from ship to END.
-%% end done | amount = 250; log = ["priced", "reviewed", "shipped"] | Three steps ran.
-%% run Small order: 40
-%% step price | amount = 40; log = ["priced"] | 40 is not over 100, so the route picks ship. review never runs.
-%% step ship | amount = 40; log = ["priced", "shipped"] | A fixed edge leads from ship to END.
-%% end done | amount = 40; log = ["priced", "shipped"] | Two steps ran.
+%% TypeSafe classifies an email; a refund, a bug report and a question each go their own way, and an unclear email goes to a person.
+%% run Refund
+%% step classify | email = "I was charged twice for order 8841."; kind = "refund"; confidence = 0.97 | TypeSafe is 97% sure that the customer wants money back, so the route picks refund.
+%% step refund | email = "I was charged twice for order 8841."; kind = "refund"; confidence = 0.97; result = "Refund request opened for order 8841" | Only refund runs. It opens the refund request.
+%% end done | email = "I was charged twice for order 8841."; kind = "refund"; confidence = 0.97; result = "Refund request opened for order 8841" | This branch leads to END. The other three nodes never ran.
+%% run Bug report
+%% step classify | email = "The app crashes when I upload a photo."; kind = "bug"; confidence = 0.95 | TypeSafe is 95% sure that something is broken, so the route picks bug.
+%% step bug | email = "The app crashes when I upload a photo."; kind = "bug"; confidence = 0.95; result = "Issue opened: photo upload crashes" | Only bug runs. It opens an issue for the engineers.
+%% end done | email = "The app crashes when I upload a photo."; kind = "bug"; confidence = 0.95; result = "Issue opened: photo upload crashes" | This branch leads to END. The other three nodes never ran.
+%% run Question
+%% step classify | email = "How long does delivery to Norway take?"; kind = "question"; confidence = 0.96 | TypeSafe is 96% sure that this is a question, so the route picks question.
+%% step question | email = "How long does delivery to Norway take?"; kind = "question"; confidence = 0.96; result = "Answered with the delivery times for Norway" | Only question runs. It answers the customer.
+%% end done | email = "How long does delivery to Norway take?"; kind = "question"; confidence = 0.96; result = "Answered with the delivery times for Norway" | This branch leads to END. The other three nodes never ran.
+%% run Unclear
+%% step classify | email = "It did not work out, please sort it."; kind = "refund"; confidence = 0.51 | The best guess is refund, but with only 51% confidence. That is under 0.8, so the route picks person.
+%% step person | email = "It did not work out, please sort it."; kind = "refund"; confidence = 0.51; result = "Assigned to the support team" | Nobody gets a wrong refund: a person reads the email first.
+%% end done | email = "It did not work out, please sort it."; kind = "refund"; confidence = 0.51; result = "Assigned to the support team" | This branch leads to END. The other three nodes never ran.
 flowchart LR
-  start(["start"]) --> price
-  price -. "amount over 100" .-> review
-  price -. "100 or less" .-> ship
-  review --> ship
-  ship --> done(["end"])
+  start(["start"]) --> classify["classify"]
+  classify -. "money back" .-> refund
+  classify -. "something is broken" .-> bug
+  classify -. "asks something" .-> question
+  classify -. "not sure" .-> person
+  refund --> done(["end"])
+  bug --> done
+  question --> done
+  person --> done
 ```
 
 ```ts
-import { append, END, Graph, last } from "@beavory/graph";
+import { END, Graph, last, type StateOf } from "@beavory/graph";
+import { TypeSafe, type Questions } from "@beavory/typesafe";
 import { z } from "zod";
+import { answerQuestion, assignToPerson, openIssue, startRefund } from "./support.js";
 
-const REVIEW_THRESHOLD = 100;
-const AFTER_PRICE = ["review", "ship"] as const;
+const typesafe = new TypeSafe({ model: "jev-latest" });
+const MIN_CONFIDENCE = 0.8;
 
-function afterPrice(s: Readonly<{ amount: number }>): (typeof AFTER_PRICE)[number] {
-  return s.amount > REVIEW_THRESHOLD ? "review" : "ship";
+const QUESTIONS = {
+  kind: {
+    type: "choice",
+    instructions: "What does the customer want?",
+    criteria: {
+      refund: "Money back for an order",
+      bug: "Something in the product does not work",
+      question: "Information about the product or an order",
+    },
+  },
+} satisfies Questions;
+
+const state = {
+  email: last(z.string()),
+  kind: last(z.enum(["refund", "bug", "question"]).optional()),
+  confidence: last(z.number().default(0)),
+  result: last(z.string().optional()),
+};
+
+const AFTER_CLASSIFY = ["refund", "bug", "question", "person"] as const;
+
+function afterClassify(s: Readonly<StateOf<typeof state>>): (typeof AFTER_CLASSIFY)[number] {
+  if (!s.kind || s.confidence < MIN_CONFIDENCE) return "person";
+  return s.kind;
 }
 
-const order = new Graph({ id: "order", state: { amount: last(z.number()), log: append(z.string()) } })
-  .node("price", () => ({ log: "priced" }))
-  .node("review", () => ({ log: "reviewed" }))
-  .node("ship", () => ({ log: "shipped" }))
-  .start("price")
-  .edge("price", afterPrice, AFTER_PRICE)
-  .edge("review", "ship")
-  .edge("ship", END);
+export const inbox = new Graph({ id: "inbox", state })
+  .node("classify", async (s, ctx) => {
+    const { answers } = await typesafe.generate({ state: { email: s.email }, questions: QUESTIONS }, { signal: ctx.signal });
+    return { kind: answers.kind.choice, confidence: answers.kind.confidence };
+  })
+  .node("refund", async (s) => ({ result: await startRefund(s.email) }))
+  .node("bug", async (s) => ({ result: await openIssue(s.email) }))
+  .node("question", async (s) => ({ result: await answerQuestion(s.email) }))
+  .node("person", async (s) => ({ result: await assignToPerson(s.email) }))
+  .start("classify")
+  .edge("classify", afterClassify, AFTER_CLASSIFY)
+  .edge("refund", END)
+  .edge("bug", END)
+  .edge("question", END)
+  .edge("person", END);
 
-const large = await order.run({ amount: 250 });
-const small = await order.run({ amount: 40 });
-```
-
-**Output structure**
-
-```ts
-// large.state → { amount: 250, log: ["priced", "reviewed", "shipped"] }
-// small.state → { amount: 40, log: ["priced", "shipped"] }
+const outcome = await inbox.run({ email: "I was charged twice for order 8841." });
 ```
 
 **Key points**
 
+- **The node decides, the route only reads.** `classify` calls TypeSafe and stores the answer. `afterClassify` turns it into a node name, so you can test it without a network call. An Agent with an `outputSchema` can make the decision too, but gives no confidence.
 - A route runs after its node's step, on the state with that step's updates merged.
 - It returns one target, `END`, or an array of targets to run together in the next step. An empty array ends that branch.
 - The target list is checked while the run executes. A route that returns a target outside it fails the run with `GraphUnknownNode`. `toMermaid()` and `npx @beavory/cli graph draw` draw each listed target as a dashed arrow.
 - A node can have a fixed edge and a route at the same time; the next step runs the targets of both.
 
-## Loops
+## Loop
 
-Research that is too thin should go back for another round. A loop does that, and a counter keeps it from running forever.
+Someone asks a question about your data, and an Agent writes the SQL. The first query often fails: a wrong column, a missing join. Send the database's error back to the Agent and let it try again, with a limit.
 
-A route that returns an earlier node makes a loop. Keep a counter in state and stop at a limit, as the [quickstart](index.md#quickstart) does with `rounds`:
+A route that returns an earlier node makes the loop:
 
 ```mermaid
-%% Improve runs again until the draft is good enough or it has tried 5 times.
-%% run Example
-%% step improve | quality = 1; attempts = 1 | Quality 1 is below 3, so the route returns improve.
-%% step improve | quality = 2; attempts = 2 | Still below 3. The same node runs again in a new step.
-%% step improve | quality = 3; attempts = 3 | Quality 3 is good enough, so the route returns END.
-%% end done | quality = 3; attempts = 3 | The loop ended after three steps, before the limit of 5.
-flowchart LR
-  start(["start"]) --> improve
-  improve -. "not good enough" .-> improve
-  improve -. "good, or 5 tries" .-> done(["end"])
+%% The Agent writes SQL and the database runs it; an error goes back to the Agent, for up to 3 attempts.
+%% run The first query fails
+%% step writeSql | question = "How many orders came in last week?"; sql = "SELECT COUNT(*) AS orders FROM orders WHERE date > date('now', '-7 days')"; error = null; attempts = 1 | The Agent writes a query. It guesses that the column is called date.
+%% step runSql | question = "How many orders came in last week?"; sql = "SELECT COUNT(*) AS orders FROM orders WHERE date > date('now', '-7 days')"; error = "no such column: date"; attempts = 1 | The database rejects it. The node stores the error, and attempts is 1, so the route goes back to writeSql.
+%% step writeSql | question = "How many orders came in last week?"; sql = "SELECT COUNT(*) AS orders FROM orders WHERE created_at > date('now', '-7 days')"; error = "no such column: date"; attempts = 2 | The Agent now sees its query and the error, and uses created_at instead.
+%% step runSql | question = "How many orders came in last week?"; sql = "SELECT COUNT(*) AS orders FROM orders WHERE created_at > date('now', '-7 days')"; error = null; rows = [{"orders":318}]; attempts = 2 | The query works. error is null, so the route returns END.
+%% end done | question = "How many orders came in last week?"; sql = "SELECT COUNT(*) AS orders FROM orders WHERE created_at > date('now', '-7 days')"; error = null; rows = [{"orders":318}]; attempts = 2 | The rows are in the state, after four steps and two model calls.
+flowchart TD
+  start(["start"]) --> writeSql
+  writeSql --> runSql
+  runSql -. "query failed" .-> writeSql
+  runSql -. "rows, or 3 attempts" .-> done(["end"])
 ```
 
 ```ts
-import { END, Graph, last, reduce } from "@beavory/graph";
+import { Agent } from "@beavory/core";
+import { END, Graph, last, reduce, type StateOf } from "@beavory/graph";
 import { z } from "zod";
+import { ask } from "./ask.js";
+import { query, SCHEMA } from "./database.js";
+import { model } from "./model.js";
 
-const GOOD_ENOUGH = 3;
-const MAX_ATTEMPTS = 5;
-const AFTER_IMPROVE = ["improve", END] as const;
+const MAX_ATTEMPTS = 3;
+const AFTER_RUN = ["writeSql", END] as const;
 
-function afterImprove(s: Readonly<{ quality: number | undefined; attempts: number }>): (typeof AFTER_IMPROVE)[number] {
-  if ((s.quality ?? 0) >= GOOD_ENOUGH) return END;
-  return s.attempts < MAX_ATTEMPTS ? "improve" : END;
+const analyst = new Agent({
+  id: "sql-writer",
+  model,
+  instructions: `Write one SQLite SELECT statement that answers the question.\n${SCHEMA}`,
+});
+
+const state = {
+  question: last(z.string()),
+  sql: last(z.string().optional()),
+  error: last(z.string().nullable().default(null)),
+  rows: last(z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))).optional()),
+  attempts: reduce(z.number().int(), (total, added) => total + added, 0),
+};
+
+function afterRun(s: Readonly<StateOf<typeof state>>): (typeof AFTER_RUN)[number] {
+  if (s.error === null) return END;
+  return s.attempts < MAX_ATTEMPTS ? "writeSql" : END;
 }
 
-const draft = new Graph({
-  id: "draft",
-  state: {
-    quality: last(z.number().optional()),
-    attempts: reduce(z.number().int(), (total, added) => total + added, 0),
-  },
-})
-  .node("improve", (s) => ({ quality: (s.quality ?? 0) + 1, attempts: 1 }))
-  .start("improve")
-  .edge("improve", afterImprove, AFTER_IMPROVE);
+export const askData = new Graph({ id: "ask-data", state })
+  .node("writeSql", async (s, ctx) => {
+    const retry = s.error ? `\nThis query failed:\n${s.sql}\nError: ${s.error}` : "";
+    const { sql } = await ask(analyst, s.question + retry, z.object({ sql: z.string() }), ctx.signal);
+    return { sql, attempts: 1 };
+  })
+  .node("runSql", async (s) => {
+    try {
+      return { rows: await query(s.sql!), error: null };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  })
+  .start("writeSql")
+  .edge("writeSql", "runSql")
+  .edge("runSql", afterRun, AFTER_RUN);
 
-const outcome = await draft.run({});
+const outcome = await askData.run({ question: "How many orders came in last week?" });
 ```
 
-**Output structure**
-
-```ts
-// outcome.state → { quality: 3, attempts: 3 }
-// three steps ran, each with ["improve"]
-```
+> [!WARNING]
+> A model wrote this SQL. Run it with a database user that can only read, and only the tables it may see.
 
 **Key points**
 
+- **An expected error is data.** `runSql` catches the error and stores it, so the run goes on and the Agent can read it. An error the node throws would end the run as `failed`.
+- `error` is `null` when there is none, not `undefined`: a field set to `undefined` is not a write, so the old error would stay.
 - Each pass through the loop is a new step, with its own `step.start` and `step.end` events and its own stored step.
+- Use your own counter for the normal exit, as `afterRun` does with `MAX_ATTEMPTS`. After it, check `outcome.state.error`: the run completed, but without rows.
 - A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default: the outcome is `stopped` with `reason` `"GraphStepLimit"`, as an Agent stops at a limit. Pass `{ maxSteps }` in the options of `run()` or `stream()` to change it. The limit counts every step of the run, including the ones before a resume.
-- Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit stops; a route that returns `END` completes.
 
-## Parallel steps
+## Parallel
 
-Steps that don't need each other's results can run together, which makes the whole run faster.
+A pull request needs a security check, a test check and a performance check. None of them needs the others' result, so run them at the same time and combine what they find.
 
 An edge to an array of nodes runs them in the same step. An edge from an array, called a fan-in, waits for all of them:
 
 ```mermaid
-%% Two checks run at the same time; decide runs once both have finished.
-%% run Text with an ID number
-%% step checkPii, checkLength | text = "Call me at 123-45-6789"; findings = ["pii"] | Fan-out: both start at once and read the same state. Their updates merge when both have finished.
-%% step decide | text = "Call me at 123-45-6789"; findings = ["pii"]; verdict = "reject" | Fan-in: both checks are done, so decide runs once and sees every finding.
-%% end done | text = "Call me at 123-45-6789"; findings = ["pii"]; verdict = "reject" | Three nodes ran in two steps.
-%% run Clean text
-%% step checkPii, checkLength | text = "Hello"; findings = [] | Fan-out: both start at once. Neither finds a problem.
-%% step decide | text = "Hello"; findings = []; verdict = "accept" | Fan-in: decide runs once, with no findings.
-%% end done | text = "Hello"; findings = []; verdict = "accept" | Three nodes ran in two steps.
+%% Three reviews of a pull request run at the same time; summarize runs once all three have finished.
+%% run Problems found
+%% step security, tests, performance | diff = "search.ts, +42 -7"; findings = ["The search query is built from user input (search.ts:42).", "No test covers an empty search."] | Fan-out: three reviews start at once and read the same diff. Security and tests each find a problem, performance finds none.
+%% step summarize | diff = "search.ts, +42 -7"; findings = ["The search query is built from user input (search.ts:42).", "No test covers an empty search."]; comment = "- The search query is built from user input (search.ts:42).\n- No test covers an empty search." | Fan-in: all three are done, so summarize runs once and sees every finding.
+%% end done | diff = "search.ts, +42 -7"; findings = ["The search query is built from user input (search.ts:42).", "No test covers an empty search."]; comment = "- The search query is built from user input (search.ts:42).\n- No test covers an empty search." | Four nodes ran in two steps. You waited for the slowest review, not for all three in a row.
+%% run Clean pull request
+%% step security, tests, performance | diff = "README.md, +3 -1"; findings = [] | Fan-out: three reviews start at once and read the same diff. None finds a problem.
+%% step summarize | diff = "README.md, +3 -1"; findings = []; comment = "No problems found." | Fan-in: summarize runs once, with no findings.
+%% end done | diff = "README.md, +3 -1"; findings = []; comment = "No problems found." | Four nodes ran in two steps.
 flowchart TD
-  start(["start"]) --> checkPii
-  start --> checkLength
-  checkPii --> join(["both finished"])
-  checkLength --> join
-  join --> decide
-  decide --> done(["end"])
+  start(["start"]) --> security
+  start --> tests
+  start --> performance
+  security --> join(["all finished"])
+  tests --> join
+  performance --> join
+  join --> summarize
+  summarize --> done(["end"])
 ```
 
 ```ts
-import { append, END, Graph, last } from "@beavory/graph";
+import { Agent } from "@beavory/core";
+import { append, END, Graph, last, type NodeContext, type StateOf } from "@beavory/graph";
 import { z } from "zod";
+import { ask } from "./ask.js";
+import { model } from "./model.js";
 
-const PII = /\b\d{3}-\d{2}-\d{4}\b/;
-const MAX_LENGTH = 2000;
+const reviewer = new Agent({
+  id: "reviewer",
+  model,
+  instructions: "Review the diff for the one topic you are given. Report only real problems, one sentence each.",
+});
 
-const checks = new Graph({
-  id: "checks",
-  state: { text: last(z.string()), findings: append(z.string()), verdict: last(z.enum(["accept", "reject"]).optional()) },
-})
-  .node("checkPii", (s) => (PII.test(s.text) ? { findings: "pii" } : {}))
-  .node("checkLength", (s) => (s.text.length > MAX_LENGTH ? { findings: "long" } : {}))
-  .node("decide", (s) => ({ verdict: s.findings.length ? "reject" : "accept" }))
-  .start(["checkPii", "checkLength"])
-  .edge(["checkPii", "checkLength"], "decide")
-  .edge("decide", END);
+const state = {
+  diff: last(z.string()),
+  findings: append(z.string()),
+  comment: last(z.string().optional()),
+};
 
-const outcome = await checks.run({ text: "Call me at 123-45-6789" });
-```
+const check = (topic: string) => (s: Readonly<StateOf<typeof state>>, ctx: NodeContext) =>
+  ask(reviewer, `Topic: ${topic}\n\n${s.diff}`, z.object({ findings: z.array(z.string()) }), ctx.signal);
 
-**Output structure**
+export const review = new Graph({ id: "review", state })
+  .node("security", check("security"))
+  .node("tests", check("missing tests"))
+  .node("performance", check("performance"))
+  .node("summarize", (s) => ({
+    comment: s.findings.length ? s.findings.map((finding) => `- ${finding}`).join("\n") : "No problems found.",
+  }))
+  .start(["security", "tests", "performance"])
+  .edge(["security", "tests", "performance"], "summarize")
+  .edge("summarize", END);
 
-```ts
-// outcome.state → { text: "Call me at 123-45-6789", findings: ["pii"], verdict: "reject" }
-// step 0 ran ["checkPii", "checkLength"], step 1 ran ["decide"]
+const outcome = await review.run({ diff: "…" });
 ```
 
 **Key points**
@@ -301,47 +396,63 @@ const outcome = await checks.run({ text: "Call me at 123-45-6789" });
 
 ### Branches of different lengths
 
-A branch can take more steps than another. The fan-in waits for the longest one:
+An alert says the checkout is failing. To find the cause you need the errors from the logs and the latest deploys. The logs take two steps, load and search, and the deploys only one. The fan-in waits for the longer branch:
 
 ```mermaid
-%% Translate and review run in one branch, spellcheck in the other; publish waits for both.
-%% run Example
-%% step load | text = "Hello"; log = ["loaded"] | The edge leads to two nodes, so both run in the next step.
-%% step translate, spellcheck | text = "Hello"; log = ["loaded", "translated", "spelling ok"] | Fan-out: both run together. The short branch is now finished.
-%% step review | text = "Hello"; log = ["loaded", "translated", "spelling ok", "reviewed"] | Only the long branch has work left. The fan-in waits, and publish does not start yet.
-%% step publish | text = "Hello"; log = ["loaded", "translated", "spelling ok", "reviewed", "published"] | Fan-in: both branches are done, so publish runs once.
-%% end done | text = "Hello"; log = ["loaded", "translated", "spelling ok", "reviewed", "published"] | Five nodes ran in four steps.
+%% One branch loads and searches the logs, the other loads the deploys; explain waits for both.
+%% run Checkout is failing
+%% step loadLogs, loadDeploys | service = "checkout"; logs = ["INFO cart loaded", "ERROR payment timed out after 1s"]; errors = []; deploys = ["v2.31, 12 minutes ago: change payment timeout"] | Fan-out: both start at once. The deploys are ready after this step.
+%% step findErrors | service = "checkout"; logs = ["INFO cart loaded", "ERROR payment timed out after 1s"]; errors = ["ERROR payment timed out after 1s"]; deploys = ["v2.31, 12 minutes ago: change payment timeout"] | The log branch needs one more step. The fan-in waits, so explain does not start yet.
+%% step explain | service = "checkout"; logs = ["INFO cart loaded", "ERROR payment timed out after 1s"]; errors = ["ERROR payment timed out after 1s"]; deploys = ["v2.31, 12 minutes ago: change payment timeout"]; cause = "Deploy v2.31 lowered the payment timeout to 1 second." | Fan-in: both branches are done. The Agent compares the errors with the deploys.
+%% end done | service = "checkout"; logs = ["INFO cart loaded", "ERROR payment timed out after 1s"]; errors = ["ERROR payment timed out after 1s"]; deploys = ["v2.31, 12 minutes ago: change payment timeout"]; cause = "Deploy v2.31 lowered the payment timeout to 1 second." | Four nodes ran in three steps.
 flowchart LR
-  start(["start"]) --> load
-  load --> translate
-  load --> spellcheck
-  translate --> review
-  review --> join(["both finished"])
-  spellcheck --> join
-  join --> publish
-  publish --> done(["end"])
+  start(["start"]) --> loadLogs
+  start --> loadDeploys
+  loadLogs --> findErrors
+  findErrors --> join(["both finished"])
+  loadDeploys --> join
+  join --> explain
+  explain --> done(["end"])
 ```
 
 ```ts
+import { Agent } from "@beavory/core";
 import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
+import { ask } from "./ask.js";
+import { model } from "./model.js";
+import { loadDeploys, loadLogs } from "./operations.js";
 
-const publishing = new Graph({ id: "publishing", state: { text: last(z.string()), log: append(z.string()) } })
-  .node("load", () => ({ log: "loaded" }))
-  .node("translate", () => ({ log: "translated" }))
-  .node("review", () => ({ log: "reviewed" }))
-  .node("spellcheck", () => ({ log: "spelling ok" }))
-  .node("publish", () => ({ log: "published" }))
-  .start("load")
-  .edge("load", ["translate", "spellcheck"])
-  .edge("translate", "review")
-  .edge(["review", "spellcheck"], "publish")
-  .edge("publish", END);
+const investigator = new Agent({
+  id: "investigator",
+  model,
+  instructions: "Name the most likely cause of the incident in one sentence, based only on the errors and deploys.",
+});
 
-const outcome = await publishing.run({ text: "Hello" });
+export const incident = new Graph({
+  id: "incident",
+  state: {
+    service: last(z.string()),
+    logs: append(z.string()),
+    errors: append(z.string()),
+    deploys: append(z.string()),
+    cause: last(z.string().optional()),
+  },
+})
+  .node("loadLogs", async (s) => ({ logs: await loadLogs(s.service) }))
+  .node("findErrors", (s) => ({ errors: s.logs.filter((line) => line.includes("ERROR")) }))
+  .node("loadDeploys", async (s) => ({ deploys: await loadDeploys(s.service) }))
+  .node("explain", (s, ctx) =>
+    ask(investigator, JSON.stringify({ errors: s.errors, deploys: s.deploys }), z.object({ cause: z.string() }), ctx.signal))
+  .start(["loadLogs", "loadDeploys"])
+  .edge("loadLogs", "findErrors")
+  .edge(["findErrors", "loadDeploys"], "explain")
+  .edge("explain", END);
+
+const outcome = await incident.run({ service: "checkout" });
 ```
 
-`.edge(["review", "spellcheck"], "publish")` is one fan-in with two sources. Two separate edges, `.edge("review", "publish")` and `.edge("spellcheck", "publish")`, would not wait: `publish` would run once after `spellcheck` and again after `review`.
+`.edge(["findErrors", "loadDeploys"], "explain")` is one fan-in with two sources. Two separate edges, `.edge("findErrors", "explain")` and `.edge("loadDeploys", "explain")`, would not wait: `explain` would run once without the errors and again with them, and pay for two model calls.
 
 ## Agents in a graph
 

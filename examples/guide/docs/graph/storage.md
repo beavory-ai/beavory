@@ -35,15 +35,15 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 
 ```mermaid
 %% How the status of a stored run changes: running becomes completed, suspended, failed, stopped or cancelled; resume and recover make it running again.
-stateDiagram-v2
-  [*] --> running
-  running --> completed: no node is left
-  running --> suspended: asks a person
-  suspended --> running: resume
-  running --> failed: a node fails
-  failed --> running: recover
-  running --> stopped: maxSteps
-  running --> cancelled: abort
+flowchart LR
+  start(["start"]) --> running
+  running -- "no node is left" --> completed
+  running -- "asks a person" --> suspended
+  suspended -- "resume" --> running
+  running -- "a node fails" --> failed
+  failed -- "recover" --> running
+  running -- "maxSteps" --> stopped
+  running -- "abort" --> cancelled
 ```
 
 | Status | Meaning |

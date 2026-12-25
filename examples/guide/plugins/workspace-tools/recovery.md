@@ -44,4 +44,4 @@ The `edit_file` callback receives `{ toolExecutionId, path, edits }`, and the `a
 | `safeToRetry` | The write did not land and the original arguments can run again. Beavory runs the tool once more and continues. For `apply_patch`, return `{ status: "safeToRetry" }`. |
 | `unknown` | Nobody knows. Beavory cancels the run and records that the write may have been applied. The next message starts a new run on the same Thread. Return this for a partly applied patch. |
 
-Without a callback, an interrupted write is always `unknown`. `read_file` and `exec_command` have no recovery: a run interrupted while they ran is cancelled with the reason `ToolOutcomeUnknown`, since a command may have changed things Beavory cannot check. [State and recovery](../../docs/state/index.md) explains recovery for the rest of the run.
+Without a callback, an interrupted write is always `unknown`. `read_file` and `exec_command` have no recovery: a run interrupted while they ran is cancelled with the reason `ToolOutcomeUnknown`, since a command may have changed things Beavory cannot check. [Recover after a crash](../../docs/sessions/recovery.md) explains recovery for the rest of the run.

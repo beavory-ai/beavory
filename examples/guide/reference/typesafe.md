@@ -96,7 +96,7 @@ With `records`, each call appends one record with the exported `typesafeCalls` d
 
 API keys and headers are never recorded. Input rejected locally is not sent and not recorded. The record is written after the call. If the write fails, the provider is not called again: a successful call throws the storage error, and when both fail an `AggregateError` holds both.
 
-Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`. See [State and checkpoints](../docs/state/records.md#store-independent-records).
+Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`. See [State and checkpoints](../docs/storage/records.md#store-independent-records).
 
 ## Retries and errors
 

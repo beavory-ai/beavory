@@ -146,7 +146,7 @@ try {
 - `initialize()` starts plugins and opens storage. Every other Controller method throws `ControllerNotReady` until it resolves. `dispose()` closes the Sessions, shuts down the Agent and disposes the plugins.
 - `followUp()` resolves when your message is queued, not when the model answers. The answer arrives as events on `session.subscribe()`. Messages sent while the model is still answering wait in the Session's queue.
 - `threadId` creates a Thread with that ID and selects it. Every message to this Session continues that history, so the next question can refer to Alex by name.
-- A Thread also keeps **checkpoints**, written at the points where an execution must be able to continue. That is what lets a run pause for a person and resume later, even in another process. See [Checkpoints](state/checkpoints.md).
+- A Thread also keeps **checkpoints**, written at the points where an execution must be able to continue. That is what lets a run pause for a person and resume later, even in another process. See [Checkpoints](storage/checkpoints.md).
 
 Once an Agent belongs to a Controller, its direct `generate()` and `stream()` calls also use the Controller's plugins and storage, so initialize the Controller before you call the Agent.
 
@@ -289,7 +289,7 @@ Read the guide in this order the first time:
 3. [Agents](agents/index.md) and [Tools](agents/tools/index.md): instructions, models, limits, results and errors, then [Suspend and resume](agents/suspend-and-resume.md).
 4. [Streaming](agents/streaming.md): the events of a run and how to render them.
 5. [Controller](controller/index.md) and [Sessions](sessions/index.md): conversations that continue, also after a [pause for a person](sessions/suspend-and-resume.md).
-6. [State and recovery](state/index.md): what is saved, and how to continue after a crash.
+6. [Storage](storage/index.md): what is saved, and [how to continue after a crash](sessions/recovery.md).
 7. [Storage](../integrations/storage.md): keep conversations in a database.
 8. [Plugins and hooks](../plugins/plugins-and-hooks/index.md): change every run without changing the Agent.
 9. [Graphs](graph/index.md), [RAG](rag/index.md) and [TypeSafe](typesafe/index.md): workflows, your documents and typed decisions.
@@ -310,7 +310,7 @@ The [CLI](cli/index.md) can generate a project and files that follow the same la
 | Add plugins and storage to an Agent | [Controller](controller/index.md) |
 | Hold a conversation that continues | [Sessions](sessions/index.md) |
 | Pause for a person and resume later | [Suspend and resume](agents/suspend-and-resume.md), and [in a Session](sessions/suspend-and-resume.md) |
-| Continue after a crash | [State and recovery](state/index.md) |
+| Continue after a crash | [In a Session](sessions/recovery.md), or [a direct Agent call](agents/recovery.md) |
 | Run a multi-step workflow | [Graphs](graph/index.md) |
 | Search your documents | [RAG](rag/index.md) |
 | Classify or route with typed answers | [TypeSafe](typesafe/index.md) |

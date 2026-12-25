@@ -13,6 +13,7 @@
     "limits",
     "cancel",
     "errors-and-retries",
+    "recovery",
     "request-context",
     "scripts-and-handlers"
   ]

@@ -26,7 +26,7 @@ session.subscribe(stream.error, event => console.error(event.payload.error.messa
 | --- | --- | --- |
 | `stream.end` with `"failed"` | The provider, a plugin or the answer's schema failed | Show the error and offer a [retry](#retry-the-answer) |
 | `stream.end` with `"stopped"` | A [limit](../agents/limits.md) or a plugin ended it | Send a new message, or raise the limit |
-| `stream.end` with `"interrupted"` | A tool was cut off, and nobody knows whether it did its work | [Recover](../state/recovery.md) or abort it |
+| `stream.end` with `"interrupted"` | A tool was cut off, and nobody knows whether it did its work | [Recover](recovery.md) or abort it |
 | `stream.error` | Beavory could not start or save the answer, for example because the database is down | Fix the cause, then read the state again |
 | `session.input.discarded` | A message behind the failed answer was dropped | Let the person send it again |
 

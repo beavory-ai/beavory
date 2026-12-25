@@ -137,6 +137,7 @@ Your tools stay ordinary `defineTool()` tools either way, so you can move later 
 | --- | --- |
 | [Input and results](input-and-results.md) | Describe a tool's arguments, return a result and check it with a schema. |
 | [Tool errors](errors.md) | Decide what the model sees when a tool fails, and retry dropped connections. |
+| [Recover a tool call](recovery.md) | Make sure a payment or an email happens once, even when the process stops in the middle. |
 | [Run tools in parallel](concurrency.md) | Run several tool calls at the same time, or make one run alone. |
 | [Agents as tools](agents-as-tools.md) | Let one Agent hand a task to another Agent. |
 | [Cancel a tool](cancellation.md) | Stop a tool's own work when its run is cancelled. |

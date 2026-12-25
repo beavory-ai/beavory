@@ -190,7 +190,7 @@ class BlockToolsPlugin implements Plugin {
 - Raise `version` (default `1`) when a change makes saved interrupts or state unsafe to continue, such as a different meaning for an interrupt's answer.
 - Set `configurationId` from the options that change behavior. Two installations with different blocked tools then cannot continue each other's work. The example `ToolApprovalPlugin` does the same with its tool list.
 - Leave both alone for changes that old work can safely continue under, such as better wording in an instruction. Raising them strands every pending interrupt.
-- Plugin state and interruptions carry their own `version`. When you change a state's `schema`, raise the state's `version` and give it a `migrate` function to read data saved by an older version, instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks/state-and-effects.md#keep-state-between-turns).
+- Plugin state and interruptions carry their own `version`. When you change a state's `schema`, raise the state's `version` and give it a `migrate` function to read data saved by an older version, instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks/state.md).
 
 ## Related
 

@@ -12,7 +12,7 @@
     "agents",
     "controller",
     "sessions",
-    "state",
+    "storage",
     "---Workflows---",
     "graph",
     "rag",

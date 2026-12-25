@@ -16,7 +16,7 @@ A checkpoint is a saved position in a conversation. You rarely read one yourself
 | Execution records: each answer (a **Stream**), its turns, model attempts and tool executions, with status, timing, usage and errors | `thread.listStreams()`, `listTurns()`, `listModelAttempts()`, `listToolExecutions()` |
 | Pending and answered questions from paused tools or hooks | `session.state.get().interrupt`, `thread.listInterrupts()` |
 | The Session: its scope, metadata, selected Thread and model | `controller.listSessions()`, `controller.getSession()` |
-| [Plugin state](plugin-state.md#define-plugin-state) | The plugin's hooks, or `thread.snapshot()` |
+| [Plugin state](../../plugins/plugins-and-hooks/state.md#save-it-with-the-conversation) | The plugin's hooks, or `thread.snapshot()` |
 | [Independent records](records.md#store-independent-records) | `storage.records` |
 
 Some things are **not** saved:
@@ -24,7 +24,7 @@ Some things are **not** saved:
 - **Input queued with `followUp()` that has not started yet.** It lives in the Session's memory, and a crash loses it. Once an answer starts, its input message is in the first checkpoint.
 - **`session.state.get()` snapshots and `state.changed` events.** They are built from events for rendering. A restored Session rebuilds its snapshot once from storage.
 - **Your `subscribe()` observers.** Subscribe again after you restore a Session.
-- **Text while it streams.** A reply is saved when the model finishes it. A crash in the middle of a reply loses the partial text; see [Recover after a crash](recovery.md#recover-an-answer).
+- **Text while it streams.** A reply is saved when the model finishes it. A crash in the middle of a reply loses the partial text; see [Recover after a crash](../sessions/recovery.md#recover-an-answer).
 
 To inspect a Thread, get a handle and read its pages:
 

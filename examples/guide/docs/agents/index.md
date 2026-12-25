@@ -78,7 +78,7 @@ The model decides how many turns it needs. A simple question takes one turn; a r
 | `"suspended"` | A tool is [waiting for a person](suspend-and-resume.md#ask-from-a-tool) | `result.interrupt` holds the question; answer it with `agent.generate({ resume: { interrupt, value } })` |
 | `"cancelled"` | Someone [cancelled](cancel.md#cancel-an-execution) the execution | The work done before the cancel |
 | `"failed"` | The model provider failed (for example a rate limit), a plugin failed, or the model sent an invalid response | `result.error` describes it |
-| `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](../state/recovery.md#recover-an-answer) the execution |
+| `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](recovery.md) the execution |
 
 `generate()` returns in all of these cases, including provider failures, so always check `result.status` before you use the answer. It throws only when nothing ran or the outcome couldn't be recorded: an invalid option, a `signal` that was already aborted, or Beavory unable to start or record the execution (for example `StorageUnavailable`). [Handle a failed execution](errors-and-retries.md#handle-a-failed-execution) shows how to handle both.
 
@@ -126,6 +126,7 @@ Both start the execution immediately and accept the same options. `generate()` i
 | [Limits](limits.md) | Cap the turns, model requests and tool calls of a run, and handle a run that was stopped. |
 | [Cancel a run](cancel.md) | Stop a run from a button, a timeout or a closed request, and what happens to a tool that is running. |
 | [Errors and retries](errors-and-retries.md) | Know what a failed run returns, and continue it from where it failed. |
+| [Recover after a crash](recovery.md) | Continue a run that was cut off when your process stopped. |
 | [Request data](request-context.md) | Pass the user, plan or tenant of a request to tools and plugins, without showing it to the model. |
 | [Scripts and request handlers](scripts-and-handlers.md) | Create one Agent and use it for every request of your own server. |
 

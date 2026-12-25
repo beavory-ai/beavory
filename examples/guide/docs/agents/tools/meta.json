@@ -4,6 +4,7 @@
     "index",
     "input-and-results",
     "errors",
+    "recovery",
     "concurrency",
     "agents-as-tools",
     "cancellation",

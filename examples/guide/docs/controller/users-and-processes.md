@@ -34,5 +34,5 @@ Give each concurrent conversation its own Session. A Session runs one answer at 
 With a database backend, several processes can share the same Controller ID, Agent ID and database, for example behind a load balancer. Each process builds its own Controller. Keep in mind:
 
 - Live state is per process. A Session's queue, subscribers and `state.get()` snapshot live in the process that holds the handle. Route every request for one Session to the same process, or restore it with `getSession()` where the request lands.
-- Only one process may write a Thread at a time. An answer started on a Thread that already has an active answer fails with `ThreadBusy`, and Beavory backs this with a lease, so two processes starting at the same moment cannot both win: the loser gets `OwnerActive`. See [Ownership and leases](../state/leases.md#ownership-and-leases).
+- Only one process may write a Thread at a time. An answer started on a Thread that already has an active answer fails with `ThreadBusy`, and Beavory backs this with a lease, so two processes starting at the same moment cannot both win: the loser gets `OwnerActive`. See [Ownership and leases](../storage/leases.md#ownership-and-leases).
 - The in-memory backend cannot be shared between processes at all.

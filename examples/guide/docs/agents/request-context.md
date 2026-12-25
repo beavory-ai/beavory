@@ -11,7 +11,7 @@ Tools and hooks often need to know who is asking. Pass that data with the call i
 
 Two more options carry your application's data into the execution:
 
-- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it. Every checkpoint of the execution stores it, so do not put secrets in it. After a [resume](suspend-and-resume.md#ask-from-a-tool) or a recover, hooks receive the same `context`, or the new one if you pass it to that call; see [State and checkpoints](../state/checkpoints.md#what-a-checkpoint-holds-while-an-answer-runs).
+- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it. Every checkpoint of the execution stores it, so do not put secrets in it. After a [resume](suspend-and-resume.md#ask-from-a-tool) or a recover, hooks receive the same `context`, or the new one if you pass it to that call; see [State and checkpoints](../storage/checkpoints.md#what-a-checkpoint-holds-while-an-answer-runs).
 - `scope` is a set of key-value pairs saved with the new Thread, such as `{ tenantId: "acme" }`. Later queries, `abort()` and `sendSignal()` calls can pass a `scope` and only reach Threads that match it.
 
 ```ts

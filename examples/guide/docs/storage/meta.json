@@ -1,11 +1,9 @@
 {
-  "title": "State and recovery",
+  "title": "Storage",
   "pages": [
     "index",
     "checkpoints",
-    "recovery",
     "leases",
-    "plugin-state",
     "records"
   ]
 }

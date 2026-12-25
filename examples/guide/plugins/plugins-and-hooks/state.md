@@ -1,13 +1,46 @@
 ---
 title: Plugin state
-description: "Let a plugin remember values that belong to a conversation, a run or an Agent."
+description: "Let a plugin remember values that belong to a conversation, an answer, a Session or an Agent."
 ---
 
 # Plugin state
 
-A variable in a plugin is shared by all conversations and lost on a restart. Plugin state belongs to one conversation and is saved with it.
+A plugin often has to remember something: how many refunds a customer got, or which documents were already shown.
 
-## Define plugin state
+## Quickstart
+
+Hooks are functions, so a variable in your plugin is shared by every conversation at once. For values that belong to one conversation, define plugin state in `setup()` and read and update it from execution hooks:
+
+```ts
+import { tool, type Plugin, type PluginContext } from "@beavory/core";
+import { z } from "zod";
+
+const MAX_REFUNDS_PER_CONVERSATION = 3;
+
+class RefundCounterPlugin implements Plugin {
+  readonly id = "refund-counter";
+
+  setup(beavory: PluginContext): void {
+    const refunds = beavory.state.define({
+      namespace: "refunds",
+      version: 1,
+      schema: z.object({ count: z.number().int() }),
+      initial: { count: 0 },
+    });
+    beavory.hook(tool.before, (event, execution) => {
+      if (event.payload.tool.name !== "issue_refund") return;
+      const { count } = execution.state.get(refunds);
+      if (count >= MAX_REFUNDS_PER_CONVERSATION)
+        return { decision: "deny", reason: "This conversation has reached its refund limit." };
+      execution.state.update(refunds, { count: count + 1 });
+    });
+  }
+}
+```
+
+State belongs to the Thread. Two refunds in one conversation see `count` 0, then 1. A new conversation, including each `agent.generate()` call without a Session, starts from `initial`.
+
+## Save it with the conversation
 
 A plugin often needs memory of its own that belongs to the conversation: how many turns ran, a running summary, which documents were already shown. Keep it in the Thread's checkpoints with `beavory.state.define()`. It then rewinds and forks together with the messages. A Zod `schema` describes the value, and the value's type comes from it:
 
@@ -42,7 +75,7 @@ After one answer that called a tool and then replied, the Thread's current check
 - **Forks.** `fork` is `"copy"` (the default), `"reset"` (back to `initial`), or a function that receives the value and the source and target Thread IDs and returns the fork's value, which is parsed like an update.
 - **Changing the shape.** Raise `version` and add `migrate(value, fromVersion)` to upgrade stored values; what `migrate` returns is parsed with the schema. Without `migrate`, reading older data throws `PluginStateIncompatible`, and so does reading data from a newer version. If you change the schema without raising `version`, reading a value stored in the old shape throws `InvalidData`.
 
-### State for one answer, a Session or an Agent
+## State for one answer, a Session or an Agent
 
 Not every value belongs to the whole conversation:
 
@@ -77,3 +110,5 @@ export const sessionTurnsPlugin: Plugin = {
 ```
 
 If another writer changed the value since your `read()`, `update()` throws `CommitConflict`; read again and retry. Owned state is not atomic with a Thread checkpoint, and neither forks nor `recover()` rewind it: a hook that runs again after a crash finds what it wrote the first time, which is why the example keeps the last `turnId`. The [Plugin reference](../../reference/plugin.md#plugin-state) lists every method.
+
+For data that should not rewind with a conversation, such as an audit trail, use [records](../../docs/storage/records.md).

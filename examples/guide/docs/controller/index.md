@@ -135,7 +135,8 @@ Start with the Agent alone. Add a Controller the moment you need any row in the 
 | Goal | Start here |
 | --- | --- |
 | Hold a conversation, switch threads and models | [Sessions](../sessions/index.md) |
-| Understand what is saved and continue after a restart or crash | [State and recovery](../state/index.md) |
+| Understand what is saved | [Storage overview](../storage/index.md) |
+| Continue after a crash | [In a Session](../sessions/recovery.md), or [a direct Agent call](../agents/recovery.md) |
 | Store state in libSQL, PostgreSQL or MongoDB | [Storage](../../integrations/storage.md) |
 | Write your own storage backend | [Reference: Storage](../../reference/storage.md) |
 | Write a plugin or hook | [Plugins and hooks](../../plugins/plugins-and-hooks/index.md) |

@@ -1,6 +1,6 @@
 ---
 title: Recover after a crash
-description: "Continue an answer that was cut off, without repeating a model call or a tool."
+description: "Continue the answer of a conversation after your process stopped, without repeating a model call or a tool."
 ---
 
 # Recover after a crash
@@ -39,7 +39,7 @@ Hooks that ran after the last checkpoint run again. Which ones depends on what w
 | The next model call after a turn | `turn.end`, `turn.decision`, then `turn.start`, `model.select`, `context.prepare` of the next turn, and `message.prepare` of a signal not yet delivered |
 | The end of the answer | `turn.end`, `turn.decision`, and `message.prepare` of an output repair message |
 
-A turn whose start was not saved starts again with a new `turnId`. The hooks start from the plugin state of the last checkpoint; [Session and Agent state](plugin-state.md#state-for-one-answer-a-session-or-an-agent) is saved outside checkpoints and keeps what they already wrote.
+A turn whose start was not saved starts again with a new `turnId`. The hooks start from the plugin state of the last checkpoint; [Session and Agent state](../../plugins/plugins-and-hooks/state.md#state-for-one-answer-a-session-or-an-agent) is saved outside checkpoints and keeps what they already wrote.
 
 A decision that a `stream.before`, `model.select`, `turn.decision`, `tool.before` or `model.recover` hook returned is saved at once and not asked for again for the same step. This also holds when you pass a new `context` to `recover()`: an approval given under the old context stays. Only `model.select` is asked again, when you pass a `model`. A hook that returned nothing has decided nothing, so it can run again. A finished tool never runs again, and a saved reply is never asked for again.
 
@@ -51,7 +51,7 @@ Notifications are not sent again for something that was already saved. If the pr
 
 `recover()` also retries an answer that ended `failed`, from the last checkpoint before its `Terminal` one, as long as that `Terminal` checkpoint is still the Thread's current checkpoint; see [Retry a failed execution](../agents/errors-and-retries.md#retry-a-failed-execution). The retry's checkpoints follow the `Terminal` one, which stays in `listCheckpoints()`, but carry the history and plugin state of the checkpoint the retry started from. It rejects with `InvalidTransition` once the Thread has moved on, and with `ResumeIncompatible` when the step it would continue from cannot be continued.
 
-`recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that completed, stopped or was cancelled, or that failed because its answer did not match the `outputSchema` (send new input instead), `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](leases.md#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
+`recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that completed, stopped or was cancelled, or that failed because its answer did not match the `outputSchema` (send new input instead), `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](../storage/leases.md#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
 
 Executions you started with `agent.generate()` or `agent.stream()` on a Controller-bound Agent, without a Session, recover the same way through the Agent: `await agent.generate({ recover: { threadId, streamId } })` resolves with the outcome, and `agent.stream({ recover: { threadId, streamId } })` returns its events. To drop it instead, call `agent.abort(streamId)`; nothing is recovered first. An execution that a Session runs, or was the last to continue, is recovered and aborted through a Session. A standalone Agent keeps nothing to recover from and throws `RecoveryUnsupported`.
 
@@ -78,55 +78,9 @@ export const retryInterruptedCalls: Plugin = {
 
 The hook must be attached when the answer **starts**, not only when you recover it. The hooks an answer may consult are fixed at its start, so a plugin you add in the recovering process is not asked, and `recover()` still rejects with `RecoveryRequired`. Put the plugin in the Controller's `plugins` in every process. A retry counts against the answer's model-attempt limit, and a hook that returns `retry` for every error retries ordinary provider failures too, which is why the example checks the code.
 
-### Tool calls: recovery and ToolOutcomeUnknown
+### Tool calls
 
-When the crash happened while a tool was running, its action may or may not have happened: the payment may have gone through, the email may have been sent. Beavory never guesses. Without help, recovery ends the answer as `cancelled` with reason `ToolOutcomeUnknown`, and the model's history gets this tool result in place of the missing one:
-
-```
-Tool execution was interrupted. Its effects may already have been applied.
-```
-
-The tool does not run again. Input queued behind the answer is kept, so the next message can ask the model what to do, or a person can check the external system.
-
-To let recovery find out what happened, give the tool a `recovery`. Beavory saves the tool's **idempotency key**, an ID for this one call, before the tool runs. After a crash, it passes the key to `reconcile()`, which checks the outside system:
-
-```ts
-import { defineTool } from "@beavory/core/tool";
-import { z } from "zod";
-
-interface Charge { id: string; amountCents: number }
-declare const payments: {
-  charge(request: { amountCents: number; idempotencyKey: string }): Promise<Charge>;
-  findCharge(idempotencyKey: string): Promise<Charge | null>;
-};
-
-const chargeOrder = defineTool({
-  name: "charge_order",
-  description: "Charge the customer for an order.",
-  inputSchema: z.object({ orderId: z.string(), amountCents: z.number().int() }),
-  recovery: {
-    idempotencyKey: (_input, { id }) => id,
-    reconcile: async ({ key }) => {
-      const charge = await payments.findCharge(key);
-      if (!charge) return { status: "safeToRetry" };
-      return { status: "completed", output: `Charged ${charge.amountCents} cents (${charge.id}).` };
-    },
-  },
-  execute: async ({ amountCents }, context) => {
-    // The same ID the key was built from, so the provider deduplicates retries.
-    const charge = await payments.charge({ amountCents, idempotencyKey: context.toolExecutionId });
-    return `Charged ${charge.amountCents} cents (${charge.id}).`;
-  },
-});
-```
-
-`reconcile()` returns one of three outcomes:
-
-- `{ status: "completed", output }`: the action happened. The output is saved as the tool result, and the answer continues without running the tool.
-- `{ status: "safeToRetry" }`: the action did not happen. The tool runs again in the original call's slot, so it does not count as an extra tool call.
-- `{ status: "unknown" }`: you cannot tell either. The answer ends with `ToolOutcomeUnknown`, as without `recovery`.
-
-Checkpoints do not make outside actions happen exactly once; your idempotency key and `reconcile()` do. For work that a plugin runs, such as a deploy started from a hook, use an **effect** instead: a registered action that Beavory runs at most once per key within a Thread and reconciles the same way. See [Reference: effects](../../reference/plugin.md#effects).
+A finished tool never runs again. One that was running when the process stopped may or may not have done its work, so Beavory asks the tool's `recovery`. Without one, the answer ends as `cancelled` with reason `ToolOutcomeUnknown`. [Recover a tool call](../agents/tools/recovery.md) shows how to write it.
 
 ## What must match to continue
 

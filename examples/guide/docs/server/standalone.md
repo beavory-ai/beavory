@@ -158,7 +158,7 @@ To serve TLS from Node instead, pass `https: { key, cert }` in `fastifyOptions`.
 
 Both parts of step 2 run even if one fails. If any fails, `shutdown()` rejects with an `AggregateError` that holds each error. Calling it again returns the same promise, so two signal handlers do not shut down twice.
 
-Database connections and graph stores you passed in stay open, because they are yours: close them after `shutdown()` resolves. A turn that was still running when the process stopped stays recorded as unfinished in [storage](../../integrations/storage.md). It does not continue by itself after a restart; a client continues it with `recover`, as [State and recovery](../state/index.md) explains.
+Database connections and graph stores you passed in stay open, because they are yours: close them after `shutdown()` resolves. A turn that was still running when the process stopped stays recorded as unfinished in [storage](../../integrations/storage.md). It does not continue by itself after a restart; a client continues it with `recover`, as [Storage overview](../storage/index.md) explains.
 
 ## Related
 

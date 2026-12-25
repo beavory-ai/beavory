@@ -7,7 +7,8 @@
     "tool-calls",
     "suspend-and-resume",
     "loop-control",
-    "state-and-effects",
+    "state",
+    "effects",
     "session-gates",
     "manage"
   ]

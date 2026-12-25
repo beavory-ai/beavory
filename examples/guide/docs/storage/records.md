@@ -44,7 +44,7 @@ export const answerAuditPlugin: Plugin = {
 // → items like { id, namespace: "answer-audit", scope: { userId: "u1" }, data: { threadId: "t", status: "completed", reason: null }, createdAt }
 ```
 
-A process that stops right after an answer's last checkpoint never sends its `stream.end`, so that answer has no audit record. If every answer needs one, put `event.streamId` in `data`, and after a restart compare the records with the stored Streams; see [Recover after a crash](recovery.md#recover-an-answer).
+A process that stops right after an answer's last checkpoint never sends its `stream.end`, so that answer has no audit record. If every answer needs one, put `event.streamId` in `data`, and after a restart compare the records with the stored Streams; see [Recover after a crash](../sessions/recovery.md#recover-an-answer).
 
 - `define(definition)` registers a namespace. Several plugins may define the same definition; the namespace stays registered while any of them is attached. Another schema for a registered namespace throws `RegistrationConflict`, and so does using a definition that is not registered. `new Controller({ records: [...] })` registers definitions that every plugin and the [HTTP server](../server/index.md) can use.
 - `append(definition, { data, scope?, id? })` parses `data` with the schema and stores the parsed value (with defaults filled in), which must be JSON. It returns the record with `id` and `createdAt`, and `data` typed by the schema's output. Records are never updated; an `id` already used in the namespace throws `RegistrationConflict`.

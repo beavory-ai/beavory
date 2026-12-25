@@ -98,7 +98,7 @@ turn.end
 stream.end
 ```
 
-Two more kinds of event are mixed in throughout. `checkpoint.committed` follows each [checkpoint](../state/checkpoints.md#how-checkpoints-are-written) Beavory saves (a standalone Agent saves none until it pauses), and `state.changed` follows each event that changes the render snapshot; see [Render from snapshots](#render-from-snapshots). Ignore both if you don't need them.
+Two more kinds of event are mixed in throughout. `checkpoint.committed` follows each [checkpoint](../storage/checkpoints.md#how-checkpoints-are-written) Beavory saves (a standalone Agent saves none until it pauses), and `state.changed` follows each event that changes the render snapshot; see [Render from snapshots](#render-from-snapshots). Ignore both if you don't need them.
 
 What to expect from the order:
 
@@ -165,7 +165,7 @@ Every stream ends with exactly one of these events, and the loop finishes after 
 | `stream.end`, status `"stopped"` | A [limit](limits.md#limit-how-long-a-run-can-go) was reached, or a plugin stopped the run; `reason` says which | Returns |
 | `stream.end`, status `"cancelled"` | The execution was [cancelled](cancel.md#cancel-an-execution); `reason` holds the reason | Returns |
 | `stream.end`, status `"failed"` | The model provider or a plugin failed; `error` is set | Returns |
-| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](../state/recovery.md#recover-an-answer) it, or in a Session recover or abort it | Returns |
+| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](recovery.md) it, or in a Session recover or abort it | Returns |
 | `stream.suspended` | A tool is [waiting for an answer](suspend-and-resume.md#ask-from-a-tool); `payload.interrupt` holds the question | Returns with status `"suspended"` |
 | `stream.error` | No outcome: Beavory could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidData`) | Throws that error |
 

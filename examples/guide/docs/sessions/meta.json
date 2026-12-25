@@ -15,6 +15,7 @@
     "suspend-and-resume",
     "restore",
     "errors-and-retries",
+    "recovery",
     "stop-and-close"
   ]
 }

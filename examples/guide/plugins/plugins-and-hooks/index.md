@@ -170,8 +170,8 @@ Everything goes through the `beavory` argument of `setup()`:
 | `beavory.tools.register(tool)` | A tool every execution can call, under `tool.name` | [Tools](../../docs/agents/tools/index.md) |
 | `beavory.hook(event, handler)` | A hook. Returns a function that removes it. | Below |
 | `beavory.interruptions.register(definition)` | A question a decision hook can ask a person | [Ask a person before a tool runs](suspend-and-resume.md#ask-a-person-before-a-tool-runs) |
-| `beavory.state.define(definition)` | JSON state saved with the conversation's checkpoints | [Keep state between turns](state-and-effects.md#keep-state-between-turns) |
-| `beavory.effects.register(definition)` | External work that runs at most once per key within a Thread, even across restarts | [Run external work once](state-and-effects.md#run-external-work-once) |
+| `beavory.state.define(definition)` | JSON state saved with the conversation's checkpoints | [Keep state between turns](state.md) |
+| `beavory.effects.register(definition)` | External work that runs at most once per key within a Thread, even across restarts | [Run external work once](effects.md#run-outside-work-once) |
 | `beavory.models.register(provider)` | A model provider the Agent or a hook can select | [Model provider](../../reference/model-provider.md) |
 | `beavory.storage.register(backend)` | The Controller's storage backend. Only one per Controller. | [Storage](../../integrations/storage.md) |
 | `beavory.storage.records` | Independent JSON records on that backend, outside conversation history, typed by `defineRecord` definitions | [Plugin reference](../../reference/plugin.md#storagerecords) |
@@ -206,7 +206,8 @@ A tool registered by a plugin reaches the model under its `name`, next to the Ag
 | [Tool calls](tool-calls.md) | Rewrite, block or replace a tool call. |
 | [Suspend and resume](suspend-and-resume.md) | Ask a person before any tool runs, from a hook. |
 | [Control the loop](loop-control.md) | Run another turn, stop a run, retry a model call or choose the model. |
-| [State and effects](state-and-effects.md) | Remember values between turns, and run outside work only once. |
+| [Plugin state](state.md) | Let a plugin remember values that belong to a conversation, an answer, a Session or an Agent. |
+| [Effects](effects.md) | Run outside work, such as a charge or a deploy, only once. |
 | [Session gates](session-gates.md) | Allow or refuse switching, forking, renaming and deleting. |
 | [Attach and test plugins](manage.md) | Add or remove plugins on a running Controller, and test them without a model. |
 

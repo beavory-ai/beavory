@@ -204,7 +204,7 @@ test("a Session abort refuses a reason that cannot be stored, with or without a 
   } finally { gate.resolve(); }
 });
 
-test.each([["model", 0, 1], ["tool", 0, 1], ["tool", 1, 1], ["model", 0, Infinity]] as const)("a streamId abort answers the error when the cancel cannot be stored (%s running, commit %s, %s refusals)", async (running, at, refusals) => {
+test.each([["model", 0, 1, "running"], ["tool", 0, 1, "running"], ["tool", 1, 1, "interrupted"], ["model", 0, Infinity, "running"]] as const)("a streamId abort answers the error when the cancel cannot be stored (%s running, commit %s, %s refusals)", async (running, at, refusals, left) => {
   const backend = createMemoryBackend(), { commit } = backend.commits, reached = Promise.withResolvers<void>(), untilAborted = new Promise<void>(() => { });
   const wait = defineTool({
     name: "wait", description: "Wait", inputSchema: z.object({}),
@@ -223,6 +223,7 @@ test.each([["model", 0, 1], ["tool", 0, 1], ["tool", 1, 1], ["model", 0, Infinit
   const thread = (await host.request(path + "/state")).data.threadId ?? (await host.request(path + "/threads")).data.items[0].id;
   const stored = await backend.executions.get("streams", streamId, { threadId: thread });
   // 204 promises that the execution ended.
-  expect([status === 204, stored!.status]).toEqual(stored!.status === "cancelled" ? [true, "cancelled"] : [false, stored!.status]);
+  expect(stored!.status).toBe(left);
+  expect(status).not.toBe(204);
   if (refusals === Infinity) expect(status).toBe(503);
 });

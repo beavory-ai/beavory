@@ -659,6 +659,27 @@ describe("graph routes", () => {
     expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "first" });
   });
 
+  it("an abort that cancelled a run answers 204, also when the store loses its answer", async () => {
+    const store = new MemoryGraphStore(), finish = store.finish.bind(store), get = store.get.bind(store), started = Promise.withResolvers<void>();
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => { ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)); started.resolve(); }))
+      .edge("a", END).start("a");
+    const { call } = await serve([{ graph, store }]);
+    let lost = false;
+    store.finish = async (...args) => {
+      const run = await finish(...args);
+      if (lost) return run;
+      lost = true;
+      store.get = async () => { store.get = get; throw new Error("database down"); };
+      throw new Error("answer lost");
+    };
+    const running = call("/api/graphs/waits/run", "POST", { input: {}, options: { runId: "r1" } });
+    await started.promise;
+    expect((await call("/api/graphs/waits/runs/r1/abort", "POST", { reason: "stop" })).status).toBe(204);
+    expect(await store.get("waits", "r1")).toMatchObject({ status: "cancelled", reason: "stop" });
+    await running;
+  });
+
   it("an abort whose cancel cannot be stored does not answer 204", async () => {
     const store = new MemoryGraphStore(), started = Promise.withResolvers<void>();
     store.finish = async () => { throw new Error("database down"); };

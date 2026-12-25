@@ -234,7 +234,8 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     assertStorableJson(reason);
     for (let reached = false; ;) {
       try { reached = await runtime.abortGraphRun(graph.id, runId, reason) || reached; }
-      catch (error) { if (!isConflict(error)) throw error; }
+      // It was reached here: its end is stored already, or another writer took it.
+      catch (error) { if (!isConflict(error)) throw error; reached = true; }
       // Read again: the run may have suspended or ended meanwhile.
       const run = await read();
       if (run.status !== RUN_STATUS.SUSPENDED) {

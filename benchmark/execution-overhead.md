@@ -9,7 +9,9 @@ after three changes of December 2026:
 - a turn commits only where a recovery needs it: 4 commits for a plain turn
   (before: 6), 9 for a turn with one tool (before: 17).
 
-"Before" is commit `8c479ea`, "after" is `338c4d6`.
+"Before" is commit `8c479ea`, "after" is `338c4d6`. A later change, to the work for
+each streamed delta, has its own section:
+[Streamed deltas](#streamed-deltas-a-later-change).
 
 ## Conditions
 
@@ -46,11 +48,47 @@ prototype that skipped every commit and could not suspend; the real code can. Th
 design has no estimate for 100 deltas; 1805 is the better of two prototype runs,
 and the other (4091) ran while the machine was slow.
 
-LangChain is faster in all three cases, Mastra in the streaming case. Tessar
+In this set LangChain is faster in all three cases, Mastra in the streaming case. Tessar
 still builds and validates its messages and its turn and tool records during the
 call, because a standalone run can suspend for an approval and be resumed.
 
 Peak memory hardly changed: 181-187 MB before, 181-183 MB after.
+
+## Streamed deltas, a later change
+
+For every delta Tessar sends `text.delta` and `state.changed`. It built the context
+for hook handlers and looked for handlers twice, also when there were none, and
+walked the whole state again to prove it was still valid JSON. It now skips the
+first without a handler and checks only what the delta changed. The events are the same.
+
+Measured on 2026-12-25 with the commit before the change (`9921fea`) and the one
+after it (`dc78a3b`), in one session: same machine and Node, AC power, performance
+cores and high priority as above, 1.3 GB RAM free, three interleaved runs.
+Microseconds per call, `standalone.mjs`:
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| plain answer | 837 [833-852] | 769 [769-792] |
+| one tool call | 1605 [1551-1610] | 1461 [1455-1503] |
+| 100 deltas | 1915 [1901-1923] | 1355 [1347-1401] |
+
+The other frameworks ran again in the same session, only for 100 deltas and in the
+separate harness. Its Tessar script is not `standalone.mjs`, so compare the numbers of
+this table with each other only:
+
+| 100 deltas | Tessar after | Mastra | LangChain |
+| --- | ---: | ---: | ---: |
+| separate harness | 1469 [1423-1556] | 1693 [1626-1704] | 1192 [1178-1198] |
+
+- Tessar is now faster than Mastra here and still slower than LangChain.
+- With a handler for `text.delta` or `state.changed` (`@tessar/server` has one for
+  `state.changed`) that event's dispatch stays, so less is saved. We did not measure
+  how much.
+- Updating the state for one delta, measured alone, went from 3.0 to 2.1 us in an empty
+  conversation and from 16.4 to 9.3 us after 200 messages. It still grows with the
+  conversation, because every state holds its own frozen list of messages.
+- `storage-writes.mjs` before and after: the same commits, transactions and rows, and
+  bytes that differ by less than 0.1%, which is the digits of the stored durations.
 
 ## Conversation in a SQLite file
 

@@ -59,6 +59,7 @@ export const ROUTE_PARAM = {
   RECORD_ID: "recordId",
   GRAPH_ID: "graphId",
   RUN_ID: "runId",
+  CALL_ID: "callId",
 } as const;
 
 /** `@tessar/graph` error codes the server maps to HTTP statuses; owned here so the server needs no graph import. */
@@ -70,7 +71,7 @@ export const GRAPH_ERROR_CODE = {
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
 export const SCOPED_PAGE_QUERY_FIELDS = ["scope", ...PAGE_QUERY_FIELDS] as const;
-const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName"];
+const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName", "callId"];
 const EMPTY_STRING_FIELDS = ["reason", "title"];
 const OBJECT_FIELDS = ["metadata", "scope", "options", "modelOptions", "context", "limits", "attributes"];
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
@@ -186,7 +187,7 @@ export function validateFields(data: Record<string, unknown>): void {
       (typeof field !== "string" || (!EMPTY_STRING_FIELDS.includes(key) && !field.trim()))) bad(key + " must be a string");
     // A lone surrogate cannot be percent-encoded into the stream id headers; refuse it before anything starts.
     if (STRING_FIELDS.includes(key) && !(field as string).isWellFormed()) bad(key + " must be well-formed Unicode");
-    if (key === "id" && isDotSegment(field)) bad("id must be an addressable URL segment");
+    if ((key === "id" || key === "callId") && isDotSegment(field)) bad(key + " must be an addressable URL segment");
     if (OBJECT_FIELDS.includes(key) &&
       (!field || typeof field !== "object" || Array.isArray(field))) bad(key + " must be an object");
     if (key === "scope") normalizeScope(field as Parameters<typeof normalizeScope>[0]);

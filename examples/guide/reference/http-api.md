@@ -20,6 +20,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. Headers `tessar-stream-id` and `tessar-thread-id` name the execution before the first event. |
 | POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, scope?, persist?, tagName?, attributes?, metadata? }`. |
 | POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason?, scope? }`. `scope` filters the stream like `signals`. A run that is registered but not admitted yet is cancelled once admitted. Answers once the cancellation is stored, or, while one of the execution's awaited hooks is running, once the cancel is accepted, as [`agent.abort()`](agent.md#abort) resolves in core. 404 `StreamNotFound` until its request reaches the runtime and for an unknown stream, another Agent's or a Session's. A stored execution of this Agent is cancelled too, such as one that ended `interrupted` or waits since before a restart; 409 `OwnerActive` while another process runs it, 409 `AlreadyTerminal` for one that already ended, as for a graph run. Only an execution a Controller stored answers 409 once ended; a standalone Agent keeps nothing after an execution ends, so its ended streams answer 404. If that run then fails admission, the abort answers 204 and the run's own request answers the error. |
+| POST | `/api/agents/:agentId/calls/:callId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the `signal` of one running `generate` or `stream` call; see [Abort one call](#abort-one-call). |
 
 `generate` and `stream` take exactly one of `input` (text, a message or messages), `resume` or `recover`, the same three inputs as `agent.generate()`:
 
@@ -47,6 +48,22 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 `stream` sends the ids percent-encoded (`encodeURIComponent`), so any id fits in a header. For new input `tessar-stream-id` is `options.id`, or the id the server generated; for a continuation both come from its first event, so a `resume` names the interrupt's stream and a `recover` its target. A browser on another origin reads them only if your CORS setup exposes them (`Access-Control-Expose-Headers`).
 
 `signals` takes exactly one of `streamId` or `threadId`; `scope` filters the target like abort, and with `auth` it must agree with the authenticated scope.
+
+### Abort one call
+
+An abort by stream or run id ends the execution, also one that waits for a person. A timeout of one HTTP call should not do that. For it, send a `callId` beside `input`, `resume` or `recover`, with `generate`, `run` or `stream`:
+
+```json
+{ "input": "Summarize this report.", "callId": "5f0c2f5e-8a55-4f0a-9d0e-0c7f1f3f3b1e" }
+```
+
+Then `POST /api/agents/:agentId/calls/:callId/abort` or `POST /api/graphs/:graphId/calls/:callId/abort` acts as aborting the `signal` of that call in core:
+
+- A running execution or run is cancelled with `reason`, and the call answers its `cancelled` outcome.
+- A question that is stored, or being stored, stays: the call answers `suspended`.
+- A `resume` or `recover` that has not started is refused with 409 `Cancelled`, and what it would have continued stays as it was. So is a `generate` whose execution is not admitted yet; a new `stream` or graph run starts and ends `cancelled`.
+
+The route answers 204 once the call's signal is aborted, without waiting for the end; the call itself answers that. It answers 404 `NotFound` when no such call runs in this server process and `scope`: its request has not arrived, it has ended, or another process serves it. `callId` is a string you choose, new for each call; one that a running call of the same Agent or graph uses answers 409 `RegistrationConflict`. `@tessar/client` does all this for a call's `signal`.
 
 ## Sessions
 
@@ -122,6 +139,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
 | POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`) with `reason`, or `"Cancelled"` without one, as the Agent abort does; waits until the run is stored as `cancelled` with that `reason` and no error, then answers. A `/run` call waiting on that run answers its `cancelled` outcome; a stream ends with `graph.end` whose outcome is `cancelled`. A `suspended` run is cancelled at once, as an Agent abort cancels a waiting execution; a store write that fails is tried once more, and when that fails too the abort answers the error and the run stays `suspended`, or `running` until its lease expires while the store is down. Two aborts of one suspended run both answer 204. An abort that arrives while a `/run` or `/stream` request is still creating or claiming the run waits until the run starts, then cancels it; before a new run is stored it answers 404 `NotFound`. 409 `GraphRunConflict` if the run already ended, as for an ended Agent execution, or runs in another server process. A run whose process crashed is cancelled once its lease expired. |
+| POST | `/api/graphs/:graphId/calls/:callId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the `signal` of one running `run` or `stream` call; see [Abort one call](#abort-one-call). |
 | DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing, also one that a resume claims meanwhile, is aborted first, as with `/abort`, and deleted once it has stopped; a `/run` call waiting on it answers the `cancelled` outcome. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
 
 `/run` and `/stream` take exactly one of `input`, `resume` and `recover`:

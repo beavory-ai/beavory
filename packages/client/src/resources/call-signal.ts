@@ -1,27 +1,13 @@
-import { ABORT_EVENT } from "../transport.js";
+import { ABORT_EVENT, HTTP_METHOD, type Transport } from "../transport.js";
 import { TessarClientError } from "../errors.js";
+import type { Scope } from "../wire.js";
+import { RESOURCE } from "./paths.js";
 
 const ABORT_RETRY_DELAY_MS = 50;
-const HTTP_CLIENT_ERROR_MIN = 400;
-const HTTP_SERVER_ERROR_MIN = 500;
+const NOT_FOUND = "NotFound";
+const CANCELLED = "Cancelled";
 /** After this long without reaching the execution, the call gives up and closes its request. */
 const ABORT_RETRY_LIMIT_MS = 30_000;
-
-/**
- * Sends `abort` until it reaches the call's execution. Until the call's request registers it on the server, the abort
- * route answers an error whose code is in `notYet`: that is retried until the call's response arrives or the limit passes.
- */
-export async function abortWhenReached(abort: () => Promise<void>, notYet: readonly string[], responded: () => boolean): Promise<void> {
-  const deadline = Date.now() + ABORT_RETRY_LIMIT_MS;
-  while (true) {
-    const late = responded() || Date.now() >= deadline;
-    try { return await abort(); }
-    catch (error) {
-      if (late || !TessarClientError.isInstance(error) || !notYet.includes(error.remote?.code as string)) throw error;
-      await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
-    }
-  }
-}
 
 /** The reason an aborted signal sends: a string the server takes. A signal cannot refuse one, so any other is left out and the default is recorded. */
 export function signalReason(reason: unknown): string | undefined {
@@ -42,8 +28,6 @@ export async function withinAbortLimit<T>(value: Promise<T>): Promise<T> {
  */
 export class CallSignal {
   private readonly controller = new AbortController();
-  /** Whether the execution's abort succeeded; set once the signal aborts. */
-  private aborting?: Promise<boolean>;
   /** The signal the request and its SSE body follow; aborted only when the execution could not be. */
   readonly request?: AbortSignal;
   constructor(private readonly signal: AbortSignal | undefined, private readonly abortExecution: () => Promise<void>) {
@@ -52,18 +36,35 @@ export class CallSignal {
     this.request = this.controller.signal;
     signal.addEventListener(ABORT_EVENT, this.onAbort, { once: true });
   }
-  private readonly onAbort = (): void => {
-    this.aborting = this.abortExecution().then(() => true, () => { this.controller.abort(this.signal!.reason); return false; });
-  };
-  /**
-   * The error a failed `{ resume }` or `{ recover }` request rejects the call with. When its abort cancelled the stored stream before
-   * the request reached it, a 4xx answer only says so: the call rejects with the signal's reason, as when no abort could
-   * be sent. A new input's 4xx is its own admission failure and is never rewritten, so callers pass only a continuation's.
-   */
-  async failure(error: unknown): Promise<unknown> {
-    const status = TessarClientError.isInstance(error) ? error.status ?? 0 : 0;
-    if (status < HTTP_CLIENT_ERROR_MIN || status >= HTTP_SERVER_ERROR_MIN || !(await this.aborting)) return error;
-    return this.signal!.reason;
+  private readonly onAbort = (): void => { this.abortExecution().catch(() => this.controller.abort(this.signal!.reason)); };
+  /** The error a failed request rejects the call with: the signal's reason when core refused the call because the signal had aborted before it started. */
+  failure(error: unknown): unknown {
+    return this.signal?.aborted && TessarClientError.isInstance(error) && error.remote?.code === CANCELLED ? this.signal.reason : error;
   }
   readonly detach = (): void => { this.signal?.removeEventListener(ABORT_EVENT, this.onAbort); };
+}
+
+/**
+ * The signal of one Agent or graph call, which the server knows by `callId`. The abort names that call, not its execution,
+ * so it stops only what the call still runs: a question it left waiting stays, and so does a later call.
+ */
+export class RemoteCall extends CallSignal {
+  private ended = false;
+  constructor(transport: Transport, path: readonly string[], signal: AbortSignal | undefined, scope: Scope | undefined,
+    readonly callId = signal && crypto.randomUUID()) {
+    super(signal, () => this.send(() => transport.request(HTTP_METHOD.POST, [...path, RESOURCE.CALLS, callId!, RESOURCE.ABORT], { body: { reason: signalReason(signal!.reason), scope } })));
+  }
+  /** Marks the call as over: its response or its stream ended. */
+  end(): void { this.ended = true; this.detach(); }
+  /** The server answers `NotFound` until the call's request reaches it, once the call is over there, and when another server runs it. */
+  private async send(abort: () => Promise<void>): Promise<void> {
+    const deadline = Date.now() + ABORT_RETRY_LIMIT_MS;
+    while (!this.ended) {
+      try { return await abort(); }
+      catch (error) {
+        if (!TessarClientError.isInstance(error) || error.remote?.code !== NOT_FOUND || Date.now() >= deadline) throw error;
+        await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
+      }
+    }
+  }
 }

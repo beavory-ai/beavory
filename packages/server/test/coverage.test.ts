@@ -21,7 +21,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
   const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
-    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "signals", "streams/:streamId/abort"].map(path => `POST ${a}/${path}`),
+    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
     `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
     ...["dispose", "follow-up", "resume", "recover", "signals", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
     ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),
@@ -30,7 +30,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     ...["snapshot", "history", "checkpoints", "checkpoints/:checkpointId", "streams", "streams/:streamId", "turns", "model-attempts", "tool-executions", "interrupts", "interrupts/:interruptId"].map(path => `GET ${THREAD_PATH}/${path}`),
     `POST ${a}/records/:namespace`, `GET ${a}/records/:namespace`, `GET ${a}/records/:namespace/:recordId`,
     "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`,
-    `POST ${run}/abort`, `DELETE ${run}`,
+    `POST ${g}/calls/:callId/abort`, `POST ${run}/abort`, `DELETE ${run}`,
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
   const document = openapiDocument(app.routes, "/tessar");
@@ -57,7 +57,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   for (const route of ["/run", "/stream"]) {
     const variants = (op(graphPath + route, "post").requestBody!.content["application/json"].schema as unknown as { oneOf: { required: string[]; properties: Record<string, { properties?: Record<string, { properties?: object; required?: string[] }>; required?: string[] }> }[] }).oneOf;
     expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"], ["recover"]]);
-    expect(Object.keys(variants[0]!.properties)).toEqual(["input", "options"]);
+    expect(Object.keys(variants[0]!.properties)).toEqual(["input", "options", "callId"]);
     expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["runId", "maxSteps", "scope", "context"]);
     expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["maxSteps", "scope", "context"]);
     expect(variants[2]!.properties.recover).toMatchObject({ required: ["runId"], properties: { runId: { type: "string" } } });

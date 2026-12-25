@@ -134,7 +134,7 @@ Whatever the host, the server must:
 - **allow your app's origin**, by name when the browser sends cookies (`credentials: "include"`), because browsers refuse `*` with credentials;
 - **allow the `content-type` and `authorization` headers.** The client sends `content-type: application/json` on every write, which the server requires, so every write makes the browser send a preflight `OPTIONS` request first;
 - **answer that preflight.** Tessar has no route for `OPTIONS`, so the CORS middleware must answer it.
-- **expose the `tessar-stream-id` and `tessar-thread-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser and aborting its `signal` cannot reach a `resume` run. A graph stream does not need `tessar-run-id` exposed: the client sends the run's id itself.
+- **expose the `tessar-stream-id` and `tessar-thread-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser. A graph stream does not need `tessar-run-id` exposed: the client sends the run's id itself.
 
 Streams use `fetch`, not `EventSource`, so the same rules and headers apply to them.
 
@@ -154,7 +154,7 @@ const result = await agent.generate("Where is order 42?", {
 console.log(result.status, result.threadId);
 ```
 
-- **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one; with a `signal`, the client generates one, so it can abort the run before the server answers.
+- **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one.
 - **`model`** picks another model, by ID on the Agent's provider or as `{ providerId, modelId }`. `modelOptions` passes provider options for this run.
 - **`limits`** caps what this run may do; see [execution limits](executions.md).
 - **`outputSchema`** takes a Zod schema, as in core: the answer is JSON that matches it, returned parsed and typed as `output`; see [Structured output: over HTTP and the client](structured-output.md#over-http-and-the-client).
@@ -371,7 +371,7 @@ The client never retries. After a failed request, read the state, the queue (`se
 
 ## Cancel runs
 
-Every method takes a `signal`. On `agent.generate()` and `agent.stream()` it means what it means in core: aborting it cancels the run.
+Every method takes a `signal`. On `agent.generate()` and `agent.stream()` it means what it means in core: aborting it cancels what the call runs.
 
 ```ts
 const controller = new AbortController();
@@ -384,10 +384,10 @@ try {
 }
 ```
 
-- **The client aborts the run on the server**, through `POST /streams/:streamId/abort`, with the reason when it is a string. For new input it gives the run an `id` itself, unless you passed one, so this works even before the server answers. A `recover` aborts its target stream, and a `resume` the interrupt's stream: pass the whole `interrupt` from the outcome or state, which carries its `streamId`.
+- **The client aborts the call on the server**, with the reason when it is a string. This works even before the server answers.
 - **Then the call ends like a cancelled run in core.** The request stays open: `generate()` resolves with the outcome, status `cancelled` and your reason (or `completed` if the run finished first), and a stream yields the cancelled state and ends. A `stream()` aborted before its response still opens and ends that way.
-- **When no abort can be sent, the request closes instead** and the call rejects with the signal's reason. That happens for a `generate()` resume given only `{ id, threadId }`, which has no stream id before its response, and when the server refuses the abort, for example with 403 or because the run already ended. While the server has not received the run's request yet, the abort route answers 404 (409 for a `recover` of a failed run) and the client retries it, for up to 30 seconds. A `resume` aborted before its request reaches the server also rejects with the reason: the abort cancels the suspended run first, so the resume has nothing left to answer. So does a `recover` of an execution that was cut off.
-- **Once the call has answered `suspended`, its `signal` does nothing**, as in core. Cancel the question with `agent.abort(streamId)`. An abort sent just before that answer arrives can still cancel the question, because the server gets it as an `abort()`.
+- **A question is never cancelled.** Once the run stores a question for a person, the `signal` does nothing, as in core: the call answers `suspended`. A `resume` or `recover` aborted before it starts rejects with the signal's reason, and the question or the unfinished run stays as it was. To cancel a question, call `agent.abort(streamId)`.
+- **When the abort does not reach the call, the request closes instead** and the call rejects with the signal's reason: the server refuses the abort, for example with 403, or does not find the call for 30 seconds, because its request never arrived or another server process runs it. A run that had started then goes on; stop it with `agent.abort(streamId)`.
 
 Leaving a `for await` loop without aborting only closes the stream, and the run goes on.
 
@@ -442,7 +442,7 @@ for (const waiting of runs.items) {
 - **`run()`** waits until the run completes, stops, fails, suspends or is cancelled, and resolves with its outcome (`graphId`, `runId`, `status`, `reason`, `state`, `interrupts`, `error`, `startedAt`, `endedAt`), whose `status` and `reason` mean what they mean on an Agent outcome. A stopped, failed or cancelled run resolves; it does not throw.
 - **Options are the graph's call options.** `{ runId }` names a new run, so it is retried safely: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit, `{ context }` the context the graph's `contextSchema` parses, and `{ scope }` the run's scope. A resume or recover names its run in `resume.runId` or `recover.runId` and takes no `runId` option.
 - **`stream()`** yields every event in order: `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, then `graph.suspended` or `graph.end`. Both carry the run's `outcome`; `graph.end` covers completed, stopped, failed and cancelled runs. No event is skipped. The stream's `runId` comes from the response's `tessar-run-id` header, before the first event.
-- **Aborting `signal` cancels the run.** The client calls the run's abort route, then `run()` resolves with the `cancelled` outcome and a stream ends with its cancelled `graph.end`, as in core. For a new run without a `runId`, the client generates one with `crypto.randomUUID()` and sends it, so it can abort the run before the server answers. A signal aborted before the request reaches the server's runtime is retried, so the run is still cancelled. A `resume`, or a `recover` of a crashed run, aborted that early cancels the stored run first and rejects with the signal's reason, as an Agent resume does.
+- **Aborting `signal` cancels what the call runs**, as for an Agent ([Cancel runs](#cancel-runs)): `run()` resolves with the `cancelled` outcome and a stream ends with its cancelled `graph.end`. A run that suspended keeps its questions, and a `resume` or `recover` aborted before it starts rejects with the signal's reason and leaves the run as it was. Cancel a suspended run with `runs.get(runId).abort()`.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.
 - **`runs.get(runId).abort({ reason })`** stops a running run: its nodes see `ctx.signal` abort, and the call resolves once the run is stored as `cancelled`. It cancels a suspended run too, and one whose process crashed once its lease expired, as an Agent abort cancels a stored execution. A run that already ended fails with 409 `GraphRunConflict`, as an ended Agent execution answers 409.
 

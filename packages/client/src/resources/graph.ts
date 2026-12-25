@@ -1,19 +1,12 @@
 import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
 import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
-import { CallSignal, abortWhenReached, signalReason } from "./call-signal.js";
+import { RemoteCall } from "./call-signal.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
 import type { GraphTypes, UntypedGraph } from "../register.js";
 import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInputFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
-/**
- * What a run's abort route answers until the call's request reaches the server's runtime: a new run is not stored yet,
- * and a recovered one is still stored `failed` or holds its old writer's lease. A resumed run is still stored
- * `suspended`, which the abort cancels at once, as it does a crashed run whose lease expired.
- */
-const NEW_RUN_NOT_REGISTERED = ["NotFound"] as const;
-const CONTINUATION_NOT_REGISTERED = [...NEW_RUN_NOT_REGISTERED, "GraphRunConflict"] as const;
 const RESUME_KEY = "resume";
 const RECOVER_KEY = "recover";
 
@@ -24,17 +17,16 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
   info(options?: RequestOptions): Promise<GraphInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   /**
    * Runs to the end or to a suspension and resolves with the outcome, as `Graph.run`: a failed, stopped or cancelled run
-   * resolves too. Aborting `signal` aborts the run on the server, which then answers its cancelled outcome; a resume
-   * or recover whose abort cancelled the stored run first rejects with the signal's reason, as an Agent's does.
+   * resolves too. Aborting `signal` aborts what the call runs on the server, which then answers its cancelled
+   * outcome. A run that suspended keeps its questions, and a resume or recover aborted before it starts rejects with the signal's reason.
    */
   async run<In extends GraphInput<G>>(input: GraphInputFor<In, G>, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphOutcomeData<G>> {
     const { signal, ...call } = (options ?? {}) as GraphCallOptions;
-    const { body, runId, continuation } = graphBody(input as GraphInput, call);
-    let responded = false;
-    const control = new CallSignal(signal, () => this.abortRun(runId, continuation, signal!.reason, call.scope, () => responded));
-    try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal: control.request, body }); }
-    catch (error) { responded = true; throw continuation ? await control.failure(error) : error; }
-    finally { responded = true; control.detach(); }
+    const { body } = graphBody(input as GraphInput, call);
+    const control = new RemoteCall(this.transport, this.path, signal, call.scope);
+    try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal: control.request, body: { ...body, callId: control.callId } }); }
+    catch (error) { throw control.failure(error); }
+    finally { control.end(); }
   }
   /**
    * Streams the run's events; `runId` comes from the response header, before the first event. Aborting `signal` aborts
@@ -43,24 +35,15 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
    */
   async stream<In extends GraphInput<G>>(input: GraphInputFor<In, G>, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphEventStream<G> & { readonly runId: string }> {
     const { signal, ...call } = (options ?? {}) as GraphCallOptions;
-    const { body, runId, continuation } = graphBody(input as GraphInput, call);
-    let responded = false;
-    const control = new CallSignal(signal, () => this.abortRun(runId, continuation, signal!.reason, call.scope, () => responded));
+    const { body, runId } = graphBody(input as GraphInput, call);
+    const control = new RemoteCall(this.transport, this.path, signal, call.scope);
     try {
-      const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: control.request, body }, MIME.SSE);
-      responded = true;
-      return await graphEventStream<G>(response, control.request, { runId, closed: control.detach });
+      const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: control.request, body: { ...body, callId: control.callId } }, MIME.SSE);
+      return await graphEventStream<G>(response, control.request, { runId, closed: () => control.end() });
     } catch (error) {
-      responded = true;
-      control.detach();
-      throw continuation ? await control.failure(error) : error;
+      control.end();
+      throw control.failure(error);
     }
-  }
-  /** Rejects when the run could not be aborted, so the call closes its request instead. */
-  private async abortRun(runId: string, continuation: boolean, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
-    const run = this.runs.get(runId);
-    const notYet = continuation ? CONTINUATION_NOT_REGISTERED : NEW_RUN_NOT_REGISTERED;
-    return abortWhenReached(() => run.abort({ reason: signalReason(reason), scope }), notYet, responded);
   }
   readonly runs = {
     get: (runId: string): GraphRunClient => new GraphRunClient(this.transport, [...this.path, RESOURCE.RUNS, resourceId(runId)], runId),
@@ -97,22 +80,22 @@ export class GraphRunClient {
 
 /**
  * The request body and the run id, known before the response: a new run without `options.runId` gets one, so the call
- * can abort it before the server answers and does not depend on the `tessar-run-id` header; a resume or recover names
+ * does not depend on the `tessar-run-id` header; a resume or recover names
  * its run. Answers are sent as `{ interrupt: { id }, value }`, so a run's whole interrupt can be passed back. A recover
  * is sent unchanged; as in core, it is exactly `{ runId }` with nothing beside it.
  */
-function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): { body: object; runId: string; continuation: boolean } {
+function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): { body: object; runId: string } {
   if (input && typeof input === "object" && Object.hasOwn(input, RECOVER_KEY)) {
     const { recover } = input as Extract<GraphInput, { recover: unknown }>;
     if (Object.keys(input).length !== 1 || !recover || typeof recover !== "object" || Object.keys(recover).join() !== "runId" || typeof recover.runId !== "string")
       throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
-    return { body: { recover, options: call }, runId: recover.runId, continuation: true };
+    return { body: { recover, options: call }, runId: recover.runId };
   }
   if (Object.hasOwn(input, RESUME_KEY)) {
     const { runId, answers } = (input as Extract<GraphInput, { resume: unknown }>).resume;
     const sent = Array.isArray(answers) ? answers.map(({ interrupt: { id }, value }) => ({ interrupt: { id }, value })) : answers;
-    return { body: { resume: { runId, answers: sent }, options: call }, runId, continuation: true };
+    return { body: { resume: { runId, answers: sent }, options: call }, runId };
   }
   const options = { ...call, runId: call.runId ?? crypto.randomUUID() };
-  return { body: { input, options }, runId: options.runId, continuation: false };
+  return { body: { input, options }, runId: options.runId };
 }

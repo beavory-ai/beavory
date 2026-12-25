@@ -345,13 +345,7 @@ test("aborting a call's signal cancels the server execution and the call ends wi
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
   const model = new MockModel([{ text: "never", gate: hold }, { text: "never", gate: hold }, { text: "kept", gate }, failure, { text: "never", gate: hold }, { text: "never", gate: hold }]);
   const host = await start({ controllers: [new Controller({ id: "cancelling", agent: new Agent({ id: "cancel", model }) })] }); server = host.server;
-  const generated: string[] = [];
-  const client = new TessarClient({
-    baseURL: host.url, fetch: async (url, init) => {
-      if (String(url).endsWith("/generate")) generated.push(JSON.parse(String(init!.body)).options.id);
-      return fetch(url, init);
-    }
-  });
+  const client = new TessarClient({ baseURL: host.url });
   const agent = client.getAgent("cancel");
 
   const streaming = new AbortController();
@@ -368,7 +362,8 @@ test("aborting a call's signal cancels the server execution and the call ends wi
   const result = agent.generate("two", { signal: generating.signal });
   await expect.poll(() => model.calls.length).toBe(2);
   generating.abort("changed my mind");
-  expect(await result).toMatchObject({ status: "cancelled", reason: "changed my mind", streamId: generated[0] });
+  const generated = await result;
+  expect(generated).toMatchObject({ status: "cancelled", reason: "changed my mind" });
 
   const detached = await agent.stream("three");
   for await (const _event of detached) break;
@@ -401,7 +396,7 @@ test("aborting a call's signal cancels the server execution and the call ends wi
   await expect.poll(async () => (await records()).get(detached.id!)?.status).toBe("completed");
   const streams = await records();
   expect(streams.get(stream.id!)).toMatchObject({ status: "cancelled", reason: "left the page" });
-  expect(streams.get(generated[0]!)).toMatchObject({ status: "cancelled", reason: "changed my mind" });
+  expect(streams.get(generated.streamId)).toMatchObject({ status: "cancelled", reason: "changed my mind" });
   expect(streams.get(failed.streamId)).toMatchObject({ status: "cancelled", reason: "stop recovering" });
   expect(streams.get(cancelled.streamId!)).toMatchObject({ status: "cancelled", reason: "too soon" });
 });
@@ -421,35 +416,6 @@ test("aborting a generate resume's signal cancels the execution on the interrupt
   expect(await resumed).toMatchObject({ status: "cancelled", reason: "no longer needed", streamId: outcome.streamId });
   const session = await agent.sessions.create();
   expect(await session.thread.get(outcome.threadId).getStream(outcome.streamId)).toMatchObject({ status: "cancelled", reason: "no longer needed" });
-});
-
-test("a resume whose abort reaches the server before its request rejects with the signal's reason, standalone and under a Controller", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
-  const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
-  for (const controlled of [false, true]) {
-    const agent = new Agent({ id: "ask", model: new MockModel([call, call]), tools: { ask } });
-    const host = await start(controlled ? { controllers: [new Controller({ id: "resuming", agent })] } : { agents: [agent] }); server = host.server;
-    // The abort cancels the suspended stream first; the resume request then fails (404 standalone, 409 under a Controller).
-    let aborted!: () => void;
-    const client = new TessarClient({
-      baseURL: host.url, fetch: async (url, init) => {
-        if (String(init?.body).includes('"resume"')) await new Promise<void>(done => { aborted = done; });
-        const response = await fetch(url, init);
-        if (String(url).endsWith("/abort")) aborted();
-        return response;
-      }
-    });
-    const handle = client.getAgent("ask");
-    for (const method of ["generate", "stream"] as const) {
-      const outcome = await handle.generate("ask");
-      expect(outcome.status).toBe("suspended");
-      const control = new AbortController();
-      const resumed = handle[method]({ resume: { interrupt: outcome.interrupt!, value: "yes" } }, { signal: control.signal });
-      control.abort("no longer needed");
-      await expect(resumed).rejects.toBe("no longer needed");
-    }
-    await server.shutdown(); server = undefined;
-  }
 });
 
 test("a graph run is aborted from the client on the standalone host, and its node observes the abort", async () => {
@@ -570,23 +536,7 @@ test("a graph call's signal cancels the run even when it aborts before the serve
     held = { arrived: arrived.resolve, release: release.promise };
     return { arrived: arrived.promise, release: release.resolve };
   };
-  // A resume: its run is stored suspended, so the abort cancels it at once, as an Agent abort cancels a waiting
-  // execution; the resume then has nothing to continue, and the call rejects with the signal's reason.
-  const waiting = await client.run({});
-  const resumeHold = hold();
-  const control = new AbortController();
-  const resumed = client.run({ resume: { runId: waiting.runId, answers: [{ interrupt: waiting.interrupts[0]!, value: { ok: true } }] } }, { signal: control.signal });
-  await resumeHold.arrived;
-  const resumeAccepted = answered(204);
-  control.abort("not needed");
-  await resumeAccepted;
-  resumeHold.release();
-  await expect(resumed).rejects.toBe("not needed");
-  expect(aborts).toEqual([204]);
-  aborts.length = 0;
-  expect(await client.runs.get(waiting.runId).info()).toMatchObject({ status: "cancelled", reason: "not needed", error: null });
-
-  // A new run: it is not stored yet, so the abort answers 404 until it is.
+  // A new run: the server does not know the call yet, so the abort answers 404 until it does.
   const runHold = hold();
   const stopping = new AbortController();
   const started = client.run({ wait: true }, { signal: stopping.signal });

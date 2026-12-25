@@ -77,17 +77,17 @@ function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
   if (GRAPH_RUN.test(path)) return {
     oneOf: [
-      shape({ input: {}, options: shape({ runId: string, ...graphResumeOptions }) }, ["input"]),
-      shape({ resume: shape({ runId: string, answers: array(graphAnswer) }, ["runId", "answers"]), options: shape(graphResumeOptions) }, ["resume"]),
-      shape({ recover: shape({ runId: string }, ["runId"]), options: shape(graphResumeOptions) }, ["recover"]),
+      shape({ input: {}, options: shape({ runId: string, ...graphResumeOptions }), callId: string }, ["input"]),
+      shape({ resume: shape({ runId: string, answers: array(graphAnswer) }, ["runId", "answers"]), options: shape(graphResumeOptions), callId: string }, ["resume"]),
+      shape({ recover: shape({ runId: string }, ["runId"]), options: shape(graphResumeOptions), callId: string }, ["recover"]),
     ]
   };
-  if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
+  if (GRAPH_ABORT.test(path) || path.endsWith("/calls/:callId/abort")) return shape({ reason: string, scope: object });
   if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return {
     oneOf: [
-      shape({ input: ref("Input"), options: shape({ id: string, ...continuationOptions }) }, ["input"]),
-      shape({ resume: shape({ interrupt: shape({ id: string, threadId: string }, ["id", "threadId"]), value: {} }, ["interrupt", "value"]), options: shape(continuationOptions) }, ["resume"]),
-      shape({ recover: shape({ threadId: string, streamId: string }, ["threadId", "streamId"]), options: shape(continuationOptions) }, ["recover"]),
+      shape({ input: ref("Input"), options: shape({ id: string, ...continuationOptions }), callId: string }, ["input"]),
+      shape({ resume: shape({ interrupt: shape({ id: string, threadId: string }, ["id", "threadId"]), value: {} }, ["interrupt", "value"]), options: shape(continuationOptions), callId: string }, ["resume"]),
+      shape({ recover: shape({ threadId: string, streamId: string }, ["threadId", "streamId"]), options: shape(continuationOptions), callId: string }, ["recover"]),
     ]
   };
   if (/\/agents\/:agentId\/signals$/.test(path)) return shape({ streamId: string, threadId: string, scope: object, ...signal }, ["content"]);

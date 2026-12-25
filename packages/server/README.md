@@ -182,7 +182,7 @@ reconnect restores the current handle without replaying failed input.
 
 | Namespace | Operations |
 | --- | --- |
-| `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream` (body `{ input }`, `{ resume }` or `{ recover }`, plus `options`), `/signals`; POST `/streams/:streamId/abort` |
+| `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream` (body `{ input }`, `{ resume }` or `{ recover }`, plus `options` and `callId`), `/signals`; POST `/streams/:streamId/abort`, `/calls/:callId/abort` |
 | `/api/agents/:agentId/sessions` | GET list; POST create; `/:sessionId` descriptor |
 | Session suffix | POST `/dispose`, `/follow-up`, `/resume`, `/recover`, `/signals`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; PUT `/model` (switch), `/model/effort`; PUT `/thread` (switch) |
 | Session `/threads` | GET list; POST create; `/:threadId` descriptor |

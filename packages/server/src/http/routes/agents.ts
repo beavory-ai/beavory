@@ -9,6 +9,8 @@ import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { StateEvent, StateSubscription } from "../sse.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
 import { scoped } from "../access.js";
+import { HttpCalls, type HttpCall } from "../../runtime/calls.js";
+import { registerCallAbort } from "./calls.js";
 
 const AGENTS_PATH = "/api/agents";
 export const AGENT_PATH = AGENTS_PATH + "/:agentId";
@@ -20,6 +22,7 @@ const EXECUTION_INPUTS = ["input", "resume", "recover"] as const;
 /** Core's `SendSignalOptions`; `parity.types.test.ts` checks the list is complete. */
 export const AGENT_SIGNAL_FIELDS = ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"] as const satisfies readonly (keyof SendSignalOptions)[];
 export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegistry, hub: ThreadStateHub) {
+  const calls = new HttpCalls();
   const getAgent = (c: EndpointRequest) => required(runtimes().agents.get(c.param(ROUTE_PARAM.AGENT_ID)!));
   const describe = (c: EndpointRequest, agent: Agent) => agentDescriptor(agent, runtimes().agentControllers.has(agent.id)
     ? c.prefix + AGENTS_PATH + "/" + encodeURIComponent(agent.id) + SESSIONS_SEGMENT : undefined);
@@ -27,17 +30,22 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
   app.get(AGENT_PATH, c => { query(c, []); return json(describe(c, getAgent(c))); });
   app.get(AGENT_PATH + "/tools", c => { query(c, []); return json(getAgent(c).listTools().map(toolDescriptor)); });
   app.post(AGENT_PATH + "/generate", async c => {
-    const { input, options } = await executionBody(c);
+    const { input, options, callId } = await executionBody(c);
     const agent = getAgent(c);
-    const result = await agent.generate(input, options);
-    return json({ ...result, error: safeError(result.error) });
+    // `generate()` does not tell when the execution has started, so an abort before that is refused by core, as in process.
+    const call = calls.start(agent.id, callId, options.scope, true);
+    try {
+      const result = await agent.generate(input, { ...options, signal: call.signal });
+      return json({ ...result, error: safeError(result.error) });
+    } finally { call.end(); }
   });
-  const deliver = (events: AsyncIterable<StreamEvent>): StateSubscription => (push, end) => {
+  const deliver = (events: AsyncIterable<StreamEvent>, call: HttpCall): StateSubscription => (push, end) => {
     let viewer: ((event: StateEvent) => void) | undefined = push;
     let last: StateEvent | undefined;
     void (async () => {
       try {
         for await (const event of events) {
+          call.started();
           hub.observe(event);
           if (event.type === stateChanged) { last = event as StateEvent; viewer?.(last); }
           if (event.type === streamEvents.error && event.payload.target === CONSUMER_TARGET) {
@@ -56,18 +64,22 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
         console.error(error);
         if (last) viewer?.(new EventEnvelope(stateChanged, { state: { ...last.payload.state, status: FAILED_STATUS, error: errorInfo(error) } }, last));
       } finally {
+        call.end();
         end();
       }
     })();
     return () => { viewer = undefined; };
   };
   app.post(AGENT_PATH + "/stream", async c => {
-    const { input, options } = await executionBody(c);
+    const { input, options, callId, continuation } = await executionBody(c);
     const agent = getAgent(c);
-    const continuation = typeof input !== "string" && ("resume" in input || "recover" in input);
-    const stream = agent.stream(input, options);
+    const call = calls.start(agent.id, callId, options.scope, continuation);
+    try { return await open(agent.stream(input, { ...options, signal: call.signal }), call, continuation, options.id); }
+    catch (error) { call.end(); throw error; }
+  });
+  const open = async (stream: ReturnType<Agent["stream"]>, call: HttpCall, continuation: boolean, streamId: string) => {
     // A new input's ids are known now; its admission failure is a failed SSE, so the headers need not wait.
-    if (!continuation) return { subscribe: deliver(stream), headers: idHeaders({ streamId: options.id, threadId: stream.threadId }) };
+    if (!continuation) return { subscribe: deliver(stream, call), headers: idHeaders({ streamId, threadId: stream.threadId }) };
     // A continuation's first event names its stream; one that core rejects before admission answers with its HTTP status instead of a failed SSE.
     const iterator = stream[Symbol.asyncIterator]();
     const first = await iterator.next();
@@ -82,8 +94,9 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
       }
     };
     const context = first.done ? undefined : first.value;
-    return { subscribe: deliver(events), headers: idHeaders({ streamId: context?.streamId, threadId: context?.threadId }) };
-  });
+    return { subscribe: deliver(events, call), headers: idHeaders({ streamId: context?.streamId, threadId: context?.threadId }) };
+  };
+  registerCallAbort(app, AGENT_PATH, calls, c => getAgent(c).id);
   app.post(AGENT_PATH + "/signals", async c => {
     const value = await body(c, AGENT_SIGNAL_FIELDS);
     if (value.content === undefined) bad(HTTP_ERROR_MESSAGE.CONTENT_REQUIRED);
@@ -100,19 +113,20 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
   });
 }
 
-async function executionBody(c: EndpointRequest): Promise<{ input: AgentInput; options: Record<string, any> }> {
-  const value = await body(c, ["input", "resume", "recover", "options"]);
+async function executionBody(c: EndpointRequest): Promise<{ input: AgentInput; options: Record<string, any>; callId?: string; continuation: boolean }> {
+  const value = await body(c, ["input", "resume", "recover", "options", "callId"]);
   const given = EXECUTION_INPUTS.filter(key => value[key] !== undefined);
   if (given.length !== 1) bad(HTTP_ERROR_MESSAGE.ONE_EXECUTION_INPUT);
   const options = callOptions(value.options, AGENT_CALL_OPTION_FIELDS);
   options.scope = scoped(c.scope, options.scope);
+  const { callId } = value;
   if (value.resume !== undefined) {
     const resume = continuationTarget(value.resume, "resume", ["interrupt", "value"]);
     continuationTarget(resume.interrupt, "resume.interrupt", ["id", "threadId"]);
-    return { input: { resume: resume as ResumeTarget }, options };
+    return { input: { resume: resume as ResumeTarget }, options, callId, continuation: true };
   }
   if (value.recover !== undefined)
-    return { input: { recover: continuationTarget(value.recover, "recover", ["threadId", "streamId"]) as RecoverTarget }, options };
+    return { input: { recover: continuationTarget(value.recover, "recover", ["threadId", "streamId"]) as RecoverTarget }, options, callId, continuation: true };
   options.id ??= crypto.randomUUID();
-  return { input: value.input, options };
+  return { input: value.input, options, callId, continuation: false };
 }

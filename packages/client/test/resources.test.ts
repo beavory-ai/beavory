@@ -155,17 +155,19 @@ test("graph handles are local and map to the graph routes", async () => {
   }
 });
 
-test("request cancellation is never serialized into execution/domain bodies; a new input with a signal gets an id", async () => {
+test("request cancellation is never serialized into execution/domain bodies; a call with a signal gets a callId", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   const signal = new AbortController().signal;
   await agent.generate("hi", { signal });
-  const { id } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
-  expect(id).toMatch(/^[0-9a-f-]{36}$/);
-  expect(fetcher.mock.calls[0]![1]!.body).toBe(`{"input":"hi","options":{"id":"${id}"}}`);
+  const { callId } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+  expect(callId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fetcher.mock.calls[0]![1]!.body).toBe(`{"input":"hi","options":{},"callId":"${callId}"}`);
   expect(fetcher.mock.calls[0]![1]!.signal).toBeInstanceOf(AbortSignal);
   await agent.generate("hi", { signal, id: "mine" });
-  expect(fetcher.mock.calls[1]![1]!.body).toBe('{"input":"hi","options":{"id":"mine"}}');
+  const second = JSON.parse(String(fetcher.mock.calls[1]![1]!.body));
+  expect(second).toEqual({ input: "hi", options: { id: "mine" }, callId: expect.any(String) });
+  expect(second.callId).not.toBe(callId);
   await agent.generate("hi");
   expect(fetcher.mock.calls[2]![1]!.body).toBe('{"input":"hi","options":{}}');
 });
@@ -205,17 +207,18 @@ function cancellable(aborts: Response[] = []) {
   });
   return { order, fetcher, agent: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a") };
 }
+const callIdOf = (fetcher: { mock: { calls: Parameters<typeof fetch>[] } }) => JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).callId as string;
 const refusal = (status: number, code: string) => Response.json({ error: { source: "tessar", name: "TessarError", code, message: code, retryable: false } }, { status });
 
-test("aborting a call's signal aborts the execution with the call's stream id and resolves the cancelled outcome, as core does", async () => {
-  const { order, fetcher, agent } = cancellable([refusal(404, "StreamNotFound")]);
+test("aborting a call's signal aborts that call on the server and resolves the cancelled outcome, as core does", async () => {
+  const { order, fetcher, agent } = cancellable([refusal(404, "NotFound")]);
   const control = new AbortController();
   const generating = agent.generate("hi", { signal: control.signal, scope: { team: "a" } });
   control.abort("user left");
   expect(await generating).toEqual({ status: "cancelled", reason: "user left" });
-  const { id } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
-  // Before the call's request reaches the server's core, the abort route answers 404: the client retries while no response came.
-  expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/streams/${id}/abort`, `/api/agents/a/streams/${id}/abort`]);
+  const id = callIdOf(fetcher);
+  // Before the call's request reaches the server, the abort route answers 404: the client retries while no response came.
+  expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/calls/${id}/abort`, `/api/agents/a/calls/${id}/abort`]);
   expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
 
   // The server refuses a reason that cannot be stored; a signal cannot, so it is left out and the default recorded.
@@ -225,26 +228,26 @@ test("aborting a call's signal aborts the execution with the call's stream id an
   expect(await cancelled).toMatchObject({ status: "cancelled" });
   expect(JSON.parse(String(odd.fetcher.mock.calls[1]![1]!.body))).toEqual({});
 
-  // Aborted before its response, a stream still opens and ends with the cancelled state. Until the recover reaches core,
-  // the abort route answers 409 AlreadyTerminal for the failed execution: the client retries that too.
-  const recover = cancellable([refusal(409, "AlreadyTerminal")]);
+  // Aborted before its response, a stream still opens and ends with the cancelled state.
+  const recover = cancellable([refusal(404, "NotFound")]);
   const recovering = new AbortController();
   const recovered = recover.agent.stream({ recover: { threadId: "t", streamId: "failed" } }, { signal: recovering.signal });
   recovering.abort(new DOMException("Stop", "AbortError"));
   const states = [];
   for await (const event of await recovered) states.push(event.payload.state.status);
   expect(states).toEqual(["cancelled"]);
-  expect(recover.order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/failed/abort", "/api/agents/a/streams/failed/abort"]);
+  expect(recover.order).toEqual(["/api/agents/a/stream", ...Array(2).fill(`/api/agents/a/calls/${callIdOf(recover.fetcher)}/abort`)]);
   expect(JSON.parse(String(recover.fetcher.mock.calls[2]![1]!.body))).toEqual({});
 
   const resume = cancellable();
   const resuming = new AbortController();
-  const interrupt = { id: "i", threadId: "t", streamId: "suspended" };
+  // The abort names the call, so an interrupt without its streamId is enough.
+  const interrupt = { id: "i", threadId: "t" };
   const resumed = resume.agent.generate({ resume: { interrupt, value: true } }, { signal: resuming.signal });
   resuming.abort("stop");
   expect(await resumed).toMatchObject({ status: "cancelled" });
-  expect(resume.order).toEqual(["/api/agents/a/generate", "/api/agents/a/streams/suspended/abort"]);
-  expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: {} });
+  expect(resume.order).toEqual(["/api/agents/a/generate", `/api/agents/a/calls/${callIdOf(resume.fetcher)}/abort`]);
+  expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: {}, callId: callIdOf(resume.fetcher) });
 
   const early = cancellable();
   const aborted = new AbortController();
@@ -256,7 +259,7 @@ test("aborting a call's signal aborts the execution with the call's stream id an
 test("the client stops retrying a 404 abort after 30 seconds and then closes the request", async () => {
   vi.useFakeTimers();
   try {
-    const { order, agent } = cancellable(Array.from({ length: 1000 }, () => refusal(404, "StreamNotFound")));
+    const { order, agent } = cancellable(Array.from({ length: 1000 }, () => refusal(404, "NotFound")));
     const control = new AbortController();
     const call = agent.generate("hi", { signal: control.signal });
     const settled = expect(call).rejects.toBe("stop");
@@ -269,15 +272,7 @@ test("the client stops retrying a 404 abort after 30 seconds and then closes the
   } finally { vi.useRealTimers(); }
 });
 
-test("when no abort can be sent or the server refuses it, the call closes its request and rejects with the reason", async () => {
-  // Without the interrupt's streamId, generate has no stream id before its response.
-  const unnamed = cancellable();
-  const leaving = new AbortController();
-  const left = unnamed.agent.generate({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } }, { signal: leaving.signal });
-  leaving.abort("stop");
-  await expect(left).rejects.toBe("stop");
-  expect(unnamed.order).toEqual(["/api/agents/a/generate", "closed /api/agents/a/generate"]);
-
+test("when the server refuses the abort, the call closes its request and rejects with the reason", async () => {
   for (const answer of [refusal(403, "Forbidden"), refusal(409, "InvalidTransition")]) {
     const refused = cancellable([answer]);
     const control = new AbortController();
@@ -288,40 +283,37 @@ test("when no abort can be sent or the server refuses it, the call closes its re
   }
 });
 
-test("a new input's own 4xx stays the call's error after its abort succeeded; only a resume's becomes the signal's reason", async () => {
-  for (const method of ["generate", "stream"] as const) {
-    const order: string[] = [];
-    let refuse!: () => void;
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
-      const path = new URL(String(url)).pathname;
-      order.push(path);
-      if (path.endsWith("/abort")) { refuse(); return new Response(null, { status: 204 }); }
-      // The lease is held by another execution: admission fails after the abort was accepted.
-      await new Promise<void>(done => { refuse = done; });
-      return refusal(409, "ThreadBusy");
-    });
-    const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
-    const control = new AbortController();
-    const call = agent[method]("hi", { signal: control.signal });
-    control.abort("stop");
-    await expect(call).rejects.toMatchObject({ name: "TessarClientError", status: 409, remote: { code: "ThreadBusy" } });
-    expect(order).toEqual([`/api/agents/a/${method}`, expect.stringMatching(/\/abort$/)]);
-  }
-});
-
-test("a recover whose own abort cancelled the stored execution first rejects with the signal's reason", async () => {
-  for (const method of ["generate", "stream"] as const) {
+test("a call's own 4xx stays its error after its abort succeeded; core's refusal of a call aborted before it started becomes the signal's reason", async () => {
+  const failing = (code: string) => {
     let refuse!: () => void;
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
       if (new URL(String(url)).pathname.endsWith("/abort")) { refuse(); return new Response(null, { status: 204 }); }
       await new Promise<void>(done => { refuse = done; });
-      return refusal(409, "AlreadyTerminal");
+      return refusal(409, code);
     });
-    const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a"), control = new AbortController();
-    const call = agent[method]({ recover: { threadId: "t", streamId: "interrupted" } }, { signal: control.signal });
+    return new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  };
+  const calls: ((client: TessarClient, signal: AbortSignal) => Promise<unknown>)[] = (["generate", "stream"] as const).flatMap(method => [
+    (client: TessarClient, signal: AbortSignal) => client.getAgent("a")[method]("hi", { signal }),
+    (client: TessarClient, signal: AbortSignal) => client.getAgent("a")[method]({ resume: { interrupt: { id: "i", threadId: "t" }, value: 1 } }, { signal }),
+    (client: TessarClient, signal: AbortSignal) => client.getAgent("a")[method]({ recover: { threadId: "t", streamId: "s" } }, { signal }),
+    (client: TessarClient, signal: AbortSignal) => client.getGraph("g")[method === "generate" ? "run" : method]({ resume: { runId: "r", answers: [] } }, { signal }),
+  ]);
+  for (const call of calls) for (const code of ["ThreadBusy", "Cancelled"]) {
+    const control = new AbortController(), result = call(failing(code), control.signal);
     control.abort("stop");
-    await expect(call).rejects.toBe("stop");
+    if (code === "Cancelled") await expect(result).rejects.toBe("stop");
+    else await expect(result).rejects.toMatchObject({ name: "TessarClientError", status: 409, remote: { code } });
   }
+});
+
+test("a refused call or a finished one leaves no listener on its signal", async () => {
+  const control = new AbortController();
+  const agent = new TessarClient({ baseURL: "http://test", fetch: async () => Response.json({}) }).getAgent("a");
+  await agent.generate("hi", { signal: control.signal });
+  await expect(agent.generate({ recover: { threadId: "t", streamId: "s" } }, { signal: control.signal })).resolves.toBeDefined();
+  await expect(agent.generate({ resume: 1 } as unknown as { recover: { threadId: string; streamId: string } }, { signal: control.signal })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  expect(getEventListeners(control.signal, "abort")).toHaveLength(0);
 });
 
 /** A Session whose call requests are held until `answer()`; each answers a receipt named after its body's input. */
@@ -459,16 +451,15 @@ function cancellableGraph(aborts: Response[] = []) {
   return { order, fetcher, graph: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g") };
 }
 
-test("aborting a graph call's signal aborts the run through its abort route and resolves the cancelled outcome", async () => {
+test("aborting a graph call's signal aborts that call on the server and resolves the cancelled outcome", async () => {
   const { order, fetcher, graph } = cancellableGraph([refusal(404, "NotFound")]);
   const control = new AbortController();
   const running = graph.run({}, { signal: control.signal, scope: { team: "a" } });
   control.abort("user left");
   expect(await running).toEqual(graphOutcome);
-  const { runId } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
-  expect(runId).toMatch(/^[0-9a-f-]{36}$/);
-  // Before the run is stored, its abort route answers 404: the client retries while no response came.
-  expect(order).toEqual(["/api/graphs/g/run", `/api/graphs/g/runs/${runId}/abort`, `/api/graphs/g/runs/${runId}/abort`]);
+  const id = callIdOf(fetcher);
+  // Before the call's request reaches the server, the abort route answers 404: the client retries while no response came.
+  expect(order).toEqual(["/api/graphs/g/run", `/api/graphs/g/calls/${id}/abort`, `/api/graphs/g/calls/${id}/abort`]);
   expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
 
   const mine = cancellableGraph();
@@ -478,7 +469,7 @@ test("aborting a graph call's signal aborts the run through its abort route and 
   const events = [];
   for await (const event of await streamed) events.push(event.type);
   expect(events).toEqual(["graph.end"]);
-  expect(mine.order).toEqual(["/api/graphs/g/stream", "/api/graphs/g/runs/order-1/abort"]);
+  expect(mine.order).toEqual(["/api/graphs/g/stream", `/api/graphs/g/calls/${callIdOf(mine.fetcher)}/abort`]);
   expect(JSON.parse(String(mine.fetcher.mock.calls[1]![1]!.body))).toEqual({});
 
   const resume = cancellableGraph();
@@ -486,18 +477,10 @@ test("aborting a graph call's signal aborts the run through its abort route and 
   const resumed = resume.graph.run({ resume: { runId: "waiting", answers: [] } }, { signal: resuming.signal });
   resuming.abort("stop");
   expect(await resumed).toMatchObject({ status: "cancelled" });
-  expect(resume.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/waiting/abort"]);
-  expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { runId: "waiting", answers: [] }, options: {} });
+  expect(resume.order).toEqual(["/api/graphs/g/run", `/api/graphs/g/calls/${callIdOf(resume.fetcher)}/abort`]);
+  expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { runId: "waiting", answers: [] }, options: {}, callId: callIdOf(resume.fetcher) });
 
-  // A recover's run is stored failed: until the recover request reaches the runtime, its abort answers 409; that is retried.
-  const early409 = cancellableGraph([refusal(409, "GraphRunConflict")]);
-  const recovering409 = new AbortController();
-  const waited = early409.graph.run({ recover: { runId: "failed" } }, { signal: recovering409.signal });
-  recovering409.abort("stop");
-  expect(await waited).toMatchObject({ status: "cancelled" });
-  expect(early409.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/failed/abort", "/api/graphs/g/runs/failed/abort"]);
-
-  // A new run's 409 is a refusal: another run has its id.
+  // Any other refusal closes the request.
   const refused = cancellableGraph([refusal(409, "GraphRunConflict")]);
   const control2 = new AbortController();
   const call = refused.graph.run({}, { signal: control2.signal });
@@ -510,34 +493,6 @@ test("aborting a graph call's signal aborts the run through its abort route and 
   aborted.abort("already");
   await expect(early.graph.run({}, { signal: aborted.signal })).rejects.toBe("already");
   expect(early.fetcher).not.toHaveBeenCalled();
-});
-
-test("a graph resume whose abort cancelled the suspended run first rejects with the signal's reason, as an Agent resume does", async () => {
-  for (const method of ["run", "stream"] as const) {
-    const order: string[] = [];
-    let refuse!: () => void;
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
-      const path = new URL(String(url)).pathname;
-      order.push(path);
-      if (path.endsWith("/abort")) { refuse(); return new Response(null, { status: 204 }); }
-      // The abort cancelled the suspended run before this request reached the server: nothing is left to resume.
-      await new Promise<void>(done => { refuse = done; });
-      return refusal(409, "GraphRunConflict");
-    });
-    const graph = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g");
-    const control = new AbortController();
-    const call = graph[method]({ resume: { runId: "waiting", answers: [] } }, { signal: control.signal });
-    control.abort("stop");
-    await expect(call).rejects.toBe("stop");
-    expect(order).toEqual([`/api/graphs/g/${method}`, "/api/graphs/g/runs/waiting/abort"]);
-  }
-  // A new run's own 4xx stays its error.
-  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) =>
-    new URL(String(url)).pathname.endsWith("/abort") ? new Response(null, { status: 204 }) : refusal(409, "GraphRunConflict"));
-  const control = new AbortController();
-  const call = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g").run({}, { signal: control.signal });
-  control.abort("stop");
-  await expect(call).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });
 
 test("graph call types: one run/stream pair takes input or a resume, and runs have no resume methods", () => {

@@ -9,6 +9,8 @@ import { readScope, scoped } from "../access.js";
 import { TessarServerError } from "../../errors.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
+import { HttpCalls, type HttpCall } from "../../runtime/calls.js";
+import { registerCallAbort } from "./calls.js";
 import type { RuntimeContext } from "../../runtime/context.js";
 import type { EventSubscription, WireEvent } from "../sse.js";
 
@@ -103,9 +105,10 @@ function recoverTarget(value: unknown): { runId: string } {
 
 type GraphRuntime = Pick<RuntimeContext, "track" | "abortGraphRun">;
 /** A run the request names before it starts: its graph, its id and how to start it. */
-interface Call { graphId: string; runId: string; start: (signal: AbortSignal) => AsyncIterable<GraphEvent> }
+interface Call { graphId: string; runId: string; call: HttpCall; start: (signal: AbortSignal) => AsyncIterable<GraphEvent> }
 
 export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegistry, runtime: GraphRuntime) {
+  const calls = new HttpCalls();
   const registration = (c: EndpointRequest) => required(runtimes().graphs.get(c.param(ROUTE_PARAM.GRAPH_ID)!));
   const describe = (c: EndpointRequest, graph: ReturnType<typeof registration>["graph"]) => ({
     ...graph.describe(), links: { runs: c.prefix + GRAPHS_PATH + "/" + encodeURIComponent(graph.id) + RUNS_SEGMENT },
@@ -119,7 +122,8 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
    * request on. `maxSteps` is checked by the graph, which answers GraphInvalid before the run is created or claimed.
    */
   const callOf = async (c: EndpointRequest): Promise<Call> => {
-    const value = await body(c, [...GRAPH_INPUTS, "options"], false);
+    const value = await body(c, [...GRAPH_INPUTS, "options", "callId"], false);
+    validateFields(value.callId === undefined ? {} : { callId: value.callId });
     if (GRAPH_INPUTS.filter(key => value[key] !== undefined).length !== 1) bad(HTTP_ERROR_MESSAGE.ONE_GRAPH_INPUT);
     const resume = value.resume === undefined ? undefined : resumeTarget(value.resume);
     const recover = value.recover === undefined ? undefined : recoverTarget(value.recover);
@@ -129,16 +133,17 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     if (!target) options.runId = options.runId === undefined ? crypto.randomUUID() : runIdOf(options.runId);
     const { graph, store } = registration(c);
     const input = resume ? { resume } : recover ? { recover } : value.input;
-    return { graphId: graph.id, runId: target?.runId ?? options.runId, start: signal => graph.stream(input, { ...options, context: options.context as never, store, signal }) as AsyncIterable<GraphEvent> };
+    const call = calls.start(graph.id, value.callId, options.scope, !!target);
+    return { graphId: graph.id, runId: target?.runId ?? options.runId, call, start: signal => graph.stream(input, { ...options, context: options.context as never, store, signal }) as AsyncIterable<GraphEvent> };
   };
   /** Runs the call in the runtime; an abort that comes before `graph.started` waits for it. */
-  const track = ({ graphId, runId, start }: Call, onEvent: (event: GraphEvent) => void) =>
+  const track = ({ graphId, runId, call, start }: Call, onEvent: (event: GraphEvent) => void) =>
     runtime.track(graphId, runId, async (signal, started) => {
-      for await (const event of start(signal)) {
-        if (event.type === GRAPH_EVENT.STARTED) started();
+      for await (const event of start(AbortSignal.any([signal, call.signal]))) {
+        if (event.type === GRAPH_EVENT.STARTED) { started(); call.started(); }
         onEvent(event);
       }
-    });
+    }).finally(call.end);
   /**
    * Runs to the end inside the runtime, then answers with the outcome, as `Graph.run` resolves it: an abort or a shutdown
    * is the `cancelled` outcome. A delete during the run cannot lose it, since the stored run is not read.
@@ -257,6 +262,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
       }
     }
   });
+  registerCallAbort(app, GRAPH_PATH, calls, c => registration(c).graph.id);
   app.delete(RUN_PATH, async c => {
     const scope = readScope(c);
     const { graph, store } = registration(c);

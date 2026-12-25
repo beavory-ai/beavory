@@ -49,8 +49,8 @@ test("all streaming endpoints are eager and use JSON input without serializing s
   ];
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/stream", "http://test/api/agents/a/stream", "http://test/api/agents/a/sessions/s/state/stream"]);
-  const id = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.id;
-  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual([`{"input":"hello","options":{"id":"${id}"}}`, '{"resume":{"interrupt":{"id":"i","threadId":"t"},"value":true},"options":{}}', undefined]);
+  const [first, second] = fetcher.mock.calls.map(([, init]) => init!.body && JSON.parse(String(init!.body)).callId);
+  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual([`{"input":"hello","options":{},"callId":"${first}"}`, `{"resume":{"interrupt":{"id":"i","threadId":"t"},"value":true},"options":{},"callId":"${second}"}`, undefined]);
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: "include" });
   expect(fetcher.mock.calls[2]![1]).toMatchObject({ signal });
   expect(new Headers(fetcher.mock.calls[0]![1]!.headers).get("authorization")).toBe("token");
@@ -104,7 +104,7 @@ test("aborting the signal of an open stream aborts the execution and keeps readi
     if (statuses.length === 1) abort.abort(new DOMException("Stop", "AbortError"));
   }
   expect(statuses).toEqual(["idle", "cancelled"]);
-  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
+  expect(order).toEqual(["/api/agents/a/stream", expect.stringMatching(/^\/api\/agents\/a\/calls\/[^/]+\/abort$/)]);
 });
 
 test("a stream whose abort the server refuses releases the body and rejects with the reason", async () => {
@@ -112,14 +112,13 @@ test("a stream whose abort the server refuses releases the body and rejects with
   const body = new ReadableStream<Uint8Array>({ cancel });
   const abort = new AbortController();
   const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1" } }),
-    () => Response.json({ error: { source: "tessar", name: "TessarError", code: "StreamNotFound", message: "gone", retryable: false } }, { status: 404 }));
+    () => Response.json({ error: { source: "tessar", name: "TessarError", code: "Forbidden", message: "no", retryable: false } }, { status: 403 }));
   const stream = await client.getAgent("a").stream("hi", { signal: abort.signal, id: "s1" });
   const reason = new DOMException("Stop", "AbortError");
   abort.abort(reason);
   await vi.waitFor(() => expect(body.locked).toBe(false));
   expect(cancel).toHaveBeenCalledTimes(1);
-  // The response had arrived, so a 404 is not retried.
-  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
+  expect(order).toEqual(["/api/agents/a/stream", expect.stringMatching(/^\/api\/agents\/a\/calls\/[^/]+\/abort$/)]);
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toBe(reason);
 });
 

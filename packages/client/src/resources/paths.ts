@@ -10,6 +10,7 @@ export const RESOURCE = {
   MODEL: "model",
   STATE: "state",
   STREAMS: "streams",
+  CALLS: "calls",
   CHECKPOINTS: "checkpoints",
   INTERRUPTS: "interrupts",
   TOOLS: "tools",

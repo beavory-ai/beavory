@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MongoServerError, type Db } from "mongodb";
 import { z } from "zod";
-import { TessarRagError, type VectorFilter } from "@tessar/rag";
+import { BeavoryRagError, type VectorFilter } from "@beavory/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 
 function fixture(metadataSchema?: z.ZodType<any, any>) {
@@ -253,7 +253,7 @@ describe("MongoDBVectorStore", () => {
       { text: "good", format: "text", metadata: { team: "core", year: 2026 } },
       { text: "bad", format: "text", metadata: { team: 1, year: "x" } },
     ]).catch((error: unknown) => error);
-    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(BeavoryRagError.isInstance(error)).toBe(true);
     expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
     expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
     expect(f.data().insertMany).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ describe("MongoDBVectorStore", () => {
     expect((await f.store.get(id!))?.content.metadata).toEqual({ team: "CORE" });
     const arrays = fixture(z.any().transform(() => [1]));
     const error = await arrays.store.insert([{ text: "a", format: "text", metadata: {} }]).catch((error: unknown) => error);
-    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(BeavoryRagError.isInstance(error)).toBe(true);
     expect(error).toMatchObject({
       code: "InvalidData", message: "metadata does not match its schema: result: expected object",
       details: { target: "metadata", issues: ["result: expected object"], index: 0 }
@@ -344,7 +344,7 @@ describe("MongoDBVectorStore", () => {
       () => f.store.insert([f.content]), () => f.store.info(), () => f.store.get("id"), () => f.store.list(), () => f.store.search("a"),
       () => f.store.searchText("a"), () => f.store.searchNative("a"), () => f.store.delete({ ids: ["id"] }),
     ])
-      await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
+      await expect(call()).rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "Disposed");
   });
 
   it("rejects filters with unstorable text or an oversized token as InvalidConfiguration", async () => {

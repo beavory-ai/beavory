@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { Agent } from "../../src/agent.js";
 import { Controller } from "../../src/controller.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { AssistantMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import type { ModelAdapter } from "../../src/models/contract.js";
@@ -34,7 +34,7 @@ const ask = defineTool({
   responseSchema: z.json(),
   execute: (_input, context) => context.suspend("question"),
 });
-const REPAIR_KEY = "tessarOutputRepair";
+const REPAIR_KEY = "beavoryOutputRepair";
 const isRepair = (message: { role: string; metadata?: Record<string, unknown> }) =>
   message.role === "user" && message.metadata?.[REPAIR_KEY] === true;
 const textOf = (message: { content: readonly { type: string; text?: string }[] }) =>
@@ -195,7 +195,7 @@ it("rejects at admission when the adapter does not support output", async () => 
   const adapter: ModelAdapter = {
     ref: { providerId: "plain", modelId: "text-only" },
     validate(request) {
-      if (request.output) throw new TessarError("UnsupportedOption", "Structured output is not supported");
+      if (request.output) throw new BeavoryError("UnsupportedOption", "Structured output is not supported");
     },
     async *stream() {
       streamed++;
@@ -205,7 +205,7 @@ it("rejects at admission when the adapter does not support output", async () => 
   const controller = new Controller({
     id: "no-output-controller",
     agent,
-    plugins: [{ id: "storage", setup: (tessar) => tessar.storage.register(backend) }],
+    plugins: [{ id: "storage", setup: (beavory) => beavory.storage.register(backend) }],
   });
   await controller.initialize();
   try {
@@ -220,7 +220,7 @@ it("rejects Session followUp before queuing when the adapter does not support ou
   const adapter: ModelAdapter = {
     ref: { providerId: "plain", modelId: "text-only" },
     validate(request) {
-      if (request.output) throw new TessarError("UnsupportedOption", "Structured output is not supported");
+      if (request.output) throw new BeavoryError("UnsupportedOption", "Structured output is not supported");
     },
     async *stream() {
       streamed++;
@@ -270,7 +270,7 @@ it("fails when a context.prepare hook removes or changes output", async () => {
   for (const transform of transforms) {
     const plugin: Plugin = {
       id: "output-transform",
-      setup: (tessar) => tessar.hook(contextHooks.prepare, (event) => transform(event.payload) as never),
+      setup: (beavory) => beavory.hook(contextHooks.prepare, (event) => transform(event.payload) as never),
     };
     const h = await MockRuntime.create({ plugins: [plugin], modelScripts: [{ text: '{"answer":"hi"}' }] });
     try {
@@ -284,7 +284,7 @@ it("fails when a context.prepare hook removes or changes output", async () => {
 it("parses the output of an input a plugin handles without a model call", async () => {
   const handled = (text: string): Plugin => ({
     id: "handled",
-    setup: (tessar) => tessar.hook(inputHooks.prepare, () =>
+    setup: (beavory) => beavory.hook(inputHooks.prepare, () =>
       InputDecision.handled({ output: [MessageCodec.encode(new AssistantMessage(text))] })),
   });
   const valid = await MockRuntime.create({ plugins: [handled('{"answer":"cached"}')] });
@@ -411,7 +411,7 @@ it("rejects a continuation whose output schema changed", async () => {
 
   // Recover of a failed stream with another schema or none.
   const failing = await MockRuntime.create({
-    modelScripts: [{ error: new TessarError("ProviderError", "down") }, { text: '{"answer":"ok"}' }],
+    modelScripts: [{ error: new BeavoryError("ProviderError", "down") }, { text: '{"answer":"ok"}' }],
   });
   try {
     const failed = await failing.agent.generate("hi", { outputSchema: schema });
@@ -448,7 +448,7 @@ it("does not read an outputSchema given to the Agent", async () => {
   const controller = new Controller({
     id: "agent-output-controller",
     agent,
-    plugins: [{ id: "storage", setup: (tessar) => tessar.storage.register(createMemoryBackend()) }],
+    plugins: [{ id: "storage", setup: (beavory) => beavory.storage.register(createMemoryBackend()) }],
   });
   await controller.initialize();
   try {
@@ -659,7 +659,7 @@ it("recovers after a crash past the repair message and keeps the used retry", as
   backend.commits.commit = async (batch, lease) => {
     if (failNext) {
       failNext = false;
-      throw new TessarError("StorageUnavailable", "simulated crash");
+      throw new BeavoryError("StorageUnavailable", "simulated crash");
     }
     const receipt = await commit(batch, lease);
     // Crash on the commit right after the repair message, once.
@@ -738,7 +738,7 @@ it("delivers a signal pending at a failed answer in the repair turn", async () =
   let agent!: Agent;
   const plugin: Plugin = {
     id: "signal-at-decision",
-    setup: (tessar) => tessar.hook(turnHooks.decision, async (_event, context) => {
+    setup: (beavory) => beavory.hook(turnHooks.decision, async (_event, context) => {
       if (sent) return;
       sent = true;
       await agent.sendSignal({ streamId: context.streamId!, content: "also add n" });

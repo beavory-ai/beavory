@@ -1,6 +1,6 @@
-import { session as sessionHooks, tool as toolHooks, type Plugin, type PluginContext } from "@tessar/core";
-import { Tool } from "@tessar/core/tool";
-import type { Sandbox } from "@tessar/sandbox";
+import { session as sessionHooks, tool as toolHooks, type Plugin, type PluginContext } from "@beavory/core";
+import { Tool } from "@beavory/core/tool";
+import type { Sandbox } from "@beavory/sandbox";
 import { APPLY_PATCH, createApplyPatch, type ApplyPatchOptions } from "./apply-patch.js";
 import { BackgroundCommands, COMMAND_OUTPUT, createCommandOutput, createStopCommand, STOP_COMMAND, type BackgroundOptions } from "./background.js";
 import { EDIT_FILE, createEditFile, type EditFileOptions } from "./edit-file.js";
@@ -11,7 +11,7 @@ import { resolveWorkspaceRoot, validateSandbox } from "./workspace.js";
 
 const TOOL_NAMES = new Set<string>([APPLY_PATCH, EDIT_FILE, READ_FILE, EXEC_COMMAND, STOP_COMMAND, COMMAND_OUTPUT]);
 // Under their default names: a renamed tool runs, but typed Agents list it under its default name.
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface ToolMap {
     [APPLY_PATCH]: ReturnType<typeof createApplyPatch>;
     [EDIT_FILE]: ReturnType<typeof createEditFile>;
@@ -127,18 +127,18 @@ export class WorkspacePlugin implements Plugin {
   }
 
   /** Starts the sandbox, so an unavailable one fails Controller initialization; the developer closes it. */
-  async setup(tessar: PluginContext): Promise<void> {
+  async setup(beavory: PluginContext): Promise<void> {
     await this.#sandbox?.start();
-    for (const tool of this.#tools) tessar.tools.register(tool);
+    for (const tool of this.#tools) beavory.tools.register(tool);
     const background = this.#background;
     if (!background) return;
-    tessar.hook(toolHooks.before, ({ payload }, { session }) => {
+    beavory.hook(toolHooks.before, ({ payload }, { session }) => {
       const { tool, arguments: input } = payload;
       if ((tool.name === background.exec && input.background === true) || tool.name === background.stop
         || tool.name === background.output)
         background.commands.claim(payload.toolExecutionId, session);
     });
-    tessar.hook(sessionHooks.closed, (_event, { session }) => background.commands.close(session.id));
-    tessar.defer(() => background.commands.dispose());
+    beavory.hook(sessionHooks.closed, (_event, { session }) => background.commands.close(session.id));
+    beavory.defer(() => background.commands.dispose());
   }
 }

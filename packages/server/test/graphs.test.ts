@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last } from "@tessar/graph";
-import { DEFAULT_CANCEL_REASON } from "@tessar/core";
-import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last } from "@beavory/graph";
+import { DEFAULT_CANCEL_REASON } from "@beavory/core";
+import { Beavory, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
 
@@ -12,29 +12,29 @@ const drain = async (events: AsyncIterable<unknown>) => { for await (const _even
 
 describe("graph registration", () => {
   it("a runtime may register only graphs", () => {
-    expect(() => new Tessar({ graphs: [{ graph: linear(), store: new MemoryGraphStore() }] })).not.toThrow();
+    expect(() => new Beavory({ graphs: [{ graph: linear(), store: new MemoryGraphStore() }] })).not.toThrow();
   });
 
-  it("Tessar exposes registered graphs", () => {
+  it("Beavory exposes registered graphs", () => {
     const store = new MemoryGraphStore();
-    const tessar = new Tessar({ graphs: [{ graph: linear("a"), store }, { graph: linear("b"), store }] });
-    expect(tessar.listGraphs().map(({ graph }) => graph.id)).toEqual(["a", "b"]);
-    expect(tessar.getGraph("b").store).toBe(store);
-    expect(() => tessar.getGraph("c")).toThrow(expect.objectContaining({ code: "GraphNotFound", message: "Graph not found: c" }));
+    const beavory = new Beavory({ graphs: [{ graph: linear("a"), store }, { graph: linear("b"), store }] });
+    expect(beavory.listGraphs().map(({ graph }) => graph.id)).toEqual(["a", "b"]);
+    expect(beavory.getGraph("b").store).toBe(store);
+    expect(() => beavory.getGraph("c")).toThrow(expect.objectContaining({ code: "GraphNotFound", message: "Graph not found: c" }));
   });
 
   it("duplicate or malformed graph registrations are rejected", () => {
     const store = new MemoryGraphStore();
     const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
-    expect(() => new Tessar({ graphs: [{ graph: linear(), store }, { graph: linear(), store }] })).toThrow(invalid);
-    expect(() => new Tessar({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [{ graph: linear(), store }, { graph: linear(), store }] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
     // Only what the HTTP descriptor reads: without stream, the first run would be a 500.
-    expect(() => new Tessar({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
     const { steps: _steps, ...partial } = { create: 1, claim: 1, renew: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, delete: 1, close: 1 };
     const missing = Object.fromEntries(Object.keys(partial).map((key) => [key, () => undefined]));
-    expect(() => new Tessar({ graphs: [{ graph: linear(), store: missing as never }] })).toThrow(invalid);
-    expect(() => new Tessar({ graphs: {} as never })).toThrow(invalid);
-    expect(() => new Tessar({})).toThrow(expect.objectContaining({ message: "Register at least one Agent, Controller or graph" }));
+    expect(() => new Beavory({ graphs: [{ graph: linear(), store: missing as never }] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: {} as never })).toThrow(invalid);
+    expect(() => new Beavory({})).toThrow(expect.objectContaining({ message: "Register at least one Agent, Controller or graph" }));
   });
 
   it("shutdown cancels in-flight graph runs and waits for them", async () => {
@@ -48,16 +48,16 @@ describe("graph registration", () => {
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
       }))
       .edge("wait", END).start("wait");
-    const tessar = new Tessar({ graphs: [{ graph, store }] });
-    const run = runtimeFor(tessar).track("slow", "r1", (signal) => drain(graph.stream({}, { store, runId: "r1", signal }))).catch(() => undefined);
+    const beavory = new Beavory({ graphs: [{ graph, store }] });
+    const run = runtimeFor(beavory).track("slow", "r1", (signal) => drain(graph.stream({}, { store, runId: "r1", signal }))).catch(() => undefined);
     await running;
-    await tessar.shutdown();
+    await beavory.shutdown();
     const [stored] = (await store.list({ graphId: "slow" })).items;
     // Like an Agent cancelled with a string reason, the run records why it stopped, with no error.
-    expect(stored).toMatchObject({ status: "cancelled", reason: "Tessar is shut down", error: null });
+    expect(stored).toMatchObject({ status: "cancelled", reason: "Beavory is shut down", error: null });
     expect(close).not.toHaveBeenCalled();
     await run;
-    await expect(runtimeFor(tessar).track("slow", "r2", async () => undefined)).rejects.toMatchObject({ code: "Disposed" });
+    await expect(runtimeFor(beavory).track("slow", "r2", async () => undefined)).rejects.toMatchObject({ code: "Disposed" });
   });
 });
 
@@ -198,7 +198,7 @@ describe("graph routes", () => {
       do result = await crashed.next(); while (!result.done && result.value.type !== "step.end");
       vi.setSystemTime(Date.now() + LEASE_MS + 1);
       const streamed = await fetch(url + "/api/graphs/chain/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recover: { runId: "r2" } }) });
-      expect(streamed.headers.get("tessar-run-id")).toBe("r2");
+      expect(streamed.headers.get("beavory-run-id")).toBe("r2");
       expect(parseEvents(await streamed.text()).at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: "r2", status: "completed" } });
     });
 
@@ -216,7 +216,7 @@ describe("graph routes", () => {
       expect(await call("/api/graphs/flaky/run", "POST", { recover: { runId: "r1" } }))
         .toMatchObject({ status: 200, data: { runId: "r1", status: "failed", reason: "GraphNodeFailed", state: { log: ["a"] } } });
       const streamed = await fetch(url + "/api/graphs/flaky/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recover: { runId: "r1" } }) });
-      expect(streamed.headers.get("tessar-run-id")).toBe("r1");
+      expect(streamed.headers.get("beavory-run-id")).toBe("r1");
       expect(parseEvents(await streamed.text()).at(-1))
         .toMatchObject({ type: "graph.end", outcome: { runId: "r1", status: "completed", reason: null, error: null, state: { log: ["a", "b"] } } });
       expect((await call("/api/graphs/flaky/runs/r1")).data).toMatchObject({ status: "completed", reason: null, error: null });
@@ -365,10 +365,10 @@ describe("graph routes", () => {
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const response = await fetch(url + "/api/graphs/events/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "заказ 1" } }) });
-    expect(response.headers.get("tessar-run-id")).toBe(encodeURIComponent("заказ 1"));
+    expect(response.headers.get("beavory-run-id")).toBe(encodeURIComponent("заказ 1"));
     const events = parseEvents(await response.text());
     expect(events[0].runId).toBe("заказ 1");
-    expect(decodeURIComponent((await fetch(url + "/api/graphs/events/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) })).headers.get("tessar-run-id")!))
+    expect(decodeURIComponent((await fetch(url + "/api/graphs/events/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) })).headers.get("beavory-run-id")!))
       .toMatch(/^[0-9a-f-]{36}$/);
     expect(events.map((event) => event.type)).toEqual([
       "graph.started", "step.start", "node.progress", "node.progress", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.end",
@@ -837,15 +837,15 @@ describe("graph routes", () => {
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
       }))
       .edge("a", END).start("a");
-    const tessar = new Tessar({ graphs: [{ graph, store }] });
-    const host = await startServer(tessar);
+    const beavory = new Beavory({ graphs: [{ graph, store }] });
+    const host = await startServer(beavory);
     hosts.push(host);
     const pending = fetch(host.url + "/api/graphs/waits/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) });
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
-    await tessar.shutdown();
+    await beavory.shutdown();
     const response = await pending;
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status: "cancelled", reason: "Tessar is shut down", error: null });
+    expect(await response.json()).toMatchObject({ status: "cancelled", reason: "Beavory is shut down", error: null });
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 
@@ -893,30 +893,30 @@ describe("graph routes on application adapters", () => {
   const cleanup: (() => Promise<void>)[] = [];
   afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
   const runtime = () => {
-    const tessar = new Tessar({ graphs: [{ graph: approvalGraph(), store: new MemoryGraphStore() }] });
-    cleanup.push(() => tessar.shutdown());
-    return tessar;
+    const beavory = new Beavory({ graphs: [{ graph: approvalGraph(), store: new MemoryGraphStore() }] });
+    cleanup.push(() => beavory.shutdown());
+    return beavory;
   };
 
   it("Hono", async () => {
     const { Hono } = await import("hono");
-    const { TessarServer } = await import("../src/framework/hono.js");
+    const { BeavoryServer } = await import("../src/framework/hono.js");
     const app = new Hono();
-    const server = new TessarServer({ app, tessar: runtime(), prefix: "/tessar" });
+    const server = new BeavoryServer({ app, beavory: runtime(), prefix: "/beavory" });
     cleanup.push(() => server.shutdown());
     await server.init();
     await exerciseGraphRoutes(async (method, path, body) => {
       const response = await app.request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
-      return { status: response.status, type: response.headers.get("content-type") ?? "", runId: response.headers.get("tessar-run-id"), text: await response.text() };
-    }, "/tessar");
+      return { status: response.status, type: response.headers.get("content-type") ?? "", runId: response.headers.get("beavory-run-id"), text: await response.text() };
+    }, "/beavory");
   });
 
   it.each([true, false])("Express (body already parsed: %s)", async (parsed) => {
     const { default: express } = await import("express");
-    const { TessarServer } = await import("../src/framework/express.js");
+    const { BeavoryServer } = await import("../src/framework/express.js");
     const app = express();
     if (parsed) app.use(express.json());
-    const server = new TessarServer({ app, tessar: runtime(), prefix: "/tessar" });
+    const server = new BeavoryServer({ app, beavory: runtime(), prefix: "/beavory" });
     cleanup.push(() => server.shutdown());
     await server.init();
     const listener = app.listen(0, "127.0.0.1");
@@ -926,17 +926,17 @@ describe("graph routes on application adapters", () => {
     if (!address || typeof address === "string") throw Error("No port");
     await exerciseGraphRoutes(async (method, path, body) => {
       const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
-      return { status: response.status, type: response.headers.get("content-type") ?? "", runId: response.headers.get("tessar-run-id"), text: await response.text() };
-    }, "/tessar");
+      return { status: response.status, type: response.headers.get("content-type") ?? "", runId: response.headers.get("beavory-run-id"), text: await response.text() };
+    }, "/beavory");
   });
 
   it("Fastify, mounted inside a prefixed plugin", async () => {
     const { default: fastify } = await import("fastify");
-    const { TessarServer } = await import("../src/framework/fastify.js");
+    const { BeavoryServer } = await import("../src/framework/fastify.js");
     const app = fastify();
-    const tessar = runtime();
+    const beavory = runtime();
     app.register(async (scope) => {
-      const server = new TessarServer({ app: scope, tessar, prefix: "/tessar" });
+      const server = new BeavoryServer({ app: scope, beavory, prefix: "/beavory" });
       cleanup.push(() => server.shutdown());
       await server.init();
     }, { prefix: "/v1" });
@@ -944,7 +944,7 @@ describe("graph routes on application adapters", () => {
     await app.ready();
     await exerciseGraphRoutes(async (method, path, body) => {
       const response = await app.inject({ method: method as "GET", url: path, ...(body === undefined ? {} : { payload: body as object }) });
-      return { status: response.statusCode, type: String(response.headers["content-type"] ?? ""), runId: (response.headers["tessar-run-id"] as string | undefined) ?? null, text: response.body };
-    }, "/v1/tessar");
+      return { status: response.statusCode, type: String(response.headers["content-type"] ?? ""), runId: (response.headers["beavory-run-id"] as string | undefined) ?? null, text: response.body };
+    }, "/v1/beavory");
   });
 });

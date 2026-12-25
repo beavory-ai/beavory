@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { assertJson, type JsonValue } from "@tessar/core";
+import { assertJson, type JsonValue } from "@beavory/core";
 import { TypeSafeAPIError, TypeSafeResponseError } from "./errors.js";
 
 const MAX_RETRY_AFTER_MS = 60_000;

@@ -54,8 +54,8 @@ async function run(
     plugins: [
       {
         id: "auxiliary",
-        setup(tessar) {
-          tessar.hook("turn.decision", async (_event, ctx) => {
+        setup(beavory) {
+          beavory.hook("turn.decision", async (_event, ctx) => {
             try {
               for await (const _chunk of ctx.models.stream({
                 model: model.ref,

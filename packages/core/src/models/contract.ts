@@ -132,7 +132,7 @@ export interface ModelProviderRegistration {
 export type ModelSelection = ModelAdapter | Model | ModelRef | string;
 /**
  * Provider packages declare the request options of the provider ids they register here, so `modelOptions` of a
- * `"provider/model"` selection is typed: `declare module "@tessar/core" { interface ModelOptionsMap { acme: AcmeOptions } }`.
+ * `"provider/model"` selection is typed: `declare module "@beavory/core" { interface ModelOptionsMap { acme: AcmeOptions } }`.
  */
 export interface ModelOptionsMap { }
 type ProviderOptions<P> = P extends keyof ModelOptionsMap ? Partial<ModelOptionsMap[P]> : JsonObject;

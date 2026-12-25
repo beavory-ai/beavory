@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
-import { AssistantMessage, MessageCodec } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
+import { AssistantMessage, MessageCodec } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "../../examples/plugins/environment-context.js";

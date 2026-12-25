@@ -2,7 +2,7 @@ import { link, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Check } from "./failure.js";
 
-const TEMP_PREFIX = ".tessar-patch-";
+const TEMP_PREFIX = ".beavory-patch-";
 const CREATE_NEW = "wx";
 /**
  * Codes from a filesystem without hard links (FAT, exFAT). On Windows, libuv reports

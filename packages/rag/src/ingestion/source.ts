@@ -3,8 +3,8 @@ import { createReadStream } from "node:fs";
 import { Buffer } from "node:buffer";
 import { extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { fail, requireId } from "@tessar/core";
-import { TessarRagError } from "../errors.js";
+import { fail, requireId } from "@beavory/core";
+import { BeavoryRagError } from "../errors.js";
 import type { ReadSource } from "./types.js";
 import { keys, object } from "./validation.js";
 
@@ -85,7 +85,7 @@ export function snapshotSource(value: unknown, maxBytes?: number): ReadSource {
     try {
       url = new URL(address);
     } catch (cause) {
-      throw new TessarRagError(INVALID_CONFIGURATION, "Invalid source URL", {
+      throw new BeavoryRagError(INVALID_CONFIGURATION, "Invalid source URL", {
         cause,
       });
     }
@@ -130,7 +130,7 @@ export interface LoadedSource {
 
 function checkSize(bytes: number, maxBytes: number): void {
   if (bytes > maxBytes)
-    throw new TessarRagError(SOURCE_TOO_LARGE, `Document source exceeds ${maxBytes} bytes`);
+    throw new BeavoryRagError(SOURCE_TOO_LARGE, `Document source exceeds ${maxBytes} bytes`);
 }
 
 async function readBounded(chunks: AsyncIterable<Uint8Array>, maxBytes: number): Promise<Uint8Array> {
@@ -173,7 +173,7 @@ export async function loadSource(
     const url = new URL(response.url || source.url!);
     url.username = url.password = url.search = url.hash = "";
     if (!response.ok)
-      throw new TessarRagError(
+      throw new BeavoryRagError(
         "SourceReadFailed",
         `HTTP ${response.status} while reading source`,
         {

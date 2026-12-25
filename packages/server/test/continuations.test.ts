@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, Session, TessarError, createMemoryBackend, defineTool } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller, AssistantMessage, MessageCodec, Session, BeavoryError, createMemoryBackend, defineTool } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
 import { describeHttpError } from "../src/http/protocol.js";
@@ -130,7 +130,7 @@ test("after a restart, the abort route cancels a waiting Agent execution, and an
   backend.close = async () => { };
   const serve = async () => {
     const agent = new Agent({ id, model: new MockModel([askCall, askCall]), tools: { ask } });
-    host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent, plugins: [{ id: "kept", setup(tessar) { tessar.storage.register(backend); } }] })] });
+    host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }] })] });
   };
   await serve();
   const path = `/api/agents/${id}`, direct = await (await post(path + "/generate", { input: "choose" })).json();
@@ -239,6 +239,6 @@ test("core error codes that used to answer 500 have deliberate statuses", () => 
     for (const [code, status] of [
       ["EffectKeyConflict", 409], ["RecoveryUnsupported", 409], ["InvalidModelStream", 502],
       ["AdmissionFailed", 500], ["InvalidHookResult", 500], ["InvalidToolResult", 500],
-    ] as const) expect(describeHttpError(new TessarError(code, "x")).status, code).toBe(status);
+    ] as const) expect(describeHttpError(new BeavoryError(code, "x")).status, code).toBe(status);
   } finally { log.mockRestore(); }
 });

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, createMemoryBackend, defineRecord, TessarError, type Plugin } from "@tessar/core";
+import { Agent, Controller, createMemoryBackend, defineRecord, BeavoryError, type Plugin } from "@beavory/core";
 import { z } from "zod";
-import { MockModel } from "@tessar/core/testing";
+import { MockModel } from "@beavory/core/testing";
 import { start } from "./helpers.js";
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
@@ -57,7 +57,7 @@ test("cold Session restoration checks the request scope before resolving the mod
   const session = await controller.createSession({ scope: { userId: "alice" } });
   await session.dispose();
   const restore = vi.spyOn(controller, "getSession").mockRejectedValue(
-    new TessarError("ModelContextIncompatible", "Session model connection changed"),
+    new BeavoryError("ModelContextIncompatible", "Session model connection changed"),
   );
   try {
     const response = await request("alice", path + "/sessions/" + session.id);

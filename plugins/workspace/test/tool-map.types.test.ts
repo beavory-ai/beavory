@@ -1,4 +1,4 @@
-import { Agent, type AgentEvent, type AgentState, type ModelRef, type ToolExecutionOf, type ToolMap } from "@tessar/core";
+import { Agent, type AgentEvent, type AgentState, type ModelRef, type ToolExecutionOf, type ToolMap } from "@beavory/core";
 import { expectTypeOf, test } from "vitest";
 // Importing the package declares its tools.
 import "../src/index.js";

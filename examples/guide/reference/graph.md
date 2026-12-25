@@ -1,16 +1,16 @@
 ---
 title: Graph
-description: Every export of @tessar/graph and @tessar/graph/testing, including Graph, schema reducers, run and stream with their outcome, call options, run context, node context, interruptions, events, stores and error codes.
+description: Every export of @beavory/graph and @beavory/graph/testing, including Graph, schema reducers, run and stream with their outcome, call options, run context, node context, interruptions, events, stores and error codes.
 ---
 
 # Graph
 
-`@tessar/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Pass a [`GraphStore`](#graphstore) as the `store` option to keep each run. `@tessar/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph.md) walks through a full example.
+`@beavory/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Pass a [`GraphStore`](#graphstore) as the `store` option to keep each run. `@beavory/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph.md) walks through a full example.
 
 ## Usage example
 
 ```ts
-import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce } from "@tessar/graph";
+import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce } from "@beavory/graph";
 import { z } from "zod";
 
 const review = defineNodeInterruption({
@@ -55,8 +55,8 @@ if (paused.status === "suspended") {
 
 | Entry | Contents |
 | --- | --- |
-| `@tessar/graph` | Everything on this page except `graphStoreConformance`. Peer dependencies: `@tessar/core`, `zod`. |
-| `@tessar/graph/testing` | [`graphStoreConformance`](#graphstoreconformance). Needs `vitest`, an optional peer dependency. |
+| `@beavory/graph` | Everything on this page except `graphStoreConformance`. Peer dependencies: `@beavory/core`, `zod`. |
+| `@beavory/graph/testing` | [`graphStoreConformance`](#graphstoreconformance). Needs `vitest`, an optional peer dependency. |
 
 ## Graph class
 
@@ -66,7 +66,7 @@ new Graph(options: GraphOptions)
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `id` (required) | `string` | | Non-empty graph ID. Checkpoints and stored runs carry it. Throws `InvalidConfiguration` if empty. Its literal type is kept, so `Tessar.getGraph()` looks the graph up by it. |
+| `id` (required) | `string` | | Non-empty graph ID. Checkpoints and stored runs carry it. Throws `InvalidConfiguration` if empty. Its literal type is kept, so `Beavory.getGraph()` looks the graph up by it. |
 | `state` (required) | `StateShape` | | One [reducer](#reducers) per state field. Their schemas compose the run-input schema. A field named `resume` throws `GraphInvalid`, because `{ resume }` as run input continues a run. |
 | `contextSchema` | `z.ZodType` | none | Parses each call's `context` option; nodes read the output as `ctx.context`, and checkpoints and stored runs keep it. Its output must be a JSON object. See [Run context](#run-context). |
 
@@ -79,7 +79,7 @@ You never write the class's type arguments. They are inferred and grow as you bu
 | Name | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | The graph ID. |
-| `"~types"` | `{ input; state; context; interrupt; answer }` | Type-only, absent at runtime: the run input, state, context input, interrupt view and answer (`{ interrupt, value }` with the responseSchema's input). `@tessar/server` reads it to type the graph over HTTP. |
+| `"~types"` | `{ input; state; context; interrupt; answer }` | Type-only, absent at runtime: the run input, state, context input, interrupt view and answer (`{ interrupt, value }` with the responseSchema's input). `@beavory/server` reads it to type the graph over HTTP. |
 
 ## Methods
 
@@ -105,7 +105,7 @@ edge(from: N, route: (state: Readonly<State>) => T | readonly T[], targets: read
 - **Fan-in.** `edge([a, b], c)` runs `c` once every source has finished, however many steps each branch takes. Throws `GraphInvalid` with fewer than two sources.
 - **Conditional edge.** `route` runs after `from`'s step, on the merged state, and returns one target or an array of targets. `targets` lists every target it may return; `toMermaid()` draws each as a dashed arrow. Throws `GraphInvalid` without targets.
 
-Throws `GraphInvalid` if `from`, or a fan-in source, is not a node yet. Targets are checked when a run starts. While a run executes, a route that returns a target outside `targets` fails it with `GraphUnknownNode`, and a route that throws fails it with `GraphNodeFailed`, `details.phase: "route"` and the thrown error as `cause`. Routes are called synchronously; return a value, not a Promise. A route that returns a Promise fails the run with a plain `TypeError`, not a `TessarGraphError`.
+Throws `GraphInvalid` if `from`, or a fan-in source, is not a node yet. Targets are checked when a run starts. While a run executes, a route that returns a target outside `targets` fails it with `GraphUnknownNode`, and a route that throws fails it with `GraphNodeFailed`, `details.phase: "route"` and the thrown error as `cause`. Routes are called synchronously; return a value, not a Promise. A route that returns a Promise fails the run with a plain `TypeError`, not a `BeavoryGraphError`.
 
 ### start()
 
@@ -547,11 +547,11 @@ A `GraphStore` in process memory, for tests and development. Runs are lost when 
 
 | Factory | Entry | Options |
 | --- | --- | --- |
-| `createLibsqlGraphStore(options)` | `@tessar/libsql/graph` | `database` (required): a `libsql` `Database`; `namespace`: table name prefix. |
-| `createPostgresqlGraphStore(options)` | `@tessar/postgresql/graph` | `pool` (required): a `pg` `Pool`; `schema`: PostgreSQL schema, default `tessar`. |
-| `createMongoDBGraphStore(options)` | `@tessar/mongodb/graph` | `database` (required): a MongoDB `Db`; `namespace`: collection name prefix. Needs a replica set or sharded deployment. |
+| `createLibsqlGraphStore(options)` | `@beavory/libsql/graph` | `database` (required): a `libsql` `Database`; `namespace`: table name prefix. |
+| `createPostgresqlGraphStore(options)` | `@beavory/postgresql/graph` | `pool` (required): a `pg` `Pool`; `schema`: PostgreSQL schema, default `beavory`. |
+| `createMongoDBGraphStore(options)` | `@beavory/mongodb/graph` | `database` (required): a MongoDB `Db`; `namespace`: collection name prefix. Needs a replica set or sharded deployment. |
 
-Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs` and `graph_steps`. The options are the package's storage options. Set `namespace` or `schema` when something of your own already has one of these names; otherwise opening fails with `InvalidConfiguration`. `@tessar/graph` is an optional peer dependency of each package.
+Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs` and `graph_steps`. The options are the package's storage options. Set `namespace` or `schema` when something of your own already has one of these names; otherwise opening fails with `InvalidConfiguration`. `@beavory/graph` is an optional peer dependency of each package.
 
 ### Store-author helpers
 
@@ -578,7 +578,7 @@ Every write bumps `version`, and `claim`, `renew`, `step` and `finish` must writ
 ## graphStoreConformance()
 
 ```ts
-import { graphStoreConformance } from "@tessar/graph/testing";
+import { graphStoreConformance } from "@beavory/graph/testing";
 
 graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 ```
@@ -586,43 +586,43 @@ graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, `InvalidData` for unstorable or non-JSON data with nothing changed, runs of different graphs that share a `runId` kept apart, steps, compare-and-set conflicts, a single winning claim, leases (granted by `create`, `claim`, `step` and `renew`, cleared by `finish`), the claim of a `failed` run and of a `running` run whose lease expired, while an ended run cannot be claimed, a claim and a renew that never both win, the old writer's conflicts after such a claim, outcomes with their `reason` and `error`, `stopped` included, and the context they replace, scope filters, paging and cursors for runs and steps (scope, limit and cursor checks), deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
 
 ```ts
-import { MemoryGraphStore } from "@tessar/graph";
-import { graphStoreConformance } from "@tessar/graph/testing";
+import { MemoryGraphStore } from "@beavory/graph";
+import { graphStoreConformance } from "@beavory/graph/testing";
 
 graphStoreConformance("memory store", async () => new MemoryGraphStore());
 ```
 
 ## Over HTTP
 
-[`@tessar/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
+[`@beavory/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
 
 - The body is `{ input, options }`, `{ resume: { runId, answers }, options }` or `{ recover: { runId }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
-- `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `stopped` and `cancelled` included: an abort through `/runs/:runId/abort` or `tessar.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
-- `stream` sends the `tessar-run-id` header, then the events of `stream()`; no event or answer contains a checkpoint, and an outcome's `error` is a safe error, without its message.
+- `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `stopped` and `cancelled` included: an abort through `/runs/:runId/abort` or `beavory.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
+- `stream` sends the `beavory-run-id` header, then the events of `stream()`; no event or answer contains a checkpoint, and an outcome's `error` is a safe error, without its message.
 - An `input` with a `resume` key is refused with 400: over HTTP a resume is the body's `resume`.
 
 ## CLI
 
-`tessar graph` in `@tessar/cli` runs the graphs registered on the default `Tessar` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run, resume and recover calls the graph's `stream()` with its registered store, without a `context`.
+`beavory graph` in `@beavory/cli` runs the graphs registered on the default `Beavory` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run, resume and recover calls the graph's `stream()` with its registered store, without a `context`.
 
 | Command | Description |
 | --- | --- |
-| `tessar graph list` | Prints each registered graph ID and its node names. |
-| `tessar graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
-| `tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
-| `tessar graph recover <graphId> <runId>` | Retries a `failed` run, or continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a failed or crashed run](#recover-a-failed-or-crashed-run). |
-| `tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]` | Prints one page of runs, newest created first, as `runId status createdAt`, then `Next cursor: <cursor>` when more remain; pass it as `--cursor` with the same graph and `--status`. `--status` is one of the [run statuses](#graphrun). |
-| `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
+| `beavory graph list` | Prints each registered graph ID and its node names. |
+| `beavory graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
+| `beavory graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
+| `beavory graph recover <graphId> <runId>` | Retries a `failed` run, or continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a failed or crashed run](#recover-a-failed-or-crashed-run). |
+| `beavory graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]` | Prints one page of runs, newest created first, as `runId status createdAt`, then `Next cursor: <cursor>` when more remain; pass it as `--cursor` with the same graph and `--status`. `--status` is one of the [run statuses](#graphrun). |
+| `beavory graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 
 - **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed run prints `failed:` with the error's code and message; a stopped or cancelled run prints `stopped:` or `cancelled:` with its reason.
 - **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
 - **Stores.** `resume`, `recover` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
 - **Exit code.** A stopped, failed or cancelled run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
-- **Cleanup.** After the command, the CLI calls `tessar.shutdown()` and exits, even if a store connection is still open.
+- **Cleanup.** After the command, the CLI calls `beavory.shutdown()` and exits, even if a store connection is still open.
 
 ## Errors
 
-Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `TessarGraphError.isInstance(error)`. Errors raised while a run executes become the outcome's `error`, with `details.step` and, when a node caused them, `details.node`; the step limit is the stopped outcome's `reason`, not an error.
+Graph errors are `BeavoryGraphError`, a `BeavoryError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `BeavoryGraphError.isInstance(error)`. Errors raised while a run executes become the outcome's `error`, with `details.step` and, when a node caused them, `details.node`; the step limit is the stopped outcome's `reason`, not an error.
 
 ### Error codes
 

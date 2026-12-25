@@ -21,12 +21,12 @@ async function openAll(database: Database.Database, namespace?: string) {
   await new LibsqlVectorStore({ database, namespace, embedding }).insert([{ text: "text", format: "text", metadata: {} }]);
 }
 
-it("names tables and indexes without a tessar prefix, with and without a namespace", async () => {
+it("names tables and indexes without a beavory prefix, with and without a namespace", async () => {
   const plain = createTestDatabase(":memory:"), named = createTestDatabase(":memory:");
   await openAll(plain);
   await openAll(named, "app");
   expect(names(plain)).toEqual(expect.arrayContaining(["sessions", "sessions_page", "graph_runs", "graph_steps", "vectors", "vector_models"]));
-  expect(names(plain).filter((name) => /tessar/i.test(name))).toEqual([]);
+  expect(names(plain).filter((name) => /beavory/i.test(name))).toEqual([]);
   expect(names(named)).toEqual(names(plain).map((name) => "app_" + name));
 });
 

@@ -8,7 +8,7 @@ fi
 
 boot=$(realpath "$(dirname "$0")/../src/boot.ts")
 scratch=$(mktemp -d)
-unit="tessar-sandbox-test-$$.service"
+unit="beavory-sandbox-test-$$.service"
 trap 'systemctl stop "$unit" 2>/dev/null || true; rm -r -- "$scratch"' EXIT
 mkdir -p "$scratch/root/sbin" "$scratch/root/sys" "$scratch/root/dev"
 install -m 0755 "$4" "$scratch/root/sbin/init"
@@ -17,7 +17,7 @@ if ! "$1" "$boot" "$2" "$3" "$scratch/root fs.ext4" >"$scratch/serial.log" 2>&1;
   tail -n 35 "$scratch/serial.log" >&2
   exit 1
 fi
-if ! grep -Fq 'Hypervisor detected: KVM' "$scratch/serial.log" || ! grep -Eq $'^TESSAR_MICROVM_BOOT_OK\r?$' "$scratch/serial.log"; then
+if ! grep -Fq 'Hypervisor detected: KVM' "$scratch/serial.log" || ! grep -Eq $'^BEAVORY_MICROVM_BOOT_OK\r?$' "$scratch/serial.log"; then
   tail -n 35 "$scratch/serial.log" >&2
   exit 1
 fi
@@ -30,7 +30,7 @@ mke2fs -q -F -t ext4 -d "$scratch/root" "$scratch/hold.ext4" 64M
 wait_for_guest() {
   local runner="$1" log="$2"
   for ((attempt = 0; attempt < 100; attempt++)); do
-    if grep -Fq 'TESSAR_MICROVM_BOOT_OK' "$log" && [ -r "/proc/$runner/task/$runner/children" ]; then
+    if grep -Fq 'BEAVORY_MICROVM_BOOT_OK' "$log" && [ -r "/proc/$runner/task/$runner/children" ]; then
       read -r vmm <"/proc/$runner/task/$runner/children" || true
       if [ -n "$vmm" ]; then
         return

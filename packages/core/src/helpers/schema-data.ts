@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TessarError, fail } from "../errors.js";
+import { BeavoryError, fail } from "../errors.js";
 import { assertJson, hasUnstorableText, type JsonValue } from "./json.js";
 
 const INVALID_DATA = "InvalidData";
@@ -92,7 +92,7 @@ export function formatIssues(schema: z.ZodType, issues: readonly z.core.$ZodIssu
 
 /** @internal */
 export function invalid(target: DataTarget, issues: string[], details?: Record<string, unknown>, cause?: unknown): never {
-  throw new TessarError(INVALID_DATA, `${target} does not match its schema: ${issues.join("; ")}`, {
+  throw new BeavoryError(INVALID_DATA, `${target} does not match its schema: ${issues.join("; ")}`, {
     details: { target, issues, ...details },
     ...(cause !== undefined ? { cause } : {}),
   });
@@ -103,7 +103,7 @@ export function checkJson(output: unknown, target: DataTarget, details?: Record<
   try {
     assertJson(output);
   } catch (error) {
-    if (!(error instanceof TessarError) || error.code !== INVALID_DATA) throw error;
+    if (!(error instanceof BeavoryError) || error.code !== INVALID_DATA) throw error;
     // assertJson's message may describe the data, so only a fixed issue is reported.
     invalid(target, [NOT_JSON_ISSUE], details);
   }
@@ -116,7 +116,7 @@ export function checkStorable(value: unknown, target: DataTarget, details?: Reco
     assertJson(value);
     if (hasUnstorableText(value)) expected = STORABLE_EXPECTATION;
   } catch (error) {
-    if (!(error instanceof TessarError) || error.code !== INVALID_DATA) throw error;
+    if (!(error instanceof BeavoryError) || error.code !== INVALID_DATA) throw error;
     expected = JSON_EXPECTATION;
   }
   if (expected) invalid(target, [`${path}: ${expected}`], details);

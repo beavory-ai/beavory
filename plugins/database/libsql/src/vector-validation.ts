@@ -1,5 +1,5 @@
-import { canonicalJson, DATA_TARGET, hasUnstorableText, immutable, parseDataAsync, TessarError, type DataTarget, type JsonObject } from "@tessar/core";
-import { TessarRagError, type Content, type Chunk } from "@tessar/rag";
+import { canonicalJson, DATA_TARGET, hasUnstorableText, immutable, parseDataAsync, BeavoryError, type DataTarget, type JsonObject } from "@beavory/core";
+import { BeavoryRagError, type Content, type Chunk } from "@beavory/rag";
 import type { z } from "zod";
 import type { SQLInputValue } from "./database.js";
 
@@ -23,20 +23,20 @@ const FILTER_TOKEN_ISSUE = `value: expected a filter token of at most ${MAX_FILT
 const OBJECT_OUTPUT_ISSUE = "result: expected object";
 
 export function invalid(message: string, code = INVALID_DATA): never {
-  throw new TessarRagError(code, message);
+  throw new BeavoryRagError(code, message);
 }
 
 /** InvalidData naming the target and a fixed issue, never the value. */
 function invalidData(target: DataTarget, issue: string, details?: Record<string, unknown>): never {
-  throw new TessarRagError(INVALID_DATA, `${target} does not match its schema: ${issue}`, { details: { target, issues: [issue], ...details } });
+  throw new BeavoryRagError(INVALID_DATA, `${target} does not match its schema: ${issue}`, { details: { target, issues: [issue], ...details } });
 }
 
 /** Runs checks of call options: what they reject is a malformed option, so InvalidData becomes InvalidConfiguration. */
 export function callOptions<T>(check: () => T): T {
   try { return check(); }
   catch (error) {
-    if (TessarRagError.isInstance(error) && error.code === INVALID_DATA)
-      throw new TessarRagError(INVALID_CONFIGURATION, error.message, { cause: error, details: error.details });
+    if (BeavoryRagError.isInstance(error) && error.code === INVALID_DATA)
+      throw new BeavoryRagError(INVALID_CONFIGURATION, error.message, { cause: error, details: error.details });
     throw error;
   }
 }
@@ -69,10 +69,10 @@ export function rag<T>(action: () => T): T {
   catch (error) { throw ragError(error); }
 }
 
-/** A core validation error as a TessarRagError; other errors unchanged. */
+/** A core validation error as a BeavoryRagError; other errors unchanged. */
 export function ragError(error: unknown): unknown {
-  if (TessarError.isInstance(error) && error.constructor === TessarError)
-    return new TessarRagError(error.code, error.message, { cause: error, details: error.details });
+  if (BeavoryError.isInstance(error) && error.constructor === BeavoryError)
+    return new BeavoryRagError(error.code, error.message, { cause: error, details: error.details });
   return error;
 }
 
@@ -136,7 +136,7 @@ export async function parseMetadata(contents: readonly (Content | Chunk)[], sche
     const metadata: unknown = await parseDataAsync(schema, content.metadata, DATA_TARGET.METADATA, { index })
       .catch(error => { throw ragError(error); });
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
-      throw new TessarRagError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`,
+      throw new BeavoryRagError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`,
         { details: { target: DATA_TARGET.METADATA, issues: [OBJECT_OUTPUT_ISSUE], index } });
     storableMetadata(metadata as JsonObject, index);
     parsed.push({ ...content, metadata: metadata as JsonObject });

@@ -12,7 +12,7 @@ import {
   tool as toolHooks,
   type JsonObject,
   type ModelChunk,
-} from "@tessar/core";
+} from "@beavory/core";
 import { z } from "zod";
 import { OpenAIChat } from "../src/index.js";
 import { encodeInput } from "../src/codec.js";
@@ -604,9 +604,9 @@ it("preserves native Chat reasoning and tool history through Session suspension,
     plugins: [
       {
         id: "approval",
-        setup(tessar) {
-          tessar.interruptions.register(approval);
-          tessar.hook(toolHooks.before, (_event, context) =>
+        setup(beavory) {
+          beavory.interruptions.register(approval);
+          beavory.hook(toolHooks.before, (_event, context) =>
             context.suspend(approval),
           );
         },

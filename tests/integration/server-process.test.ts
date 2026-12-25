@@ -24,10 +24,10 @@ function launch(env: Record<string, string> = {}) {
 }
 
 test("public-package server persists Session/Thread/records across native libSQL restart without replay", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-server-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-server-"));
   let processHandle: ReturnType<typeof launch> | undefined;
   try {
-    const env = { TESSAR_FIXTURE_DB: join(directory, "state.db") };
+    const env = { BEAVORY_FIXTURE_DB: join(directory, "state.db") };
     processHandle = launch(env);
     let url = await processHandle.url();
     const request = async (path: string, method = "GET", body?: unknown) => {
@@ -73,8 +73,8 @@ test("startup errors retain diagnostics and return a nonzero exit", async () => 
   if (!address || typeof address === "string") throw Error("No port");
   try {
     for (const [env, expected] of [
-      [{ TESSAR_FIXTURE_PORT: String(address.port) }, "EADDRINUSE"],
-      [{ TESSAR_FIXTURE_FAIL: "1" }, "fixture initialization failure"],
+      [{ BEAVORY_FIXTURE_PORT: String(address.port) }, "EADDRINUSE"],
+      [{ BEAVORY_FIXTURE_FAIL: "1" }, "fixture initialization failure"],
     ] as const) {
       const host = launch(env);
       try {
@@ -88,8 +88,8 @@ test("startup errors retain diagnostics and return a nonzero exit", async () => 
 }, 30000);
 
 test("explicit HTTP resume after restart does not repeat a completed tool effect", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-server-resume-"));
-  const env = { TESSAR_FIXTURE_DB: join(directory, "state.db"), TESSAR_FIXTURE_SUSPEND: "1", TESSAR_FIXTURE_EFFECT: join(directory, "effects.txt") };
+  const directory = await mkdtemp(join(tmpdir(), "beavory-server-resume-"));
+  const env = { BEAVORY_FIXTURE_DB: join(directory, "state.db"), BEAVORY_FIXTURE_SUSPEND: "1", BEAVORY_FIXTURE_EFFECT: join(directory, "effects.txt") };
   let host = launch(env);
   try {
     let url = await host.url();
@@ -103,15 +103,15 @@ test("explicit HTTP resume after restart does not repeat a completed tool effect
     expect((await request(s + "/follow-up", "POST", { input: "work" })).status).toBe(202);
     await expect.poll(async () => (await request(s + "/state")).data.status, { timeout: PROCESS_WAIT_TIMEOUT_MS }).toBe("suspended");
     const interrupt = (await request(s + "/state")).data.interrupt;
-    expect(await readFile(env.TESSAR_FIXTURE_EFFECT, "utf8")).toBe("effect\n");
+    expect(await readFile(env.BEAVORY_FIXTURE_EFFECT, "utf8")).toBe("effect\n");
     await host.stop();
-    host = launch({ ...env, TESSAR_FIXTURE_RESUMED: "1" }); url = await host.url();
+    host = launch({ ...env, BEAVORY_FIXTURE_RESUMED: "1" }); url = await host.url();
     expect((await request(s + "/state")).data.status).toBe("suspended");
     expect((await request("/calls")).data.count).toBe(0);
     expect((await request(s + "/resume", "POST", { interrupt: { id: interrupt.id }, value: true })).status).toBe(202);
     await expect.poll(async () => (await request(s + "/state")).data.status, { timeout: PROCESS_WAIT_TIMEOUT_MS }).toBe("completed");
     expect((await request("/calls")).data.count).toBe(1);
-    expect(await readFile(env.TESSAR_FIXTURE_EFFECT, "utf8")).toBe("effect\n");
+    expect(await readFile(env.BEAVORY_FIXTURE_EFFECT, "utf8")).toBe("effect\n");
   } finally {
     await host.stop();
     if (!resolve(directory).startsWith(resolve(tmpdir()) + (process.platform === "win32" ? "\\" : "/"))) throw Error("Unsafe cleanup");

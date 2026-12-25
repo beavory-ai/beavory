@@ -10,7 +10,7 @@ A `Session` is one conversation handle. It selects a [Thread](thread.md) and a m
 ## Usage example
 
 ```ts
-import { stream, text } from "@tessar/core";
+import { stream, text } from "@beavory/core";
 
 await controller.initialize();
 const session = await controller.createSession({ scope: { userId: "u-1" } });
@@ -111,7 +111,7 @@ subscribe<N extends AnyEvent>(name: N, observer: (event: AgentEvent<typeof agent
 Receives every Session, Thread and stream event, or only events named `name` with a narrowed payload. Returns an unsubscribe function. Observer errors are reported as diagnostics and do not stop delivery. Subscribers observe; they are not awaited like plugin hooks.
 
 ```ts
-import { stream } from "@tessar/core";
+import { stream } from "@beavory/core";
 
 const off = session.subscribe(stream.end, event => {
   console.log(event.payload.status);

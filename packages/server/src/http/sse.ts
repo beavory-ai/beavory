@@ -1,4 +1,4 @@
-import { stateChanged, type EventEnvelope, type RuntimeState } from "@tessar/core";
+import { stateChanged, type EventEnvelope, type RuntimeState } from "@beavory/core";
 import { safeState } from "./protocol.js";
 
 export type StateEvent = EventEnvelope<{ state: RuntimeState }>;

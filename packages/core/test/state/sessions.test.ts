@@ -12,13 +12,13 @@ it("allows retrying Session creation when initial Thread preparation fails", asy
   const created: (string | null)[] = [];
   const h = await MockRuntime.create({
     plugins: [{
-      id: "prepare-thread", setup(tessar) {
-        tessar.hook(threadHooks.prepare, (event, context) => {
+      id: "prepare-thread", setup(beavory) {
+        beavory.hook(threadHooks.prepare, (event, context) => {
           expect(context.session?.id).toBe("session");
           if (failPreparation) throw Error("could not prepare Thread");
           return event.payload;
         });
-        tessar.hook(sessionHooks.created, (_event, context) => {
+        beavory.hook(sessionHooks.created, (_event, context) => {
           created.push(context.session.thread.getId());
         });
       }
@@ -156,8 +156,8 @@ it("does not absorb a concurrent selection write that occurs during deletion", a
     const b = (await h.controller.getSession(a.id))!;
     await h.controller.plugins.attach({
       id: "concurrent-selection",
-      setup(tessar) {
-        tessar.hook("thread.before-delete", async () => {
+      setup(beavory) {
+        beavory.hook("thread.before-delete", async () => {
           await b.thread.create();
         });
       },

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { TessarRagError, type VectorFilter } from "@tessar/rag";
+import { BeavoryRagError, type VectorFilter } from "@beavory/rag";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
 const content = { text: "hello", format: "text" as const, metadata: { project: "handbook" } };
@@ -198,7 +198,7 @@ it("parses metadata with metadataSchema before contacting the pool and inserts t
     { ...content, metadata: { team: "core", year: 2026 } },
     { ...content, metadata: { team: 1, year: "x" } as never },
   ]).catch((error: unknown) => error);
-  expect(TessarRagError.isInstance(error)).toBe(true);
+  expect(BeavoryRagError.isInstance(error)).toBe(true);
   expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
   expect(f.connect).not.toHaveBeenCalled();
   expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
@@ -243,7 +243,7 @@ it("parses async metadataSchema refinements and transforms, and names target and
   expect(JSON.parse(insert![1]![0] as string)[0].content.metadata).toEqual({ team: "CORE" });
   const arrays = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding, metadataSchema: z.any().transform(() => [1]) as never });
   const error = await arrays.insert([content]).catch((error: unknown) => error);
-  expect(TessarRagError.isInstance(error)).toBe(true);
+  expect(BeavoryRagError.isInstance(error)).toBe(true);
   expect(error).toMatchObject({
     code: "InvalidData", message: "metadata does not match its schema: result: expected object",
     details: { target: "metadata", issues: ["result: expected object"], index: 0 }
@@ -296,7 +296,7 @@ it("rejects every call with Disposed after close", async () => {
     () => store.insert([content]), () => store.info(), () => store.get("id"), () => store.list(), () => store.search("a"),
     () => store.searchText("a"), () => store.searchNative("a"), () => store.delete({ ids: ["id"] }),
   ])
-    await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
+    await expect(call()).rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "Disposed");
 });
 
 it("raises hnsw.ef_search to topK inside the unfiltered search transaction only", async () => {

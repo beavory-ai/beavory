@@ -84,7 +84,7 @@ it.each([
   const { model, controller, followUp, activeStreamId } = await start(
     [call("a"), { text: "one" }, call("b"), { text: "two" }, { text: "three" }],
     tool,
-    [{ id: "effects", setup: (tessar) => tessar.effects.register(Effect) }],
+    [{ id: "effects", setup: (beavory) => beavory.effects.register(Effect) }],
   );
   try {
     expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "completed" });

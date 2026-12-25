@@ -88,7 +88,7 @@ it.each([
   const options = "strategy" in overrides || Object.keys(overrides).length === 0
     ? overrides
     : { strategy: "recursive", maxSize: 2, ...overrides };
-  expect(() => new rag.DocumentSplitter(options as never)).toThrow(rag.TessarRagError);
+  expect(() => new rag.DocumentSplitter(options as never)).toThrow(rag.BeavoryRagError);
 });
 
 it.each([
@@ -99,7 +99,7 @@ it.each([
   { text: "x", format: "text", source: { page: 0 }, metadata: {} },
 ])("rejects invalid Content data: %j", input => {
   const splitter = new rag.DocumentSplitter({ strategy: "character", maxSize: 2 });
-  expect(() => splitter.chunk(input as never)).toThrow(rag.TessarRagError);
+  expect(() => splitter.chunk(input as never)).toThrow(rag.BeavoryRagError);
 });
 
 it("snapshots configuration and retains a tokenizer's method receiver", () => {
@@ -135,7 +135,7 @@ it.each([-1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1, "1"])(
       strategy: "character", maxSize: 3, unit: "tokens",
       tokenizer: { count: () => count } as never,
     });
-    expect(() => splitter.chunk(content("abc"))).toThrow(rag.TessarRagError);
+    expect(() => splitter.chunk(content("abc"))).toThrow(rag.BeavoryRagError);
   },
 );
 
@@ -152,7 +152,7 @@ it("preserves tokenizer errors and reports an indivisible oversized code point",
     const splitter = new rag.DocumentSplitter({
       strategy, maxSize: 1, unit: "tokens", tokenizer: { count: text => text.length },
     });
-    expect(() => splitter.chunk(content("😀"))).toThrow(rag.TessarRagError);
+    expect(() => splitter.chunk(content("😀"))).toThrow(rag.BeavoryRagError);
   }
 });
 

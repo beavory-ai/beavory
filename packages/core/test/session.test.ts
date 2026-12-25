@@ -22,7 +22,7 @@ import {
 import { Agent, Controller } from "../src/index.js";
 import { MockModel } from "../src/testing/mock-model.js";
 import { fixture } from "./test-fixture.js";
-import type { MockModelScript } from "@tessar/core/testing";
+import type { MockModelScript } from "@beavory/core/testing";
 
 const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
 function pick(value: object, keys: readonly string[]): Record<string, unknown> {
@@ -39,7 +39,7 @@ function blockingTool() {
     name: "block", description: "Block", inputSchema: z.object({}),
     execute: (_input, context) => { running.resolve(context.streamId); return release.promise; },
   });
-  const plugin = { id: "block", setup(tessar: import("../src/index.js").PluginContext) { tessar.tools.register(tool); } };
+  const plugin = { id: "block", setup(beavory: import("../src/index.js").PluginContext) { beavory.tools.register(tool); } };
   return { plugin, running: running.promise, release: release.resolve };
 }
 function userTexts(calls: readonly { messages: readonly { role: string; content: readonly unknown[] }[] }[]) {
@@ -66,10 +66,10 @@ it.each(["resume", "recover"] as const)("holds Session controls while %s reads i
     resolve: () => ToolDecision.allow(),
   });
   const { controller } = await fixture([{ text: "answer A" }], [{
-    id: "pause", setup(tessar) {
-      tessar.storage.register(backend);
-      tessar.interruptions.register(pause);
-      tessar.hook(streamHooks.before, (_, context) => context.suspend(pause));
+    id: "pause", setup(beavory) {
+      beavory.storage.register(backend);
+      beavory.interruptions.register(pause);
+      beavory.hook(streamHooks.before, (_, context) => context.suspend(pause));
     },
   }]);
   let continuing: Promise<unknown> | undefined;
@@ -106,8 +106,8 @@ it.each(["resume", "recover"] as const)("holds Session controls while %s reads i
 it("bounds retained diagnostics while delivering every diagnostic event", async () => {
   const seen: string[] = [];
   const { controller } = await fixture([], [{
-    id: "diagnostics", setup(tessar) {
-      tessar.hook(diagnostic, event => { seen.push(event.payload.error.message); });
+    id: "diagnostics", setup(beavory) {
+      beavory.hook(diagnostic, event => { seen.push(event.payload.error.message); });
     },
   }]);
   try {
@@ -145,7 +145,7 @@ it.each([false, true])("rejects follow-up racing with a pending thread switch (a
     return value;
   };
   const { controller, provider } = await fixture([{ text: "ok" }], [{
-    id: "gated-session", setup(tessar) { tessar.storage.register(backend); },
+    id: "gated-session", setup(beavory) { beavory.storage.register(backend); },
   }]);
   try {
     const session = await controller.createSession();
@@ -214,8 +214,8 @@ it("closes despite observer errors and rejects work during and after disposal", 
     [
       {
         id: "close",
-        setup(tessar) {
-          tessar.hook(sessionHooks.closed, () => { throw Error("close observer failed"); });
+        setup(beavory) {
+          beavory.hook(sessionHooks.closed, () => { throw Error("close observer failed"); });
         },
       },
     ],
@@ -250,8 +250,8 @@ it("routes events per Session and drains accepted input FIFO after closing the p
     [
       {
         id: "creation",
-        setup(tessar) {
-          tessar.hook(sessionHooks.created, (_event, ctx) => {
+        setup(beavory) {
+          beavory.hook(sessionHooks.created, (_event, ctx) => {
             created.push(ctx.sessionId!);
           });
         },
@@ -319,9 +319,9 @@ it("holds queued input while suspended, preserves it on invalid resume, then dra
     [
       {
         id: "approval",
-        setup(tessar) {
-          tessar.interruptions.register(question);
-          tessar.hook(streamHooks.before, (_e, context) =>
+        setup(beavory) {
+          beavory.interruptions.register(question);
+          beavory.hook(streamHooks.before, (_e, context) =>
             ++asks === 1 ? context.suspend(question) : ToolDecision.allow(),
           );
         },
@@ -384,8 +384,8 @@ it("accepts a follow-up from a terminal observer after releasing the prior lease
     [
       {
         id: "slow-release",
-        setup(tessar) {
-          tessar.storage.register(backend);
+        setup(beavory) {
+          beavory.storage.register(backend);
         },
       },
     ],
@@ -499,8 +499,8 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
     { text: "next answer" },
   ], [{
     id: "cancel-write",
-    setup(tessar) {
-      tessar.tools.register(defineTool({
+    setup(beavory) {
+      beavory.tools.register(defineTool({
         name: "write", description: "Write a file", inputSchema: z.object({}),
         async execute(_, context) {
           calls++;
@@ -556,9 +556,9 @@ it("forks without selecting and allows suspended state to survive Session dispos
     [
       {
         id: "pause",
-        setup(tessar) {
-          tessar.interruptions.register(question);
-          tessar.hook(streamHooks.before, (_e, ctx) =>
+        setup(beavory) {
+          beavory.interruptions.register(question);
+          beavory.hook(streamHooks.before, (_e, ctx) =>
             ctx.suspend(question),
           );
         },
@@ -675,7 +675,7 @@ it("applies per-call model, context and limits to one follow-up", async () => {
     [{ text: "first" }, toolCall("block"), { text: "unused" }],
     [blocker.plugin, {
       id: "context-observer",
-      setup(tessar) { tessar.hook(streamHooks.started, (_event, context) => { contexts.push(context.context); }); },
+      setup(beavory) { beavory.hook(streamHooks.started, (_event, context) => { contexts.push(context.context); }); },
     }],
   );
   try {
@@ -710,9 +710,9 @@ it("resumes with { interrupt, value } and aborts with { reason }", async () => {
   let asks = 0;
   const { controller, provider } = await fixture([toolCall("block"), { text: "unused" }], [blocker.plugin, {
     id: "approval",
-    setup(tessar) {
-      tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
+    setup(beavory) {
+      beavory.interruptions.register(question);
+      beavory.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
     },
   }]);
   try {
@@ -738,9 +738,9 @@ it("applies per-call modelOptions on resume and recover", async () => {
   let asks = 0;
   const { controller, provider } = await fixture([{ text: "done" }], [{
     id: "approval",
-    setup(tessar) {
-      tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
+    setup(beavory) {
+      beavory.interruptions.register(question);
+      beavory.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
     },
   }]);
   try {
@@ -767,10 +767,10 @@ it("applies per-call model and context on recover, whose signal no longer cancel
   const contexts: unknown[] = [];
   const { controller, provider } = await fixture([{ text: "done" }], [{
     id: "approval",
-    setup(tessar) {
-      tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
-      tessar.hook(streamHooks.suspended, (_e, context) => { contexts.push(context.context); });
+    setup(beavory) {
+      beavory.interruptions.register(question);
+      beavory.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
+      beavory.hook(streamHooks.suspended, (_e, context) => { contexts.push(context.context); });
     },
   }]);
   try {
@@ -802,8 +802,8 @@ it("abort called from a hook of the same follow-up does not wait for itself", as
   let aborted: Promise<void> | undefined;
   const { controller } = await fixture([toolCall("block"), { text: "unused" }], [blocker.plugin, {
     id: "abort-in-hook",
-    setup(tessar) {
-      tessar.hook(streamHooks.started, async () => {
+    setup(beavory) {
+      beavory.hook(streamHooks.started, async () => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         aborted = session.abort({ reason: "from hook" });
         await aborted;
@@ -853,7 +853,7 @@ it("discards a follow-up whose signal aborts during its admission and keeps the 
   const blocker = blockingTool();
   const { controller, provider } = await fixture(
     [toolCall("block"), { text: "A done" }, { text: "C done" }],
-    [blocker.plugin, { id: "held-admission", setup(tessar) { tessar.storage.register(backend); } }],
+    [blocker.plugin, { id: "held-admission", setup(beavory) { beavory.storage.register(backend); } }],
   );
   try {
     const session = await controller.createSession();
@@ -1118,13 +1118,13 @@ async function asyncAdmissionFailure(abortFrom: "running" | "error hook", failAt
   let session!: Awaited<ReturnType<Controller["createSession"]>>;
   let aborted: Promise<void> | undefined;
   const { controller, provider } = await fixture([{ text: "unused" }], [{
-    id: "admission-reports", setup(tessar) {
-      tessar.hook(streamHooks.error, () => {
+    id: "admission-reports", setup(beavory) {
+      beavory.hook(streamHooks.error, () => {
         hooked.push("error");
         if (abortFrom === "error hook") aborted ??= session.abort({ reason: "stop" });
       });
-      tessar.hook(sessionHooks.input.discarded, (event) => { hooked.push("discarded " + event.payload.cause); });
-      if (failAt === "tool context") tessar.tools.register(defineTool({
+      beavory.hook(sessionHooks.input.discarded, (event) => { hooked.push("discarded " + event.payload.cause); });
+      if (failAt === "tool context") beavory.tools.register(defineTool({
         name: "scoped", description: "scoped", inputSchema: z.object({}),
         contextSchema: z.object({}).refine(() => !fail, "access revoked"), execute: () => "unused",
       }));
@@ -1174,8 +1174,8 @@ it("runs thread.prepare before a Session fork exists, and a failed prepare creat
   let reject = false;
   const { controller } = await fixture(undefined, [{
     id: "fork-prepare",
-    setup(tessar) {
-      tessar.hook(threadHooks.prepare, (event) => {
+    setup(beavory) {
+      beavory.hook(threadHooks.prepare, (event) => {
         seen.push(threadHooks.prepare);
         if (reject) throw new Error("refused");
         return event.payload;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ModelProfile, ModelRef, ProfilePatch } from "@tessar/core";
+import type { ModelProfile, ModelRef, ProfilePatch } from "@beavory/core";
 import bundledData from "./profiles.json" with { type: "json" };
 import { normalizeModelsDev, type ProfileData } from "./models-dev.js";
 import { OPENAI_ENDPOINT } from "./adapter.js";

@@ -4,7 +4,7 @@ import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import { AGENT_PATH } from "./agents.js";
 import { controllerId } from "./sessions.js";
 import { readScope, scoped } from "../access.js";
-import { DATA_TARGET, TessarError } from "@tessar/core";
+import { DATA_TARGET, BeavoryError } from "@beavory/core";
 
 const INVALID_DATA = "InvalidData";
 
@@ -13,7 +13,7 @@ async function storedRows<T>(read: Promise<T>): Promise<T> {
   try {
     return await read;
   } catch (error) {
-    if (TessarError.isInstance(error) && error.code === INVALID_DATA && error.details?.target === DATA_TARGET.RECORD)
+    if (BeavoryError.isInstance(error) && error.code === INVALID_DATA && error.details?.target === DATA_TARGET.RECORD)
       throw new Error("A stored record does not match its definition", { cause: error });
     throw error;
   }

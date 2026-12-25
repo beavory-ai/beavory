@@ -1,4 +1,4 @@
-# Tessar consistency audit
+# Beavory consistency audit
 
 Ngày rà soát: 2026-10-24. Phạm vi: public exports, Agent/Controller/Session/Thread,
 hooks, model adapters, tool registration, state/storage, logger và tracing.
@@ -21,7 +21,7 @@ tra sự tương đương giữa chúng.
 | --- | --- | --- | --- |
 | C01 | P1 | Tool schema được kiểm tra khác nhau khi resume từ Agent và plugin | Đã tái hiện với SQLite, đóng/mở runtime |
 | C02 | P1 | Model instance dùng được ở Agent nhưng Session nhận rồi không chạy được | Đã tái hiện qua public API, provider giả lập offline |
-| C03 | P1 | Lỗi cùng storage backend có nguồn `storage` hoặc `tessar` tùy operation | Đã tái hiện bằng lỗi storage được chủ động chèn |
+| C03 | P1 | Lỗi cùng storage backend có nguồn `storage` hoặc `beavory` tùy operation | Đã tái hiện bằng lỗi storage được chủ động chèn |
 | C04 | P1 | Timing đã thêm payload nhưng tracing chưa dùng thống nhất | Đối chiếu toàn bộ điểm phát và đọc lifecycle timing |
 | C05 | P2 | Một số `stream.error` chỉ tới subscriber, không tới hook cùng tên | Đã tái hiện với Stream ID đã tồn tại |
 | C06 | P2 | Controller đóng nhưng Session vẫn báo chưa dispose | Đã tái hiện qua public API |
@@ -87,17 +87,17 @@ Nguồn: [commit.ts](../packages/core/src/state/commit.ts:135),
 
 `CommitCoordinator` gắn `source: "storage"`. Các port khác như
 `sessions.compareAndSet()` được gọi trực tiếp; lỗi driver thông thường chưa có
-origin sẽ bị `errorInfo()` mặc định thành `source: "tessar"`.
+origin sẽ bị `errorInfo()` mặc định thành `source: "beavory"`.
 
 Đã chèn hai Error mới có cùng nội dung `Storage offline`: lỗi tạo Session cho
-nguồn `tessar`, lỗi commit cho nguồn `storage`.
+nguồn `beavory`, lỗi commit cho nguồn `storage`.
 
 Ảnh hưởng: diagnostics, logger, tracing và logic phân biệt lỗi hạ tầng với lỗi
 runtime không nhận cùng thông tin cho cùng backend.
 
 Hướng thống nhất: định nghĩa boundary gắn provenance cho toàn bộ storage ports,
 bao gồm reads, Session/owned state, ownership và commits. Giữ nguyên exception
-gốc; không bọc mọi lỗi driver thành TessarError.
+gốc; không bọc mọi lỗi driver thành BeavoryError.
 
 ## C04 — Timing contract và consumer chưa được sửa đồng bộ
 
@@ -120,7 +120,7 @@ checkout, không được coi là finding đã giải quyết.
 
 Hướng thống nhất: phân biệt thời điểm phát event, thời gian tác vụ trong record
 và khoảng thời gian của một segment resume. Tracing/logger dùng chung contract
-Tessar; không thêm exception riêng cho từng platform. Segment resume không được
+Beavory; không thêm exception riêng cho từng platform. Segment resume không được
 backdate tool về trước root mới chỉ vì record giữ startedAt từ trước suspension.
 Không đổi record duration sang phép trừ wall-clock: active duration hiện loại
 thời gian chờ suspend và dùng đồng hồ monotonic.
@@ -134,7 +134,7 @@ Nguồn: [hooks.ts](../packages/core/src/engine/hooks.ts:43),
 
 Execution notifications thông thường đi qua plugin dispatch rồi Stream sink.
 Một số `stream.error` đi thẳng vào sink; lỗi buffer của consumer cũng được tạo
-trong delivery. Đăng ký `tessar.hook("stream.error", ...)` vì vậy không quan sát
+trong delivery. Đăng ký `beavory.hook("stream.error", ...)` vì vậy không quan sát
 được tất cả event mà iterator/subscriber nhận.
 
 Tái hiện: chạy xong Stream có ID cố định, đợi cleanup, dùng lại ID đó. Iterator
@@ -182,7 +182,7 @@ chỉ copy giá trị caller cung cấp. Logger tự bổ sung thời gian khi g
 tracing có fallback khác.
 
 Ảnh hưởng: hai plugin có thể gán hai thời điểm quan sát khác nhau cho cùng một
-notification; không thể mặc định `event.timestamp` luôn là mốc phát của Tessar.
+notification; không thể mặc định `event.timestamp` luôn là mốc phát của Beavory.
 
 Hướng thống nhất: Core cấp thời gian tại boundary phát event bằng cùng Clock;
 consumer không tự tái tạo timestamp. Sequence cũng cần được mô tả theo phạm vi
@@ -276,7 +276,7 @@ thuộc runtime bị từ chối trước admission; cấu hình riêng OpenAI k
 thất bại ở provider validation, không gửi HTTP request.
 
 Langfuse dùng trace riêng cho mỗi invocation/followUp, Agent root → Turn → model
-và tool; Langfuse Session nhóm theo Tessar Thread ID. Resume/recover tạo segment
+và tool; Langfuse Session nhóm theo Beavory Thread ID. Resume/recover tạo segment
 mới, giữ logical IDs và Turn numbering. Auxiliary call sau Turn đã đóng nằm dưới
 Agent root, không sinh Turn giả. `realtime` optional, mặc định false; true dùng
 native SimpleSpanProcessor để gửi span đã kết thúc, không gửi token hay span đang chạy.

@@ -1,6 +1,6 @@
-import { matchesScope, normalizeScope, type Scope } from "@tessar/core";
+import { matchesScope, normalizeScope, type Scope } from "@beavory/core";
 import type { AuthOptions } from "../auth.js";
-import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
+import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { fields, invalid } from "../runtime/validation.js";
 import type { EndpointRequest } from "./endpoint.js";
 import { query } from "./protocol.js";
@@ -17,12 +17,12 @@ export function snapshotAuth<User extends object>(auth: AuthOptions<User> | unde
 
 export async function authenticate(request: Request, auth: AuthOptions<any>): Promise<Scope | undefined> {
   const user: unknown = await auth.provider.authenticate(request.clone());
-  if (user === null) throw new TessarServerError(SERVER_ERROR_CODE.UNAUTHORIZED, "Authentication required");
+  if (user === null) throw new BeavoryServerError(SERVER_ERROR_CODE.UNAUTHORIZED, "Authentication required");
   if (!user || typeof user !== "object" || Array.isArray(user)) invalidResult();
   if (auth.authorize) {
     const allowed: unknown = await auth.authorize({ user, request: request.clone() });
     if (typeof allowed !== "boolean") invalidResult();
-    if (!allowed) throw new TessarServerError(SERVER_ERROR_CODE.FORBIDDEN, "Request not permitted");
+    if (!allowed) throw new BeavoryServerError(SERVER_ERROR_CODE.FORBIDDEN, "Request not permitted");
   }
   if (auth.scope) {
     const value: unknown = await auth.scope(user);
@@ -32,13 +32,13 @@ export async function authenticate(request: Request, auth: AuthOptions<any>): Pr
   }
 }
 function invalidResult(): never {
-  throw new TessarServerError(SERVER_ERROR_CODE.INVALID_AUTH_RESULT, "Invalid authentication policy result");
+  throw new BeavoryServerError(SERVER_ERROR_CODE.INVALID_AUTH_RESULT, "Invalid authentication policy result");
 }
 export function scoped(boundary: Scope | undefined, requested?: Scope): Scope | undefined {
   if (boundary === undefined) return requested;
   const extra = requested === undefined ? {} : normalizeScope(requested);
   if (Object.keys(boundary).some(key => Object.hasOwn(extra, key) && extra[key] !== boundary[key]))
-    throw new TessarServerError(SERVER_ERROR_CODE.FORBIDDEN, "Scope conflicts with authenticated identity");
+    throw new BeavoryServerError(SERVER_ERROR_CODE.FORBIDDEN, "Scope conflicts with authenticated identity");
   return normalizeScope({ ...extra, ...boundary });
 }
 /** A GET route's query: `scope` is a filter within the authenticated scope, as on lists; `fields` are the route's own. */

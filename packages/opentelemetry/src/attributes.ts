@@ -1,29 +1,29 @@
 import type { Attributes } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import type { MessageData, ModelRequest } from "@tessar/core";
+import type { MessageData, ModelRequest } from "@beavory/core";
 import { genAIMessages } from "./messages.js";
 import type { ObservationAttributes, ObservationType } from "./types.js";
 
 /**
- * Keys of the Tessar-specific span attributes. Payload values are JSON strings.
+ * Keys of the Beavory-specific span attributes. Payload values are JSON strings.
  * Metadata is one attribute per key under `METADATA_PREFIX`.
  */
 export const TRACE_ATTRIBUTE = {
-  OBSERVATION_TYPE: "tessar.observation.type",
-  INPUT: "tessar.input",
-  OUTPUT: "tessar.output",
-  USAGE: "tessar.usage",
-  MODEL_PARAMETERS: "tessar.model.parameters",
-  COMPLETION_START_TIME: "tessar.completion_start_time",
-  LEVEL: "tessar.level",
-  STATUS_MESSAGE: "tessar.status_message",
-  INSTRUCTIONS: "tessar.instructions",
-  TRACE_NAME: "tessar.trace.name",
-  TRACE_TAGS: "tessar.trace.tags",
-  METADATA_PREFIX: "tessar.metadata.",
+  OBSERVATION_TYPE: "beavory.observation.type",
+  INPUT: "beavory.input",
+  OUTPUT: "beavory.output",
+  USAGE: "beavory.usage",
+  MODEL_PARAMETERS: "beavory.model.parameters",
+  COMPLETION_START_TIME: "beavory.completion_start_time",
+  LEVEL: "beavory.level",
+  STATUS_MESSAGE: "beavory.status_message",
+  INSTRUCTIONS: "beavory.instructions",
+  TRACE_NAME: "beavory.trace.name",
+  TRACE_TAGS: "beavory.trace.tags",
+  METADATA_PREFIX: "beavory.metadata.",
 } as const;
 
-/** Shared spans contain standard GenAI fields and lossless Tessar payloads. */
+/** Shared spans contain standard GenAI fields and lossless Beavory payloads. */
 export function observationAttributes(
   type: ObservationType,
   value: ObservationAttributes,

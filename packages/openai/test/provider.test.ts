@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { Agent, Controller, HumanMessage, normalizeInstruction } from "@tessar/core";
+import { Agent, Controller, HumanMessage, normalizeInstruction } from "@beavory/core";
 import OpenAI from "openai";
 import { OpenAIChat, OpenAIPlugin } from "../src/index.js";
 import { encodeInput } from "../src/codec.js";
@@ -37,7 +37,7 @@ it("uses the original gateway URL for HTTP without copying its secret into persi
 
 it.each(["responses", "chat-completions"] as const)("builds the same native %s connection through OpenAIPlugin", async (api) => {
   const calls: { url: string; body: any }[] = [];
-  let registration!: import("@tessar/core").ModelProviderRegistration;
+  let registration!: import("@beavory/core").ModelProviderRegistration;
   const plugin = new OpenAIPlugin({
     api, apiKey: "test", baseURL: "https://plugin.test/v1", connectionId: "plugin", temperature: 0.3,
     fetch: async (url: any, init: any) => {
@@ -46,7 +46,7 @@ it.each(["responses", "chat-completions"] as const)("builds the same native %s c
       return new Response('data: {"id":"chat","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { "Content-Type": "text/event-stream" } });
     },
   });
-  await plugin.setup({ models: { register(value) { registration = value; } } } as import("@tessar/core").PluginContext);
+  await plugin.setup({ models: { register(value) { registration = value; } } } as import("@beavory/core").PluginContext);
   const provider = registration.create("fixture");
   const agent = new Agent({ id: randomUUID(), model: provider });
   try {
@@ -101,7 +101,7 @@ it("retains a Session's executable connection across follow-ups, handle restorat
   });
   const agent = new Agent({ id: randomUUID(), model: defaultModel });
   const controller = new Controller({ id: randomUUID(), agent });
-  const ask = async (session: import("@tessar/core").Session) => {
+  const ask = async (session: import("@beavory/core").Session) => {
     const done = new Promise<void>((resolve, reject) => {
       const stop = session.subscribe((event) => {
         if (event.type === "stream.end") {

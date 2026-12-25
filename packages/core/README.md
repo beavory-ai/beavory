@@ -1,20 +1,20 @@
-# @tessar/core
+# @beavory/core
 
-Tessar's TypeScript API for Agent, Controller, Session, Thread, messages,
+Beavory's TypeScript API for Agent, Controller, Session, Thread, messages,
 tools, hooks, state and checkpoints. Requires Node 24.22.1 or newer.
 
-`TessarError.isInstance(error)` safely narrows an unknown value to the shared
+`BeavoryError.isInstance(error)` safely narrows an unknown value to the shared
 error base; concrete subclasses inherit the method and narrow to their own
-fields. Constructor: `new TessarError(code, message, { source?, details?, cause? })`.
-Source defaults to `tessar` and is distinct from inheritance. See the
+fields. Constructor: `new BeavoryError(code, message, { source?, details?, cause? })`.
+Source defaults to `beavory` and is distinct from inheritance. See the
 [error guide](../../examples/guide/reference/errors.md) for provider and custom subclasses.
 
 ```sh
-npm install @tessar/core @tessar/openai zod
+npm install @beavory/core @beavory/openai zod
 ```
 
 Zod is a required peer for the Tool API. Vitest is an optional peer needed only
-when using `@tessar/core/testing/storage-conformance`; install `vitest@^5.0.4`
+when using `@beavory/core/testing/storage-conformance`; install `vitest@^5.0.4`
 as a development dependency for that entry. Ordinary Core consumers do not
 install the test runner automatically.
 
@@ -47,9 +47,9 @@ optional. REST uses the authenticated scope for this check. Use
 `session.abort()` for executions started by a Session.
 
 ```ts
-import { Agent, Controller, HumanMessage, ToolMessage } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent, Controller, HumanMessage, ToolMessage } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const addTool = defineTool({
@@ -80,7 +80,7 @@ the tool execution record keeps the full error, and the call is not retried.
 An Agent used as a tool should normally return text; with an `outputSchema`,
 parse and retry inside `execute`, and treat core validation as the final guard.
 
-Tools can also be registered by plugins using `tessar.tools.register(addTool)`.
+Tools can also be registered by plugins using `beavory.tools.register(addTool)`.
 Both paths share hooks and execution. Tool names must be unique.
 `toolConcurrency: 4` on the Agent overrides the default limit of three
 concurrent calls, including plugin tools. Tools are authorized before dispatch
@@ -105,8 +105,8 @@ instance selects its own connection and request defaults. `modelOptions`
 replaces top-level values, including whole nested objects, for that call only.
 Omitted provider settings are left to the provider SDK.
 
-Zod validates arguments and infers executor input; Tessar generates the model's
-JSON Schema. Return text or JSON directly: Tessar wraps it in a `ToolMessage`
+Zod validates arguments and infers executor input; Beavory generates the model's
+JSON Schema. Return text or JSON directly: Beavory wraps it in a `ToolMessage`
 and binds the toolCallId. Undefined and non-JSON returns fail explicitly.
 To supply content parts or metadata, return a message yourself:
 
@@ -128,7 +128,7 @@ to providers through instructions, messages and tools.
 Build instructions from sections when plugins need to append their own content:
 
 ```ts
-import { buildInstruction } from "@tessar/core";
+import { buildInstruction } from "@beavory/core";
 
 const instructions = buildInstruction([
   { id: "base", content: "You are an assistant.", order: 0 },
@@ -150,23 +150,23 @@ behavior. Core adds no cache markers or history breakpoint API.
 
 Built-in and custom plugins use classes instantiated with `new`, implementing
 the same `Plugin` instance contract. Provider adapters are separate packages,
-such as `@tessar/openai`; persistence backends such as `@tessar/libsql` attach
+such as `@beavory/openai`; persistence backends such as `@beavory/libsql` attach
 through Controller plugins. Applications supply and own the native database
 connections for durable adapters; dispose the Controller before closing those
 connections.
 
-Node applications can import `PluginManager` from `@tessar/core/plugin` to
+Node applications can import `PluginManager` from `@beavory/core/plugin` to
 discover local plugins and manage npm plugins. See the
 [plugin guide](../../examples/guide/plugins/plugins-and-hooks.md).
 
-All hooks share `tessar.hook` and one typed EventMap. Import event groups directly:
+All hooks share `beavory.hook` and one typed EventMap. Import event groups directly:
 
 ```ts
-import { model, thread, session } from "@tessar/core";
+import { model, thread, session } from "@beavory/core";
 
-tessar.hook(model.usage, event => console.log(event.payload.usage));
-tessar.hook(thread.beforeDelete, () => ({ decision: "deny", reason: "Keep history" }));
-tessar.hook(session.model.beforeChange, event => console.log(event.payload.model));
+beavory.hook(model.usage, event => console.log(event.payload.usage));
+beavory.hook(thread.beforeDelete, () => ({ decision: "deny", reason: "Keep history" }));
+beavory.hook(session.model.beforeChange, event => console.log(event.payload.model));
 ```
 
 Keys start lowercase and use camelCase for hyphens in the string identifier:
@@ -176,13 +176,13 @@ before queuing input that should use the new model. See
 [plugin authoring](../../examples/guide/plugins/authoring.md) for decisions and capabilities.
 
 This is an early 0.x release. See the
-[repository](https://github.com/tessar-ai/tessar) for complete TypeScript
+[repository](https://github.com/beavory-ai/beavory) for complete TypeScript
 examples and the current API contracts.
 
 ## Persistent Sessions
 
 `await controller.createSession({ scope, metadata })` commits a Session record
-before returning the handle. `session.id` is generated by Tessar. Use
+before returning the handle. `session.id` is generated by Beavory. Use
 `await controller.getSession(id, { scope })` to restore it and
 `await controller.listSessions({ scope, limit, cursor })` to browse this Agent's
 Sessions. A restored handle does not automatically resume unfinished work.

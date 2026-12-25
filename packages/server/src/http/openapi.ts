@@ -24,7 +24,7 @@ const schemas: Record<string, Schema> = {
   Input: { anyOf: [string, ref("Message"), array(ref("Message"))] },
   ErrorInfo: {
     type: "object", required: ["source", "name", "code", "message", "retryable"], properties: {
-      source: { enum: ["tessar", "provider", "plugin", "tool", "storage", "application"] }, name: string, code: string,
+      source: { enum: ["beavory", "provider", "plugin", "tool", "storage", "application"] }, name: string, code: string,
       message: string, retryable: { type: "boolean" }, details: object,
     }, additionalProperties: true
   },
@@ -171,5 +171,5 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       ...(body ? { requestBody: { required: true, content: { "application/json": { schema: body } } } } : {}), responses,
     };
   }
-  return { openapi: "3.1.0", info: { title: "Tessar API", version: "0.1.0" }, paths, components: { schemas } };
+  return { openapi: "3.1.0", info: { title: "Beavory API", version: "0.1.0" }, paths, components: { schemas } };
 }

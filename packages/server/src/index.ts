@@ -1,8 +1,8 @@
-export { Tessar } from "./tessar.js";
+export { Beavory } from "./beavory.js";
 export type { AuthProvider, AuthOptions, AuthorizationContext } from "./auth.js";
-export { TessarServerAdapter } from "./framework/server-adapter.js";
-export { TessarServerError } from "./errors.js";
+export { BeavoryServerAdapter } from "./framework/server-adapter.js";
+export { BeavoryServerError } from "./errors.js";
 export type {
-  TessarOptions, ServerOptions, TessarRequestHandler, TessarServerOptions,
-  GraphRegistration, TessarTypes, ServerGraph, ServerGraphCallOptions, ServerGraphDescription, ServerGraphStore,
+  BeavoryOptions, ServerOptions, BeavoryRequestHandler, BeavoryServerOptions,
+  GraphRegistration, BeavoryTypes, ServerGraph, ServerGraphCallOptions, ServerGraphDescription, ServerGraphStore,
 } from "./types.js";

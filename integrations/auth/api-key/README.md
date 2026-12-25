@@ -1,4 +1,4 @@
-# @tessar/auth-api-key
+# @beavory/auth-api-key
 
 Keys must be at least 32 UTF-8 bytes and fit in a Fetch Authorization header without whitespace;
 shorter or malformed keys throw `InvalidConfiguration` at construction. Generate one with
@@ -6,13 +6,13 @@ shorter or malformed keys throw `InvalidConfiguration` at construction. Generate
 
 Verifies an Authorization Bearer API key with a constant-time comparison of SHA-256 digests, so neither the key nor its length leaks through timing. A match returns the `identity` object you passed, as given.
 
-Install this package alongside `@tessar/core`, `@tessar/server` and their required peers.
+Install this package alongside `@beavory/core`, `@beavory/server` and their required peers.
 
 ```ts
-import { ApiKeyAuth } from "@tessar/auth-api-key";
+import { ApiKeyAuth } from "@beavory/auth-api-key";
 
-const provider = new ApiKeyAuth({ key: process.env.TESSAR_API_KEY!, identity: { id: "service" } });
-// Configure: new Tessar({ server: { auth: { provider } } })
+const provider = new ApiKeyAuth({ key: process.env.BEAVORY_API_KEY!, identity: { id: "service" } });
+// Configure: new Beavory({ server: { auth: { provider } } })
 ```
 
 Login, token issuance/refresh, user storage and custom route protection remain

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import Database from "libsql";
-import { tool as toolHooks, stream as streamHooks } from "@tessar/core";
+import { tool as toolHooks, stream as streamHooks } from "@beavory/core";
 import {
   Agent,
   Controller,
@@ -12,12 +12,12 @@ import {
   ToolDecision,
   type Plugin,
   type PluginContext,
-} from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+} from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
-import { OpenAIPlugin } from "@tessar/openai";
-import { PluginManager } from "@tessar/core/plugin";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { OpenAIPlugin } from "@beavory/openai";
+import { PluginManager } from "@beavory/core/plugin";
 import { resolve, isAbsolute } from "node:path";
 
 const args = process.argv.slice(2);
@@ -30,7 +30,7 @@ function option(name: string): string | undefined {
   return value;
 }
 const manager = new PluginManager({
-  directory: resolve(option("--plugin-dir") ?? ".tessar"),
+  directory: resolve(option("--plugin-dir") ?? ".beavory"),
   hostUrl: import.meta.url,
 });
 let database: Database.Database | undefined;
@@ -99,8 +99,8 @@ try {
     );
     class DemoToolsPlugin implements Plugin {
       readonly id = "demo.tools";
-      setup(tessar: PluginContext): void {
-        tessar.tools.register(
+      setup(beavory: PluginContext): void {
+        beavory.tools.register(
           defineTool({
             name: "echo",
             description: "Return a demonstration result",
@@ -108,9 +108,9 @@ try {
             execute: () => "echoed",
           }),
         );
-        tessar.interruptions.register(question);
+        beavory.interruptions.register(question);
         if (approval)
-          tessar.hook(toolHooks.before, (_event, context) =>
+          beavory.hook(toolHooks.before, (_event, context) =>
             context.suspend(question),
           );
       }
@@ -128,8 +128,8 @@ try {
     } else {
       class DemoModelPlugin implements Plugin {
         readonly id = "demo.model";
-        setup(tessar: PluginContext): void {
-          tessar.models.register({
+        setup(beavory: PluginContext): void {
+          beavory.models.register({
             id: "mock",
             create: () => scripted,
           });

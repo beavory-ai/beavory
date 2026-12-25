@@ -1,4 +1,4 @@
-# @tessar/graph
+# @beavory/graph
 
 Run workflows as a graph of steps.
 
@@ -14,13 +14,13 @@ Runs execute in steps. All ready nodes run concurrently on one snapshot of the s
 Requires Node.js >=24.22.1:
 
 ```sh
-npm install @tessar/core @tessar/graph zod
+npm install @beavory/core @beavory/graph zod
 ```
 
 ## Define and run
 
 ```ts
-import { append, END, Graph, last } from "@tessar/graph";
+import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 const graph = new Graph({ id: "triage", state: { text: last(z.string()), tags: append(z.string()) } })
@@ -65,7 +65,7 @@ Both take one `GraphCallOptions`: `{ store?, runId?, scope?, context?, signal?, 
 
 ```ts
 import { z } from "zod";
-import { defineNodeInterruption } from "@tessar/graph";
+import { defineNodeInterruption } from "@beavory/graph";
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
@@ -108,16 +108,16 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 
 | Package entry | Factory |
 |---|---|
-| `@tessar/libsql/graph` | `createLibsqlGraphStore({ database, namespace? })` |
-| `@tessar/postgresql/graph` | `createPostgresqlGraphStore({ pool, schema? })` |
-| `@tessar/mongodb/graph` | `createMongoDBGraphStore({ database, namespace? })` |
+| `@beavory/libsql/graph` | `createLibsqlGraphStore({ database, namespace? })` |
+| `@beavory/postgresql/graph` | `createPostgresqlGraphStore({ pool, schema? })` |
+| `@beavory/mongodb/graph` | `createMongoDBGraphStore({ database, namespace? })` |
 
 ## Implement a store
 
 A `GraphStore` keeps one record per run and one per completed step. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
-import { graphStoreConformance } from "@tessar/graph/testing";
+import { graphStoreConformance } from "@beavory/graph/testing";
 
 graphStoreConformance("my store", async () => createMyStore());
 ```
@@ -126,7 +126,7 @@ graphStoreConformance("my store", async () => createMyStore());
 
 ## Errors
 
-Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
+Errors are `BeavoryGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 
 - `GraphInvalid`
 - `GraphUnknownNode`

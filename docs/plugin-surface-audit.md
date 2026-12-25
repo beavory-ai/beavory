@@ -1,4 +1,4 @@
-# Audit phạm vi mở rộng của Tessar
+# Audit phạm vi mở rộng của Beavory
 
 Cập nhật 2026-10-27: bảng bên dưới là audit lịch sử trước triển khai. Đã xử lý
 notification trùng, tools.select, state serialization view, decision theo boundary,
@@ -48,7 +48,7 @@ Với mỗi điểm nối, cần trả lời:
 
 1. Plugin có thể thay đổi quyết định/dữ liệu nào, hoặc quan sát dữ liệu riêng nào?
 2. Một điểm nối đã có có làm được việc đó với cùng thời điểm và bảo đảm không?
-3. Nếu bỏ, khả năng đã nằm trong mục tiêu Tessar nào sẽ không triển khai được?
+3. Nếu bỏ, khả năng đã nằm trong mục tiêu Beavory nào sẽ không triển khai được?
 
 Điểm chặn trước thực thi không thể thay bằng thông báo sau thực thi. Notification
 không cần sửa được execution mới có giá trị: UI, log và trace cần dữ liệu thật
@@ -95,7 +95,7 @@ khả năng sản phẩm đã chốt cần chúng. Đây không phải tuyên b�
 | `thread.shutdown` | Báo Thread handle đã dispose | Không đồng nghĩa Thread persisted hết hoạt động; handle khác có thể tồn tại. Ghi một dòng log đóng handle chưa đủ chứng minh cần event global |
 
 Năm operation gate đầu không phải giả lập: chúng thật sự bổ sung policy tập
-trung. Cần quyết định phạm vi đó có thuộc mục tiêu Tessar không; không thể vừa
+trung. Cần quyết định phạm vi đó có thuộc mục tiêu Beavory không; không thể vừa
 bỏ chúng vừa hứa plugin vẫn áp policy lên mọi thao tác tương ứng.
 
 ## Bốn mươi sáu event có trách nhiệm đủ rõ để giữ
@@ -196,7 +196,7 @@ Lựa chọn sau audit: người dùng chọn lifecycle riêng cho text/reasonin
 dữ liệu. Tên/payload cụ thể vẫn là bản nháp, chưa triển khai.
 
 Với effort, trước hết làm rõ event thay đổi model/options và cách đọc effective
-options. Chỉ thêm event effort riêng nếu Tessar chốt một contract effort chung;
+options. Chỉ thêm event effort riêng nếu Beavory chốt một contract effort chung;
 hiện options vẫn theo provider, không phải enum effort toàn framework.
 
 ### Các ràng buộc cần giữ khi thiết kế streaming

@@ -1,21 +1,21 @@
 # Workspace, Sandbox and Code Mode
 
-Tessar applications can adopt each capability independently. Workspace selects
+Beavory applications can adopt each capability independently. Workspace selects
 where tools work. A sandbox supplies an isolated execution environment. Code Mode
 runs scripts that compose tools exposed by the application.
 
 | Capability | Responsibilities | Composition |
 | --- | --- | --- |
-| `@tessar/workspace` | Register tools for reading, editing and running commands in a project. | Takes `{ root }` (host directory, no isolation) or `{ sandbox }` (commands run through `sandbox.spawn`). |
-| `@tessar/sandbox` | Provide an execution environment and enforce its filesystem, network and process permissions. | The `Sandbox` interface, `LocalSandbox` (process), `DockerSandbox` (container) and the `sandboxConformance` suite. Applications use a sandbox directly or supply one instance to Workspace and Code Mode; the application owns its lifecycle. |
-| `@tessar/code-mode` | Discover allowed tools, expose their signatures to the model and execute model-authored scripts in isolation. | Scripts run in a restricted Node process on the host or in any sandbox; the tools they call can come from the application, MCP or Workspace and run on the host. |
+| `@beavory/workspace` | Register tools for reading, editing and running commands in a project. | Takes `{ root }` (host directory, no isolation) or `{ sandbox }` (commands run through `sandbox.spawn`). |
+| `@beavory/sandbox` | Provide an execution environment and enforce its filesystem, network and process permissions. | The `Sandbox` interface, `LocalSandbox` (process), `DockerSandbox` (container) and the `sandboxConformance` suite. Applications use a sandbox directly or supply one instance to Workspace and Code Mode; the application owns its lifecycle. |
+| `@beavory/code-mode` | Discover allowed tools, expose their signatures to the model and execute model-authored scripts in isolation. | Scripts run in a restricted Node process on the host or in any sandbox; the tools they call can come from the application, MCP or Workspace and run on the host. |
 
 A script that calls `create_event()` uses the calendar tool without a project
 workspace. A script that calls `read_file()` gets the result from the Workspace
 tool through the same tool boundary. The script runner only needs access to the
 exposed functions. The Workspace tool owns access to the project files.
 
-### Using Sandbox with a Tessar agent or tool
+### Using Sandbox with a Beavory agent or tool
 
 - **Whole agent.** Launch the program that creates and runs the Agent inside the
   sandbox. Its loop, in-process tools and child processes run under the same
@@ -27,18 +27,18 @@ exposed functions. The Workspace tool owns access to the project files.
 
 Both arrangements use the standalone Sandbox API. The caller selects the
 program and owns the sandbox lifecycle. The
-[`@tessar/sandbox` README](../packages/sandbox/README.md) describes the levels,
+[`@beavory/sandbox` README](../packages/sandbox/README.md) describes the levels,
 the contract every sandbox keeps and how to write your own.
 
 ## Local Workspace
 
-`@tessar/fs` was renamed to `@tessar/workspace`, which exposes
-`WorkspacePlugin`, `WorkspaceOptions` and `TessarWorkspaceError`. Since 0.3.0 the
+`@beavory/fs` was renamed to `@beavory/workspace`, which exposes
+`WorkspacePlugin`, `WorkspaceOptions` and `BeavoryWorkspaceError`. Since 0.3.0 the
 constructor takes exactly one of `root` or `sandbox`, with per-tool
 configuration in `tools`.
 
 ```ts
-import { WorkspacePlugin } from "@tessar/workspace";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const workspace = new WorkspacePlugin({
   root: "./project",
@@ -58,7 +58,7 @@ no native addon. Use `workspace@<version>` for release tags.
 `exec_command` accepts a `command` string and a required human-readable `reason`.
 The command runs in the project root used by the file tools. The reason is
 available to policy and approval hooks. On the host the tool uses the shell
-default of the machine running Tessar, `%ComSpec%` (with `cmd.exe` as fallback)
+default of the machine running Beavory, `%ComSpec%` (with `cmd.exe` as fallback)
 on Windows and `/bin/sh` on macOS and Linux; in a sandbox it uses `/bin/sh`
 through `sandbox.spawn`. Applications can configure `shell`, `timeoutMs` and
 `maxOutputBytes` when creating the tool.
@@ -93,7 +93,7 @@ mount have different persistence and synchronization semantics.
 ## Linux MicroVM Sandbox
 
 Status: phase 1 only ([TD-009](technical-debt.md#td-009--linux-microvm-sandbox)).
-`@tessar/sandbox` now ships the process and container levels; the microVM level
+`@beavory/sandbox` now ships the process and container levels; the microVM level
 is planned as a `FirecrackerSandbox` that implements the same `Sandbox`
 interface and passes `sandboxConformance`. Each such sandbox boots a Linux guest
 kernel and root filesystem under Firecracker with KVM. The TypeScript runner manages the VM on a
@@ -145,7 +145,7 @@ The deployment chooses where new sandboxes run.
 ## Script execution
 
 Code Mode needs an isolated script runner and a way to invoke the allowed tools
-through the existing Tessar execution path. Each invocation must preserve input
+through the existing Beavory execution path. Each invocation must preserve input
 validation, policy and traceability. Tools requiring human approval can stay in
 the direct tool path until script suspension and resumption have a defined
 contract. `tool.before` governs the invocation. The chosen execution environment
@@ -154,14 +154,14 @@ enforces what the running code can access.
 Tool discovery should provide the signatures relevant to the task. A script can
 combine results and return a concise summary. Measure model round trips and
 context size on dependent tool calls and compare them with the existing tool
-loop. The `@tessar/code-mode` package implements this as a `codemode` tool.
+loop. The `@beavory/code-mode` package implements this as a `codemode` tool.
 Each script runs in a permission-restricted `node` process that exchanges JSON
 lines with the host over stdin and stdout: on the host by default, or in any
 `Sandbox` passed as `sandbox` (the one Workspace uses, a container, later a
 microVM or a remote sandbox). Inner tools run on the host, so credentials never
 enter the sandbox. Inner calls do not pass through `tool.before`; tools that
 need approval are listed in its `requireApproval` option. See the
-[`@tessar/code-mode` README](../plugins/code-mode/README.md).
+[`@beavory/code-mode` README](../plugins/code-mode/README.md).
 
 ## References
 

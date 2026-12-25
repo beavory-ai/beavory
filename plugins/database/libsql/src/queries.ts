@@ -18,7 +18,7 @@ import {
   type StateQuery,
   type CheckpointInfo,
   type MessageData,
-} from "@tessar/core";
+} from "@beavory/core";
 
 const UNRESOLVED_TOOL_CALLS = "UnresolvedToolCalls";
 

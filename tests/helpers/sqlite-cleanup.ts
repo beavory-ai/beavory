@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 export async function removeSqliteTestDirectory(directory: string, _options?: import("node:fs").RmOptions): Promise<void> {
   const target = resolve(directory);
   const location = relative(resolve(tmpdir()), target);
-  if (!location || location.startsWith("..") || isAbsolute(location) || !basename(target).startsWith("tessar"))
-    throw new Error("Refusing to remove a directory outside generated Tessar test artifacts");
+  if (!location || location.startsWith("..") || isAbsolute(location) || !basename(target).startsWith("beavory"))
+    throw new Error("Refusing to remove a directory outside generated Beavory test artifacts");
   try {
     await rm(target, { recursive: true, force: true });
   } catch (error) {

@@ -1,9 +1,9 @@
 import { afterEach, expect, expectTypeOf, test, vi } from "vitest";
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { Agent } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar, TessarServerAdapter, type TessarRequestHandler } from "@tessar/server";
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory, BeavoryServerAdapter, type BeavoryRequestHandler } from "@beavory/server";
 import { JwtAuth } from "../src/index.js";
 
 const SECRET = "a-long-test-secret-at-least-32-bytes";
@@ -12,8 +12,8 @@ const UNAUTHORIZED = 401;
 const FORBIDDEN = 403;
 const OK = 200;
 
-class Adapter extends TessarServerAdapter<{ handler?: TessarRequestHandler }> {
-  protected registerHandler(handler: TessarRequestHandler) { this.app.handler = handler; }
+class Adapter extends BeavoryServerAdapter<{ handler?: BeavoryRequestHandler }> {
+  protected registerHandler(handler: BeavoryRequestHandler) { this.app.handler = handler; }
 }
 async function token(claims: Record<string, unknown>) {
   return new SignJWT(claims).setProtectedHeader({ alg: "HS256" }).setSubject("alice").setExpirationTime("5m").sign(new TextEncoder().encode(SECRET));
@@ -25,7 +25,7 @@ test("claims that fail claimsSchema answer a plain 401 and a transformed user re
     .transform(claims => ({ id: claims.sub, admin: claims.role === "admin" }));
   const seen: unknown[] = [];
   const scoped: unknown[] = [];
-  const tessar = new Tessar({
+  const beavory = new Beavory({
     agents: [new Agent({ id: "assistant", model: new MockModel([]) })],
     server: {
       auth: {
@@ -35,8 +35,8 @@ test("claims that fail claimsSchema answer a plain 401 and a transformed user re
       },
     },
   });
-  const app: { handler?: TessarRequestHandler } = {};
-  const host = new Adapter({ app, tessar });
+  const app: { handler?: BeavoryRequestHandler } = {};
+  const host = new Adapter({ app, beavory });
   await host.init();
   const logged = [vi.spyOn(console, "error"), vi.spyOn(console, "warn"), vi.spyOn(console, "log")];
   try {
@@ -58,6 +58,6 @@ test("claims that fail claimsSchema answer a plain 401 and a transformed user re
     expect(scoped).toEqual([{ id: "alice", admin: true }]);
   } finally {
     await host.shutdown();
-    await tessar.shutdown();
+    await beavory.shutdown();
   }
 });

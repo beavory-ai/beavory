@@ -4,7 +4,7 @@ import {
   errorInfo,
   type JsonObject,
   type ModelRef,
-} from "@tessar/core";
+} from "@beavory/core";
 
 export const PROVIDER_INCOMPLETE = "ProviderIncomplete";
 /** The model declined to give the structured output it was asked for. */

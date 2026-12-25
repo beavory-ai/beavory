@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, Session, createMemoryBackend, defineTool, stream, type ExecutionReceipt, type PluginContext } from "@tessar/core";
+import { Agent, Controller, Session, createMemoryBackend, defineTool, stream, type ExecutionReceipt, type PluginContext } from "@beavory/core";
 import { z } from "zod";
-import { MockModel } from "@tessar/core/testing";
+import { MockModel } from "@beavory/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { SessionRegistry } from "../src/runtime/session-registry.js";
 import { start } from "./helpers.js";
@@ -83,7 +83,7 @@ test("abort with a streamId cancels only that Session call, as its signal does i
   const model = new MockModel([{ text: "A", gate: gate.promise }, { text: "C" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   // A slow stream.cancel hook delays the cancelled outcome, so an answer before it is stored would show.
-  const slowCancel = { id: "slow-cancel", setup(tessar: PluginContext) { tessar.hook(stream.cancel, () => new Promise<void>(done => setTimeout(done, 200))); } };
+  const slowCancel = { id: "slow-cancel", setup(beavory: PluginContext) { beavory.hook(stream.cancel, () => new Promise<void>(done => setTimeout(done, 200))); } };
   const host = await start({ controllers: [new Controller({ id: agent.id, agent, plugins: [slowCancel] })] }); server = host.server;
   try {
     const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
@@ -211,7 +211,7 @@ test.each([["model", 0, 1, "running"], ["tool", 0, 1, "running"], ["tool", 1, 1,
     execute: (_input, context) => new Promise<string>((_resolve, reject) => { context.signal.addEventListener("abort", () => reject(context.signal.reason)); reached.resolve(); }),
   });
   const model = new MockModel([running === "tool" ? { toolCalls: [{ name: "wait", input: {} }] } : { text: "A", gate: untilAborted }]), agent = new Agent({ id: crypto.randomUUID(), model, tools: { wait } });
-  const host = await start({ controllers: [new Controller({ id: agent.id, agent, plugins: [{ id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }] })] }); server = host.server;
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent, plugins: [{ id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } }] })] }); server = host.server;
   const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {}), path = `/api/agents/${agent.id}/sessions/${session.id}`;
   await host.request(path + "/threads", "POST", {});
   const { data: { streamId } } = await host.request(path + "/follow-up", "POST", { input: "A" });

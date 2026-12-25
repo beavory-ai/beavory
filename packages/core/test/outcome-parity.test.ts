@@ -16,7 +16,7 @@ import {
   normalizeUsage,
   stateChanged,
   stream as streamEvents,
-  TessarError,
+  BeavoryError,
   type AgentOptions,
   type ModelAdapter,
   type ModelChunk,
@@ -75,7 +75,7 @@ const write = defineTool({
   description: "Write",
   inputSchema: z.object({}),
   execute: () => {
-    throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+    throw new BeavoryError("StorageUnavailable", "lost external acknowledgement");
   },
 });
 function call(name: string, usage?: MockModelScript["usage"]): MockModelScript {
@@ -105,14 +105,14 @@ function text(value: string): MockModelScript["response"] {
 }
 const retryPlugin: Plugin = {
   id: "retry",
-  setup(tessar) {
-    tessar.hook(modelEvents.recover, () => ({ decision: "retry" }));
+  setup(beavory) {
+    beavory.hook(modelEvents.recover, () => ({ decision: "retry" }));
   },
 };
 const stopPlugin: Plugin = {
   id: "stop",
-  setup(tessar) {
-    tessar.hook(streamEvents.before, () => ({ decision: "stop", reason: "policy" }));
+  setup(beavory) {
+    beavory.hook(streamEvents.before, () => ({ decision: "stop", reason: "policy" }));
   },
 };
 
@@ -382,7 +382,7 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
 
 it("state usage counts a failed, retried attempt like the outcome", async () => {
   const { agent, dispose } = await start("controller", [
-    { error: new TessarError("ProviderError", "failed") },
+    { error: new BeavoryError("ProviderError", "failed") },
     { text: "done", usage: { inputTokens: 4 } },
   ], {}, [retryPlugin]);
   try {
@@ -421,14 +421,14 @@ describe("a stream that ends with stream.error after admission", () => {
     const backend = createMemoryBackend(), commit = backend.commits.commit;
     let armed = false;
     backend.commits.commit = async (batch, lease) => {
-      if (armed) throw new TessarError("CommitConflict", "another writer committed");
+      if (armed) throw new BeavoryError("CommitConflict", "another writer committed");
       return commit(batch, lease);
     };
     const h = await MockRuntime.create({
       backend,
       tools: { ask },
       modelScripts: [call("ask"), { text: "unused" }],
-      plugins: [{ id: "arm", setup(tessar) { tessar.hook(after, () => { armed = true; }); } }],
+      plugins: [{ id: "arm", setup(beavory) { beavory.hook(after, () => { armed = true; }); } }],
     });
     return h;
   }
@@ -543,7 +543,7 @@ it("a recovered interrupted stream drops the error it was interrupted with", asy
     inputSchema: z.object({}),
     responseSchema: z.object({ a: z.number() }),
     execute: (_input, context) => {
-      if (calls++ === 0) throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+      if (calls++ === 0) throw new BeavoryError("StorageUnavailable", "lost external acknowledgement");
       return context.suspend({ q: 1 });
     },
     recovery: { idempotencyKey: (_input, { id }) => id, reconcile: async () => ({ status: "safeToRetry" as const }) },
@@ -745,9 +745,9 @@ describe("an execution that does not store its steps behaves like one that does"
   it("for plugin state that cannot be stored", async () => {
     const [unstored, stored] = await withPlugin(() => ({
       id: "probe",
-      setup(tessar) {
-        const state = tessar.state.define(counter);
-        tessar.hook("tool.before", async (_event, context) => {
+      setup(beavory) {
+        const state = beavory.state.define(counter);
+        beavory.hook("tool.before", async (_event, context) => {
           context.state.update(state, { text: NUL });
           await context.state.commit();
           return undefined;
@@ -771,9 +771,9 @@ describe("an execution that does not store its steps behaves like one that does"
     });
     const [unstored, stored] = await withPlugin(() => ({
       id: "probe",
-      setup(tessar) {
-        tessar.interruptions.register(approval);
-        tessar.hook("tool.before", (_event, context) => context.suspend(approval, NUL));
+      setup(beavory) {
+        beavory.interruptions.register(approval);
+        beavory.hook("tool.before", (_event, context) => context.suspend(approval, NUL));
       },
     }), () => [call("echo"), { text: "unused" }]);
     const issue = (events: readonly StreamEvent[]) => {
@@ -792,10 +792,10 @@ describe("an execution that does not store its steps behaves like one that does"
       seen.push(log);
       return {
         id: "probe",
-        setup(tessar) {
-          const state = tessar.state.define(counter);
-          tessar.effects.register(effect);
-          tessar.hook("tool.before", async (_event, context) => {
+        setup(beavory) {
+          const state = beavory.state.define(counter);
+          beavory.effects.register(effect);
+          beavory.hook("tool.before", async (_event, context) => {
             context.state.update(state, { text: "kept" });
             log.push(typeof await context.state.commit(), context.state.get(state));
             const charge = (input: string, key: string) =>
@@ -831,9 +831,9 @@ describe("an abort while a resume is on its way", () => {
       const first = agent.stream("question");
       const interrupt = lastEnd(await drain(first)).payload.interrupt!;
       const resumed = agent.generate({ resume: { interrupt, value } })
-        .then(({ status, reason }) => ({ status, reason }), (error: TessarError) => ({ code: error.code }));
+        .then(({ status, reason }) => ({ status, reason }), (error: BeavoryError) => ({ code: error.code }));
       for (let turn = 0; turn < turns; turn++) await null;
-      const acted = await act(agent, first).then(() => "accepted", (error: TessarError) => error.code);
+      const acted = await act(agent, first).then(() => "accepted", (error: BeavoryError) => error.code);
       return { ...(await resumed), acted, ran };
     } finally {
       await dispose();
@@ -945,7 +945,7 @@ describe("an abort that is accepted is not lost", () => {
   const answer = (interrupt: { id: string }) => ({ resume: { interrupt: interrupt as never, value: { a: 1 } } });
   const onSuspended = (run: (payload: { streamId: string; interrupt: { id: string } | null }) => unknown): Plugin => ({
     id: "on-suspended",
-    setup(tessar) { tessar.hook("stream.suspended", ({ payload }) => { run(payload); }); },
+    setup(beavory) { beavory.hook("stream.suspended", ({ payload }) => { run(payload); }); },
   });
 
   it("keeps the old standalone handle out of a later resume when its cancel failed", async () => {
@@ -1057,8 +1057,8 @@ describe("an abort that is accepted is not lost", () => {
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [{
         id: "aborts",
-        setup(tessar) {
-          tessar.hook("stream.suspended", async () => {
+        setup(beavory) {
+          beavory.hook("stream.suspended", async () => {
             const aborting = session.abort({ reason: "stop" });
             if (how === "awaited") await aborting;
           });
@@ -1136,7 +1136,7 @@ describe("an abort that is accepted is not lost", () => {
     late(backend.commits, "commit", 2);
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [
-        { id: "slow", setup(tessar) { tessar.storage.register(backend); } }, ...plugins,
+        { id: "slow", setup(beavory) { beavory.storage.register(backend); } }, ...plugins,
       ]
     });
     await controller.initialize();
@@ -1194,7 +1194,7 @@ describe("an abort that is accepted is not lost", () => {
       let session!: Awaited<ReturnType<Controller["createSession"]>>, aborted = Promise.withResolvers<void>();
       const controller = new Controller({
         id: randomUUID(), agent, plugins: [
-          { id: "kept", setup(tessar) { tessar.storage.register(backend); } },
+          { id: "kept", setup(beavory) { beavory.storage.register(backend); } },
           onSuspended(() => { void session.abort({ reason: "stop" }).then(aborted.resolve, aborted.reject); }),
         ]
       });
@@ -1212,9 +1212,9 @@ describe("an abort that is accepted is not lost", () => {
     const backend = createMemoryBackend(), { tools } = counted(), direct = kind === "agent" || kind === "resumed";
     // A hook that is still running while the other abort arrives.
     let slowly = false;
-    const slow: Plugin = { id: "slow-hook", setup(tessar) { tessar.hook("turn.start", async () => { if (slowly) await new Promise((resolve) => setTimeout(resolve, 100)); }); } };
+    const slow: Plugin = { id: "slow-hook", setup(beavory) { beavory.hook("turn.start", async () => { if (slowly) await new Promise((resolve) => setTimeout(resolve, 100)); }); } };
     const agent = new Agent({ id: randomUUID(), tools, model: new MockModel(direct ? [ASK, { error: new Error("down") }, ASK, { text: "unused" }] : [ASK, ASK]) });
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(tessar) { tessar.storage.register(backend); } }, slow] });
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }, slow] });
     await controller.initialize();
     try {
       const first = await controller.createSession(), second = await controller.createSession();
@@ -1267,7 +1267,7 @@ describe("an abort that is accepted is not lost", () => {
 
   it("a recovery that fails before its admission leaves nothing to abort", async () => {
     const backend = createMemoryBackend(), agent = new Agent({ id: randomUUID(), model: new MockModel([{ error: new Error("down") }, { text: "unused" }]) });
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(tessar) { tessar.storage.register(backend); } }] });
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }] });
     await controller.initialize();
     try {
       const { threadId, streamId } = await agent.generate("question");
@@ -1322,7 +1322,7 @@ describe("an abort that is accepted is not lost", () => {
   it.each(["controller", "standalone"] as const)("agent.abort() of a suspending execution rejects when its cancel cannot be stored (%s)", async (mode) => {
     for (let turns = 0; turns <= 12; turns++) {
       const agent = agentWithAsk(), backend = createMemoryBackend();
-      const controller = mode === "controller" ? new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(tessar) { tessar.storage.register(backend); } }] }) : undefined;
+      const controller = mode === "controller" ? new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }] }) : undefined;
       await controller?.initialize();
       const running = agent.stream("question");
       let aborting: Promise<string> | undefined, commits = backend.commits;
@@ -1350,8 +1350,8 @@ describe("an abort that is accepted is not lost", () => {
       const controller = new Controller({
         id: randomUUID(), agent, plugins: [{
           id: "aborts",
-          setup(tessar) {
-            tessar.hook(event, async () => {
+          setup(beavory) {
+            beavory.hook(event, async () => {
               if (!armed) return;
               armed = false;
               seen = await Promise.race([abort().then(() => "resolved", (error) => error.code), new Promise<string>((resolve) => setTimeout(resolve, 500, "pending"))]);
@@ -1418,8 +1418,8 @@ describe("an abort that is accepted is not lost", () => {
         let dispose: (() => Promise<void>) | undefined, seen = "not called";
         const run = await slowly(kind, true, [{
           id: "disposes",
-          setup(tessar) {
-            tessar.hook(event, async () => {
+          setup(beavory) {
+            beavory.hook(event, async () => {
               const once = dispose;
               dispose = undefined;
               if (once) seen = await Promise.race([once().then(() => "resolved", (error) => error.code), new Promise<string>((resolve) => setTimeout(resolve, 500, "pending"))]);
@@ -1467,7 +1467,7 @@ describe("an abort that is accepted is not lost", () => {
     const commit = backend.commits.commit.bind(backend.commits);
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [
-        { id: "kept", setup(tessar) { tessar.storage.register(backend); } },
+        { id: "kept", setup(beavory) { beavory.storage.register(backend); } },
         onSuspended(({ streamId }) => { suspended.resolve(streamId); }),
       ]
     });
@@ -1527,8 +1527,8 @@ describe("an abort that is accepted is not lost", () => {
       let abort: ((reason: string) => Promise<void>) | undefined, seen: string | undefined;
       const run = await slowly(kind, true, [{
         id: "again",
-        setup(tessar) {
-          tessar.hook(event, async () => {
+        setup(beavory) {
+          beavory.hook(event, async () => {
             const once = abort;
             abort = undefined;
             if (once) seen = await Promise.race([once("again").then(() => "resolved", (error) => error.code), new Promise<string>((resolve) => setTimeout(resolve, 500, "pending"))]);
@@ -1572,8 +1572,8 @@ describe("an abort that is accepted is not lost", () => {
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [{
         id: "two",
-        setup(tessar) {
-          tessar.hook("tool.start", async (event) => {
+        setup(beavory) {
+          beavory.hook("tool.start", async (event) => {
             streamId = event.streamId!;
             if (++calls === 1) return new Promise<void>((resolve) => setTimeout(resolve, 5));
             await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1595,7 +1595,7 @@ describe("an abort that is accepted is not lost", () => {
     let disposing: Promise<void> | undefined;
     const run = await slowly("session", true, [{
       id: "disposes",
-      setup(tessar) { tessar.hook("stream.cancel", async () => { await (disposing = run.session!.dispose()); }); },
+      setup(beavory) { beavory.hook("stream.cancel", async () => { await (disposing = run.session!.dispose()); }); },
     }]);
     try {
       await run.abort("stop");
@@ -1611,8 +1611,8 @@ describe("an abort that is accepted is not lost", () => {
     let abort: ((reason: string) => Promise<void>) | undefined, seen = "not called";
     const run = await slowly(kind, true, [{
       id: "aborts",
-      setup(tessar) {
-        tessar.hook("checkpoint.committed", async () => {
+      setup(beavory) {
+        beavory.hook("checkpoint.committed", async () => {
           const once = abort;
           abort = undefined;
           if (once) seen = await Promise.race([once("stop").then(() => "resolved"), new Promise<string>((resolve) => setTimeout(resolve, 1000, "pending"))]);

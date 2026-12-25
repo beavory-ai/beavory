@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { normalizeInstruction, MessageCodec } from "@tessar/core";
+import { normalizeInstruction, MessageCodec } from "@beavory/core";
 import { OpenAIChat } from "../src/provider.js";
 import { decodeOutput } from "../src/codec.js";
 import { decodeChatMessage } from "../src/chat-codec.js";

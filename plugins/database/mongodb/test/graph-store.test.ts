@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { Collection, MongoClient } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GraphStore } from "@tessar/graph";
-import { graphStoreConformance } from "@tessar/graph/testing";
+import type { GraphStore } from "@beavory/graph";
+import { graphStoreConformance } from "@beavory/graph/testing";
 import { createMongoDBGraphStore } from "../src/graph.js";
 import { TEST_TIMEOUT_MS, uri } from "./database-fixture.js";
 
@@ -10,7 +10,7 @@ const databases: string[] = [];
 const clients: MongoClient[] = [];
 const stores: GraphStore[] = [];
 
-async function open(databaseName = "tessar_test_" + randomUUID().replaceAll("-", ""), namespace?: string) {
+async function open(databaseName = "beavory_test_" + randomUUID().replaceAll("-", ""), namespace?: string) {
   if (!databases.includes(databaseName)) databases.push(databaseName);
   const client = new MongoClient(uri!);
   clients.push(client);
@@ -26,7 +26,7 @@ afterEach(async () => {
   const admin = new MongoClient(uri!);
   try {
     for (const name of databases.splice(0)) {
-      if (!/^tessar_test_[a-f0-9]{32}$/.test(name)) throw Error("Unsafe cleanup database");
+      if (!/^beavory_test_[a-f0-9]{32}$/.test(name)) throw Error("Unsafe cleanup database");
       await admin.db(name).dropDatabase();
     }
   } finally {
@@ -35,11 +35,11 @@ afterEach(async () => {
   }
 }, TEST_TIMEOUT_MS);
 
-describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!uri)("MongoDB graph store (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   graphStoreConformance("mongodb graph store", () => open());
 
   it("reads graph steps from the snapshot used for the scoped run lookup", async () => {
-    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const name = "beavory_test_" + randomUUID().replaceAll("-", "");
     const reader = await open(name), writer = await open(name);
     const run = await writer.create({ graphId: "g", scope: { userId: "reader" }, input: null });
     const findOne = Collection.prototype.findOne;
@@ -55,14 +55,14 @@ describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", 
   });
 
   it("listing runs by status has an index", async () => {
-    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const name = "beavory_test_" + randomUUID().replaceAll("-", "");
     await open(name);
     const indexes = await clients.at(-1)!.db(name).collection("graph_runs").indexes();
     expect(indexes.map((index) => Object.keys(index.key).join(","))).toContain("graphId,status,sortDate,runId");
   });
 
   it("namespaces isolate graph stores", async () => {
-    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const name = "beavory_test_" + randomUUID().replaceAll("-", "");
     const a = await open(name, "a");
     const b = await open(name, "b");
     const run = await a.create({ graphId: "g", input: null });
@@ -71,7 +71,7 @@ describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", 
   });
 
   it("a reopened store sees earlier runs", async () => {
-    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const name = "beavory_test_" + randomUUID().replaceAll("-", "");
     const run = await (await open(name)).create({ graphId: "g", input: { a: 1 } });
     expect(await (await open(name)).get("g", run.runId)).toMatchObject({ status: "running", input: { a: 1 } });
   });

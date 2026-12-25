@@ -25,7 +25,7 @@ import {
   type RecordTypes,
   type PluginStateSnapshot,
   type MessageData,
-} from "@tessar/core";
+} from "@beavory/core";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
 import { initializeSchema, MESSAGES, recordTables } from "./schema.js";
 import { createRecordStore } from "./records.js";

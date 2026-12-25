@@ -1,4 +1,4 @@
-import { Agent, type AgentEvent, type AgentState, type InterruptOf, type JsonValue, type ModelRef, type ToolMap } from "@tessar/core";
+import { Agent, type AgentEvent, type AgentState, type InterruptOf, type JsonValue, type ModelRef, type ToolMap } from "@beavory/core";
 import { expectTypeOf, test } from "vitest";
 // Importing the package declares its tool.
 import type { CodeModePending } from "../src/index.js";

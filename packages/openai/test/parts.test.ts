@@ -3,7 +3,7 @@ import type OpenAI from "openai";
 import { OpenAIAdapter } from "../src/adapter.js";
 import { OpenAIChatAdapter } from "../src/chat-adapter.js";
 import { streamModel } from "../../core/src/models/stream.js";
-import type { ModelChunk } from "@tessar/core";
+import type { ModelChunk } from "@beavory/core";
 const ref = { providerId: "fixture", modelId: "fixture" };
 const request = {
   model: ref,

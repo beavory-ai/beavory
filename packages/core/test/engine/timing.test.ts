@@ -115,9 +115,9 @@ it.each(["closed", "legacy", "open"] as const)(
       plugins: [
         {
           id: "approval",
-          setup(tessar) {
-            tessar.interruptions.register(approval);
-            tessar.hook(events.before, (_event, ctx) => {
+          setup(beavory) {
+            beavory.interruptions.register(approval);
+            beavory.hook(events.before, (_event, ctx) => {
               now += 20;
               return ctx.suspend(approval);
             });

@@ -1,9 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { defineTool, ToolMessage, type JsonValue, type Tool } from "@tessar/core";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import { defineTool, ToolMessage, type JsonValue, type Tool } from "@beavory/core";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import type { Sandbox, SandboxSpawnOptions } from "@tessar/sandbox";
+import type { Sandbox, SandboxSpawnOptions } from "@beavory/sandbox";
 import type { CodeExecutor } from "../src/executor.js";
 import { spawnNode } from "../src/host-process.js";
 import { createRunCode } from "../src/index.js";

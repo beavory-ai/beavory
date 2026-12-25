@@ -1,5 +1,5 @@
 import type { Chunk, Content } from "../ingestion/types.js";
-import type { JsonObject, ModelRef, Page } from "@tessar/core";
+import type { JsonObject, ModelRef, Page } from "@beavory/core";
 
 type MetadataScalar = string | number | boolean | null;
 

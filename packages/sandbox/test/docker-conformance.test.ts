@@ -10,15 +10,15 @@ const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/r
 const PING_TIMEOUT_MS = 2_000;
 const CASE_TIMEOUT_MS = 120_000;
 const KILL_DEADLINE_MS = 5_000;
-const LABEL = "tessar.sandbox";
-const TEST_LABEL = "tessar.test";
+const LABEL = "beavory.sandbox";
+const TEST_LABEL = "beavory.test";
 const IMAGE = "node:24-slim";
 const PROBE_TIMEOUT_MS = 3_000;
 const BAD_REQUEST = 400;
 const FORBIDDEN = 403;
 const SIGKILL_EXIT = 137;
 const HOST_REPLY = "hello from host";
-const PROXY_READY = "TESSAR_PROXY_READY";
+const PROXY_READY = "BEAVORY_PROXY_READY";
 const LISTENING = "listening on ";
 const OTHER_HOME = "/elsewhere";
 const NO_PERMISSIONS = 0o000;
@@ -55,7 +55,7 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
   let sandbox: DockerSandbox | undefined;
 
   beforeEach(async () => {
-    directory = await mkdtemp(join(homedir(), ".tessar-docker-test-"));
+    directory = await mkdtemp(join(homedir(), ".beavory-docker-test-"));
   });
 
   afterEach(async () => {

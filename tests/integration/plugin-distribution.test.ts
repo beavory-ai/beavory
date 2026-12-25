@@ -14,7 +14,7 @@ const INSTALLED_CLI_TIMEOUT_MS = 180000;
 const DEBUG_LOG_TAIL_LINES = 80;
 
 it("installs packed libSQL without its optional driver or RAG peers", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar libsql standalone "));
+  const root = await mkdtemp(join(tmpdir(), "beavory libsql standalone "));
   try {
     const packs = join(root, "packs"), host = join(root, "host"), cache = join(root, "cache");
     await mkdir(packs);
@@ -29,18 +29,18 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     // Optional peers must not be installed before the application chooses them.
     await command("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
       ...tarballs], host, cache);
-    expect(existsSync(join(host, "node_modules/@tessar/rag"))).toBe(false);
+    expect(existsSync(join(host, "node_modules/@beavory/rag"))).toBe(false);
     expect(existsSync(join(host, "node_modules/libsql"))).toBe(false);
-    const installed = JSON.parse(await readFile(join(host, "node_modules/@tessar/libsql/package.json"), "utf8"));
-    expect(installed.dependencies?.["@tessar/core"]).toBeUndefined();
-    expect(installed.peerDependencies["@tessar/core"]).toMatch(/^\^\d/);
+    const installed = JSON.parse(await readFile(join(host, "node_modules/@beavory/libsql/package.json"), "utf8"));
+    expect(installed.dependencies?.["@beavory/core"]).toBeUndefined();
+    expect(installed.peerDependencies["@beavory/core"]).toMatch(/^\^\d/);
     expect(existsSync(join(host, "node_modules/vitest"))).toBe(false);
-    const coreManifest = JSON.parse(await readFile(join(host, "node_modules/@tessar/core/package.json"), "utf8"));
+    const coreManifest = JSON.parse(await readFile(join(host, "node_modules/@beavory/core/package.json"), "utf8"));
     expect(coreManifest.peerDependencies.vitest).toMatch(/^\^5\./);
     expect(coreManifest.peerDependenciesMeta.vitest.optional).toBe(true);
-    expect(installed.dependencies?.["@tessar/rag"]).toBeUndefined();
-    expect(installed.peerDependencies["@tessar/rag"]).toMatch(/^\^\d/);
-    expect(installed.peerDependenciesMeta["@tessar/rag"].optional).toBe(true);
+    expect(installed.dependencies?.["@beavory/rag"]).toBeUndefined();
+    expect(installed.peerDependencies["@beavory/rag"]).toMatch(/^\^\d/);
+    expect(installed.peerDependenciesMeta["@beavory/rag"].optional).toBe(true);
     expect(installed.dependencies?.libsql).toBeUndefined();
     expect(installed.peerDependenciesMeta.libsql.optional).toBe(true);
     // Supply the chosen native driver locally so the consumer test stays offline.
@@ -48,23 +48,23 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
       realpathSync(resolve("plugins/database/libsql/node_modules/libsql"))], host, cache);
     await writeFile(join(host, "main.mjs"), `
       import assert from 'node:assert/strict';
-      import {TessarError} from '@tessar/core';
-      import * as storage from '@tessar/libsql';
+      import {BeavoryError} from '@beavory/core';
+      import * as storage from '@beavory/libsql';
       import Database from 'libsql';
       const database = new Database(':memory:');
       assert.deepEqual(Object.keys(storage).sort(), ['LibsqlStoragePlugin','createLibsqlBackend']);
-      await assert.rejects(storage.createLibsqlBackend({database:null}), error => TessarError.isInstance(error));
+      await assert.rejects(storage.createLibsqlBackend({database:null}), error => BeavoryError.isInstance(error));
       const backend = await storage.createLibsqlBackend({database});
       try {
         const record = await backend.records.append({namespace:'consumer',data:{ok:true}});
         assert.deepEqual((await backend.records.get('consumer',record.id)).data,{ok:true});
       } finally { await backend.close(); database.close(); }
-      await assert.rejects(import('@tessar/libsql/vector'), error =>
-        error.code === 'ERR_MODULE_NOT_FOUND' && error.message.includes('@tessar/rag'));
+      await assert.rejects(import('@beavory/libsql/vector'), error =>
+        error.code === 'ERR_MODULE_NOT_FOUND' && error.message.includes('@beavory/rag'));
     `);
     await execute(process.execPath, ["main.mjs"], { cwd: host, windowsHide: true });
     await writeFile(join(host, "consumer.ts"), `
-      import {createLibsqlBackend,LibsqlStoragePlugin,type LibsqlStorageOptions} from '@tessar/libsql';
+      import {createLibsqlBackend,LibsqlStoragePlugin,type LibsqlStorageOptions} from '@beavory/libsql';
       import Database from 'libsql';
       const database=new Database(':memory:');
       const options:LibsqlStorageOptions={database};
@@ -121,7 +121,7 @@ async function command(
 it.skipIf(process.platform !== "win32")(
   "launches pnpm from the action-setup .bin layout on Windows",
   async () => {
-    const root = await mkdtemp(join(tmpdir(), "tessar action setup "));
+    const root = await mkdtemp(join(tmpdir(), "beavory action setup "));
     const previousPath = process.env.PATH;
     try {
       const bin = join(root, "node_modules/.bin"),
@@ -153,9 +153,9 @@ it.skipIf(process.platform !== "win32")(
   },
 );
 it("runs a packed installed CLI from another project and discovers a plugin added after installation", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar installed host "));
+  const root = await mkdtemp(join(tmpdir(), "beavory installed host "));
   try {
-    const pluginDir = join(root, "project/.tessar/plugins");
+    const pluginDir = join(root, "project/.beavory/plugins");
     await mkdir(pluginDir, { recursive: true });
     const packs = join(root, "packs"),
       host = join(root, "host"),
@@ -174,28 +174,28 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
     await writeFile(
       join(fixture, "package.json"),
       JSON.stringify({
-        name: "tessar-test-host",
+        name: "beavory-test-host",
         version: "1.0.0",
         type: "module",
         bin: { "test-host": "main.mjs" },
         dependencies: {
-          "@tessar/core": coreVersion,
+          "@beavory/core": coreVersion,
         },
       }),
     );
     await writeFile(
       join(fixture, "main.mjs"),
       `#!/usr/bin/env node
-   import {Agent,Controller,HumanMessage} from '@tessar/core';
-   import {MockModel} from '@tessar/core/testing';
-   import {PluginManager} from '@tessar/core/plugin';
+   import {Agent,Controller,HumanMessage} from '@beavory/core';
+   import {MockModel} from '@beavory/core/testing';
+   import {PluginManager} from '@beavory/core/plugin';
    import {resolve} from 'node:path';
-   const manager=new PluginManager({directory:resolve('.tessar'),hostUrl:import.meta.url});let controller;
+   const manager=new PluginManager({directory:resolve('.beavory'),hostUrl:import.meta.url});let controller;
    try{if(process.argv[2]==='plugins'){console.log(JSON.stringify(await manager.discover()));}
    else{const provider=new MockModel([{text:'fixture answer'}]);
     const agent=new Agent({id:'packed',model:{providerId:'mock',modelId:'test'}});
     const userPlugins=await manager.load();
-    controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(tessar){tessar.models.register({id:'mock',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
+    controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(beavory){beavory.models.register({id:'mock',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
     console.log(JSON.stringify({status:result.status,output:result.messages.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
    }}finally{try{await controller?.dispose();}finally{manager.dispose();}}
   `,
@@ -242,26 +242,26 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
       host,
       cache,
     );
-    const cli = join(host, "node_modules/tessar-test-host/main.mjs");
+    const cli = join(host, "node_modules/beavory-test-host/main.mjs");
     const { stdout } = await execute(
       process.execPath,
-      [cli, "hello", "--plugin-dir", join(root, "project/.tessar")],
+      [cli, "hello", "--plugin-dir", join(root, "project/.beavory")],
       { cwd: join(root, "project") },
     );
     expect(JSON.parse(stdout).output).toBe("fixture answer");
     await writeFile(
       join(pluginDir, "answer.mts"),
-      `import { Agent, input as inputHooks, type Plugin, type PluginContext } from '@tessar/core';
-   import { MockModel } from '@tessar/core/testing';
-   class AnswerPlugin implements Plugin {readonly id='installed-local';setup(tessar:PluginContext){
+      `import { Agent, input as inputHooks, type Plugin, type PluginContext } from '@beavory/core';
+   import { MockModel } from '@beavory/core/testing';
+   class AnswerPlugin implements Plugin {readonly id='installed-local';setup(beavory:PluginContext){
     const worker=new Agent({id:'external-worker',model:new MockModel([{text:'external plugin answer'}])});
-    tessar.agent.register(worker);
-    tessar.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).messages}}));}}
+    beavory.agent.register(worker);
+    beavory.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).messages}}));}}
    export default new AnswerPlugin();`,
     );
     const result = await execute(
       process.execPath,
-      [cli, "hello", "--plugin-dir", join(root, "project/.tessar")],
+      [cli, "hello", "--plugin-dir", join(root, "project/.beavory")],
       { cwd: join(root, "project") },
     );
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -270,7 +270,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
     });
     const listed = await execute(
       process.execPath,
-      [cli, "plugins", "list", "--plugin-dir", join(root, "project/.tessar")],
+      [cli, "plugins", "list", "--plugin-dir", join(root, "project/.beavory")],
       { cwd: join(root, "project") },
     );
     expect(JSON.parse(listed.stdout)).toHaveLength(1);
@@ -325,7 +325,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
   }
 }, INSTALLED_CLI_TIMEOUT_MS);
 it("loads the independently packed logger using the host SDK without installing core in the plugin environment", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar logger "));
+  const root = await mkdtemp(join(tmpdir(), "beavory logger "));
   try {
     const managed = join(root, "managed"),
       npmDirectory = join(managed, "npm"),
@@ -333,7 +333,7 @@ it("loads the independently packed logger using the host SDK without installing 
     await mkdir(npmDirectory, { recursive: true });
     await writeFile(
       join(managed, "plugins.json"),
-      JSON.stringify({ packages: ["@tessar/logger"] }),
+      JSON.stringify({ packages: ["@beavory/logger"] }),
     );
     await writeFile(
       join(npmDirectory, "package.json"),
@@ -359,15 +359,15 @@ it("loads the independently packed logger using the host SDK without installing 
       npmDirectory,
       cache,
     );
-    expect(existsSync(join(npmDirectory, "node_modules/@tessar/core"))).toBe(
+    expect(existsSync(join(npmDirectory, "node_modules/@beavory/core"))).toBe(
       false,
     );
-    expect(existsSync(join(npmDirectory, "node_modules/@tessar/logger/dist/bin"))).toBe(false);
+    expect(existsSync(join(npmDirectory, "node_modules/@beavory/logger/dist/bin"))).toBe(false);
     expect(
       existsSync(
         join(
           npmDirectory,
-          "node_modules/@tessar/logger/node_modules/@tessar/core",
+          "node_modules/@beavory/logger/node_modules/@beavory/core",
         ),
       ),
     ).toBe(false);
@@ -378,9 +378,9 @@ it("loads the independently packed logger using the host SDK without installing 
         "-e",
         `
    import assert from 'node:assert/strict';
-   import { Agent, Controller, HumanMessage, stream as streamHooks } from '@tessar/core';
-   import {MockModel} from '@tessar/core/testing';
-   import {PluginManager} from '@tessar/core/plugin';
+   import { Agent, Controller, HumanMessage, stream as streamHooks } from '@beavory/core';
+   import {MockModel} from '@beavory/core/testing';
+   import {PluginManager} from '@beavory/core/plugin';
    const manager=new PluginManager({directory:process.argv[1],hostUrl:import.meta.url});
    const original=console.error,logs=[];let controller;
    console.error=line=>{logs.push(JSON.parse(line));};
@@ -388,7 +388,7 @@ it("loads the independently packed logger using the host SDK without installing 
     const [logger]=await manager.load();assert.equal(logger.id,'logger');
     const provider=new MockModel([{text:'logger works'}]);
     const agent=new Agent({id:'logger-host',model:{providerId:'mock',modelId:'test'}});
-    controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(tessar){tessar.models.register({id:'mock',create:()=>provider});}}]});await controller.initialize();
+    controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(beavory){beavory.models.register({id:'mock',create:()=>provider});}}]});await controller.initialize();
     const result=await agent.generate(new HumanMessage('hello'));
     assert.equal(result.status,'completed');assert.equal(result.messages[0].content[0].text,'logger works');
     assert.ok(logs.some(entry=>entry.type===streamHooks.end&&entry.agentId==='logger-host'&&entry.controllerId==='logger-controller'));
@@ -408,7 +408,7 @@ it("loads the independently packed logger using the host SDK without installing 
   }
 }, 60000);
 it("validates a tarball's actual package name before activating an existing helper", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar tarball "));
+  const root = await mkdtemp(join(tmpdir(), "beavory tarball "));
   try {
     const source = join(root, "source"),
       helper = join(root, "helper"),
@@ -492,8 +492,8 @@ it("validates a tarball's actual package name before activating an existing help
     });
   }
 }, 60000);
-it("packs @tessar/sandbox without the boot runner", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar sandbox "));
+it("packs @beavory/sandbox without the boot runner", async () => {
+  const root = await mkdtemp(join(tmpdir(), "beavory sandbox "));
   try {
     // prepack would rewrite the shared dist while other process tests import it, so pack the built output as it is.
     const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", root], resolve("packages/sandbox"), join(root, "cache"));

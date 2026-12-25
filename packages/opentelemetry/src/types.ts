@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Span } from "@opentelemetry/api";
 import type { SpanExporter } from "@opentelemetry/sdk-trace-base";
-import type { JsonObject, MessageData, ModelUsage } from "@tessar/core";
+import type { JsonObject, MessageData, ModelUsage } from "@beavory/core";
 
 export interface TraceAdapter {
   createExporter(): SpanExporter;

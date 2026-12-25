@@ -1,9 +1,9 @@
 import { expect, test, vi, expectTypeOf } from "vitest";
 import { getEventListeners } from "node:events";
 import { z } from "zod";
-import { TessarClient } from "../src/index.js";
+import { BeavoryClient } from "../src/index.js";
 import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient, GraphClient, GraphRunClient, GraphCallOptions, GraphCallOptionsFor, GraphAnswerInput, GraphOutcomeData, JsonValue } from "../src/index.js";
-import type { ModelRef } from "@tessar/core";
+import type { ModelRef } from "@beavory/core";
 
 const count = z.object({ n: z.number() });
 // What the server takes as `outputJsonSchema`: the schema's output side as JSON Schema.
@@ -13,7 +13,7 @@ const countJsonSchema = {
 
 test("handles are local and all runtime methods map to the existing routes", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "created", items: [], nextCursor: "next" }));
-  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const client = new BeavoryClient({ baseURL: "http://test", fetch: fetcher });
   const agent = client.getAgent("a");
   const session = agent.sessions.get("s");
   const thread = session.thread.get("t");
@@ -91,7 +91,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
 
 test("Session and Thread reads send scope as the JSON scope query, as records.get does", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ count: 0, isEmpty: true, items: [], nextCursor: null }));
-  const session = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
+  const session = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
   const thread = session.thread.get("t");
   const scope = { team: "a" }, q = "scope=" + encodeURIComponent(JSON.stringify(scope));
   const S = "/api/agents/a/sessions/s", T = S + "/threads/t";
@@ -119,7 +119,7 @@ test("Session and Thread reads send scope as the JSON scope query, as records.ge
 
 test("graph handles are local and map to the graph routes", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ runId: "r", items: [], nextCursor: "next" }));
-  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const client = new BeavoryClient({ baseURL: "http://test", fetch: fetcher });
   const graph = client.getGraph("g");
   const run = graph.runs.get("r");
   expect(fetcher).not.toHaveBeenCalled();
@@ -157,7 +157,7 @@ test("graph handles are local and map to the graph routes", async () => {
 
 test("request cancellation is never serialized into execution/domain bodies; a call with a signal gets a callId", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   const signal = new AbortController().signal;
   await agent.generate("hi", { signal });
   const { callId } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
@@ -174,7 +174,7 @@ test("request cancellation is never serialized into execution/domain bodies; a c
 
 test("queue count and isEmpty read the queue route", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ count: 2, isEmpty: false }));
-  const queue = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s").queue;
+  const queue = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s").queue;
   expect(await queue.count()).toBe(2);
   expect(await queue.isEmpty()).toBe(false);
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/sessions/s/queue", "http://test/api/agents/a/sessions/s/queue"]);
@@ -205,10 +205,10 @@ function cancellable(aborts: Response[] = []) {
       init!.signal!.addEventListener("abort", () => { order.push("closed " + path); reject(init!.signal!.reason); });
     });
   });
-  return { order, fetcher, agent: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a") };
+  return { order, fetcher, agent: new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a") };
 }
 const callIdOf = (fetcher: { mock: { calls: Parameters<typeof fetch>[] } }) => JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).callId as string;
-const refusal = (status: number, code: string) => Response.json({ error: { source: "tessar", name: "TessarError", code, message: code, retryable: false } }, { status });
+const refusal = (status: number, code: string) => Response.json({ error: { source: "beavory", name: "BeavoryError", code, message: code, retryable: false } }, { status });
 
 test("aborting a call's signal aborts that call on the server and resolves the cancelled outcome, as core does", async () => {
   const { order, fetcher, agent } = cancellable([refusal(404, "NotFound")]);
@@ -291,25 +291,25 @@ test("a call's own 4xx stays its error after its abort succeeded; core's refusal
       await new Promise<void>(done => { refuse = done; });
       return refusal(409, code);
     });
-    return new TessarClient({ baseURL: "http://test", fetch: fetcher });
+    return new BeavoryClient({ baseURL: "http://test", fetch: fetcher });
   };
-  const calls: ((client: TessarClient, signal: AbortSignal) => Promise<unknown>)[] = (["generate", "stream"] as const).flatMap(method => [
-    (client: TessarClient, signal: AbortSignal) => client.getAgent("a")[method]("hi", { signal }),
-    (client: TessarClient, signal: AbortSignal) => client.getAgent("a")[method]({ resume: { interrupt: { id: "i", threadId: "t" }, value: 1 } }, { signal }),
-    (client: TessarClient, signal: AbortSignal) => client.getAgent("a")[method]({ recover: { threadId: "t", streamId: "s" } }, { signal }),
-    (client: TessarClient, signal: AbortSignal) => client.getGraph("g")[method === "generate" ? "run" : method]({ resume: { runId: "r", answers: [] } }, { signal }),
+  const calls: ((client: BeavoryClient, signal: AbortSignal) => Promise<unknown>)[] = (["generate", "stream"] as const).flatMap(method => [
+    (client: BeavoryClient, signal: AbortSignal) => client.getAgent("a")[method]("hi", { signal }),
+    (client: BeavoryClient, signal: AbortSignal) => client.getAgent("a")[method]({ resume: { interrupt: { id: "i", threadId: "t" }, value: 1 } }, { signal }),
+    (client: BeavoryClient, signal: AbortSignal) => client.getAgent("a")[method]({ recover: { threadId: "t", streamId: "s" } }, { signal }),
+    (client: BeavoryClient, signal: AbortSignal) => client.getGraph("g")[method === "generate" ? "run" : method]({ resume: { runId: "r", answers: [] } }, { signal }),
   ]);
   for (const call of calls) for (const code of ["ThreadBusy", "Cancelled"]) {
     const control = new AbortController(), result = call(failing(code), control.signal);
     control.abort("stop");
     if (code === "Cancelled") await expect(result).rejects.toBe("stop");
-    else await expect(result).rejects.toMatchObject({ name: "TessarClientError", status: 409, remote: { code } });
+    else await expect(result).rejects.toMatchObject({ name: "BeavoryClientError", status: 409, remote: { code } });
   }
 });
 
 test("a refused call or a finished one leaves no listener on its signal", async () => {
   const control = new AbortController();
-  const agent = new TessarClient({ baseURL: "http://test", fetch: async () => Response.json({}) }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: async () => Response.json({}) }).getAgent("a");
   await agent.generate("hi", { signal: control.signal });
   await expect(agent.generate({ recover: { threadId: "t", streamId: "s" } }, { signal: control.signal })).resolves.toBeDefined();
   await expect(agent.generate({ resume: 1 } as unknown as { recover: { threadId: string; streamId: string } }, { signal: control.signal })).rejects.toMatchObject({ code: "InvalidConfiguration" });
@@ -330,7 +330,7 @@ function heldSession() {
       init!.signal?.addEventListener("abort", () => { order.push("closed " + path); reject(init!.signal!.reason); });
     });
   });
-  const session = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
+  const session = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
   return { order, bodies, session, answer: () => { for (const answer of held.splice(0)) answer(); } };
 }
 
@@ -380,7 +380,7 @@ test("a Session call aborted before its receipt returns the receipt at once, as 
       }
       return Response.json({ streamId: "s1", threadId: "t" }, { status: 202 });
     });
-    const session = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
+    const session = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
     const control = new AbortController();
     const call = session.followUp("hi", { signal: control.signal });
     control.abort("not now");
@@ -406,7 +406,7 @@ test("a reused Session call signal keeps one listener per call until it aborts, 
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(bodies).toHaveLength(12);
 
-  const failing = new TessarClient({ baseURL: "http://test", fetch: async () => refusal(409, "SessionBusy") }).getAgent("a").sessions.get("s");
+  const failing = new BeavoryClient({ baseURL: "http://test", fetch: async () => refusal(409, "SessionBusy") }).getAgent("a").sessions.get("s");
   const kept = new AbortController();
   await expect(failing.followUp("hi", { signal: kept.signal })).rejects.toMatchObject({ status: 409 });
   expect(getEventListeners(kept.signal, "abort")).toHaveLength(0);
@@ -443,12 +443,12 @@ function cancellableGraph(aborts: Response[] = []) {
     }
     return new Promise<Response>((resolve, reject) => {
       held.push(() => resolve(path.endsWith("/stream")
-        ? new Response(`event: graph.end\ndata: ${JSON.stringify({ type: "graph.end", outcome: graphOutcome })}\n\n`, { headers: { "content-type": "text/event-stream", "tessar-run-id": "x" } })
+        ? new Response(`event: graph.end\ndata: ${JSON.stringify({ type: "graph.end", outcome: graphOutcome })}\n\n`, { headers: { "content-type": "text/event-stream", "beavory-run-id": "x" } })
         : Response.json(graphOutcome)));
       init!.signal!.addEventListener("abort", () => { order.push("closed " + path); reject(init!.signal!.reason); });
     });
   });
-  return { order, fetcher, graph: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g") };
+  return { order, fetcher, graph: new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g") };
 }
 
 test("aborting a graph call's signal aborts that call on the server and resolves the cancelled outcome", async () => {
@@ -528,52 +528,52 @@ test("graph call types: one run/stream pair takes input or a resume, and runs ha
 
 test("a graph recover with any other key is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
-  const graph = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g");
+  const graph = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g");
   for (const input of [
     { recover: { runId: "r" }, extra: 1 }, { recover: { runId: "r" }, resume: { runId: "r", answers: [] } },
     { recover: null }, { recover: "r" }, { recover: [] }, { recover: {} }, { recover: { runId: 1 } }, { recover: { runId: "r", answers: [] } },
   ] as never[])
     for (const call of [() => graph.run(input), () => graph.stream(input)])
-      await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { runId }" });
+      await expect(call()).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: "recover takes only { runId }" });
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 test("an Agent recover that is not exactly { threadId, streamId } is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   for (const recover of [{ threadId: "t", streamId: "s", extra: 1 }, null, "s", [], 1]) {
     const input = { recover } as never;
     for (const call of [() => agent.generate(input), () => agent.stream(input)])
-      await expect(call(), JSON.stringify(recover)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
+      await expect(call(), JSON.stringify(recover)).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
   }
   // A Session recover names only its stream; a target that is not an object is rejected the same way.
   const session = agent.sessions.get("s");
   for (const input of [null, "s", [], 1] as never[])
-    await expect(session.recover(input), JSON.stringify(input)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes { streamId }" });
+    await expect(session.recover(input), JSON.stringify(input)).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: "recover takes { streamId }" });
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 test("a resume without an interrupt object is rejected before any request with core's message", async () => {
   const fetcher = vi.fn<typeof fetch>();
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   for (const resume of [null, {}, { interrupt: null, value: 1 }, "s", []]) {
     const input = { resume } as never;
     for (const call of [() => agent.generate(input), () => agent.stream(input)])
-      await expect(call(), JSON.stringify(resume)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "resume takes { interrupt: { id, threadId }, value }" });
+      await expect(call(), JSON.stringify(resume)).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: "resume takes { interrupt: { id, threadId }, value }" });
   }
   const session = agent.sessions.get("s");
   for (const input of [null, {}, { interrupt: null, value: 1 }, "s"] as never[])
-    await expect(session.resume(input), JSON.stringify(input)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "resume takes { interrupt: { id }, value }" });
+    await expect(session.resume(input), JSON.stringify(input)).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: "resume takes { interrupt: { id }, value }" });
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 test("an Agent call with both resume and recover, or neither set, is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   const both = { resume: { interrupt: { id: "i", threadId: "t" }, value: 1 }, recover: { threadId: "t", streamId: "s" } };
   for (const input of [both, { resume: undefined, recover: undefined }] as never[])
     for (const call of [() => agent.generate(input), () => agent.stream(input)])
-      await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "Choose resume or recover" });
+      await expect(call()).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: "Choose resume or recover" });
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -607,7 +607,7 @@ test("an outputSchema parses a completed output, typed by the schema, as core do
   const fetcher = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ status: "completed", output: { n: 3 } }))
     .mockResolvedValueOnce(sse(state("running", { n: "partial" }), state("completed", { n: 4 })));
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   const withDefault = z.object({ n: z.number(), unit: z.string().default("kg") });
   const result = await agent.generate("count", { outputSchema: withDefault });
   expectTypeOf(result.output).toEqualTypeOf<{ n: number; unit: string } | null>();
@@ -639,24 +639,24 @@ test("an output that fails the outputSchema rejects with InvalidResponse", async
   const fetcher = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ status: "completed", output: { n: "three" } }))
     .mockResolvedValueOnce(sse(state("completed", { n: "four" })));
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
-  await expect(agent.generate("count", { outputSchema: count })).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidResponse" });
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  await expect(agent.generate("count", { outputSchema: count })).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidResponse" });
   const stream = await agent.stream("count", { outputSchema: count });
-  await expect((async () => { for await (const _ of stream); })()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidResponse" });
+  await expect((async () => { for await (const _ of stream); })()).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidResponse" });
 });
 
 test("an outputSchema JSON Schema cannot represent is rejected before any request", async () => {
   const fetcher = vi.fn<typeof fetch>();
-  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const client = new BeavoryClient({ baseURL: "http://test", fetch: fetcher });
   const outputSchema = z.object({ at: z.date() });
   for (const call of [() => client.getAgent("a").generate("hi", { outputSchema }), () => client.getAgent("a").sessions.get("s").followUp("hi", { outputSchema })])
-    await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: expect.stringContaining("outputSchema") });
+    await expect(call()).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidConfiguration", message: expect.stringContaining("outputSchema") });
   expect(fetcher).not.toHaveBeenCalled();
 });
 
 test("a string format the server checks is sent without its pattern, which the server refuses", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ status: "cancelled", output: null }));
-  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const agent = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   await agent.generate("go", {
     outputSchema: z.object({
       email: z.email(), id: z.uuid(), at: z.iso.datetime(), date: z.iso.date(), code: z.string().regex(/^a+$/), prefixed: z.string().startsWith("x"),

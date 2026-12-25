@@ -92,7 +92,7 @@ describe("commit points", () => {
   it("stores the policy decision and the prepared arguments before the tool runs", async () => {
     const { h, batches, admit } = await logged([calls(1), ANSWER], [{
       id: "prepare",
-      setup(tessar) { tessar.hook("tool.prepare", ({ payload }) => ({ ...payload, arguments: { prepared: true } })); },
+      setup(beavory) { beavory.hook("tool.prepare", ({ payload }) => ({ ...payload, arguments: { prepared: true } })); },
     }]);
     try {
       await h.collect(admit());
@@ -105,12 +105,12 @@ describe("commit points", () => {
     const seen: string[] = [];
     const run = await logged([calls(2), ANSWER], [{
       id: "observer",
-      setup(tessar) {
-        tessar.hook("checkpoint.committed", ({ payload }) => {
+      setup(beavory) {
+        beavory.hook("checkpoint.committed", ({ payload }) => {
           seen.push("checkpoint");
           expect(run.batches.at(-1)!.checkpoint.id).toBe(payload.checkpointId);
         });
-        tessar.hook("message.committed", ({ payload }) => {
+        beavory.hook("message.committed", ({ payload }) => {
           seen.push(payload.message.role);
           expect(run.batches.at(-1)!.checkpoint.id).toBe(payload.checkpointId);
           expect(run.batches.at(-1)!.messages.append.map((message) => message.id)).toEqual([payload.message.id]);
@@ -133,10 +133,10 @@ describe("what still commits at once", () => {
     });
     const { h, batches, admit } = await logged([calls(1), ANSWER], [{
       id: "decide",
-      setup(tessar) {
+      setup(beavory) {
         const allow = () => ({ decision: "allow" as const });
-        for (const event of ["stream.before", "model.select", "turn.decision"] as const) tessar.hook(event, allow);
-        tessar.hook("tool.before", () => ({ decision: "deny" as const, reason: "no" }));
+        for (const event of ["stream.before", "model.select", "turn.decision"] as const) beavory.hook(event, allow);
+        beavory.hook("tool.before", () => ({ decision: "deny" as const, reason: "no" }));
       },
     }]);
     try {
@@ -151,9 +151,9 @@ describe("what still commits at once", () => {
     const Approval = defineInterruption({ id: "approve", version: 1, responseSchema: z.object({}), resolve: () => ({ decision: "allow" as const }) });
     const { h, thread, batches, admit } = await logged([calls(1), ANSWER], [{
       id: "approval",
-      setup(tessar) {
-        tessar.interruptions.register(Approval);
-        tessar.hook("tool.before", (_event, context) => context.suspend(Approval));
+      setup(beavory) {
+        beavory.interruptions.register(Approval);
+        beavory.hook("tool.before", (_event, context) => context.suspend(Approval));
       },
     }]);
     try {
@@ -172,9 +172,9 @@ describe("what still commits at once", () => {
     const stored: unknown[] = [];
     const run = await logged([ANSWER], [{
       id: "count",
-      setup(tessar) {
-        const State = tessar.state.define({ namespace: "count", version: 1, schema: z.number(), initial: 0 });
-        tessar.hook("turn.start", async (_event, context) => {
+      setup(beavory) {
+        const State = beavory.state.define({ namespace: "count", version: 1, schema: z.number(), initial: 0 });
+        beavory.hook("turn.start", async (_event, context) => {
           context.state.update(State, () => 1);
           const id = await context.state.commit();
           const { checkpoint, records } = run.batches.at(-1)!;

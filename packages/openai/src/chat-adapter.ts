@@ -6,7 +6,7 @@ import {
   type ModelCallContext,
   type ModelChunk,
   type ModelRequest,
-} from "@tessar/core";
+} from "@beavory/core";
 import type { CompletionUsage } from "openai/resources/completions";
 import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/completions/completions";
 import { OpenAIError } from "openai";
@@ -253,7 +253,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
       if (context.signal.aborted) throw context.signal.reason;
       markConnectionRetryable(error);
       errorInfo(error, {
-        source: error instanceof OpenAIError ? "provider" : "tessar",
+        source: error instanceof OpenAIError ? "provider" : "beavory",
         ...this.ref,
       });
       throw error;

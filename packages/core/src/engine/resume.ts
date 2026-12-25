@@ -288,8 +288,8 @@ function interruptAttempt(execution: ExecutionContext, attempt: ModelAttemptReco
   attempt.status = "interrupted";
   attempt.endedAt = execution.clock.now();
   return attempt.error = {
-    source: "tessar",
-    name: "TessarError",
+    source: "beavory",
+    name: "BeavoryError",
     code: "InterruptedModelCall",
     message: "Provider outcome was not committed",
     retryable: true,

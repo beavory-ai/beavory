@@ -36,7 +36,7 @@ it("bounds ordinary cosine rounding before applying the threshold", async () => 
 });
 
 it("rejects invalid cosine scores from a previously damaged index", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-vector-float32-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-vector-float32-"));
   const filename = join(directory, "vectors.db");
   const store = createTestStore({ filename });
   try {

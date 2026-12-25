@@ -17,8 +17,8 @@ it("makes no profile request when a Controller with a metadata provider starts, 
     const h = await MockRuntime.create({
       plugins: [{
         id: "described",
-        setup(tessar) {
-          tessar.models.register({
+        setup(beavory) {
+          beavory.models.register({
             id: "described",
             create: (modelId) => ({ ref: { providerId: "described", modelId }, validate() { }, async *stream() { } }),
             metadata: { resolve },
@@ -50,9 +50,9 @@ it("closes live Session handles before disposing plugins and permits repeated Se
   const seen: string[] = [];
   const h = await MockRuntime.create({
     plugins: [{
-      id: "lifecycle", setup(tessar) {
-        tessar.hook("session.closed", () => { seen.push("session.closed"); });
-        tessar.defer(() => { seen.push("plugin.disposed"); });
+      id: "lifecycle", setup(beavory) {
+        beavory.hook("session.closed", () => { seen.push("session.closed"); });
+        beavory.defer(() => { seen.push("plugin.disposed"); });
       }
     }]
   });
@@ -85,9 +85,9 @@ it("initializes once and rolls back failed setup in reverse order", async () => 
   const log: string[] = [];
   const plugin = (id: string): Plugin => ({
     id,
-    setup(tessar) {
+    setup(beavory) {
       log.push(id);
-      tessar.defer(() => {
+      beavory.defer(() => {
         log.push("close:" + id);
       });
     },
@@ -134,8 +134,8 @@ it("initializes once and rolls back failed setup in reverse order", async () => 
 it("rejects conflicting backends and backend attachment after initialization", async () => {
   const storage = (id: string): Plugin => ({
     id,
-    setup(tessar) {
-      tessar.storage.register(createMemoryBackend());
+    setup(beavory) {
+      beavory.storage.register(createMemoryBackend());
     },
   });
   const broken = new Controller({

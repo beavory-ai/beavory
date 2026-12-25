@@ -1,12 +1,12 @@
-import type { Plugin, PluginContext, StorageBackend } from "@tessar/core";
+import type { Plugin, PluginContext, StorageBackend } from "@beavory/core";
 
 export class {{className}}Plugin implements Plugin {
   readonly id = "{{name}}";
 
   constructor(private readonly backend: StorageBackend) {}
 
-  setup(tessar: PluginContext): void {
-    // Use tessar.defer() for resources this plugin creates.
-    tessar.storage.register(this.backend);
+  setup(beavory: PluginContext): void {
+    // Use beavory.defer() for resources this plugin creates.
+    beavory.storage.register(this.backend);
   }
 }

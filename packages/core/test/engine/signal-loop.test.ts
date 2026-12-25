@@ -117,8 +117,8 @@ it("processes a signal from turn.decision in the same stream and honors limits",
   let sent = false;
   const plugin: Plugin = {
     id: "inject",
-    setup(tessar) {
-      tessar.hook(turn.decision, async (_payload, context) => {
+    setup(beavory) {
+      beavory.hook(turn.decision, async (_payload, context) => {
         if (!sent) {
           sent = true;
           await agent.sendSignal({
@@ -155,8 +155,8 @@ it.each(["policy", "attempt-limit"] as const)(
       plugins: [
         {
           id: "stop",
-          setup(tessar) {
-            tessar.hook(turn.decision, async (_event, context) => {
+          setup(beavory) {
+            beavory.hook(turn.decision, async (_event, context) => {
               await agent.sendSignal({
                 streamId: context.streamId!,
                 content: "pending",

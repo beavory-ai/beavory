@@ -58,14 +58,14 @@ export class MockRuntime {
       plugins: [
         {
           id: "test-storage",
-          setup(tessar) {
-            tessar.storage.register(backend);
+          setup(beavory) {
+            beavory.storage.register(backend);
           },
         },
         {
           id: "mock",
-          setup(tessar) {
-            tessar.models.register({
+          setup(beavory) {
+            beavory.models.register({
               id: "mock",
               create: (modelId) => provider.withModel(modelId),
             });

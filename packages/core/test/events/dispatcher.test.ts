@@ -27,13 +27,13 @@ it("chains transformations and never overturns a denial", async () => {
   await host.initialize([
     {
       id: "test",
-      setup(tessar) {
-        tessar.hook(Transform, (e) => e.payload + "A", {
+      setup(beavory) {
+        beavory.hook(Transform, (e) => e.payload + "A", {
           kind: "transformation",
         });
-        tessar.hook(Transform, (e) => e.payload + "B");
-        tessar.hook(Decide, () => ({ decision: "deny" }), { kind: "decision" });
-        tessar.hook(Decide, () => ({ decision: "allow" }));
+        beavory.hook(Transform, (e) => e.payload + "B");
+        beavory.hook(Decide, () => ({ decision: "deny" }), { kind: "decision" });
+        beavory.hook(Decide, () => ({ decision: "allow" }));
       },
     },
   ]);
@@ -49,8 +49,8 @@ it("looks hooks up by string and isolates observer errors", async () => {
   await host.initialize([
     {
       id: "test",
-      setup(tessar) {
-        tessar.hook(Notice, () => {
+      setup(beavory) {
+        beavory.hook(Notice, () => {
           throw Error("observer");
         });
       },
@@ -67,8 +67,8 @@ it("continues handlers in saved manifest order after plugin reordering", async (
   for (const id of ["b", "a"])
     await host.attach({
       id,
-      setup(tessar) {
-        tessar.hook(
+      setup(beavory) {
+        beavory.hook(
           Decide,
           () => {
             seen.push(id);

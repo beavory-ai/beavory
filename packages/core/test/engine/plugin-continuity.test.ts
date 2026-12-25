@@ -17,8 +17,8 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
     responseSchema: z.unknown(), resolve: () => ToolDecision.allow(),
   });
   const plugin = (changed: boolean) => ({
-    id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
-      tessar.tools.register(defineTool({
+    id: "work", setup(beavory: import("../../src/plugins/context.js").PluginContext) {
+      beavory.tools.register(defineTool({
         name: "work", description: "Work",
         inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok"
       }));
@@ -26,9 +26,9 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   });
   const harness = await MockRuntime.create({
     plugins: [plugin(false), {
-      id: "policy", setup(tessar) {
-        tessar.interruptions.register(approval);
-        tessar.hook("tool.before", (_event, context) => context.suspend(approval));
+      id: "policy", setup(beavory) {
+        beavory.interruptions.register(approval);
+        beavory.hook("tool.before", (_event, context) => context.suspend(approval));
       }
     }],
     modelScripts: [{
@@ -61,24 +61,24 @@ it("keeps custom capabilities for the entire stream and cleans up after the fina
     plugins: [
       {
         id: "memory",
-        setup(tessar) {
-          tessar.registry.register("memory", "project", old);
-          tessar.defer(() => {
+        setup(beavory) {
+          beavory.registry.register("memory", "project", old);
+          beavory.defer(() => {
             disposed++;
           });
         },
       },
       {
         id: "consumer",
-        setup(tessar) {
-          tessar.hook(streamHooks.before, async (_event, context) => {
+        setup(beavory) {
+          beavory.hook(streamHooks.before, async (_event, context) => {
             started();
             await gate;
             seen.push(
               (context.registry.get("memory", "project") as typeof old).name,
             );
           });
-          tessar.hook(streamHooks.end, (_event, context) => {
+          beavory.hook(streamHooks.end, (_event, context) => {
             seen.push(
               (context.registry.get("memory", "project") as typeof old).name,
             );
@@ -94,8 +94,8 @@ it("keeps custom capabilities for the entire stream and cleans up after the fina
     expect(disposed).toBe(0);
     await harness.registry.attach({
       id: "replacement",
-      setup(tessar) {
-        tessar.registry.register("memory", "project", replacement);
+      setup(beavory) {
+        beavory.registry.register("memory", "project", replacement);
       },
     });
     release();
@@ -120,9 +120,9 @@ it("keeps suspended state when its required policy plugin is removed", async () 
     plugins: [
       {
         id: "policy",
-        setup(tessar) {
-          tessar.interruptions.register(Question);
-          tessar.hook(streamHooks.before, (_event, context) =>
+        setup(beavory) {
+          beavory.interruptions.register(Question);
+          beavory.hook(streamHooks.before, (_event, context) =>
             context.suspend(Question),
           );
         },
@@ -193,8 +193,8 @@ it("keeps captured executors alive and applies newly attached policy only to new
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -215,8 +215,8 @@ it("keeps captured executors alive and applies newly attached policy only to new
   try {
     await harness.registry.attach({
       id: "signals",
-      setup(tessar) {
-        tessar.hook(modelHooks.start, () => started());
+      setup(beavory) {
+        beavory.hook(modelHooks.start, () => started());
       },
     });
     const thread = await harness.createThread(),
@@ -230,8 +230,8 @@ it("keeps captured executors alive and applies newly attached policy only to new
     await entered;
     await harness.registry.attach({
       id: "new-policy",
-      setup(tessar) {
-        tessar.hook(streamHooks.before, () => {
+      setup(beavory) {
+        beavory.hook(streamHooks.before, () => {
           policyCalls++;
           return TurnDecision.stop("blocked");
         });
@@ -269,9 +269,9 @@ it("rejects changed plugin configuration before consuming a pending response", a
   const plugin = (configurationId: string) => ({
     id: "configured",
     configurationId,
-    setup(tessar: import("../../src/plugins/context.js").PluginContext) {
-      tessar.interruptions.register(Question);
-      tessar.hook(streamHooks.before, (_event, context) =>
+    setup(beavory: import("../../src/plugins/context.js").PluginContext) {
+      beavory.interruptions.register(Question);
+      beavory.hook(streamHooks.before, (_event, context) =>
         context.suspend(Question),
       );
     },

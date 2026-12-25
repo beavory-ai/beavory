@@ -1,4 +1,4 @@
-import type { Sandbox } from "@tessar/sandbox";
+import type { Sandbox } from "@beavory/sandbox";
 
 type SandboxPaths = Pick<Sandbox, "root" | "hostRoot">;
 

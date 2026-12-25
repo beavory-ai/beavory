@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, customFetch, jwtVerify, errors, type JWTPayload } from "jose";
-import { TessarServerError, type AuthProvider } from "@tessar/server";
+import { BeavoryServerError, type AuthProvider } from "@beavory/server";
 import type { z } from "zod";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
@@ -35,12 +35,12 @@ export class GoogleAuth<C extends z.ZodType<object> | undefined = undefined> imp
   // the last member accepts the public options type from a generic caller.
   constructor(options: GoogleAuthOptions<C> & { claimsSchema: C } | GoogleAuthOptions | GoogleAuthOptions<C>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const clientId = copyRestriction(options?.clientId);
     if (!isRestriction(clientId) || options.fetch !== undefined && typeof options.fetch !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "Google clientId (a nonempty trimmed string or a nonempty array of them) and an optional fetch function are required");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Google clientId (a nonempty trimmed string or a nonempty array of them) and an optional fetch function are required");
     if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "Google claimsSchema must be a Zod schema");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Google claimsSchema must be a Zod schema");
     this.clientId = clientId;
     this.keys = createRemoteJWKSet(new URL(GOOGLE_JWKS_URI), { [customFetch]: options.fetch });
     this.claimsSchema = options.claimsSchema;

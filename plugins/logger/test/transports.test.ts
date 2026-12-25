@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import { AssistantMessage, MessageCodec, defineTool, type EventContext } from "@tessar/core";
+import { AssistantMessage, MessageCodec, defineTool, type EventContext } from "@beavory/core";
 import { z } from "zod";
 import {
   ConsoleTransport,
@@ -13,12 +13,12 @@ import {
   type LogEntry,
   type LoggerOptions,
   type LogTransport,
-} from "@tessar/logger";
+} from "@beavory/logger";
 
 vi.mock("node:fs/promises", { spy: true });
 
 async function directory(): Promise<string> {
-  const path = await mkdtemp(join(tmpdir(), "tessar-logger-"));
+  const path = await mkdtemp(join(tmpdir(), "beavory-logger-"));
   onTestFinished(() =>
     rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
   );

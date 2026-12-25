@@ -6,19 +6,19 @@ import { registerHooks } from "node:module";
 import { setImmediate } from "node:timers/promises";
 import { z } from "zod";
 
-const corePath = process.env.TESSAR_BENCH_CORE;
-const coreImport = corePath ? pathToFileURL(resolve(corePath)).href : "@tessar/core";
+const corePath = process.env.BEAVORY_BENCH_CORE;
+const coreImport = corePath ? pathToFileURL(resolve(corePath)).href : "@beavory/core";
 // Storage adapters must use the same core build as the Agent in baseline runs.
 if (corePath) registerHooks({ resolve(specifier, context, next) {
-  return next(specifier === "@tessar/core" ? coreImport : specifier, context);
+  return next(specifier === "@beavory/core" ? coreImport : specifier, context);
 } });
 const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend, defineTool, stateChanged, text } =
   await import(coreImport);
-const postgresUrl = process.env.TESSAR_BENCH_POSTGRES_URL;
-const postgres = postgresUrl ? { ...await import("pg"), ...await import("@tessar/postgresql") } : undefined;
+const postgresUrl = process.env.BEAVORY_BENCH_POSTGRES_URL;
+const postgres = postgresUrl ? { ...await import("pg"), ...await import("@beavory/postgresql") } : undefined;
 const retainedSchemas = [];
 const CONNECTION_TIMEOUT_MS = 5000;
-const POSTGRES_SCHEMA_PREFIX = "tessar_bench_";
+const POSTGRES_SCHEMA_PREFIX = "beavory_bench_";
 
 const WARMUPS = 2;
 const SAMPLES = 5;
@@ -149,7 +149,7 @@ async function run(configuration) {
   }
 }
 
-const selectedCases = process.env.TESSAR_BENCH_CASES?.split(",");
+const selectedCases = process.env.BEAVORY_BENCH_CASES?.split(",");
 if (selectedCases) for (const name of selectedCases) assert.ok(CASES.some(item => item.name === name), "Unknown benchmark case: " + name);
 const results = [];
 for (const configuration of CASES.filter(item => !selectedCases || selectedCases.includes(item.name))) {

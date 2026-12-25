@@ -51,9 +51,9 @@ it("returns suspended generate with durable interrupt and does not wait for a re
     [
       {
         id: "approval",
-        setup(tessar) {
-          tessar.interruptions.register(approval);
-          tessar.hook(streamHooks.before, (_e, context) =>
+        setup(beavory) {
+          beavory.interruptions.register(approval);
+          beavory.hook(streamHooks.before, (_e, context) =>
             context.suspend(approval),
           );
         },

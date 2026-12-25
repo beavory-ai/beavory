@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "@tessar/core";
+import type { JsonObject, JsonValue } from "@beavory/core";
 import { defineNodeInterruption, END, Graph, last, type GraphAnswer, type GraphCheckpoint, type GraphInterruptOf } from "../src/index.js";
 
 const approve = defineNodeInterruption({

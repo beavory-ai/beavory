@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { promisify } from "node:util";
-import type { SandboxExit, SandboxProcess } from "@tessar/sandbox";
+import type { SandboxExit, SandboxProcess } from "@beavory/sandbox";
 
 const STOP_TIMEOUT_MS = 2_000;
 const WINDOWS_SYSTEM_ROOT = "C:\\Windows";

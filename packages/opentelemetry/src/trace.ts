@@ -12,7 +12,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import type { EventContext, MessageData, StreamOutcomeStatus } from "@tessar/core";
+import type { EventContext, MessageData, StreamOutcomeStatus } from "@beavory/core";
 import type {
   OpenTelemetryOptions,
   ObservationType,
@@ -45,7 +45,7 @@ export function createTracing(
       generateTraceId: () => nextTraceId ?? random.generateTraceId(),
     },
   });
-  const tracer = provider.getTracer("@tessar/opentelemetry");
+  const tracer = provider.getTracer("@beavory/opentelemetry");
   const executions = new Map<string, ExecutionTrace>();
   const links = new Map<string, ThreadTraceState>();
   const starts = new WeakMap<Span, number>();
@@ -302,7 +302,7 @@ export function createTracing(
     finish,
     shutdown: () =>
       provider.shutdown().catch((error) => {
-        diag.error("Tessar trace export shutdown failed", error);
+        diag.error("Beavory trace export shutdown failed", error);
       }),
   };
 }

@@ -1,4 +1,4 @@
-import type { ModelRef } from "@tessar/core";
+import type { ModelRef } from "@beavory/core";
 
 /** Shared shape for provider or application embedding implementations. */
 export interface EmbeddingModel {

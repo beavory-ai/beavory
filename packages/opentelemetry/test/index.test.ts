@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
-import { AssistantMessage, MessageCodec, TessarError, ToolMessage, defineTool } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { AssistantMessage, MessageCodec, BeavoryError, ToolMessage, defineTool } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -81,11 +81,11 @@ it("starts Session Turns at their recorded start before commit and context prepa
     modelScripts: [{ text: "first answer" }, { text: "second answer" }],
     plugins: [createTracing(), {
       id: "slow-context",
-      setup(tessar) {
-        tessar.hook("turn.start", (event) => {
+      setup(beavory) {
+        beavory.hook("turn.start", (event) => {
           starts.set(event.payload.turnId, event.payload.startedAt!);
         });
-        tessar.hook("context.prepare", async () => { await delay(30); });
+        beavory.hook("context.prepare", async () => { await delay(30); });
       },
     }],
   });
@@ -138,8 +138,8 @@ it("parents post-Turn auxiliary work to the Agent without reopening an ended Tur
   const model = { providerId: "mock", modelId: "test" };
   const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }, { text: "auxiliary" }], plugins: [createTracing(), {
-      id: "after-turn", setup(tessar) {
-        tessar.hook("turn.decision", async (_event, context) => {
+      id: "after-turn", setup(beavory) {
+        beavory.hook("turn.decision", async (_event, context) => {
           for await (const _ of context.models.stream({ model, instructions: { sections: [] }, messages: [], tools: [] })) { }
         });
       },
@@ -201,8 +201,8 @@ it("uses publication time for a cached tool notification without a fresh start",
     tools: { cached },
     plugins: [createTracing(), {
       id: "cached-tool-notification",
-      setup(tessar) {
-        tessar.hook("context.prepare", async (_event, context) => {
+      setup(beavory) {
+        beavory.hook("context.prepare", async (_event, context) => {
           await context.events.emit("tool.end", {
             toolExecutionId: "cached-execution", toolCallId: "cached-call", toolName: "cached", output: null,
             result: MessageCodec.encode(new ToolMessage("saved result", { toolCallId: "cached-call" })),
@@ -217,7 +217,7 @@ it("uses publication time for a cached tool notification without a fresh start",
   } finally { await harness.dispose(); }
   const recovered = captured.spans[start]!.find((span) => metadata(span, "toolExecutionId") === "cached-execution")!;
   expect(recovered.endTime).toEqual(recovered.startTime);
-  expect(decode(recovered, "tessar.output").content[0].text).toBe("saved result");
+  expect(decode(recovered, "beavory.output").content[0].text).toBe("saved result");
   // Without a recorded model call, the span is still named and described from the event's toolName.
   expect(recovered.name).toBe("cached");
   expect(metadata(recovered, "toolDescription")).toBe("Cached lookup");
@@ -405,8 +405,8 @@ it("records each retry as a separate generation and omits unknown token counts",
       createTracing(),
       {
         id: "retry",
-        setup(tessar) {
-          tessar.hook("model.recover", () => ({ decision: "retry" }));
+        setup(beavory) {
+          beavory.hook("model.recover", () => ({ decision: "retry" }));
         },
       },
     ],
@@ -445,7 +445,7 @@ it("records each retry as a separate generation and omits unknown token counts",
 
 it("gives restart/resume a fresh Agent trace grouped with the suspended segment", async () => {
   const start = captured.spans.length;
-  const directory = await mkdtemp(join(tmpdir(), "tessar-langfuse-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-langfuse-"));
   onTestFinished(() =>
     rm(directory, {
       recursive: true,
@@ -577,7 +577,7 @@ it("gives a direct Agent resume a separate trace without requiring a Session", a
 
 it("captures saved tool publication before stream.resumed after SQLite recovery without repeating the tool", async () => {
   const start = captured.spans.length;
-  const directory = await mkdtemp(join(tmpdir(), "tessar-trace-recovery-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-trace-recovery-"));
   onTestFinished(() => rm(directory, {
     recursive: true, force: true, maxRetries: 5, retryDelay: 100,
   }));
@@ -588,7 +588,7 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
   backend.commits.commit = async (batch, lease) => {
     if (!failed && batch.checkpoint.cause === "MessageCommitted" && batch.messages.append.at(-1)?.role === "tool") {
       failed = true;
-      throw new TessarError("StorageUnavailable", "Tool publication failed");
+      throw new BeavoryError("StorageUnavailable", "Tool publication failed");
     }
     return originalCommit(batch, lease);
   };
@@ -642,14 +642,14 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
   const tool = recovered.find((span) => type(span) === "tool")!;
   expect(tool).toBeDefined();
   expect(tool.name).toBe("work");
-  expect(decode(tool, "tessar.input")).toEqual({});
-  expect(decode(tool, "tessar.output").content[0].text).toBe("saved work");
+  expect(decode(tool, "beavory.input")).toEqual({});
+  expect(decode(tool, "beavory.output").content[0].text).toBe("saved work");
   expect(tool.endTime).toEqual(tool.startTime);
   const turn = recovered.find((span) => span.name === "turn 1")!;
   expect(tool.parentSpanContext?.spanId).toBe(turn.spanContext().spanId);
   expect(turn.parentSpanContext?.spanId).toBe(roots[1]!.spanContext().spanId);
-  expect(decode(turn, "tessar.output").map((message: { role: string }) => message.role)).toEqual(["tool"]);
-  expect(decode(roots[1]!, "tessar.output").map((message: { role: string }) => message.role)).toEqual(["tool", "assistant"]);
+  expect(decode(turn, "beavory.output").map((message: { role: string }) => message.role)).toEqual(["tool"]);
+  expect(decode(roots[1]!, "beavory.output").map((message: { role: string }) => message.role)).toEqual(["tool", "assistant"]);
   expect(recovered.some((span) => span.name === "turn 2")).toBe(true);
   expect(new Set(spans.map((span) => span.spanContext().spanId)).size).toBe(spans.length);
 });
@@ -670,7 +670,7 @@ it("retains the actual Turn input and an empty output when its model fails", asy
   const spans = captured.spans[start]!;
   const turn = spans.find((span) => span.name === "turn 1")!;
   expect(turn).toBeDefined();
-  expect(decode(turn, "tessar.input")).toEqual(harness.provider.calls[0]);
+  expect(decode(turn, "beavory.input")).toEqual(harness.provider.calls[0]);
   expect(decode(turn, "langfuse.observation.output")).toEqual([]);
   expect(
     decode(
@@ -694,12 +694,12 @@ it("uses the effective request and committed messages after application transfor
       createTracing(),
       {
         id: "transforms",
-        setup(tessar) {
-          tessar.hook("context.prepare", (event) => ({
+        setup(beavory) {
+          beavory.hook("context.prepare", (event) => ({
             ...event.payload,
             options: { temperature: 0.25 },
           }));
-          tessar.hook("message.prepare", (event) =>
+          beavory.hook("message.prepare", (event) =>
             event.payload.role === "assistant"
               ? {
                 ...event.payload,
@@ -719,7 +719,7 @@ it("uses the effective request and committed messages after application transfor
   const spans = captured.spans[start]!;
   const turn = spans.find((span) => span.name === "turn 1")!;
   const generation = spans.find((span) => type(span) === "generation")!;
-  expect(decode(turn, "tessar.input")).toEqual(harness.provider.calls[0]);
+  expect(decode(turn, "beavory.input")).toEqual(harness.provider.calls[0]);
   expect(decode(turn, "langfuse.observation.input").options).toEqual({
     temperature: 0.25,
   });
@@ -801,7 +801,7 @@ it("gives each Session follow-up an Agent trace with shared grouping, continuous
     });
     expect(input).not.toHaveProperty("instructions");
     expect(input.messages.slice(1)).toEqual(
-      decode(turn, "tessar.input").messages,
+      decode(turn, "beavory.input").messages,
     );
   }
   expect(
@@ -905,7 +905,7 @@ it("keeps Thread traces isolated and continues their numbers after switching bac
 
 it("restores Thread grouping and Turn counters with a fresh Agent trace after restart", async () => {
   const start = captured.spans.length;
-  const directory = await mkdtemp(join(tmpdir(), "tessar-langfuse-counter-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-langfuse-counter-"));
   onTestFinished(() =>
     rm(directory, {
       recursive: true,
@@ -1010,7 +1010,7 @@ it("keeps a resumed Session run alive when tracing cannot read its checkpoint", 
     let reads = 0;
     harness.queries.getCheckpoint = async () => {
       reads++;
-      throw new TessarError("StorageUnavailable", "checkpoint read failed");
+      throw new BeavoryError("StorageUnavailable", "checkpoint read failed");
     };
     const ended = new Promise<string>((resolve) => {
       session.subscribe("stream.end", (event) => resolve(event.payload.status));

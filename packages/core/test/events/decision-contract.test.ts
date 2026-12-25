@@ -18,8 +18,8 @@ it.each([
     let recorded = false;
     await host.attach({
       id: "invalid",
-      setup(tessar) {
-        tessar.hook(event, (() => ({ decision })) as any);
+      setup(beavory) {
+        beavory.hook(event, (() => ({ decision })) as any);
       },
     });
     try {
@@ -48,8 +48,8 @@ it.each([
   const event: AnyEvent = "model.select";
   await host.attach({
     id: "invalid",
-    setup(tessar) {
-      tessar.hook(event, (() => value) as any);
+    setup(beavory) {
+      beavory.hook(event, (() => value) as any);
     },
   });
   try {
@@ -68,9 +68,9 @@ it.each([
   const host = new PluginHost();
   await host.attach({
     id: "choices",
-    setup(tessar) {
-      tessar.hook(event, (() => choice) as any);
-      tessar.hook(event, (() => ({ decision: "allow" })) as any);
+    setup(beavory) {
+      beavory.hook(event, (() => choice) as any);
+      beavory.hook(event, (() => ({ decision: "allow" })) as any);
     },
   });
   try {
@@ -85,9 +85,9 @@ it("stops consulting decision handlers after a terminal decision", async () => {
   let consulted = false;
   await host.attach({
     id: "policy",
-    setup(tessar) {
-      tessar.hook("tool.before", () => ({ decision: "deny", reason: "no" }));
-      tessar.hook("tool.before", () => { consulted = true; });
+    setup(beavory) {
+      beavory.hook("tool.before", () => ({ decision: "deny", reason: "no" }));
+      beavory.hook("tool.before", () => { consulted = true; });
     },
   });
   try {

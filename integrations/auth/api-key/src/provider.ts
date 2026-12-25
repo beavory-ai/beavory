@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { TessarServerError, type AuthProvider } from "@tessar/server";
+import { BeavoryServerError, type AuthProvider } from "@beavory/server";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const AUTHORIZATION_HEADER = "authorization";
@@ -16,11 +16,11 @@ export class ApiKeyAuth<User extends object> implements AuthProvider<User> {
   private readonly identity: User;
   constructor(options: ApiKeyAuthOptions<User>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const { key, identity } = options ?? {};
     if (typeof key !== "string" || Buffer.byteLength(key) < MIN_KEY_BYTES || INVALID_KEY_CHARACTER.test(key) ||
       !identity || typeof identity !== "object" || Array.isArray(identity))
-      throw new TessarServerError(INVALID_CONFIGURATION, `API key must be at least ${MIN_KEY_BYTES} bytes, header-safe, with an identity object`);
+      throw new BeavoryServerError(INVALID_CONFIGURATION, `API key must be at least ${MIN_KEY_BYTES} bytes, header-safe, with an identity object`);
     this.key = digest(key);
     this.identity = identity;
   }

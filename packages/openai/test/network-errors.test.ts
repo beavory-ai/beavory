@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, it } from "vitest";
-import { Agent, errorInfo } from "@tessar/core";
+import { Agent, errorInfo } from "@beavory/core";
 import { OpenAIChat, OpenAIEmbedding } from "../src/index.js";
 
 // The SDK gives up on a request after this long, so the never-answering fetch below ends in its timeout error.

@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createServer, type RequestListener } from "node:http";
-import { errorInfo } from "@tessar/core";
-import { DocumentReader, TessarRagError } from "../src/index.js";
+import { errorInfo } from "@beavory/core";
+import { DocumentReader, BeavoryRagError } from "../src/index.js";
 import { docxFixture, pdfFixture, xlsxFixture } from "./fixtures.js";
 
 async function server(handler: RequestListener): Promise<string> {
@@ -71,7 +71,7 @@ it("rejects non-object metadata and non-JSON metadata synchronously", () => {
 });
 
 it("returns real file provenance and preserves native filesystem errors", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-reader-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-reader-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const file = join(directory, "guide.md");
   await writeFile(file, "# Local guide");
@@ -142,7 +142,7 @@ it("rejects HTTP errors and explicit unsupported content types", async () => {
   });
   const reader = new DocumentReader();
   const error: unknown = await reader.load({ source: { url: url + "/missing?preview=1" } }).result().catch(error => error);
-  expect(TessarRagError.isInstance(error)).toBe(true);
+  expect(BeavoryRagError.isInstance(error)).toBe(true);
   expect(error).toMatchObject({ code: "SourceReadFailed", source: "provider", details: { status: 404, url: url + "/missing" } });
   await expect(reader.load({ source: { url: url + "/image.txt" } }).result()).rejects.toMatchObject({ code: "UnsupportedFormat" });
 });

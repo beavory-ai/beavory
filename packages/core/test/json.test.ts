@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { jsonSnapshots } from "../src/helpers/json-snapshot.js";
 import { assertJson, deepFreeze, immutable } from "../src/helpers/json.js";
 
-it("does not traverse Tessar's validated immutable snapshots again", () => {
+it("does not traverse Beavory's validated immutable snapshots again", () => {
   const snapshot = immutable({ history: [{ text: "previous", metadata: { project: "one" } }] });
   const descriptors = vi.spyOn(Object, "getOwnPropertyDescriptors");
   let traversals: number;
@@ -129,12 +129,12 @@ it("never proves a parent of an unproven slow-path child", () => {
 });
 
 it("copies keys named like inherited read-only properties", () => {
-  Object.defineProperty(Object.prototype, "tessarReadOnly", { value: 1, writable: false, configurable: true });
+  Object.defineProperty(Object.prototype, "beavoryReadOnly", { value: 1, writable: false, configurable: true });
   try {
-    const snapshot = immutable({ tessarReadOnly: "own" });
-    expect(Object.hasOwn(snapshot, "tessarReadOnly")).toBe(true);
-    expect(snapshot.tessarReadOnly).toBe("own");
-  } finally { delete (Object.prototype as Record<string, unknown>).tessarReadOnly; }
+    const snapshot = immutable({ beavoryReadOnly: "own" });
+    expect(Object.hasOwn(snapshot, "beavoryReadOnly")).toBe(true);
+    expect(snapshot.beavoryReadOnly).toBe("own");
+  } finally { delete (Object.prototype as Record<string, unknown>).beavoryReadOnly; }
 });
 
 it("rejects a key that disappears during the walk with InvalidData", () => {

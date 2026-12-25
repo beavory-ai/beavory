@@ -216,16 +216,16 @@ it("fails to read state stored by an earlier shape of the same version", async (
   // Both hosts share the backend; each one closes the backend it registered when it is disposed.
   const backend = { ...memory, close: async () => { } };
   const writer: Plugin = {
-    id: "notes", setup(tessar) {
-      const notes = tessar.state.define({ namespace: "notes", version: 1, schema: counterSchema, initial: { count: 0 } });
-      tessar.hook("turn.start", (_event, context) => context.state.update(notes, { count: 1 }));
+    id: "notes", setup(beavory) {
+      const notes = beavory.state.define({ namespace: "notes", version: 1, schema: counterSchema, initial: { count: 0 } });
+      beavory.hook("turn.start", (_event, context) => context.state.update(notes, { count: 1 }));
     }
   };
   let failure: unknown;
   const reader: Plugin = {
-    id: "notes", setup(tessar) {
-      const notes = tessar.state.define({ namespace: "notes", version: 1, schema: z.object({ title: z.string() }), initial: { title: "" } });
-      tessar.hook("turn.start", (_event, context) => {
+    id: "notes", setup(beavory) {
+      const notes = beavory.state.define({ namespace: "notes", version: 1, schema: z.object({ title: z.string() }), initial: { title: "" } });
+      beavory.hook("turn.start", (_event, context) => {
         try { context.state.get(notes); } catch (error) { failure = error; }
       });
     }

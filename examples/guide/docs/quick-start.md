@@ -5,7 +5,7 @@ description: Go from an empty folder to an agent that calls a tool, stream its a
 
 # Quick start
 
-This page takes you from an empty folder to an agent that answers questions by calling a tool you wrote. You then stream its answer as the model writes it, and turn it into a conversation that remembers what was said. Each step explains what Tessar does and what you should see.
+This page takes you from an empty folder to an agent that answers questions by calling a tool you wrote. You then stream its answer as the model writes it, and turn it into a conversation that remembers what was said. Each step explains what Beavory does and what you should see.
 
 You need Node.js 24.22.1 or newer and an OpenAI API key. The examples make real model requests, which can cost money.
 
@@ -15,7 +15,7 @@ You need Node.js 24.22.1 or newer and an OpenAI API key. The examples make real 
 mkdir weather-agent && cd weather-agent
 npm init -y
 npm pkg set type=module
-npm install @tessar/core @tessar/openai zod
+npm install @beavory/core @beavory/openai zod
 ```
 
 Create `.env` next to `package.json`, and keep it out of version control:
@@ -25,16 +25,16 @@ OPENAI_API_KEY=your-api-key
 OPENAI_MODEL=your-model-id
 ```
 
-`type=module` makes Node load your files as ES modules, which Tessar requires. `@tessar/core` is the SDK, `@tessar/openai` connects it to OpenAI models, and `zod` describes what your tools accept. [Installation](installation.md) explains each choice and the TypeScript setup.
+`type=module` makes Node load your files as ES modules, which Beavory requires. `@beavory/core` is the SDK, `@beavory/openai` connects it to OpenAI models, and `zod` describes what your tools accept. [Installation](installation.md) explains each choice and the TypeScript setup.
 
 ## 2. Write an agent with a tool
 
 Save this as `agent.ts`:
 
 ```ts
-import { Agent } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const apiKey = process.env.OPENAI_API_KEY;
@@ -80,7 +80,7 @@ The file has three parts.
 
 - `name` identifies the tool. The model sees the key you use in the Agent's `tools`, so keep them the same.
 - `description` is what the model reads to decide whether to call the tool. Say what it does and what it returns; a vague description is the most common reason a model ignores a tool.
-- `inputSchema` is a zod schema. Tessar turns it into a JSON Schema for the model, and validates the model's arguments against it before `execute` runs. `.describe()` adds a hint the model sees for that field.
+- `inputSchema` is a zod schema. Beavory turns it into a JSON Schema for the model, and validates the model's arguments against it before `execute` runs. `.describe()` adds a hint the model sees for that field.
 - `execute` receives the validated arguments, already typed (`city` is a `string`). What it returns goes back to the model as the tool result, so return plain JSON.
 
 **The Agent.** `id` names the Agent; it must be unique in your process. `model` is the model adapter. `instructions` are the system instructions sent with every model request. `tools` maps the names the model sees to your tools.
@@ -100,10 +100,10 @@ completed
 It's 18°C and cloudy in Paris right now.
 ```
 
-Node runs the TypeScript file directly, and `--env-file` loads your credentials. Behind the single `generate()` call, Tessar made two model requests:
+Node runs the TypeScript file directly, and `--env-file` loads your credentials. Behind the single `generate()` call, Beavory made two model requests:
 
 1. It sent the instructions, the question and the `get_weather` schema. The model answered with a tool call: `get_weather` with `{ "city": "Paris" }`.
-2. Tessar validated the arguments, ran `execute`, and sent `{ city: "Paris", temperature: 18, conditions: "cloudy" }` back. With the data in hand, the model wrote its answer, and because it asked for no more tools, the execution ended.
+2. Beavory validated the arguments, ran `execute`, and sent `{ city: "Paris", temperature: 18, conditions: "cloudy" }` back. With the data in hand, the model wrote its answer, and because it asked for no more tools, the execution ended.
 
 `result.messages` holds all the messages the execution produced, not only the answer. That is why the code loops over messages and parts and prints only text. To see everything, replace the loop with `console.dir(result.messages, { depth: null })`:
 
@@ -130,10 +130,10 @@ Now ask about a city the tool does not know. Change the question to `"What's the
 
 `generate()` prints nothing until the run ends. For a chat interface you want the text as the model writes it, and you may want to show which tool is running. `stream()` runs the same execution and yields an event for each step.
 
-Add `stream`, `text` and `tool` to the import from `@tessar/core`:
+Add `stream`, `text` and `tool` to the import from `@beavory/core`:
 
 ```ts
-import { Agent, stream, text, tool } from "@tessar/core";
+import { Agent, stream, text, tool } from "@beavory/core";
 ```
 
 Then replace everything from `const result = ...` to the end of the file with:
@@ -178,7 +178,7 @@ Each `generate()` or `stream()` call starts fresh: the model sees only that call
 Pass an array of messages instead of a string. Include your first question, the messages the first call produced, and the new question:
 
 ```ts
-import { HumanMessage } from "@tessar/core";
+import { HumanMessage } from "@beavory/core";
 
 const question = new HumanMessage("What's the weather like in Paris?");
 const first = await agent.generate(question);
@@ -194,7 +194,7 @@ const second = await agent.generate([
 
 ### Let a Session keep the history
 
-When Tessar should keep the history for you, put the Agent in a `Controller` and talk to it through a `Session`. Replace everything after the `const agent = ...` statement with:
+When Beavory should keep the history for you, put the Agent in a `Controller` and talk to it through a `Session`. Replace everything after the `const agent = ...` statement with:
 
 ```ts
 const controller = new Controller({ id: "weather-app", agent });
@@ -225,7 +225,7 @@ try {
 }
 ```
 
-Add `Controller` to the import from `@tessar/core`, and run it. The second answer is about the weather in Tokyo, because the Session sent the whole conversation:
+Add `Controller` to the import from `@beavory/core`, and run it. The second answer is about the weather in Tokyo, because the Session sent the whole conversation:
 
 ```text
 It's 18°C and cloudy in Paris right now.

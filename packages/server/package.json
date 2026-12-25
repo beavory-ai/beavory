@@ -1,12 +1,12 @@
 {
-  "name": "@tessar/server",
+  "name": "@beavory/server",
   "version": "0.1.4",
   "license": "Apache-2.0",
-  "description": "Tessar runtime hosting, HTTP/SSE APIs and application server adapters.",
+  "description": "Beavory runtime hosting, HTTP/SSE APIs and application server adapters.",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "packages/server"
   },
   "publishConfig": {
@@ -38,8 +38,8 @@
     "node": ">=24.22.1"
   },
   "peerDependencies": {
-    "@tessar/core": "workspace:^",
-    "@tessar/graph": "workspace:^",
+    "@beavory/core": "workspace:^",
+    "@beavory/graph": "workspace:^",
     "@types/express": ">=4 <6",
     "express": ">=4 <6",
     "hono": "^4.13.16",
@@ -47,8 +47,8 @@
   },
   "devDependencies": {
     "@hono/node-server": "2.1.6",
-    "@tessar/core": "workspace:*",
-    "@tessar/graph": "workspace:*",
+    "@beavory/core": "workspace:*",
+    "@beavory/graph": "workspace:*",
     "@types/express": "^5.0.6",
     "express": "^5.3.0",
     "hono": "4.13.16",
@@ -63,7 +63,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependenciesMeta": {
-    "@tessar/graph": {
+    "@beavory/graph": {
       "optional": true
     },
     "express": {

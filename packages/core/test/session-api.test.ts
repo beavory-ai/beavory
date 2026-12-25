@@ -31,7 +31,7 @@ it("lists the selected model's models() with the selected first, or only the sel
   });
   const { controller } = await fixture([], [{
     id: "listed",
-    setup(tessar) { tessar.models.register({ id: "listed", create: listed }); },
+    setup(beavory) { beavory.models.register({ id: "listed", create: listed }); },
   }]);
   try {
     const session = await controller.createSession();
@@ -144,8 +144,8 @@ it("authorizes and persists options before publishing an options change", async 
     [
       {
         id: "model-policy",
-        setup(tessar) {
-          tessar.hook(events.model.beforeChange, (event) => {
+        setup(beavory) {
+          beavory.hook(events.model.beforeChange, (event) => {
             seen.push("before");
             expect(event.payload.options).toEqual({ temperature: 0.3 });
             return deny ? { decision: "deny" } : { decision: "allow" };
@@ -252,8 +252,8 @@ it("switches registered connections with native slash IDs and replaces nested de
     [
       {
         id: "other-provider",
-        setup(tessar) {
-          tessar.models.register({
+        setup(beavory) {
+          beavory.models.register({
             id: "gateway",
             create: (modelId) => ({
               ref: {
@@ -334,7 +334,7 @@ it("provides Session context to thread policies and guards thread selection duri
     [
       {
         id: "thread-policy",
-        setup(tessar) {
+        setup(beavory) {
           for (const name of [
             "thread.prepare",
             "thread.started",
@@ -345,7 +345,7 @@ it("provides Session context to thread policies and guards thread selection duri
             "thread.before-delete",
             "thread.deleted",
           ] as const)
-            tessar.hook(name, (event, context) => {
+            beavory.hook(name, (event, context) => {
               expect(context.session?.id).toBe(event.sessionId);
               expect(event.sessionId).toBeDefined();
               seen.push(name);

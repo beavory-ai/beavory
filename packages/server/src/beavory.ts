@@ -1,32 +1,32 @@
-import type { Agent, Controller } from "@tessar/core";
+import type { Agent, Controller } from "@beavory/core";
 import { fields, invalid } from "./runtime/validation.js";
-import { TessarServerError, SERVER_ERROR_CODE } from "./errors.js";
+import { BeavoryServerError, SERVER_ERROR_CODE } from "./errors.js";
 import { createRuntime, runtimeFor } from "./runtime/context.js";
-import type { AgentById, AgentIdOf, GraphById, GraphIdOf, GraphRegistration, ServerOptions, TessarOptions, TessarTypes } from "./types.js";
+import type { AgentById, AgentIdOf, GraphById, GraphIdOf, GraphRegistration, ServerOptions, BeavoryOptions, BeavoryTypes } from "./types.js";
 import { snapshotAuth } from "./http/access.js";
 import type { SelfHost } from "./framework/self-host.js";
 
 const DEFAULT_HOSTNAME = "127.0.0.1";
 const DEFAULT_PORT = 4117;
 const MAX_PORT = 65535;
-/** `Otherwise` when nothing is registered, so a bare `Tessar` annotation (no registrations) takes every instance. */
+/** `Otherwise` when nothing is registered, so a bare `Beavory` annotation (no registrations) takes every instance. */
 type OrWhenNever<T, Otherwise> = [T] extends [never] ? Otherwise : T;
 
 /**
  * Infers its registrations, so `getAgent` and `getGraph` are typed by id, and `User` from `server.auth.provider`
- * (`any` without auth, so a bare `Tessar` annotation takes every instance).
+ * (`any` without auth, so a bare `Beavory` annotation takes every instance).
  */
-export class Tessar<
+export class Beavory<
   const A extends readonly Agent<any, any, any>[] = [],
   const C extends readonly Controller<any>[] = [],
   const G extends readonly GraphRegistration[] = [],
   User extends object = any,
 > {
   readonly server: Readonly<ServerOptions<User>>;
-  /** Type-only: the registered Agents' and graphs' types, which `@tessar/client` reads through its `Register`. */
-  declare readonly "~types": TessarTypes<A, C, G>;
+  /** Type-only: the registered Agents' and graphs' types, which `@beavory/client` reads through its `Register`. */
+  declare readonly "~types": BeavoryTypes<A, C, G>;
   private listening = false;
-  constructor(options: TessarOptions<A, C, G, User>) {
+  constructor(options: BeavoryOptions<A, C, G, User>) {
     fields(options, ["agents", "controllers", "graphs", "server"]);
     for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
@@ -47,14 +47,14 @@ export class Tessar<
   getAgent<Id extends string>(id: string extends Id ? Id : never): OrWhenNever<A[number] | C[number]["agent"], Agent>;
   getAgent(id: string): Agent {
     const agent = runtimeFor(this).registry.agents.get(id);
-    if (!agent) throw new TessarServerError(SERVER_ERROR_CODE.AGENT_NOT_FOUND, "Agent not found: " + id);
+    if (!agent) throw new BeavoryServerError(SERVER_ERROR_CODE.AGENT_NOT_FOUND, "Agent not found: " + id);
     return agent;
   }
   /** Every registered Agent once: Controllers' Agents, then those registered directly. */
   listAgents(): readonly Agent[] { return [...runtimeFor(this).registry.agents.values()]; }
   getController(id: string): Controller {
     const controller = runtimeFor(this).registry.controllers.get(id);
-    if (!controller) throw new TessarServerError(SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND, "Controller not found: " + id);
+    if (!controller) throw new BeavoryServerError(SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND, "Controller not found: " + id);
     return controller;
   }
   getGraph<Id extends GraphIdOf<G>>(id: Id): OrWhenNever<GraphById<G, Id>, GraphRegistration>;
@@ -62,7 +62,7 @@ export class Tessar<
   getGraph<Id extends string>(id: string extends Id ? Id : never): OrWhenNever<G[number], GraphRegistration>;
   getGraph(id: string): GraphRegistration {
     const registration = runtimeFor(this).registry.graphs.get(id);
-    if (!registration) throw new TessarServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
+    if (!registration) throw new BeavoryServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
     return registration;
   }
   listGraphs(): readonly GraphRegistration[] { return [...runtimeFor(this).registry.graphs.values()]; }
@@ -72,7 +72,7 @@ export class Tessar<
     if (typeof hostname !== "string" || !hostname.trim() || !Number.isInteger(port) || port < 0 || port > MAX_PORT)
       invalid("Invalid listening address");
     // One standalone host per runtime: its shutdown() also shuts the runtime down. A failed start frees the slot.
-    if (this.listening) throw new TessarServerError(SERVER_ERROR_CODE.ALREADY_LISTENING, "Tessar is already listening; listen() runs once");
+    if (this.listening) throw new BeavoryServerError(SERVER_ERROR_CODE.ALREADY_LISTENING, "Beavory is already listening; listen() runs once");
     this.listening = true;
     try {
       const { startSelfHost } = await import("./framework/self-host.js");

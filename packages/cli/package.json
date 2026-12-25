@@ -1,14 +1,14 @@
 {
-  "name": "@tessar/cli",
+  "name": "@beavory/cli",
   "version": "0.1.2",
-  "description": "Project scaffolding, file generators and graph commands for Tessar.",
+  "description": "Project scaffolding, file generators and graph commands for Beavory.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24.22.1"
   },
   "bin": {
-    "tessar": "dist/bin.js"
+    "beavory": "dist/bin.js"
   },
   "files": [
     "dist",
@@ -16,7 +16,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "packages/cli"
   },
   "publishConfig": {
@@ -29,14 +29,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@tessar/core": "workspace:^"
+    "@beavory/core": "workspace:^"
   },
   "devDependencies": {
-    "@tessar/openai": "workspace:*",
-    "@tessar/libsql": "workspace:*",
-    "@tessar/postgresql": "workspace:*",
-    "@tessar/mongodb": "workspace:*",
-    "@tessar/graph": "workspace:*",
-    "@tessar/server": "workspace:*"
+    "@beavory/openai": "workspace:*",
+    "@beavory/libsql": "workspace:*",
+    "@beavory/postgresql": "workspace:*",
+    "@beavory/mongodb": "workspace:*",
+    "@beavory/graph": "workspace:*",
+    "@beavory/server": "workspace:*"
   }
 }

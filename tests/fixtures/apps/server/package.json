@@ -1,5 +1,5 @@
 {
-  "name": "@tessar/example-server",
+  "name": "@beavory/example-server",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,9 +7,9 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@tessar/core": "workspace:*",
-    "@tessar/server": "workspace:*",
-    "@tessar/libsql": "workspace:*",
+    "@beavory/core": "workspace:*",
+    "@beavory/server": "workspace:*",
+    "@beavory/libsql": "workspace:*",
     "libsql": "0.5.29",
     "zod": "^4.6.7",
     "hono": "4.13.16",

@@ -1,10 +1,10 @@
 import type Database from "libsql";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import type { Page } from "@tessar/core";
-import { LibsqlVectorStore, type LibsqlVectorStoreOptions } from "@tessar/libsql/vector";
+import type { Page } from "@beavory/core";
+import { LibsqlVectorStore, type LibsqlVectorStoreOptions } from "@beavory/libsql/vector";
 import * as storage from "../src/index.js";
-import type { Chunk, Content, EmbeddingModel, TextSearchOptions, VectorCollectionInfo, VectorRecord, VectorSearchOptions, SearchResult, VectorStore } from "@tessar/rag";
+import type { Chunk, Content, EmbeddingModel, TextSearchOptions, VectorCollectionInfo, VectorRecord, VectorSearchOptions, SearchResult, VectorStore } from "@beavory/rag";
 
 it("exposes independent vector storage with generated identity and dates", () => {
   expect(typeof LibsqlVectorStore).toBe("function");

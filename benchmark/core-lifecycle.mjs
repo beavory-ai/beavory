@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-import { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 
 const HISTORY_MESSAGES = 100;
 const HISTORY_TEXT_SIZE = 1024;

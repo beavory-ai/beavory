@@ -26,7 +26,7 @@ async function openAll(database: Db, namespace?: string) {
 }
 const collections = async (database: Db) => (await database.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name).sort();
 
-it.skipIf(!uri)("names collections and indexes without a tessar prefix, with and without a namespace", async () => {
+it.skipIf(!uri)("names collections and indexes without a beavory prefix, with and without a namespace", async () => {
   const plain = newDatabase(), named = newDatabase(), longest = "n".repeat(63);
   await openAll(plain);
   await openAll(named, "app");
@@ -35,7 +35,7 @@ it.skipIf(!uri)("names collections and indexes without a tessar prefix, with and
   expect(names.filter((name) => /^v_[0-9a-f]{40}$/.test(name))).toHaveLength(2);
   const indexes = (await Promise.all(names.map((name) => plain.collection(name).indexes()))).flat().map(({ name }) => name);
   expect(indexes).toEqual(expect.arrayContaining(["sequence", "native"]));
-  expect([...names, ...indexes].filter((name) => /tessar/i.test(name!))).toEqual([]);
+  expect([...names, ...indexes].filter((name) => /beavory/i.test(name!))).toEqual([]);
   expect(await collections(named)).toEqual(names.map((name) => "app_" + name));
   expect(names.filter((name) => MAX_DATABASE_BYTES + 1 + Buffer.byteLength(`${longest}_${name}`) > MAX_NAMESPACE_BYTES)).toEqual([]);
   // `a_` + `b_c` equals `a_b_` + `c` only when both `b_c` and `c` are names, so two namespaces never share a collection.

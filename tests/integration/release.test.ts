@@ -17,7 +17,7 @@ afterEach(() => vi.unstubAllGlobals());
 function fixture(
   versions = { core: "0.1.4", opentelemetry: "0.1.0", logger: "0.1.0" },
 ) {
-  const root = mkdtempSync(join(tmpdir(), "tessar-release-test-"));
+  const root = mkdtempSync(join(tmpdir(), "beavory-release-test-"));
   onTestFinished(() => {
     const target = resolve(root);
     if (
@@ -38,14 +38,14 @@ function fixture(
     writeFileSync(
       join(directory, "package.json"),
       JSON.stringify({
-        name: "@tessar/" + name,
+        name: "@beavory/" + name,
         version,
         type: "module",
         publishConfig: {
           access: "public",
           registry: "https://registry.npmjs.org/",
         },
-        repository: { url: "git+https://github.com/tessar-ai/tessar.git" },
+        repository: { url: "git+https://github.com/beavory-ai/beavory.git" },
         exports: {
           ".": { import: "./dist/index.js", types: "./dist/index.d.ts" },
         },
@@ -81,12 +81,12 @@ it.each([
   const directory = join(root, parent, leaf);
   mkdirSync(directory, { recursive: true });
   const original = manifest(root, "opentelemetry");
-  const source = { ...original, name: "@tessar/" + name, version: "0.1.0", repository: { ...original.repository, directory: `${parent}/${leaf}` } };
+  const source = { ...original, name: "@beavory/" + name, version: "0.1.0", repository: { ...original.repository, directory: `${parent}/${leaf}` } };
   writeFileSync(join(directory, "package.json"), JSON.stringify(source));
   const plan = checkRelease({ root, ref: name + "@0.1.0" });
-  expect(plan.package).toBe("@tessar/" + name);
+  expect(plan.package).toBe("@beavory/" + name);
   expect(plan.directory).toBe(`${parent}/${leaf}`);
-  expect(plan.archive).toBe(`dist/release/tessar-${name}-0.1.0.tgz`);
+  expect(plan.archive).toBe(`dist/release/beavory-${name}-0.1.0.tgz`);
   expect(verifyArchive(root, plan, source, files)).toEqual(source);
 });
 
@@ -94,13 +94,13 @@ it("requires the executable in the scoped CLI archive", () => {
   const root = fixture();
   mkdirSync(join(root, "packages/cli"));
   const packed = {
-    ...manifest(root, "core"), name: "@tessar/cli", version: "0.1.0",
-    bin: { tessar: "./dist/bin.js" },
+    ...manifest(root, "core"), name: "@beavory/cli", version: "0.1.0",
+    bin: { beavory: "./dist/bin.js" },
   };
   writeFileSync(join(root, "packages/cli/package.json"), JSON.stringify(packed));
   const plan = checkRelease({ root, ref: "cli@0.1.0" });
   expect(plan).toMatchObject({
-    package: "@tessar/cli", directory: "packages/cli", archive: "dist/release/tessar-cli-0.1.0.tgz",
+    package: "@beavory/cli", directory: "packages/cli", archive: "dist/release/beavory-cli-0.1.0.tgz",
   });
   expect(() => verifyArchive(root, plan, packed, files)).toThrow("Missing bin ./dist/bin.js");
   expect(verifyArchive(root, plan, packed, [...files, "package/dist/bin.js"])).toBe(packed);
@@ -110,10 +110,10 @@ it("releases workspace without platform-specific files", () => {
   const root = fixture();
   const directory = join(root, "plugins", "workspace");
   mkdirSync(directory, { recursive: true });
-  const source = { ...manifest(root, "core"), name: "@tessar/workspace", version: "0.1.0" };
+  const source = { ...manifest(root, "core"), name: "@beavory/workspace", version: "0.1.0" };
   writeFileSync(join(directory, "package.json"), JSON.stringify(source));
   const plan = checkRelease({ root, ref: "workspace@0.1.0" });
-  expect(plan.archive).toBe("dist/release/tessar-workspace-0.1.0.tgz");
+  expect(plan.archive).toBe("dist/release/beavory-workspace-0.1.0.tgz");
   expect(verifyArchive(root, plan, source, files)).toBe(source);
 });
 
@@ -127,12 +127,12 @@ it.each([
     logger: "3.2.1",
   });
   expect(checkRelease({ root, ref: "opentelemetry@" + version })).toEqual({
-    package: "@tessar/opentelemetry",
+    package: "@beavory/opentelemetry",
     shortName: "opentelemetry",
     directory: "packages/opentelemetry",
     version,
     tag,
-    archive: `dist/release/tessar-opentelemetry-${version}.tgz`,
+    archive: `dist/release/beavory-opentelemetry-${version}.tgz`,
   });
 });
 
@@ -144,12 +144,12 @@ it("discovers a new package by manifest name without a hardcoded package or fold
     join(directory, "package.json"),
     JSON.stringify({
       ...manifest(root, "opentelemetry"),
-      name: "@tessar/new-provider",
+      name: "@beavory/new-provider",
       version: "2.1.0",
     }),
   );
   expect(checkRelease({ root, ref: "new-provider@2.1.0" })).toMatchObject({
-    package: "@tessar/new-provider",
+    package: "@beavory/new-provider",
     directory: "packages/new-adapter",
     version: "2.1.0",
   });
@@ -159,7 +159,7 @@ it("checks only the selected package's version and rejects private or unknown pa
   const root = fixture();
   expect(checkRelease({ root, ref: "core@0.1.4" }).version).toBe("0.1.4");
   expect(() => checkRelease({ root, ref: "core@0.1.0" })).toThrow(
-    "@tessar/core version must match core@0.1.0",
+    "@beavory/core version must match core@0.1.0",
   );
   expect(() => checkRelease({ root, ref: "missing@0.1.0" })).toThrow(
     "Expected one workspace package",
@@ -186,19 +186,19 @@ it.each([
 it("validates packed dependencies against their own workspace versions, independent of the release version", () => {
   const root = fixture();
   patch(root, "opentelemetry", {
-    dependencies: { "@tessar/core": "workspace:*" },
+    dependencies: { "@beavory/core": "workspace:*" },
   });
   const plan = checkRelease({ root, ref: "opentelemetry@0.1.0" });
   const packed = {
     ...manifest(root, "opentelemetry"),
-    dependencies: { "@tessar/core": "0.1.4" },
+    dependencies: { "@beavory/core": "0.1.4" },
   };
   expect(verifyArchive(root, plan, packed, files)).toBe(packed);
   expect(() =>
     verifyArchive(
       root,
       plan,
-      { ...packed, dependencies: { "@tessar/core": "0.1.0" } },
+      { ...packed, dependencies: { "@beavory/core": "0.1.0" } },
       files,
     ),
   ).toThrow("Incorrect dependencies entry");
@@ -206,7 +206,7 @@ it("validates packed dependencies against their own workspace versions, independ
     verifyArchive(
       root,
       plan,
-      { ...packed, dependencies: { "@tessar/core": "workspace:*" } },
+      { ...packed, dependencies: { "@beavory/core": "workspace:*" } },
       files,
     ),
   ).toThrow("Unresolved workspace dependency");
@@ -215,12 +215,12 @@ it("validates packed dependencies against their own workspace versions, independ
 it("preserves independently versioned workspace peer ranges", () => {
   const root = fixture();
   patch(root, "logger", {
-    peerDependencies: { "@tessar/core": "workspace:^" },
+    peerDependencies: { "@beavory/core": "workspace:^" },
   });
   const plan = checkRelease({ root, ref: "logger@0.1.0" });
   const packed = {
     ...manifest(root, "logger"),
-    peerDependencies: { "@tessar/core": "^0.1.4" },
+    peerDependencies: { "@beavory/core": "^0.1.4" },
   };
   expect(verifyArchive(root, plan, packed, files)).toBe(packed);
 });
@@ -230,7 +230,7 @@ it("rejects wrong tarball identities, missing exports and private files", () => 
     plan = checkRelease({ root, ref: "opentelemetry@0.1.0" }),
     packed = manifest(root, "opentelemetry");
   expect(() =>
-    verifyArchive(root, plan, { ...packed, name: "@tessar/core" }, files),
+    verifyArchive(root, plan, { ...packed, name: "@beavory/core" }, files),
   ).toThrow();
   expect(() =>
     verifyArchive(
@@ -249,13 +249,13 @@ it("accepts a published compatible dependency even when it differs from the rele
   const root = fixture(),
     plan = checkRelease({ root, ref: "opentelemetry@0.1.0" });
   const fetch = vi.fn(async (url: string) =>
-    url.endsWith(encodeURIComponent("@tessar/opentelemetry"))
+    url.endsWith(encodeURIComponent("@beavory/opentelemetry"))
       ? new Response("{}", { status: 404 })
       : Response.json({ versions: { "0.1.5": {} } }),
   );
   vi.stubGlobal("fetch", fetch);
   await checkRegistry(plan, {
-    dependencies: { "@tessar/core": "^0.1.4", "external-lib": "*" },
+    dependencies: { "@beavory/core": "^0.1.4", "external-lib": "*" },
   });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
@@ -275,13 +275,13 @@ it.each([null, { "0.2.0": {} }])(
     const root = fixture(),
       plan = checkRelease({ root, ref: "opentelemetry@0.1.0" });
     vi.stubGlobal("fetch", async (url: string) =>
-      url.endsWith(encodeURIComponent("@tessar/opentelemetry")) || !versions
+      url.endsWith(encodeURIComponent("@beavory/opentelemetry")) || !versions
         ? new Response("{}", { status: 404 })
         : Response.json({ versions }),
     );
     await expect(
-      checkRegistry(plan, { peerDependencies: { "@tessar/core": "^0.1.4" } }),
-    ).rejects.toThrow("Publish a compatible @tessar/core@^0.1.4");
+      checkRegistry(plan, { peerDependencies: { "@beavory/core": "^0.1.4" } }),
+    ).rejects.toThrow("Publish a compatible @beavory/core@^0.1.4");
   },
 );
 

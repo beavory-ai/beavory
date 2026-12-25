@@ -58,12 +58,12 @@ it("chains native body transformations after context preparation without rewriti
   const h = await host([
     {
       id: "first",
-      setup(tessar) {
-        tessar.hook("context.prepare", (event) => {
+      setup(beavory) {
+        beavory.hook("context.prepare", (event) => {
           seen.push("context");
           return { ...event.payload, options: { temperature: 0 } };
         });
-        tessar.hook("provider.request", (event) => {
+        beavory.hook("provider.request", (event) => {
           seen.push("first");
           expect(event.payload).toMatchObject({
             protocol: "fixture",
@@ -80,8 +80,8 @@ it("chains native body transformations after context preparation without rewriti
     },
     {
       id: "second",
-      setup(tessar) {
-        tessar.hook("provider.request", (event) => {
+      setup(beavory) {
+        beavory.hook("provider.request", (event) => {
           seen.push("second");
           expect(event.payload.body.tag).toBe("one");
           expect(Object.isFrozen(event.payload.body)).toBe(true);
@@ -94,8 +94,8 @@ it("chains native body transformations after context preparation without rewriti
     },
     {
       id: "observe",
-      setup(tessar) {
-        tessar.hook("provider.request", (event) => {
+      setup(beavory) {
+        beavory.hook("provider.request", (event) => {
           expect(event.payload.body.tag).toBe("two");
         });
       },
@@ -134,8 +134,8 @@ it.each([
     const h = await host([
       {
         id: "invalid",
-        setup(tessar) {
-          tessar.hook(
+        setup(beavory) {
+          beavory.hook(
             "provider.request",
             (event) => change(event.payload) as any,
           );
@@ -143,8 +143,8 @@ it.each([
       },
       {
         id: "later",
-        setup(tessar) {
-          tessar.hook("provider.request", () => {
+        setup(beavory) {
+          beavory.hook("provider.request", () => {
             later = true;
           });
         },
@@ -169,8 +169,8 @@ it("preserves plugin error provenance and does not fall back to the original req
   const h = await host([
     {
       id: "broken",
-      setup(tessar) {
-        tessar.hook("provider.request", () => {
+      setup(beavory) {
+        beavory.hook("provider.request", () => {
           throw failure;
         });
       },
@@ -201,18 +201,18 @@ it("correlates concurrent auxiliary requests without applying primary context ho
   const h = await host([
     {
       id: "auxiliary",
-      setup(tessar) {
-        tessar.hook("context.prepare", () => {
+      setup(beavory) {
+        beavory.hook("context.prepare", () => {
           contexts++;
         });
-        tessar.hook("provider.request", async (event) => {
+        beavory.hook("provider.request", async (event) => {
           await Promise.resolve();
           requests.push({
             attemptId: event.payload.attemptId,
             purpose: event.payload.purpose,
           });
         });
-        tessar.hook("turn.decision", async (_event, ctx) => {
+        beavory.hook("turn.decision", async (_event, ctx) => {
           const model = { providerId: "native", modelId: "fixture" };
           await Promise.all(
             ["first", "second"].map(async (task) => {
@@ -250,8 +250,8 @@ it("runs a child Agent's selected context plugin without inheriting its parent's
   const child = await host([
     {
       id: "child-context",
-      setup(tessar) {
-        tessar.hook("context.prepare", (event) => {
+      setup(beavory) {
+        beavory.hook("context.prepare", (event) => {
           seen.push("child");
           return { ...event.payload, options: { temperature: 0.2 } };
         });
@@ -261,11 +261,11 @@ it("runs a child Agent's selected context plugin without inheriting its parent's
   const parent = await host([
     {
       id: "delegate",
-      setup(tessar) {
-        tessar.hook("context.prepare", () => {
+      setup(beavory) {
+        beavory.hook("context.prepare", () => {
           seen.push("parent");
         });
-        tessar.hook("turn.decision", async () => {
+        beavory.hook("turn.decision", async () => {
           await child.agent.generate("independent task");
         });
       },

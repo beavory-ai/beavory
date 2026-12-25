@@ -1,22 +1,22 @@
 import { startServer } from "./helpers.js";
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, defineTool } from "@tessar/core";
+import { Agent, Controller, defineTool } from "@beavory/core";
 import { z } from "zod";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar } from "../src/index.js";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory } from "../src/index.js";
 import type { Hono, MiddlewareHandler } from "hono";
 import Database from "libsql";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
 
 const servers: { shutdown(): Promise<void> }[] = [];
 afterEach(async () => { await Promise.all(servers.map(server => server.shutdown())); vi.restoreAllMocks(); });
 
-export async function start(options: Partial<ConstructorParameters<typeof Tessar>[0]> = {}, configure?: (app: Hono) => void) {
-  const tessar = new Tessar({
+export async function start(options: Partial<ConstructorParameters<typeof Beavory>[0]> = {}, configure?: (app: Hono) => void) {
+  const beavory = new Beavory({
     agents: [new Agent({ id: crypto.randomUUID(), model: new MockModel([]) })], ...options,
     server: options.server
   });
-  const server = await startServer(tessar, configure);
+  const server = await startServer(beavory, configure);
   servers.push(server);
   return { server, url: server.url };
 }
@@ -54,9 +54,9 @@ test("shutdown during initialization prevents listening and disposes supplied Co
     agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "gate", async setup() { await gate; } }],
   });
-  const tessar = new Tessar({ controllers: [controller] });
-  servers.push(tessar);
-  const closed = tessar.shutdown();
+  const beavory = new Beavory({ controllers: [controller] });
+  servers.push(beavory);
+  const closed = beavory.shutdown();
   release();
   await closed;
   expect(controller.isReady()).toBe(false);
@@ -84,9 +84,9 @@ test("invalid adapter configuration during standalone startup disposes its runti
     agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "owned", setup(context) { context.defer(() => { disposed++; }); } }],
   });
-  const tessar = new Tessar({ controllers: [controller], server: { prefix: "/bad/" } });
-  servers.push(tessar);
-  await expect(startServer(tessar)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  const beavory = new Beavory({ controllers: [controller], server: { prefix: "/bad/" } });
+  servers.push(beavory);
+  await expect(startServer(beavory)).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(controller.isReady()).toBe(false);
   expect(disposed).toBe(1);
 });
@@ -101,17 +101,17 @@ test("a shutdown awaited in a hook of a cancel that an earlier shutdown already 
   const controller = new Controller({
     id: agent.id, agent, plugins: [{
       id: "stops", setup(context) {
-        context.hook("stream.end", async () => { inside = true; await tessar.shutdown(); });
+        context.hook("stream.end", async () => { inside = true; await beavory.shutdown(); });
       },
     }],
   });
-  const tessar = new Tessar({ controllers: [controller] });
-  servers.push(tessar);
+  const beavory = new Beavory({ controllers: [controller] });
+  servers.push(beavory);
   await controller.initialize();
   const suspended = await agent.generate("question");
   expect(suspended.status).toBe("suspended");
   inside = false;
   const aborting = agent.abort(suspended.streamId, { reason: "stop" });
-  await Promise.all([tessar.shutdown(), aborting]);
+  await Promise.all([beavory.shutdown(), aborting]);
   expect(inside).toBe(true);
 }, 5000);

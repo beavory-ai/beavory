@@ -12,8 +12,8 @@ import { join } from "node:path";
 import {
   storageConformance,
   initialBatch,
-} from "@tessar/core/testing/storage-conformance";
-import { HumanMessage, MessageCodec } from "@tessar/core";
+} from "@beavory/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec } from "@beavory/core";
 import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
 import { CommitCoordinator } from "../../../../packages/core/src/state/commit.js";
 import { createLibsqlBackend } from "../src/backend.js";
@@ -58,7 +58,7 @@ it("does not write a commit that close() overtook", async () => {
   expect(database.prepare("SELECT id FROM threads").all()).toEqual([]);
 });
 it("reopens committed state and fences independently connected owners", async () => {
-  const path = await mkdtemp(join(tmpdir(), "tessar-"));
+  const path = await mkdtemp(join(tmpdir(), "beavory-"));
   const filename = join(path, "state.db"),
     a = await createLibsqlBackend({ database: createTestDatabase(filename) }),
     b = await createLibsqlBackend({ database: createTestDatabase(filename) });
@@ -170,7 +170,7 @@ it("refuses a message ID the Thread keeps already as a conflict", async () => {
   await expect(backend.commits.commit({
     ...first, commitId: "again", expectedRevision: 1, messages: { keep: 1, append: [message], openToolCalls: false },
     checkpoint: { ...checkpoint, id: "cp-again", parentCheckpointId: checkpoint.id, revision: 2 },
-  }, lease)).rejects.toMatchObject({ name: "TessarError", code: "CommitConflict" });
+  }, lease)).rejects.toMatchObject({ name: "BeavoryError", code: "CommitConflict" });
   expect(await backend.threads.get("t1")).toMatchObject({ revision: 1 });
 });
 

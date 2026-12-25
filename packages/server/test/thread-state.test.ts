@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@beavory/core";
 import { z } from "zod";
-import { MockModel } from "@tessar/core/testing";
+import { MockModel } from "@beavory/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { ObserverPlugin } from "../src/runtime/observer-plugin.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";

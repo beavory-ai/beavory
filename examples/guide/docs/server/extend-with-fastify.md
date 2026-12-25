@@ -5,19 +5,19 @@ description: Use everything Fastify offers on the standalone host — routes wit
 
 # Extend the server with Fastify
 
-The standalone host is a [Fastify](https://fastify.dev) server, and Tessar hands it to you. `server.configure(app)` receives the real Fastify instance, scoped under your prefix, and `server.fastifyOptions` goes to the Fastify constructor. So anything Fastify offers works next to the Tessar routes: routes with JSON Schema validation, any Fastify plugin, hooks, decorators, content-type parsers, error and not-found handlers. Tessar adds no wrapper API of its own; you write Fastify code, and the [Fastify documentation](https://fastify.dev/docs/latest/) applies as written. This page shows how each feature fits next to the Tessar routes and where the two interact.
+The standalone host is a [Fastify](https://fastify.dev) server, and Beavory hands it to you. `server.configure(app)` receives the real Fastify instance, scoped under your prefix, and `server.fastifyOptions` goes to the Fastify constructor. So anything Fastify offers works next to the Beavory routes: routes with JSON Schema validation, any Fastify plugin, hooks, decorators, content-type parsers, error and not-found handlers. Beavory adds no wrapper API of its own; you write Fastify code, and the [Fastify documentation](https://fastify.dev/docs/latest/) applies as written. This page shows how each feature fits next to the Beavory routes and where the two interact.
 
 ## Quickstart
 
 `src/index.ts` adds a health check and a route that summarizes text with an Agent. Keep the runtime in a variable so your routes can reach it:
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 const HTTP_BAD_GATEWAY = 502;
 
-const tessar = new Tessar({
+const beavory = new Beavory({
   agents: [assistant],
   server: {
     fastifyOptions: { logger: true },
@@ -25,7 +25,7 @@ const tessar = new Tessar({
       app.get("/health", async () => ({ ok: true }));
 
       app.post<{ Body: { text: string } }>("/summaries", async (request, reply) => {
-        const result = await tessar.getAgent("assistant").generate(`Summarize: ${request.body.text}`);
+        const result = await beavory.getAgent("assistant").generate(`Summarize: ${request.body.text}`);
         if (result.status !== "completed") {
           request.log.error(result.error, `summary ${result.status}`); // provider failures arrive here; keep details out of the response
           return reply.code(HTTP_BAD_GATEWAY).send({ error: `The summary ${result.status}.` });
@@ -38,7 +38,7 @@ const tessar = new Tessar({
   },
 });
 
-export default tessar;
+export default beavory;
 ```
 
 Start it with the `src/server.ts` from [Standalone](standalone.md#quickstart), then call your routes:
@@ -50,19 +50,19 @@ curl -X POST http://127.0.0.1:8080/summaries \
   -d '{"text":"Solid-state batteries replace the liquid electrolyte with a solid one."}'
 ```
 
-The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary, or a 502 with `{"error":"The summary failed."}` when the run does not complete. Both sit next to the Tessar routes: `GET /api/agents` still answers as before.
+The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary, or a 502 with `{"error":"The summary failed."}` when the run does not complete. Both sit next to the Beavory routes: `GET /api/agents` still answers as before.
 
-- **`configure` runs once**, when `listen()` starts and after the Controllers have initialized. Using `tessar` inside it is fine, because the variable is assigned long before `listen()` is called.
-- **`tessar.getAgent(id)`** returns the registered Agent, the same instance the Tessar routes call, typed as that Agent, so `generate` takes its context. `listAgents()` returns them all, and `getController(id)` and `getGraph(id)` return the other registrations. A literal ID that is not registered is a compile error; an ID from the request (a `string`) compiles, and at runtime an unknown ID throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`.
-- **`logger: true`** turns on Fastify's request log for your routes and the Tessar routes alike.
+- **`configure` runs once**, when `listen()` starts and after the Controllers have initialized. Using `beavory` inside it is fine, because the variable is assigned long before `listen()` is called.
+- **`beavory.getAgent(id)`** returns the registered Agent, the same instance the Beavory routes call, typed as that Agent, so `generate` takes its context. `listAgents()` returns them all, and `getController(id)` and `getGraph(id)` return the other registrations. A literal ID that is not registered is a compile error; an ID from the request (a `string`) compiles, and at runtime an unknown ID throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`.
+- **`logger: true`** turns on Fastify's request log for your routes and the Beavory routes alike.
 
 ## When to extend the standalone host
 
 | You want | Put it in |
 | --- | --- |
-| Your own routes, plugins, hooks, decorators or handlers next to Tessar | `server.configure(app)` |
+| Your own routes, plugins, hooks, decorators or handlers next to Beavory | `server.configure(app)` |
 | Options of the Fastify server itself: logging, body limit, proxy trust, timeouts, TLS | `server.fastifyOptions` |
-| Tessar inside a Fastify, Express or Hono app you already run | An [adapter](index.md#choose-a-host). `configure` and `fastifyOptions` are ignored there; extend your own app instead |
+| Beavory inside a Fastify, Express or Hono app you already run | An [adapter](index.md#choose-a-host). `configure` and `fastifyOptions` are ignored there; extend your own app instead |
 
 ## How `configure` fits in Fastify
 
@@ -72,16 +72,16 @@ The first call answers `{"ok":true}`. The second answers `{"status":"completed",
 Fastify root            ← fastifyOptions
 └─ scope under prefix   ← configure(app) gets this scope
    ├─ your routes, hooks and plugins
-   └─ Tessar scope      ← /api/... and the OpenAPI document
+   └─ Beavory scope     ← /api/... and the OpenAPI document
 ```
 
 Fastify organizes a server as a tree of scopes; a plugin registered with `app.register()` creates a child scope. Three rules follow from the tree:
 
-- **Hooks you add to `app` reach the Tessar routes too**, because the Tessar scope is a child of yours. They run before Tessar checks credentials.
-- **Plugins follow Fastify's encapsulation.** Whatever a plugin adds stays inside the scope it creates, unless the plugin is wrapped with [`fastify-plugin`](https://github.com/fastify/fastify-plugin), which makes it add to the parent scope. Most official plugins, such as `@fastify/cors` and `@fastify/rate-limit`, use `fastify-plugin`, so they affect your routes and the Tessar routes. A plain plugin you write affects only the routes inside it.
-- **Tessar keeps its own error handler and body parser** in its scope, so its routes keep their error format and their JSON handling whatever you set in yours.
+- **Hooks you add to `app` reach the Beavory routes too**, because the Beavory scope is a child of yours. They run before Beavory checks credentials.
+- **Plugins follow Fastify's encapsulation.** Whatever a plugin adds stays inside the scope it creates, unless the plugin is wrapped with [`fastify-plugin`](https://github.com/fastify/fastify-plugin), which makes it add to the parent scope. Most official plugins, such as `@fastify/cors` and `@fastify/rate-limit`, use `fastify-plugin`, so they affect your routes and the Beavory routes. A plain plugin you write affects only the routes inside it.
+- **Beavory keeps its own error handler and body parser** in its scope, so its routes keep their error format and their JSON handling whatever you set in yours.
 
-`configure` runs before the Tessar routes are registered, so a hook you add with `app.addHook()` applies to them, and an `onRoute` hook sees each of them being added.
+`configure` runs before the Beavory routes are registered, so a hook you add with `app.addHook()` applies to them, and an `onRoute` hook sees each of them being added.
 
 ## Add routes
 
@@ -92,12 +92,12 @@ Any Fastify route works: `app.get()`, `app.post()`, `app.route()` with all its o
 Give a route a JSON Schema, and Fastify validates the request before your handler runs:
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 const MAX_TEXT_LENGTH = 10_000;
 
-const tessar = new Tessar({
+const beavory = new Beavory({
   agents: [assistant],
   server: {
     configure(app) {
@@ -115,31 +115,31 @@ const tessar = new Tessar({
             },
           },
         },
-      }, async (request) => tessar.getAgent("assistant").generate(`Summarize: ${request.body.text}`));
+      }, async (request) => beavory.getAgent("assistant").generate(`Summarize: ${request.body.text}`));
     },
   },
 });
 
-export default tessar;
+export default beavory;
 ```
 
 - **A body that fails the schema** answers 400 before the handler runs, with Fastify's message, such as `body must have required property 'text'`. Your [error handler](#handle-errors-and-unknown-paths) receives it, so you can change its format.
 - **The response schema filters the output.** The handler returns the whole `generate()` outcome, but the client receives only `status` and `threadId`, because Fastify serializes with the schema and drops other fields. Use it to keep internal data, such as the full message list, out of a public response.
 - **Typed generics** such as `app.post<{ Body: { text: string } }>` type `request.body` for TypeScript only. The schema is what checks it at runtime.
 
-Tessar's own routes validate their bodies in Tessar and are described by the [OpenAPI document](index.md#what-the-server-exposes). Your routes are not in that document; describe them with your own tooling, such as `@fastify/swagger`.
+Beavory's own routes validate their bodies in Beavory and are described by the [OpenAPI document](index.md#what-the-server-exposes). Your routes are not in that document; describe them with your own tooling, such as `@fastify/swagger`.
 
 ### Call Agents and graphs from your routes
 
-A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph.md) to its end and stores the run in the same store the Tessar routes read:
+A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph.md) to its end and stores the run in the same store the Beavory routes read:
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 import { report } from "./graph.js";
 import { store } from "./graph-store.js";
 
-const tessar = new Tessar({
+const beavory = new Beavory({
   agents: [assistant],
   graphs: [{ graph: report, store }],
   server: {
@@ -152,18 +152,18 @@ const tessar = new Tessar({
   },
 });
 
-export default tessar;
+export default beavory;
 ```
 
-The answer is `{"runId":"…","status":"completed"}`, `suspended` when the graph waits for a person, or `failed` when a node throws. A client then reads the run through `GET /api/graphs/report/runs/:runId` and resumes it through `POST /api/graphs/report/run` with `{ resume }`, like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
+The answer is `{"runId":"…","status":"completed"}`, `suspended` when the graph waits for a person, or `failed` when a node throws. A client then reads the run through `GET /api/graphs/report/runs/:runId` and resumes it through `POST /api/graphs/report/run` with `{ resume }`, like any other. One difference remains: `beavory.shutdown()` cancels and stores the graph runs that the Beavory routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
 
-Keep Session work on the Tessar routes. The server holds one handle for each open Session, and `controller.getSession()` in your route would open a second handle to the same Session; two handles writing one conversation conflict. A route that must act on a conversation can call the HTTP API, or let the client do it.
+Keep Session work on the Beavory routes. The server holds one handle for each open Session, and `controller.getSession()` in your route would open a second handle to the same Session; two handles writing one conversation conflict. A route that must act on a conversation can call the HTTP API, or let the client do it.
 
 ### Choose paths
 
 - **Your routes live under the prefix.** `configure` runs inside `server.prefix`, so with `prefix: "/v1"` the route above is `/v1/summaries`, next to `/v1/api/...`. You cannot add routes outside the prefix from `configure`.
-- **Avoid Tessar's paths.** A route that Tessar also registers, such as `GET /api/agents`, or one at `openapiPath`, makes `listen()` reject with Fastify's `FST_ERR_DUPLICATED_ROUTE`.
-- **Other paths under `/api` are yours**, for example `GET /api/usage`. Tessar does not check credentials on them and they are not in the OpenAPI document; to clients they look like Tessar routes, so prefer a path of your own, such as `/app/...`, unless you want that.
+- **Avoid Beavory's paths.** A route that Beavory also registers, such as `GET /api/agents`, or one at `openapiPath`, makes `listen()` reject with Fastify's `FST_ERR_DUPLICATED_ROUTE`.
+- **Other paths under `/api` are yours**, for example `GET /api/usage`. Beavory does not check credentials on them and they are not in the OpenAPI document; to clients they look like Beavory routes, so prefer a path of your own, such as `/app/...`, unless you want that.
 
 ## Add plugins
 
@@ -171,16 +171,16 @@ Register any Fastify plugin with `app.register()`, and `await` it when a later l
 
 ### Allow browsers on other origins (CORS)
 
-A browser app on another origin, such as `https://app.example.com` calling `https://api.example.com`, needs CORS, and Tessar has no CORS option of its own. Install [`@fastify/cors`](https://github.com/fastify/fastify-cors) and register it:
+A browser app on another origin, such as `https://app.example.com` calling `https://api.example.com`, needs CORS, and Beavory has no CORS option of its own. Install [`@fastify/cors`](https://github.com/fastify/fastify-cors) and register it:
 
 ```ts
 import cors from "@fastify/cors";
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 const ALLOWED_ORIGINS = ["https://app.example.com"];
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     async configure(app) {
@@ -194,10 +194,10 @@ export default new Tessar({
 });
 ```
 
-- **It reaches the Tessar routes**, because `@fastify/cors` uses `fastify-plugin`. It also answers the browser's preflight `OPTIONS` requests, which Tessar has no routes for.
-- **Preflight happens on every write.** Tessar write routes (`POST`, `PUT`, `PATCH`) accept only `content-type: application/json` (or another `application/*+json` type) and answer 415 `UnsupportedMediaType` to anything else, even when the route ignores its body. A browser sends a JSON content type cross-origin only after a preflight, so a form post or a no-CORS `fetch` from another site never reaches a Tessar route, cookies or not. The client sends that header on every write, and often an `authorization` header too. Allow both headers, as above.
-- **`credentials: true`** is needed when the browser sends cookies (`credentials: "include"` in [`@tessar/client`](../client.md#allow-browser-origins-cors)). A credentialed request needs a specific origin; `*` is refused by browsers.
-- **SSE needs nothing extra.** `@tessar/client` reads streams with `fetch`, so the same CORS rules apply to them.
+- **It reaches the Beavory routes**, because `@fastify/cors` uses `fastify-plugin`. It also answers the browser's preflight `OPTIONS` requests, which Beavory has no routes for.
+- **Preflight happens on every write.** Beavory write routes (`POST`, `PUT`, `PATCH`) accept only `content-type: application/json` (or another `application/*+json` type) and answer 415 `UnsupportedMediaType` to anything else, even when the route ignores its body. A browser sends a JSON content type cross-origin only after a preflight, so a form post or a no-CORS `fetch` from another site never reaches a Beavory route, cookies or not. The client sends that header on every write, and often an `authorization` header too. Allow both headers, as above.
+- **`credentials: true`** is needed when the browser sends cookies (`credentials: "include"` in [`@beavory/client`](../client.md#allow-browser-origins-cors)). A credentialed request needs a specific origin; `*` is refused by browsers.
+- **SSE needs nothing extra.** `@beavory/client` reads streams with `fetch`, so the same CORS rules apply to them.
 
 ### Limit request rates
 
@@ -205,13 +205,13 @@ export default new Tessar({
 
 ```ts
 import rateLimit from "@fastify/rate-limit";
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 const MAX_REQUESTS_PER_WINDOW = 60;
 const RATE_WINDOW = "1 minute";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     fastifyOptions: { trustProxy: true },
@@ -226,24 +226,24 @@ export default new Tessar({
 });
 ```
 
-- **It counts requests to the Tessar routes too.** A client over the limit gets 429 from the plugin before Tessar runs, so the model is never called.
+- **It counts requests to the Beavory routes too.** A client over the limit gets 429 from the plugin before Beavory runs, so the model is never called.
 - **A stream counts once**, when it opens, however long it stays open.
-- **Choose the key.** The default key is the client's IP address, which behind a proxy is the proxy's unless you set `trustProxy`. Keying by the `authorization` header, as above, limits each token separately; the plugin runs before Tessar checks the token, so an invalid token still counts.
+- **Choose the key.** The default key is the client's IP address, which behind a proxy is the proxy's unless you set `trustProxy`. Keying by the `authorization` header, as above, limits each token separately; the plugin runs before Beavory checks the token, so an invalid token still counts.
 - **Model cost is a different limit.** The plugin counts requests, not tokens. Limit what one run may do with the Agent's [execution limits](../executions.md).
 
 ### Other plugins
 
-Register the others the same way: [`@fastify/helmet`](https://github.com/fastify/fastify-helmet) for security headers, [`@fastify/static`](https://github.com/fastify/fastify-static) to serve a web app's files next to the API, [`@fastify/compress`](https://github.com/fastify/fastify-compress) for compression, [`@fastify/swagger`](https://github.com/fastify/fastify-swagger) to document your routes, [`@fastify/websocket`](https://github.com/fastify/fastify-websocket) for WebSocket routes of your own. Whether one reaches the Tessar routes depends on `fastify-plugin`, as above; read the plugin's README. A compression plugin that buffers whole responses would hold back SSE events: check that it streams `text/event-stream`, or limit it to your routes.
+Register the others the same way: [`@fastify/helmet`](https://github.com/fastify/fastify-helmet) for security headers, [`@fastify/static`](https://github.com/fastify/fastify-static) to serve a web app's files next to the API, [`@fastify/compress`](https://github.com/fastify/fastify-compress) for compression, [`@fastify/swagger`](https://github.com/fastify/fastify-swagger) to document your routes, [`@fastify/websocket`](https://github.com/fastify/fastify-websocket) for WebSocket routes of your own. Whether one reaches the Beavory routes depends on `fastify-plugin`, as above; read the plugin's README. A compression plugin that buffers whole responses would hold back SSE events: check that it streams `text/event-stream`, or limit it to your routes.
 
 ### Write your own plugin
 
 A plugin is an `async` function that receives a scope. Without `fastify-plugin`, what it adds stays inside it, which is how you apply something to a group of routes only:
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     async configure(app) {
@@ -258,17 +258,17 @@ export default new Tessar({
 });
 ```
 
-The hook runs for `/admin/stats` only. The Tessar routes and your other routes are not affected, because the hook lives in the child scope.
+The hook runs for `/admin/stats` only. The Beavory routes and your other routes are not affected, because the hook lives in the child scope.
 
 ## Add hooks
 
-Hooks run code at a point in each request's lifecycle. A hook added to `app` in `configure` runs for every route under the prefix: your routes and the Tessar routes.
+Hooks run code at a point in each request's lifecycle. A hook added to `app` in `configure` runs for every route under the prefix: your routes and the Beavory routes.
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     configure(app) {
@@ -283,7 +283,7 @@ export default new Tessar({
 });
 ```
 
-The request hooks run in this order. Tessar checks credentials and calls the runtime inside its route handler, so every hook up to `preHandler` runs before the credentials are checked:
+The request hooks run in this order. Beavory checks credentials and calls the runtime inside its route handler, so every hook up to `preHandler` runs before the credentials are checked:
 
 | Hook | Runs | Typical use |
 | --- | --- | --- |
@@ -297,14 +297,14 @@ The request hooks run in this order. Tessar checks credentials and calls the run
 | `onError` | When the route throws, before the error handler answers | Reporting errors |
 | `onTimeout`, `onRequestAbort` | On a socket timeout or a client disconnect | Cleanup |
 
-Two things to know about hooks on Tessar routes:
+Two things to know about hooks on Beavory routes:
 
-- **Reject with `reply`, not by throwing.** A hook that answers with `reply.code(401).send(...)` ends the request with your answer. A hook that throws is handled by Tessar's error handler, because the route belongs to Tessar's scope: the client gets your error's 4xx status, but the message is replaced with `Runtime request failed`.
-- **Hooks see requests that will fail authentication.** An `onRequest` hook runs before Tessar returns 401, so do not trust the caller's identity there. To know the user, authenticate in your hook yourself, as in [Protect your routes](#protect-your-routes).
+- **Reject with `reply`, not by throwing.** A hook that answers with `reply.code(401).send(...)` ends the request with your answer. A hook that throws is handled by Beavory's error handler, because the route belongs to Beavory's scope: the client gets your error's 4xx status, but the message is replaced with `Runtime request failed`.
+- **Hooks see requests that will fail authentication.** An `onRequest` hook runs before Beavory returns 401, so do not trust the caller's identity there. To know the user, authenticate in your hook yourself, as in [Protect your routes](#protect-your-routes).
 
 Application hooks run at points in the server's life, not per request:
 
-- **`onRoute`** runs as each route is added, including each Tessar route. Use it to list or log the routes.
+- **`onRoute`** runs as each route is added, including each Beavory route. Use it to list or log the routes.
 - **`onReady`** runs once, before the server starts listening.
 - **`onClose`** runs when `server.shutdown()` closes the server. Close what your routes opened there, such as a cache connection. The runtime shuts down at the same time, so do not start new Agent work from it.
 
@@ -313,7 +313,7 @@ Application hooks run at points in the server's life, not per request:
 Decorators attach values to the Fastify instance, to each request or to each reply. Combined with a hook, a request decorator carries data from the hook to your handlers:
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 declare module "fastify" {
@@ -324,7 +324,7 @@ declare module "fastify" {
 
 const DEFAULT_TENANT = "public";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     configure(app) {
@@ -345,8 +345,8 @@ export default new Tessar({
 });
 ```
 
-- `decorate` adds a value to the instance, `decorateRequest` and `decorateReply` add a field to every request or reply. Declare request and reply fields with `declare module "fastify"`, as above, so TypeScript knows them. The declaration, like the `fastify` type imports on this page, needs `fastify` in your own dependencies, at the version `@tessar/server` depends on so that both resolve to one copy: with a strict package manager such as pnpm, `@tessar/server`'s copy is hidden from your code, TypeScript reports `Invalid module name in augmentation` and `request.tenant` does not exist.
-- A request decorator is set for Tessar routes too, because the hook runs for them. Tessar does not read your decorators; use them in your own hooks and routes.
+- `decorate` adds a value to the instance, `decorateRequest` and `decorateReply` add a field to every request or reply. Declare request and reply fields with `declare module "fastify"`, as above, so TypeScript knows them. The declaration, like the `fastify` type imports on this page, needs `fastify` in your own dependencies, at the version `@beavory/server` depends on so that both resolve to one copy: with a strict package manager such as pnpm, `@beavory/server`'s copy is hidden from your code, TypeScript reports `Invalid module name in augmentation` and `request.tenant` does not exist.
+- A request decorator is set for Beavory routes too, because the hook runs for them. Beavory does not read your decorators; use them in your own hooks and routes.
 - Decorators follow encapsulation like everything else: one added inside a plain plugin exists only in that plugin's scope.
 
 ## Parse other content types
@@ -354,10 +354,10 @@ export default new Tessar({
 Fastify parses JSON and plain text by default. Add a parser for other types, for example a form post from an HTML page:
 
 ```ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     configure(app) {
@@ -370,7 +370,7 @@ export default new Tessar({
 });
 ```
 
-Your parsers apply to your routes only. The Tessar scope replaces all parsers with its own JSON parser and checks the `content-type` of every write before it parses the body or authenticates: anything other than `application/json` or `application/*+json`, including a write with no `content-type`, answers 415 `UnsupportedMediaType`. A form post to a Tessar route therefore never runs it.
+Your parsers apply to your routes only. The Beavory scope replaces all parsers with its own JSON parser and checks the `content-type` of every write before it parses the body or authenticates: anything other than `application/json` or `application/*+json`, including a write with no `content-type`, answers 415 `UnsupportedMediaType`. A form post to a Beavory route therefore never runs it.
 
 ## Handle errors and unknown paths
 
@@ -378,13 +378,13 @@ Your parsers apply to your routes only. The Tessar scope replaces all parsers wi
 
 ```ts
 import type { FastifyError } from "fastify";
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 const INTERNAL_SERVER_ERROR = 500;
 const NOT_FOUND = 404;
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     configure(app) {
@@ -403,8 +403,8 @@ export default new Tessar({
 ```
 
 - **`setErrorHandler`** handles errors from your routes, including schema validation failures and errors your hooks throw on your routes. Without it, Fastify answers with its default format and the error's message.
-- **The Tessar routes keep their own handler.** They always answer in the [error envelope](index.md#errors), and hide the message of 5xx errors.
-- **`setNotFoundHandler`** answers every unknown path under the prefix, including unknown paths under `/api`, such as `/api/nope`. Without it, those get Fastify's default 404 body, `{"message":"Route GET:/api/nope not found","error":"Not Found","statusCode":404}`, not Tessar's envelope. A known Tessar route with an unknown ID, such as `/api/agents/missing`, is answered by Tessar: 404 `NotFound` in the envelope.
+- **The Beavory routes keep their own handler.** They always answer in the [error envelope](index.md#errors), and hide the message of 5xx errors.
+- **`setNotFoundHandler`** answers every unknown path under the prefix, including unknown paths under `/api`, such as `/api/nope`. Without it, those get Fastify's default 404 body, `{"message":"Route GET:/api/nope not found","error":"Not Found","statusCode":404}`, not Beavory's envelope. A known Beavory route with an unknown ID, such as `/api/agents/missing`, is answered by Beavory: 404 `NotFound` in the envelope.
 - **With a prefix**, paths outside it get Fastify's default 404, because your handler lives inside the prefix scope.
 
 ## Set server options
@@ -414,13 +414,13 @@ Options for the Fastify constructor go in `server.fastifyOptions`:
 ```ts
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 const BODY_LIMIT_BYTES = 4 * 1024 * 1024;
 const KEEP_ALIVE_TIMEOUT_MS = 65_000;
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     fastifyOptions: {
@@ -436,23 +436,23 @@ export default new Tessar({
 
 - **`logger`** takes `true` or [pino](https://getpino.io) options. Your handlers log through `request.log`, with the request ID attached.
 - **`trustProxy`** makes Fastify read the `X-Forwarded-*` headers of a proxy in front, for `request.ip`, `request.protocol` and `request.host`, and for the URL that `server.auth` providers see. Set it only behind a proxy you control.
-- **`bodyLimit`** sets one limit for your routes and the Tessar routes. Without it, the Tessar routes accept 16 MiB and your routes Fastify's default of 1 MiB.
+- **`bodyLimit`** sets one limit for your routes and the Beavory routes. Without it, the Beavory routes accept 16 MiB and your routes Fastify's default of 1 MiB.
 - **`keepAliveTimeout`, `connectionTimeout` and `requestTimeout`** set the Node server's timeouts. A keep-alive timeout above your load balancer's idle timeout avoids reset connections. `requestTimeout` limits how long a client may take to send a request, not how long a stream stays open.
 - **`genReqId`** sets `request.id`, for example from an incoming `x-request-id` header so the ID follows the request across services.
 - **`https` or `http2`** options serve TLS or HTTP/2 from Node directly, for example `https: { key, cert }`.
 
-Every [Fastify server option](https://fastify.dev/docs/latest/Reference/Server/) is accepted. The Tessar routes need nothing from them, so change them freely.
+Every [Fastify server option](https://fastify.dev/docs/latest/Reference/Server/) is accepted. The Beavory routes need nothing from them, so change them freely.
 
 ## Protect your routes
 
-`server.auth` checks credentials on the Tessar routes only. Your routes and the OpenAPI document are public until you protect them. That is deliberate: health checks, webhooks and login callbacks usually need their own rules.
+`server.auth` checks credentials on the Beavory routes only. Your routes and the OpenAPI document are public until you protect them. That is deliberate: health checks, webhooks and login callbacks usually need their own rules.
 
 To protect a group of routes with the same provider, call it from a hook in a plugin that holds only those routes. Providers take a Fetch `Request`, so build one from the Fastify request:
 
 ```ts
 import type { FastifyRequest } from "fastify";
-import { JwtAuth, type JwtUser } from "@tessar/auth-jwt";
-import { Tessar } from "@tessar/server";
+import { JwtAuth, type JwtUser } from "@beavory/auth-jwt";
+import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 
 declare module "fastify" {
@@ -472,7 +472,7 @@ function toFetchRequest(request: FastifyRequest): Request {
   return new Request(`${request.protocol}://${request.host}${request.url}`, { method: request.method, headers });
 }
 
-const tessar = new Tessar({
+const beavory = new Beavory({
   agents: [assistant],
   server: {
     auth: { provider: auth, scope: (user) => ({ userId: user.sub }) },
@@ -488,7 +488,7 @@ const tessar = new Tessar({
 
         privateRoutes.post<{ Body: { text: string } }>("/summaries", async (request) => {
           const scope = { userId: request.user!.sub };
-          const result = await tessar.getAgent("assistant").generate(`Summarize: ${request.body.text}`, { scope });
+          const result = await beavory.getAgent("assistant").generate(`Summarize: ${request.body.text}`, { scope });
           return { status: result.status, threadId: result.threadId };
         });
       });
@@ -496,28 +496,28 @@ const tessar = new Tessar({
   },
 });
 
-export default tessar;
+export default beavory;
 ```
 
-- `/health` stays public. `/summaries` needs the same bearer token as the Tessar routes, and the hook does not reach the Tessar routes, which `server.auth` already covers.
-- **Pass the user's scope on.** The route runs the Agent with the same `scope` that `server.auth` gives Tessar routes, so the Thread it creates belongs to that user like one created over HTTP.
-- **A provider that throws**, for example because a key endpoint is unreachable, makes your hook throw; your error handler answers it. `server.auth` answers the same case with 500 on Tessar routes.
+- `/health` stays public. `/summaries` needs the same bearer token as the Beavory routes, and the hook does not reach the Beavory routes, which `server.auth` already covers.
+- **Pass the user's scope on.** The route runs the Agent with the same `scope` that `server.auth` gives Beavory routes, so the Thread it creates belongs to that user like one created over HTTP.
+- **A provider that throws**, for example because a key endpoint is unreachable, makes your hook throw; your error handler answers it. `server.auth` answers the same case with 500 on Beavory routes.
 - To protect the OpenAPI document, block it in an `onRequest` hook on `app` that checks `request.url`, or serve it under a path only your network reaches.
 
 ## Limits
 
 - **`configure` runs inside the prefix scope.** Things that belong to the Fastify root, such as constructor options, go in `fastifyOptions`. With a prefix, you cannot add routes outside it.
-- **Tessar owns the server's lifecycle.** `listen()` calls Fastify's `listen()`, and `server.shutdown()` closes it. Do not call `app.listen()` or `app.close()` yourself; use `onClose` hooks for your own cleanup.
-- **Tessar's scope is closed to you.** You cannot change the error handler, parsers or body limit of the Tessar routes from `configure`, other than through `fastifyOptions.bodyLimit`. Change what they answer with hooks on `app`.
-- **Adapters ignore `configure` and `fastifyOptions`.** With the [Fastify](fastify.md), [Express](express.md) or [Hono](hono.md) adapter you own the app: add routes, plugins and hooks to it as usual. Hooks and middleware you add before `init()` also run for the Tessar routes.
+- **Beavory owns the server's lifecycle.** `listen()` calls Fastify's `listen()`, and `server.shutdown()` closes it. Do not call `app.listen()` or `app.close()` yourself; use `onClose` hooks for your own cleanup.
+- **Beavory's scope is closed to you.** You cannot change the error handler, parsers or body limit of the Beavory routes from `configure`, other than through `fastifyOptions.bodyLimit`. Change what they answer with hooks on `app`.
+- **Adapters ignore `configure` and `fastifyOptions`.** With the [Fastify](fastify.md), [Express](express.md) or [Hono](hono.md) adapter you own the app: add routes, plugins and hooks to it as usual. Hooks and middleware you add before `init()` also run for the Beavory routes.
 
 ## Related
 
 | Goal | Start here |
 | --- | --- |
-| Require credentials on the Tessar routes | [Authentication](auth.md) |
+| Require credentials on the Beavory routes | [Authentication](auth.md) |
 | Port, address, prefix and shutdown | [Standalone](standalone.md) |
-| Add Tessar to an existing Fastify app | [Fastify adapter](fastify.md) |
+| Add Beavory to an existing Fastify app | [Fastify adapter](fastify.md) |
 | Learn routes, hooks, plugins and encapsulation | [Fastify documentation](https://fastify.dev/docs/latest/) |
 
 See [`ServerOptions`](../../reference/server.md#constructor) in the Server API reference.

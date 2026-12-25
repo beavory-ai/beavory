@@ -1,8 +1,8 @@
 import type { Db } from "mongodb";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { MongoDBVectorStore, type MongoDBVectorStoreOptions } from "@tessar/mongodb/vector";
-import type { Content, EmbeddingModel, SearchResult, VectorStore } from "@tessar/rag";
+import { MongoDBVectorStore, type MongoDBVectorStoreOptions } from "@beavory/mongodb/vector";
+import type { Content, EmbeddingModel, SearchResult, VectorStore } from "@beavory/rag";
 import * as storage from "../src/index.js";
 
 it("exports MongoDB vector storage separately from state storage", () => {

@@ -1,4 +1,4 @@
-import { END, Graph, last } from "@tessar/graph";
+import { END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 export const {{variableName}}Graph = new Graph({ id: "{{name}}", state: { topic: last(z.string().optional()), summary: last(z.string().optional()) } })

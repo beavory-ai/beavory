@@ -16,7 +16,7 @@ import {
   type RecordKind,
   type RecordTypes,
   type PluginStateSnapshot,
-} from "@tessar/core";
+} from "@beavory/core";
 import { initializeSchema, recordTables } from "./schema.js";
 import { createRecordStore } from "./records.js";
 import { storageTransaction, transaction } from "./transaction.js";

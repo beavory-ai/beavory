@@ -12,11 +12,11 @@ it("exposes the selected record backend to plugins after readiness without an ex
     agent: new Agent({ id: "records-agent", model: new MockModel([]) }),
     plugins: [{
       id: "records-consumer",
-      async setup(tessar) {
-        storage = tessar.storage;
+      async setup(beavory) {
+        storage = beavory.storage;
         storage.records.define(audit);
         await expect(storage.records.append(audit, { data: "too early" })).rejects.toMatchObject({ code: "ControllerNotReady" });
-        tessar.hook(ready, async () => {
+        beavory.hook(ready, async () => {
           await storage.records.append(audit, { id: "ready", data: { ready: true } });
         });
       },

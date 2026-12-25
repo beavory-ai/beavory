@@ -1,7 +1,7 @@
 import type { CommandStartedEvent, Document } from "mongodb";
 import { describe, expect, it } from "vitest";
-import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { createMongoDBBackend } from "../src/index.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
@@ -39,7 +39,7 @@ async function storedThread(count: number) {
 /** The documents each collection got inserted by the logged commands. */
 const inserted = (log: Document[]) => Object.fromEntries(log.filter(({ insert }) => insert).map(({ insert, documents }) => [insert + ":" + (documents[0].kind ?? ""), documents.length]));
 
-describe.skipIf(!uri)("MongoDB versions (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!uri)("MongoDB versions (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   /** One new message, one new and one unchanged record. */
   const measure = async (count: number) => {
     const { backend, log, commit, read } = await storedThread(count);

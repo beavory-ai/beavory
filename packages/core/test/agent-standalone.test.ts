@@ -295,9 +295,9 @@ it("uses the selected provider defaults when a hook changes connection", async (
     plugins: [
       {
         id: "other",
-        setup(tessar) {
-          tessar.models.register({ id: "other", create: () => other });
-          tessar.hook(modelHooks.select, () => ({
+        setup(beavory) {
+          beavory.models.register({ id: "other", create: () => other });
+          beavory.hook(modelHooks.select, () => ({
             decision: "select",
             model: other.ref,
           }));
@@ -323,9 +323,9 @@ function pausePlugin(): Plugin {
   });
   return {
     id: "pause",
-    setup(tessar) {
-      tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_event, context) =>
+    setup(beavory) {
+      beavory.interruptions.register(question);
+      beavory.hook(streamHooks.before, (_event, context) =>
         context.suspend(question),
       );
     },
@@ -402,8 +402,8 @@ it.each(["resume", "recover"])(
         pausePlugin(),
         {
           id: "other",
-          setup(tessar) {
-            tessar.models.register({ id: "other", create: () => other });
+          setup(beavory) {
+            beavory.models.register({ id: "other", create: () => other });
           },
         },
       ],

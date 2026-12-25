@@ -12,7 +12,7 @@ import { ToolDecision } from "../../src/events/type.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { releaseSignals } from "../../src/engine/signal-delivery.js";
 const Approval = defineInterruption({
   id: "approval.request",
@@ -40,9 +40,9 @@ it("keeps an interrupt pending when a JavaScript resolver returns a decision for
   });
   const h = await MockRuntime.create({
     plugins: [{
-      id: "invalid", setup(tessar) {
-        tessar.interruptions.register(invalid);
-        tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any));
+      id: "invalid", setup(beavory) {
+        beavory.interruptions.register(invalid);
+        beavory.hook("stream.before", (_event, context) => context.suspend(invalid as any));
       }
     }]
   });
@@ -79,8 +79,8 @@ it("suspends durably, validates before consume, and resumes past previous handle
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "write",
               description: "write",
@@ -95,16 +95,16 @@ it("suspends durably, validates before consume, and resumes past previous handle
       },
       {
         id: "approval",
-        setup(tessar) {
-          tessar.interruptions.register(Approval);
-          tessar.hook(toolHooks.before, () => {
+        setup(beavory) {
+          beavory.interruptions.register(Approval);
+          beavory.hook(toolHooks.before, () => {
             before++;
             return ToolDecision.allow();
           });
-          tessar.hook(toolHooks.before, (_event, context) =>
+          beavory.hook(toolHooks.before, (_event, context) =>
             context.suspend(Approval, { question: "allow?" }),
           );
-          tessar.hook(toolHooks.before, () => {
+          beavory.hook(toolHooks.before, () => {
             after++;
             return ToolDecision.allow();
           });
@@ -210,16 +210,16 @@ it.each([
     modelScripts:
       boundary === modelHooks.recover
         ? [
-          { error: new TessarError("ProviderError", "fixture failure") },
+          { error: new BeavoryError("ProviderError", "fixture failure") },
           { text: "done" },
         ]
         : [{ text: "done" }],
     plugins: [
       {
         id: "boundary",
-        setup(tessar) {
-          tessar.interruptions.register(Resume);
-          tessar.hook(boundary, (_event, context) => {
+        setup(beavory) {
+          beavory.interruptions.register(Resume);
+          beavory.hook(boundary, (_event, context) => {
             asks++;
             return (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume);
           });
@@ -265,12 +265,12 @@ it("ends a turn once across a turn.decision suspension", async () => {
     plugins: [
       {
         id: "turn-boundary",
-        setup(tessar) {
-          tessar.interruptions.register(Resume);
-          tessar.hook(turnHooks.end, (event) => {
+        setup(beavory) {
+          beavory.interruptions.register(Resume);
+          beavory.hook(turnHooks.end, (event) => {
             ends.push(event);
           });
-          tessar.hook(turnHooks.decision, (_event, context) =>
+          beavory.hook(turnHooks.decision, (_event, context) =>
             (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume),
           );
         },
@@ -315,9 +315,9 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
   const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [{
-      id: "pause", setup(tessar) {
-        tessar.interruptions.register(pause);
-        tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause));
+      id: "pause", setup(beavory) {
+        beavory.interruptions.register(pause);
+        beavory.hook(streamHooks.before, (_event, context) => context.suspend(pause));
       }
     }],
   });
@@ -357,17 +357,17 @@ it("stores decision interrupts with kind decision", async () => {
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => "wrote" }),
           );
         },
       },
       {
         id: "approval",
-        setup(tessar) {
-          tessar.interruptions.register(Approval);
-          tessar.hook(toolHooks.before, (_event, context) => context.suspend(Approval, { question: "allow?" }));
+        setup(beavory) {
+          beavory.interruptions.register(Approval);
+          beavory.hook(toolHooks.before, (_event, context) => context.suspend(Approval, { question: "allow?" }));
         },
       },
     ],

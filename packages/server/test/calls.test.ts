@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
-import { Agent, defineTool } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { END, Graph, MemoryGraphStore, last } from "@tessar/graph";
+import { Agent, defineTool } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { END, Graph, MemoryGraphStore, last } from "@beavory/graph";
 import { HttpCalls } from "../src/runtime/calls.js";
 import { start } from "./helpers.js";
 

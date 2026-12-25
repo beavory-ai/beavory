@@ -1,11 +1,11 @@
 ---
 title: HTTP API
-description: Every route of the Tessar server by resource, with verbs, success statuses, query parameters and the error envelope.
+description: Every route of the Beavory server by resource, with verbs, success statuses, query parameters and the error envelope.
 ---
 
 # HTTP API
 
-Routes served by `@tessar/server`. Set up hosting in [Serve agents over HTTP](../docs/server/index.md) and call them with the [client](../docs/client.md). The live OpenAPI 3.1 document is served at `GET /openapi.json` (configurable with `openapiPath`, which must be outside `/api`). All routes live under the optional `prefix` and `/api`.
+Routes served by `@beavory/server`. Set up hosting in [Serve agents over HTTP](../docs/server/index.md) and call them with the [client](../docs/client.md). The live OpenAPI 3.1 document is served at `GET /openapi.json` (configurable with `openapiPath`, which must be outside `/api`). All routes live under the optional `prefix` and `/api`.
 
 Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send `content-type: application/json` (parameters such as `charset` are allowed, and so is any `application/*+json` type), even when the route takes no body; any other type, or none, answers 415 `UnsupportedMediaType` before authentication. Sessions, threads and records exist only for agents registered through a Controller; otherwise they answer 404 `SessionsNotSupported`. When `auth` is configured, every route below requires it; see [Authenticate server requests](../docs/server/auth.md).
 
@@ -17,7 +17,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `/api/agents/:agentId` | 200 | One descriptor. |
 | GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputJsonSchema, outputJsonSchema?, progressJsonSchema?, contextJsonSchema?, payloadJsonSchema?, responseJsonSchema }` per tool; the optional schemas appear only when the tool declares them, and `responseJsonSchema` is `{}` for a tool that takes no response. |
 | POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`, `{ resume, options? }` or `{ recover, options? }`. Returns the outcome. |
-| POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. Headers `tessar-stream-id` and `tessar-thread-id` name the execution before the first event. |
+| POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. Headers `beavory-stream-id` and `beavory-thread-id` name the execution before the first event. |
 | POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, scope?, persist?, tagName?, attributes?, metadata? }`. |
 | POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason?, scope? }`. `scope` filters the stream like `signals`. A run that is registered but not admitted yet is cancelled once admitted. Answers once the cancellation is stored, or, while one of the execution's awaited hooks is running, once the cancel is accepted, as [`agent.abort()`](agent.md#abort) resolves in core. 404 `StreamNotFound` until its request reaches the runtime and for an unknown stream, another Agent's or a Session's. A stored execution of this Agent is cancelled too, such as one that ended `interrupted` or waits since before a restart; 409 `OwnerActive` while another process runs it, 409 `AlreadyTerminal` for one that already ended, as for a graph run. Only an execution a Controller stored answers 409 once ended; a standalone Agent keeps nothing after an execution ends, so its ended streams answer 404. If that run then fails admission, the abort answers 204 and the run's own request answers the error. |
 | POST | `/api/agents/:agentId/calls/:callId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the `signal` of one running `generate` or `stream` call; see [Abort one call](#abort-one-call). |
@@ -27,7 +27,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 - `resume` is `{ interrupt: { id, threadId }, value }` and answers a pending interrupt.
 - `recover` is `{ threadId, streamId }` and continues an unfinished execution or retries a failed one. Only an Agent registered through a Controller can recover; otherwise it answers 409 `RecoveryUnsupported`.
 
-`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context`, `limits` and `outputJsonSchema`. `outputJsonSchema` is a JSON Schema object that the server converts with Zod and runs as core's `outputSchema`; the outcome's `output` holds the parsed answer. `@tessar/client` sends a call's Zod `outputSchema` as this field. It may use only the structured-output subset (`type`, `properties`, `required`, `additionalProperties`, `items`, nullable `anyOf` with only `description`/`title` beside it, value sets: an `enum` of 1 to 1000 JSON scalars or an `anyOf` of 1 to 1000 `{ "const": scalar }` branches, each checked as one membership test, `const`, string, number and array bounds, `format`, `description`, `title`, `$ref` to `#/$defs/<name>`, and at the root `$defs` and the draft 2020-12 `$schema`). Any other keyword, a wrong value shape, more than 65536 bytes or 32 levels once its `$ref`s are expanded, a `$ref` cycle, a property, `$defs` or `required` name `__proto__`, a `const` beside an `enum`, or a `type` that a value beside it does not match answers 400 `InvalidRequest` before any model call; see [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). For example:
+`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context`, `limits` and `outputJsonSchema`. `outputJsonSchema` is a JSON Schema object that the server converts with Zod and runs as core's `outputSchema`; the outcome's `output` holds the parsed answer. `@beavory/client` sends a call's Zod `outputSchema` as this field. It may use only the structured-output subset (`type`, `properties`, `required`, `additionalProperties`, `items`, nullable `anyOf` with only `description`/`title` beside it, value sets: an `enum` of 1 to 1000 JSON scalars or an `anyOf` of 1 to 1000 `{ "const": scalar }` branches, each checked as one membership test, `const`, string, number and array bounds, `format`, `description`, `title`, `$ref` to `#/$defs/<name>`, and at the root `$defs` and the draft 2020-12 `$schema`). Any other keyword, a wrong value shape, more than 65536 bytes or 32 levels once its `$ref`s are expanded, a `$ref` cycle, a property, `$defs` or `required` name `__proto__`, a `const` beside an `enum`, or a `type` that a value beside it does not match answers 400 `InvalidRequest` before any model call; see [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). For example:
 
 ```json
 {
@@ -45,7 +45,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 
 `id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
 
-`stream` sends the ids percent-encoded (`encodeURIComponent`), so any id fits in a header. For new input `tessar-stream-id` is `options.id`, or the id the server generated; for a continuation both come from its first event, so a `resume` names the interrupt's stream and a `recover` its target. A browser on another origin reads them only if your CORS setup exposes them (`Access-Control-Expose-Headers`).
+`stream` sends the ids percent-encoded (`encodeURIComponent`), so any id fits in a header. For new input `beavory-stream-id` is `options.id`, or the id the server generated; for a continuation both come from its first event, so a `resume` names the interrupt's stream and a `recover` its target. A browser on another origin reads them only if your CORS setup exposes them (`Access-Control-Expose-Headers`).
 
 `signals` takes exactly one of `streamId` or `threadId`; `scope` filters the target like abort, and with `auth` it must agree with the authenticated scope.
 
@@ -63,7 +63,7 @@ Then `POST /api/agents/:agentId/calls/:callId/abort` or `POST /api/graphs/:graph
 - A question that is stored, or being stored, stays: the call answers `suspended`.
 - A `resume` or `recover` that has not started is refused with 409 `Cancelled`, and what it would have continued stays as it was. So is a `generate` whose execution is not admitted yet; a new `stream` or graph run starts and ends `cancelled`.
 
-The route answers 204 once the call's signal is aborted, without waiting for the end; the call itself answers that. It answers 404 `NotFound` when no such call runs in this server process and `scope`: its request has not arrived, it has ended, or another process serves it. `callId` is a string you choose, new for each call; one that a running call of the same Agent or graph uses answers 409 `RegistrationConflict`. `@tessar/client` does all this for a call's `signal`.
+The route answers 204 once the call's signal is aborted, without waiting for the end; the call itself answers that. It answers 404 `NotFound` when no such call runs in this server process and `scope`: its request has not arrived, it has ended, or another process serves it. `callId` is a string you choose, new for each call; one that a running call of the same Agent or graph uses answers 409 `RegistrationConflict`. `@beavory/client` does all this for a call's `signal`.
 
 ## Sessions
 
@@ -84,7 +84,7 @@ The route answers 204 once the call's signal is aborted, without waiting for the
 | PUT | `.../sessions/:sessionId/model` | 204 | Body `{ model, modelOptions? }`. `model` is a model id or `{ providerId, modelId, connectionId? }`, read like `session.model.switch()`; `modelOptions` apply over the model's defaults. |
 | PUT | `.../sessions/:sessionId/model/effort` | 204 | Body `{ level }`. |
 | GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. Query `scope`. |
-| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Query `scope`. Header `tessar-thread-id` names the selected Thread, when there is one. Disconnecting detaches the viewer and does not abort execution. |
+| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Query `scope`. Header `beavory-thread-id` names the selected Thread, when there is one. Disconnecting detaches the viewer and does not abort execution. |
 
 Paths marked `...` start with `/api/agents/:agentId`. A Session read's `scope` filters the Session like `getSession(id, { scope })` and the Session list: a Session outside it answers 404, and with `auth` a scope that conflicts with the authenticated one answers 403. Session `options` accepts `model`, `modelOptions`, `context`, `limits` and `outputJsonSchema`; the Session owns the execution id and scope.
 
@@ -127,14 +127,14 @@ All paths start with `/api/agents/:agentId/sessions/:sessionId`. Every GET also 
 
 ## Graphs
 
-Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay on the server: no response or event contains one.
+Registered with `new Beavory({ graphs: [{ graph, store }] })`. Checkpoints stay on the server: no response or event contains one.
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |
 | GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputJsonSchema`, `contextJsonSchema` (`null` without a `contextSchema`), `interruptions` and `links.runs`. |
 | GET | `/api/graphs/:graphId` | 200 | One graph. |
 | POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, options? }` for a new run, `{ resume: { runId, answers }, options? }` to continue a suspended one, or `{ recover: { runId }, options? }` to retry a failed one or continue a crashed one; see below. Answers the run's outcome, without its checkpoint, once it completes, suspends, stops, fails or is cancelled: every status is 200. |
-| POST | `/api/graphs/:graphId/stream` | 200 | Same bodies. Header `tessar-run-id` names the run before the first event. SSE: every graph event in order, `event:` named by its `type`; `graph.started` comes first. Disconnecting does not cancel the run. |
+| POST | `/api/graphs/:graphId/stream` | 200 | Same bodies. Header `beavory-run-id` names the run before the first event. SSE: every graph event in order, `event:` named by its `type`; `graph.started` comes first. Disconnecting does not cancel the run. |
 | GET | `/api/graphs/:graphId/runs` | 200 | Page, newest created first. Query `status`, `scope`, `limit`, `cursor`. |
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
@@ -159,7 +159,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 - **`input`** is graph state, not a continuation: an `input` with a `resume` or `recover` key is refused with 400.
 - **Errors before the run starts** keep their status; once `graph.started` is sent, a node failure, the step limit or an abort is the outcome.
 
-The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `stopped`, `failed` or `cancelled`), `reason` (as an Agent outcome's: the cancel reason, `GraphStepLimit` when stopped, the error's code when failed, else `null`), `state`, `interrupts`, `error` (a failed run's, as a safe error without its message; `null` otherwise), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `reason`, `error`, `createdAt`, `updatedAt` and `leaseExpiresAt`. `tessar-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
+The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `stopped`, `failed` or `cancelled`), `reason` (as an Agent outcome's: the cancel reason, `GraphStepLimit` when stopped, the error's code when failed, else `null`), `state`, `interrupts`, `error` (a failed run's, as a safe error without its message; `null` otherwise), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `reason`, `error`, `createdAt`, `updatedAt` and `leaseExpiresAt`. `beavory-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
 
 ## Conventions
 
@@ -168,5 +168,5 @@ The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `gra
 - Request bodies are limited to 16 MiB (413 `PayloadTooLarge`). The standalone host uses `fastifyOptions.bodyLimit` instead when set, and the Fastify adapter uses the app's own `bodyLimit`.
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
-- SSE responses use `text/event-stream`. Each event is `event: <type>`, `data: <JSON>` and `id: <n>`. While a stream is open and idle, the server sends a comment line `: keep-alive` every 15 seconds so proxies keep the connection open. Clients must ignore comment lines (lines that start with `:`), as `EventSource` and `@tessar/client` do.
-- An event the server cannot serialize as JSON ends that viewer's stream; other viewers and the run itself continue. Graph progress is checked when a node reports it, so a run whose node passes non-JSON progress ends with a failed `graph.end` (`InvalidData`) instead. A stream that ends without its terminal event (`stream.end` for an Agent, `graph.end` or `graph.suspended` for a graph), because of such an event or a dropped connection, does not mean the work ended, and `@tessar/client` reports it as an ordinary end: read the execution (`GET .../threads/:threadId/streams/:streamId`, named by the `tessar-stream-id` header) or the run (`GET /api/graphs/:graphId/runs/:runId`) to learn its status, rather than sending the input again.
+- SSE responses use `text/event-stream`. Each event is `event: <type>`, `data: <JSON>` and `id: <n>`. While a stream is open and idle, the server sends a comment line `: keep-alive` every 15 seconds so proxies keep the connection open. Clients must ignore comment lines (lines that start with `:`), as `EventSource` and `@beavory/client` do.
+- An event the server cannot serialize as JSON ends that viewer's stream; other viewers and the run itself continue. Graph progress is checked when a node reports it, so a run whose node passes non-JSON progress ends with a failed `graph.end` (`InvalidData`) instead. A stream that ends without its terminal event (`stream.end` for an Agent, `graph.end` or `graph.suspended` for a graph), because of such an event or a dropped connection, does not mean the work ended, and `@beavory/client` reports it as an ordinary end: read the execution (`GET .../threads/:threadId/streams/:streamId`, named by the `beavory-stream-id` header) or the run (`GET /api/graphs/:graphId/runs/:runId`) to learn its status, rather than sending the input again.

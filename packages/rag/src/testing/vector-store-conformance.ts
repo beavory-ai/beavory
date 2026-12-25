@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { EmbeddingModel } from "../embedding/types.js";
 import type { Content } from "../ingestion/types.js";
 import type { VectorStore } from "../vector-store/types.js";
-import { TessarRagError } from "../errors.js";
+import { BeavoryRagError } from "../errors.js";
 import { MockEmbedding } from "./mock-embedding.js";
 
 /** Vector length of the suite's embedding model. */
@@ -63,7 +63,7 @@ export function vectorStoreConformance(
 ): void {
   const { maxDimensions } = options;
   if (maxDimensions !== undefined && (!Number.isSafeInteger(maxDimensions) || maxDimensions < 1))
-    throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "maxDimensions must be a positive safe integer");
+    throw new BeavoryRagError(ERROR_CODE.INVALID_CONFIGURATION, "maxDimensions must be a positive safe integer");
   const settle = async (store: VectorStore) => { await options.settle?.(store); };
   const withStore = (test: (store: VectorStore, embedding: MockEmbedding) => Promise<void>, dimensions = DIMENSIONS) =>
     async () => {

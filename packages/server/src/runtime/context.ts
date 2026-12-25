@@ -1,13 +1,13 @@
-import type { Tessar } from "../tessar.js";
-import type { TessarOptions } from "../types.js";
-import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
+import type { Beavory } from "../beavory.js";
+import type { BeavoryOptions } from "../types.js";
+import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { RuntimeRegistry } from "./runtime-registry.js";
 import { SessionRegistry } from "./session-registry.js";
 import { ThreadStateHub } from "./thread-state-hub.js";
 import { ObserverPlugin } from "./observer-plugin.js";
 
-const contexts = new WeakMap<Tessar, RuntimeContext>();
-const SHUT_DOWN_MESSAGE = "Tessar is shut down";
+const contexts = new WeakMap<Beavory, RuntimeContext>();
+const SHUT_DOWN_MESSAGE = "Beavory is shut down";
 
 export class RuntimeContext {
   readonly registry: RuntimeRegistry;
@@ -23,7 +23,7 @@ export class RuntimeContext {
   // Graph runs by graph and run id from the request on, so a route can stop one and wait until it is stored. Two requests
   // may name the same run; at most one of them starts it.
   private readonly activeGraphRuns = new Map<string, Set<ActiveGraphRun>>();
-  constructor(options: TessarOptions<any, any, any, any>) {
+  constructor(options: BeavoryOptions<any, any, any, any>) {
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
       session => this.hub.remove(session), session => !this.hub.hasSubscribers(session));
@@ -43,16 +43,16 @@ export class RuntimeContext {
     }
   }
   async ready(): Promise<void> {
-    if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE);
+    if (this.closing) throw new BeavoryServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE);
     await this.initialization;
-    if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE);
+    if (this.closing) throw new BeavoryServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE);
   }
   /**
    * Runs the graph run `graphId`/`runId` with a signal that shutdown or `abortGraphRun()` aborts, and keeps it until it
    * settles. `run` calls `started` once the run has started (`graph.started`).
    */
   track<T>(graphId: string, runId: string, run: (signal: AbortSignal, started: () => void) => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE));
+    if (this.closing) return Promise.reject(new BeavoryServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE));
     const key = graphRunKey(graphId, runId);
     const started = Promise.withResolvers<boolean>(), settled = Promise.withResolvers<unknown>();
     void settled.promise.catch(() => { });
@@ -106,11 +106,11 @@ export class RuntimeContext {
 interface ActiveGraphRun { controller: AbortController; started: Promise<boolean>; settled: Promise<unknown> }
 function graphRunKey(graphId: string, runId: string): string { return JSON.stringify([graphId, runId]); }
 
-export function createRuntime(tessar: Tessar, options: TessarOptions<any, any, any, any>): void {
-  contexts.set(tessar, new RuntimeContext(options));
+export function createRuntime(beavory: Beavory, options: BeavoryOptions<any, any, any, any>): void {
+  contexts.set(beavory, new RuntimeContext(options));
 }
-export function runtimeFor(tessar: Tessar): RuntimeContext {
-  const runtime = contexts.get(tessar);
-  if (!runtime) throw new TessarServerError("InvalidConfiguration", "Expected a Tessar instance");
+export function runtimeFor(beavory: Beavory): RuntimeContext {
+  const runtime = contexts.get(beavory);
+  if (!runtime) throw new BeavoryServerError("InvalidConfiguration", "Expected a Beavory instance");
   return runtime;
 }

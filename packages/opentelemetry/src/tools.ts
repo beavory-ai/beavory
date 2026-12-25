@@ -1,13 +1,13 @@
-import { tool, type PluginContext } from "@tessar/core";
+import { tool, type PluginContext } from "@beavory/core";
 import type { TraceRuntime } from "./trace.js";
 
 /** Records tool arguments, results, errors and parent Turn relationships. */
 export function registerToolHooks(
-  tessar: PluginContext,
+  beavory: PluginContext,
   tracing: TraceRuntime,
 ): void {
   const { current, update, parentTurn, start, end, failure } = tracing;
-  tessar.hook(tool.start, (event, context) => {
+  beavory.hook(tool.start, (event, context) => {
     const state = current(event);
     if (!state || state.tools.has(event.payload.toolExecutionId)) return;
     const name = event.payload.toolName;
@@ -29,7 +29,7 @@ export function registerToolHooks(
     );
     state.tools.set(event.payload.toolExecutionId, span);
   });
-  tessar.hook(tool.end, (event, context) => {
+  beavory.hook(tool.end, (event, context) => {
     const state = current(event);
     if (!state) return;
     const call = state.calls.get(event.payload.toolCallId);

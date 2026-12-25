@@ -1,6 +1,6 @@
 import { it } from "vitest";
 import { TypeSafe, TypeSafeAPIError, TypeSafeResponseError } from "../src/index.js";
-import { TessarError, createMemoryBackend, createRecords } from "@tessar/core";
+import { BeavoryError, createMemoryBackend, createRecords } from "@beavory/core";
 import { z } from "zod";
 
 it("infers named answers and choice labels without exposing legacy APIs", async () => {
@@ -58,7 +58,7 @@ it("narrows unknown errors to the concrete class through the inherited guard", (
       // @ts-expect-error malformed response errors have no HTTP status
       failure.status;
     }
-    if (TessarError.isInstance(failure)) {
+    if (BeavoryError.isInstance(failure)) {
       const code: string = failure.code;
       void code;
       // @ts-expect-error the shared base does not promise provider-specific fields
@@ -67,7 +67,7 @@ it("narrows unknown errors to the concrete class through the inherited guard", (
   };
   inspect(new TypeSafeAPIError(429, {}, null));
   inspect(new TypeSafeResponseError("Invalid", "body"));
-  inspect(new TessarError("InvalidData", "Bad"));
+  inspect(new BeavoryError("InvalidData", "Bad"));
 });
 
 it("types generate metadata as the metadataSchema input", async () => {

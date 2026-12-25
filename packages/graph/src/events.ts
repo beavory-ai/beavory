@@ -1,4 +1,4 @@
-import type { ErrorInfo, JsonObject, JsonValue, Scope } from "@tessar/core";
+import type { ErrorInfo, JsonObject, JsonValue, Scope } from "@beavory/core";
 import type { CHECKPOINT_VERSION } from "./engine.js";
 import type { GraphStore } from "./store.js";
 

@@ -1,29 +1,29 @@
 ---
 title: Errors
-description: TessarError, ErrorInfo, error sources, instance checks and the codes the HTTP server maps to status codes.
+description: BeavoryError, ErrorInfo, error sources, instance checks and the codes the HTTP server maps to status codes.
 ---
 
 # Errors
 
-Tessar's own errors extend `TessarError`. Failures in events and storage are plain `ErrorInfo` data.
+Beavory's own errors extend `BeavoryError`. Failures in events and storage are plain `ErrorInfo` data.
 
 ## Check an error
 
-`TessarError.isInstance(value)` checks the actual class and narrows to the class it was called on. Check specific classes before the shared parent.
+`BeavoryError.isInstance(value)` checks the actual class and narrows to the class it was called on. Check specific classes before the shared parent.
 
 ```ts
-import { TessarError } from "@tessar/core";
-import { TypeSafeAPIError, TypeSafeResponseError } from "@tessar/typesafe";
-import { TessarRagError } from "@tessar/rag";
+import { BeavoryError } from "@beavory/core";
+import { TypeSafeAPIError, TypeSafeResponseError } from "@beavory/typesafe";
+import { BeavoryRagError } from "@beavory/rag";
 
 function handle(error: unknown): void {
   if (TypeSafeAPIError.isInstance(error)) {
     console.error(error.status, error.body, error.requestId);
   } else if (TypeSafeResponseError.isInstance(error)) {
     console.error(error.body);
-  } else if (TessarRagError.isInstance(error)) {
+  } else if (BeavoryRagError.isInstance(error)) {
     console.error(error.code, error.source, error.details);
-  } else if (TessarError.isInstance(error)) {
+  } else if (BeavoryError.isInstance(error)) {
     console.error(error.source, error.code, error.message, error.details);
   } else if (error instanceof Error) {
     console.error(error.stack);
@@ -46,9 +46,9 @@ An execution does not throw its failures: `agent.generate()` resolves with `stat
 ## Define your own
 
 ```ts
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 
-class PermissionFailure extends TessarError {
+class PermissionFailure extends BeavoryError {
   readonly name = "PermissionFailure";
   constructor(readonly permission: string, cause?: unknown) {
     super("PermissionDenied", "Permission was denied", {
@@ -60,11 +60,11 @@ class PermissionFailure extends TessarError {
 }
 ```
 
-`new TessarError(code, message, options?)` takes `source`, `details`, `cause` and `retryable` in `options`. `retryable` (default `false`) says whether a later attempt may succeed; it is the error's `retryable` property and its `ErrorInfo.retryable`. Implement `isInstance` only on the base class; subclasses inherit it.
+`new BeavoryError(code, message, options?)` takes `source`, `details`, `cause` and `retryable` in `options`. `retryable` (default `false`) says whether a later attempt may succeed; it is the error's `retryable` property and its `ErrorInfo.retryable`. Implement `isInstance` only on the base class; subclasses inherit it.
 
 ## Sources
 
-`source` identifies where a failure came from, independent of inheritance: `tessar` (default), `provider`, `plugin`, `tool`, `storage` or `application`.
+`source` identifies where a failure came from, independent of inheritance: `beavory` (default), `provider`, `plugin`, `tool`, `storage` or `application`.
 
 ## ErrorInfo
 
@@ -78,13 +78,13 @@ class PermissionFailure extends TessarError {
 | `details` | `Record<string, unknown>`, optional |
 | `providerId`, `modelId`, `pluginId`, `eventId`, `toolName`, `backendId` | optional origin fields |
 
-`retryable` is the error's own value: a `TessarError`'s `retryable`, or an own boolean `retryable` property on another error. Without one, it is `true` for a network failure or timeout: the error, or an error up to 16 levels deep in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `ENOTFOUND`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`, unless an error before it in the chain is an `AbortError`. A `cause` that throws when read ends the chain as no network failure. Node's `fetch` rejects with a `TypeError` whose `cause` holds the code, and SDKs such as OpenAI's wrap that error again. This is the same rule a tool's `retry` uses. It is also `true` when the error has a numeric HTTP `status` of 408, 429 or 500 and above, as OpenAI SDK errors do; it is `false` otherwise. Tessar's own HTTP provider errors (`TypeSafeAPIError`, `RerankFailed` and RAG `SourceReadFailed`) set `retryable` from their status by the same rule; when their request fails without a response, TypeSafe, the OpenAI reranker and the RAG URL source reject with `fetch`'s own error, so a network failure is retryable there too. Over HTTP the server sends it unchanged, and `@tessar/client` keeps it.
+`retryable` is the error's own value: a `BeavoryError`'s `retryable`, or an own boolean `retryable` property on another error. Without one, it is `true` for a network failure or timeout: the error, or an error up to 16 levels deep in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `ENOTFOUND`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`, unless an error before it in the chain is an `AbortError`. A `cause` that throws when read ends the chain as no network failure. Node's `fetch` rejects with a `TypeError` whose `cause` holds the code, and SDKs such as OpenAI's wrap that error again. This is the same rule a tool's `retry` uses. It is also `true` when the error has a numeric HTTP `status` of 408, 429 or 500 and above, as OpenAI SDK errors do; it is `false` otherwise. Beavory's own HTTP provider errors (`TypeSafeAPIError`, `RerankFailed` and RAG `SourceReadFailed`) set `retryable` from their status by the same rule; when their request fails without a response, TypeSafe, the OpenAI reranker and the RAG URL source reject with `fetch`'s own error, so a network failure is retryable there too. Over HTTP the server sends it unchanged, and `@beavory/client` keeps it.
 
 An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the original exception while its in-process reference exists; serialized data cannot recreate a provider's class. `stack` and `cause` are not serialized. Storage cannot keep U+0000 or a lone UTF-16 surrogate, so `errorInfo` replaces them with U+FFFD in `name`, `code`, `message` and the strings of `details`: an error whose message holds them still ends its execution, and a tool's error still reaches the model.
 
 ## Server error codes
 
-`@tessar/server` throws `TessarServerError` with these codes:
+`@beavory/server` throws `BeavoryServerError` with these codes:
 
 | Code | Meaning |
 | --- | --- |
@@ -101,11 +101,11 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 | `Cancelled` | A call whose `signal` was already aborted when it started. A cancelled graph run records its reason in `reason`, not as an error. |
 | `InvalidConfiguration` | Invalid options passed to the server API. |
 | `Disposed` | The runtime has shut down, or a storage backend, graph store or vector store was closed. |
-| `AlreadyListening` | `tessar.listen()` was called a second time on the same runtime. |
+| `AlreadyListening` | `beavory.listen()` was called a second time on the same runtime. |
 
 ## HTTP status mapping
 
-The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/agents/:agentId/generate` answers 200 with the outcome for a `"failed"`, `"cancelled"` or `"interrupted"` execution, provider failures included; it uses the mapping below only when `generate()` rejects. Like every error the server sends, the outcome's `error` keeps `source`, `name`, `code`, `retryable`, origin fields and safe `details` such as `status`, but its `message` is the generic `Runtime request failed`. Errors with source `provider` give 502 and source `storage` give 503. For a `TessarError` with source `tessar`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
+The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/agents/:agentId/generate` answers 200 with the outcome for a `"failed"`, `"cancelled"` or `"interrupted"` execution, provider failures included; it uses the mapping below only when `generate()` rejects. Like every error the server sends, the outcome's `error` keeps `source`, `name`, `code`, `retryable`, origin fields and safe `details` such as `status`, but its `message` is the generic `Runtime request failed`. Errors with source `provider` give 502 and source `storage` give 503. For a `BeavoryError` with source `beavory`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
 
 | Status | Codes |
 | --- | --- |
@@ -114,7 +114,7 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 | 403 | `Forbidden` |
 | 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `GraphNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |
 | 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict`, `EffectKeyConflict`, `RecoveryUnsupported` |
-| 413 | `PayloadTooLarge` (body over 16 MiB on Tessar routes; the Fastify adapter uses your app's `bodyLimit`) |
+| 413 | `PayloadTooLarge` (body over 16 MiB on Beavory routes; the Fastify adapter uses your app's `bodyLimit`) |
 | 415 | `UnsupportedMediaType` (a `POST`, `PUT` or `PATCH` without a JSON `content-type`) |
 | 429 | `InputQueueFull` |
 | 500 | `AdmissionFailed`, `InvalidHookResult`, `InvalidToolResult` (developer errors: a hook returned an invalid result, a tool returned no result or text that cannot be stored, or an engine invariant broke). A result that fails `outputSchema` is `InvalidData` (`target: "toolOutput"`, 400) |
@@ -123,4 +123,4 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 
 A denied operation gate (`deny` from a `*.before-*` hook) surfaces as `OperationDenied` (409).
 
-`RecoveryUnsupported` is 409 because the request is valid but the Agent is not registered through a Controller, so it keeps no execution to recover. Codes outside the table give 500, among them codes of other packages and plugins that are not in the table, such as those of `@tessar/rag`, the sandbox or the workspace plugin, unless their `source` is `provider` (502) or `storage` (503).
+`RecoveryUnsupported` is 409 because the request is valid but the Agent is not registered through a Controller, so it keeps no execution to recover. Codes outside the table give 500, among them codes of other packages and plugins that are not in the table, such as those of `@beavory/rag`, the sandbox or the workspace plugin, unless their `source` is `provider` (502) or `storage` (503).

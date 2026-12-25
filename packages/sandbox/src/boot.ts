@@ -54,7 +54,7 @@ async function boot(vmm: string, kernel: string, rootfs: string): Promise<void> 
   };
   checkKvm();
 
-  const directory = mkdtempSync(join(tmpdir(), "tessar-sandbox-"));
+  const directory = mkdtempSync(join(tmpdir(), "beavory-sandbox-"));
   let configFd: number | undefined;
   try {
     try {
@@ -104,7 +104,7 @@ if (!vmm || !kernel || !rootfs || extra.length > 0) {
   try {
     await boot(vmm, kernel, rootfs);
   } catch (error) {
-    console.error(`tessar_sandbox: ${String(error)}`);
+    console.error(`beavory_sandbox: ${String(error)}`);
     process.exitCode = 1;
   }
 }

@@ -6,59 +6,59 @@
       "node"
     ],
     "paths": {
-      "@tessar/auth-api-key": ["./integrations/auth/api-key/src/index.ts"],
-      "@tessar/auth-jwt": ["./integrations/auth/jwt/src/index.ts"],
-      "@tessar/auth-google": ["./integrations/auth/google/src/index.ts"],
-      "@tessar/auth-clerk": ["./integrations/auth/clerk/src/index.ts"],
-      "@tessar/auth-better-auth": ["./integrations/auth/better-auth/src/index.ts"],
-      "@tessar/client": ["./packages/client/src/index.ts"],
-      "@tessar/server": ["./packages/server/src/index.ts"],
-      "@tessar/server/hono": ["./packages/server/src/framework/hono.ts"],
-      "@tessar/server/express": ["./packages/server/src/framework/express.ts"],
-      "@tessar/server/fastify": ["./packages/server/src/framework/fastify.ts"],
-      "@tessar/rag": ["./packages/rag/src/index.ts"],
-      "@tessar/rag/testing": ["./packages/rag/src/testing/index.ts"],
-      "@tessar/rag/testing/vector-store-conformance": ["./packages/rag/src/testing/vector-store-conformance.ts"],
-      "@tessar/graph": ["./packages/graph/src/index.ts"],
-      "@tessar/graph/testing": ["./packages/graph/src/testing/index.ts"],
-      "@tessar/typesafe": ["./packages/typesafe/src/index.ts"],
-      "@tessar/logger": ["./plugins/logger/src/index.ts"],
-      "@tessar/code-mode": ["./plugins/code-mode/src/index.ts"],
-      "@tessar/sandbox": ["./packages/sandbox/src/index.ts"],
-      "@tessar/sandbox/testing": ["./packages/sandbox/src/testing/index.ts"],
-      "@tessar/workspace": ["./plugins/workspace/src/index.ts"],
-      "@tessar/opentelemetry": ["./packages/opentelemetry/src/index.ts"],
-      "@tessar/core": [
+      "@beavory/auth-api-key": ["./integrations/auth/api-key/src/index.ts"],
+      "@beavory/auth-jwt": ["./integrations/auth/jwt/src/index.ts"],
+      "@beavory/auth-google": ["./integrations/auth/google/src/index.ts"],
+      "@beavory/auth-clerk": ["./integrations/auth/clerk/src/index.ts"],
+      "@beavory/auth-better-auth": ["./integrations/auth/better-auth/src/index.ts"],
+      "@beavory/client": ["./packages/client/src/index.ts"],
+      "@beavory/server": ["./packages/server/src/index.ts"],
+      "@beavory/server/hono": ["./packages/server/src/framework/hono.ts"],
+      "@beavory/server/express": ["./packages/server/src/framework/express.ts"],
+      "@beavory/server/fastify": ["./packages/server/src/framework/fastify.ts"],
+      "@beavory/rag": ["./packages/rag/src/index.ts"],
+      "@beavory/rag/testing": ["./packages/rag/src/testing/index.ts"],
+      "@beavory/rag/testing/vector-store-conformance": ["./packages/rag/src/testing/vector-store-conformance.ts"],
+      "@beavory/graph": ["./packages/graph/src/index.ts"],
+      "@beavory/graph/testing": ["./packages/graph/src/testing/index.ts"],
+      "@beavory/typesafe": ["./packages/typesafe/src/index.ts"],
+      "@beavory/logger": ["./plugins/logger/src/index.ts"],
+      "@beavory/code-mode": ["./plugins/code-mode/src/index.ts"],
+      "@beavory/sandbox": ["./packages/sandbox/src/index.ts"],
+      "@beavory/sandbox/testing": ["./packages/sandbox/src/testing/index.ts"],
+      "@beavory/workspace": ["./plugins/workspace/src/index.ts"],
+      "@beavory/opentelemetry": ["./packages/opentelemetry/src/index.ts"],
+      "@beavory/core": [
         "./packages/core/src/index.ts"
       ],
-      "@tessar/core/tool": [
+      "@beavory/core/tool": [
         "./packages/core/src/tools/index.ts"
       ],
-      "@tessar/core/plugin": ["./packages/core/src/plugins/node/index.ts"],
-      "@tessar/core/testing": [
+      "@beavory/core/plugin": ["./packages/core/src/plugins/node/index.ts"],
+      "@beavory/core/testing": [
         "./packages/core/src/testing/index.ts"
       ],
-      "@tessar/libsql": [
+      "@beavory/libsql": [
         "./plugins/database/libsql/src/index.ts"
       ],
-      "@tessar/libsql/vector": ["./plugins/database/libsql/src/vector.ts"],
-      "@tessar/libsql/graph": ["./plugins/database/libsql/src/graph.ts"],
-      "@tessar/openai": [
+      "@beavory/libsql/vector": ["./plugins/database/libsql/src/vector.ts"],
+      "@beavory/libsql/graph": ["./plugins/database/libsql/src/graph.ts"],
+      "@beavory/openai": [
         "./packages/openai/src/index.ts"
       ],
-      "@tessar/core/testing/storage-conformance": [
+      "@beavory/core/testing/storage-conformance": [
         "./packages/core/src/testing/storage-conformance.ts"
       ],
-      "@tessar/postgresql": [
+      "@beavory/postgresql": [
         "./plugins/database/postgresql/src/index.ts"
       ],
-      "@tessar/postgresql/graph": ["./plugins/database/postgresql/src/graph.ts"],
-      "@tessar/postgresql/vector": ["./plugins/database/postgresql/src/vector.ts"],
-      "@tessar/mongodb": [
+      "@beavory/postgresql/graph": ["./plugins/database/postgresql/src/graph.ts"],
+      "@beavory/postgresql/vector": ["./plugins/database/postgresql/src/vector.ts"],
+      "@beavory/mongodb": [
         "./plugins/database/mongodb/src/index.ts"
       ],
-      "@tessar/mongodb/graph": ["./plugins/database/mongodb/src/graph.ts"],
-      "@tessar/mongodb/vector": ["./plugins/database/mongodb/src/vector.ts"]
+      "@beavory/mongodb/graph": ["./plugins/database/mongodb/src/graph.ts"],
+      "@beavory/mongodb/vector": ["./plugins/database/mongodb/src/vector.ts"]
     }
   },
   "include": [

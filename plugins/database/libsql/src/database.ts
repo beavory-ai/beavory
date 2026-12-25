@@ -1,5 +1,5 @@
 import type Libsql from "libsql";
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 
@@ -15,7 +15,7 @@ export interface Database {
   readonly exec: Libsql.Database["exec"];
 }
 
-/** SQL names and connection access for one Tessar namespace; never owns the driver. */
+/** SQL names and connection access for one Beavory namespace; never owns the driver. */
 export function openDatabase({ database, namespace }: LibsqlStorageOptions): Database {
   if (!database || typeof database.prepare !== "function" || typeof database.exec !== "function")
     fail(INVALID_CONFIGURATION, "database must be a libsql Database");

@@ -1,22 +1,22 @@
 import { expect, it } from "vitest";
-import type { ModelUsage } from "@tessar/core";
+import type { ModelUsage } from "@beavory/core";
 import { TRACE_ATTRIBUTE } from "../src/index.js";
 import { observationAttributes } from "../src/attributes.js";
 
-it("exports the Tessar span attribute keys", () => {
+it("exports the Beavory span attribute keys", () => {
   expect(TRACE_ATTRIBUTE).toEqual({
-    OBSERVATION_TYPE: "tessar.observation.type",
-    INPUT: "tessar.input",
-    OUTPUT: "tessar.output",
-    USAGE: "tessar.usage",
-    MODEL_PARAMETERS: "tessar.model.parameters",
-    COMPLETION_START_TIME: "tessar.completion_start_time",
-    LEVEL: "tessar.level",
-    STATUS_MESSAGE: "tessar.status_message",
-    INSTRUCTIONS: "tessar.instructions",
-    TRACE_NAME: "tessar.trace.name",
-    TRACE_TAGS: "tessar.trace.tags",
-    METADATA_PREFIX: "tessar.metadata.",
+    OBSERVATION_TYPE: "beavory.observation.type",
+    INPUT: "beavory.input",
+    OUTPUT: "beavory.output",
+    USAGE: "beavory.usage",
+    MODEL_PARAMETERS: "beavory.model.parameters",
+    COMPLETION_START_TIME: "beavory.completion_start_time",
+    LEVEL: "beavory.level",
+    STATUS_MESSAGE: "beavory.status_message",
+    INSTRUCTIONS: "beavory.instructions",
+    TRACE_NAME: "beavory.trace.name",
+    TRACE_TAGS: "beavory.trace.tags",
+    METADATA_PREFIX: "beavory.metadata.",
   });
 });
 

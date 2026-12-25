@@ -1,11 +1,11 @@
 import type {
   Agent, Controller, ContextInput, ContextOutput, InterruptAnswer, InterruptOf, JsonObject, JsonValue, SchemaOutput, Scope, Tool, ToolMap, ToolNameOf,
-} from "@tessar/core";
+} from "@beavory/core";
 import type { FastifyHttp2Options, FastifyHttp2SecureOptions, FastifyHttpOptions, FastifyHttpsOptions, FastifyInstance } from "fastify";
 import type { Server as HttpServer } from "node:http";
 import type { Server as HttpsServer } from "node:https";
 import type { Http2Server, Http2SecureServer } from "node:http2";
-import type { Tessar } from "./tessar.js";
+import type { Beavory } from "./beavory.js";
 import type { AuthOptions } from "./auth.js";
 
 export interface ServerOptions<User extends object = object> {
@@ -16,14 +16,14 @@ export interface ServerOptions<User extends object = object> {
   FastifyHttp2Options<Http2Server> | FastifyHttp2SecureOptions<Http2SecureServer>;
   configure?: (app: FastifyInstance) => void | Promise<void>;
 }
-export type TessarRequestHandler = (request: Request) => Promise<Response>;
-export interface TessarServerOptions<App> {
+export type BeavoryRequestHandler = (request: Request) => Promise<Response>;
+export interface BeavoryServerOptions<App> {
   app: App;
-  tessar: Tessar;
+  beavory: Beavory;
   prefix?: string;
   openapiPath?: string;
 }
-/** What the server reads from a `@tessar/graph` Graph; structural so the server needs `@tessar/graph` only when graphs are registered. */
+/** What the server reads from a `@beavory/graph` Graph; structural so the server needs `@beavory/graph` only when graphs are registered. */
 export interface ServerGraphDescription {
   id: string;
   nodes: string[];
@@ -52,7 +52,7 @@ export interface ServerGraph {
   stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }>;
 }
 type StoreMethod = (...args: any[]) => Promise<any>;
-/** The `GraphStore` methods of `@tessar/graph`; the store stays developer-owned and is never closed by Tessar. */
+/** The `GraphStore` methods of `@beavory/graph`; the store stays developer-owned and is never closed by Beavory. */
 export interface ServerGraphStore {
   create: StoreMethod; claim: StoreMethod; renew: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;
   list: StoreMethod; steps: StoreMethod; delete: StoreMethod; close: StoreMethod;
@@ -61,7 +61,7 @@ export interface GraphRegistration {
   graph: ServerGraph;
   store: ServerGraphStore;
 }
-export interface TessarOptions<
+export interface BeavoryOptions<
   A extends readonly AnyAgent[] = readonly Agent[],
   C extends readonly AnyController[] = readonly Controller[],
   G extends readonly GraphRegistration[] = readonly GraphRegistration[],
@@ -75,7 +75,7 @@ export interface TessarOptions<
 
 type AnyAgent = Agent<any, any, any>;
 type AnyController = Controller<any>;
-/** Every Agent a Tessar registers: directly and through its Controllers. */
+/** Every Agent a Beavory registers: directly and through its Controllers. */
 type RegisteredAgent<A extends readonly AnyAgent[], C extends readonly AnyController[]> = A[number] | C[number]["agent"];
 export type AgentIdOf<A extends readonly AnyAgent[], C extends readonly AnyController[]> = RegisteredAgent<A, C>["id"];
 /** The registered Agent with id `Id`; an Agent whose id is typed only as a string matches every id. */
@@ -99,15 +99,15 @@ type AgentTypes<X> = {
   answer: InterruptAnswer<X, {}>;
   tools: string extends ToolNameOf<X> ? Record<string, UntypedTool> : { [K in keyof ToolsOf<X> & string]: ToolTypes<ToolsOf<X>[K]> };
 };
-/** A graph that does not declare its types (`@tessar/graph` does, in its type-only `"~types"`). */
+/** A graph that does not declare its types (`@beavory/graph` does, in its type-only `"~types"`). */
 type UntypedGraph = { input: JsonObject; state: JsonObject; context: JsonObject; interrupt: JsonObject & { id: string }; answer: { interrupt: { id: string }; value: JsonValue } };
 type GraphTypes<X> = X extends { readonly "~types": infer T } ? T : UntypedGraph;
 /**
  * The registered Agents' and graphs' types by id, as plain types: what callers pass as context, the interrupts, the
- * tools' input, output and progress, and each graph's input, state, context and interrupts. `@tessar/client` reads it
+ * tools' input, output and progress, and each graph's input, state, context and interrupts. `@beavory/client` reads it
  * through its `Register`.
  */
-export type TessarTypes<A extends readonly AnyAgent[], C extends readonly AnyController[], G extends readonly GraphRegistration[]> = {
+export type BeavoryTypes<A extends readonly AnyAgent[], C extends readonly AnyController[], G extends readonly GraphRegistration[]> = {
   agents: { [X in RegisteredAgent<A, C> as X["id"]]: AgentTypes<X> };
   graphs: { [R in G[number]as R["graph"]["id"]]: GraphTypes<R["graph"]> };
 };

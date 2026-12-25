@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import * as sdk from "../src/index.js";
-import { errorInfo, TessarError } from "@tessar/core";
+import { errorInfo, BeavoryError } from "@beavory/core";
 
 it("passes the calling execution's signal to rerank fetch", async () => {
   const { reranker, fetch } = fixture();
@@ -63,7 +63,7 @@ it.each([
   { endpoint: "https://rerank.test", apiKey: "", model: "fixture" },
   { endpoint: "https://rerank.test", apiKey: "test", model: "" },
 ])("rejects invalid configuration %#", options => {
-  expect(() => new sdk.OpenAIReranker(options)).toThrow(TessarError);
+  expect(() => new sdk.OpenAIReranker(options)).toThrow(BeavoryError);
 });
 
 it.each([
@@ -72,7 +72,7 @@ it.each([
   [{ index: 0, relevance_score: 1 }, { index: 0, relevance_score: 0 }],
   null,
 ])("rejects malformed provider results %#", async results => {
-  await expect(fixture(results).reranker.rerank("q", ["one", "two"])).rejects.toMatchObject({ name: "TessarError", code: "InvalidData", source: "provider" });
+  await expect(fixture(results).reranker.rerank("q", ["one", "two"])).rejects.toMatchObject({ name: "BeavoryError", code: "InvalidData", source: "provider" });
 });
 
 it("validates inputs before calling the provider", async () => {
@@ -93,7 +93,7 @@ it("preserves transport errors and reports HTTP status without leaking credentia
 it("attributes malformed JSON to the provider while preserving body read errors", async () => {
   const options = { endpoint: "https://rerank.test", apiKey: "test", model: "fixture" };
   await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response("<html>oops</html>") }).rerank("q", ["one"]))
-    .rejects.toMatchObject({ name: "TessarError", code: "InvalidData", source: "provider" });
+    .rejects.toMatchObject({ name: "BeavoryError", code: "InvalidData", source: "provider" });
   const error = new Error("connection lost");
   await expect(new sdk.OpenAIReranker({
     ...options, fetch: async () => new Response(new ReadableStream({
@@ -134,7 +134,7 @@ it("rejects with an aborted signal's reason, before or during the request", asyn
 it("rejects malformed call options with InvalidConfiguration before calling the provider", async () => {
   const { reranker, fetch } = fixture();
   for (const options of [null, "options", [], { signal: "stop" }, { signal: {} }])
-    await expect(reranker.rerank("q", ["one"], options as never)).rejects.toMatchObject({ name: "TessarError", code: "InvalidConfiguration" });
+    await expect(reranker.rerank("q", ["one"], options as never)).rejects.toMatchObject({ name: "BeavoryError", code: "InvalidConfiguration" });
   expect(fetch).not.toHaveBeenCalled();
 });
 

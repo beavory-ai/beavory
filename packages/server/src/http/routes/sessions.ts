@@ -3,7 +3,7 @@ import { sessionDescriptor } from "../descriptors.js";
 import {
   assertStorableJson, errorFromInfo, session as sessionHooks, stream as streamHooks,
   type ExecutionReceipt, type PayloadOf, type Session, type SessionOptions,
-} from "@tessar/core";
+} from "@beavory/core";
 import {
   body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
   SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
@@ -11,7 +11,7 @@ import {
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
-import { SERVER_ERROR_CODE, TessarServerError } from "../../errors.js";
+import { SERVER_ERROR_CODE, BeavoryServerError } from "../../errors.js";
 import { AGENT_PATH, SESSIONS_SEGMENT } from "./agents.js";
 import { readScope, scoped } from "../access.js";
 
@@ -25,7 +25,7 @@ export const SESSION_SIGNAL_FIELDS = ["content", "persist", "tagName", "attribut
 export function controllerId(runtimes: RuntimeRegistry, c: EndpointRequest): string {
   const agentId = required(runtimes.agents.get(c.param(ROUTE_PARAM.AGENT_ID)!)).id;
   const id = runtimes.agentControllers.get(agentId);
-  if (id === undefined) throw new TessarServerError(SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
+  if (id === undefined) throw new BeavoryServerError(SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
     "Agent " + agentId + " is not registered through a Controller, so it has no sessions or records");
   return id;
 }
@@ -100,7 +100,7 @@ function sessionCalls() {
     /** Resolves once the call's input is discarded or its execution's outcome is stored, like `session.abort()`. */
     async abort(session: Session, streamId: string, reason: string | undefined): Promise<void> {
       const call = calls.get(session)?.open.get(streamId);
-      if (!call) throw new TessarServerError(SERVER_ERROR_CODE.STREAM_NOT_FOUND, "No running or queued Session call has stream " + streamId);
+      if (!call) throw new BeavoryServerError(SERVER_ERROR_CODE.STREAM_NOT_FOUND, "No running or queued Session call has stream " + streamId);
       call.control.abort(reason);
       await call.ended.promise;
     },

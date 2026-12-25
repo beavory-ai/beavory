@@ -3,12 +3,12 @@ import { retryTakenNames, transaction } from "./transaction.js";
 import { createTextIndex, createVectorIndex, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
+import { canonicalJson, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
 import {
-  TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
+  BeavoryRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
   type VectorSearchOptions, type TextSearchOptions, type SearchResult,
-} from "@tessar/rag";
+} from "@beavory/rag";
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
@@ -60,7 +60,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
       if (options.embedding.ref.connectionId !== undefined) nonempty(options.embedding.ref.connectionId, "embedding connectionId");
       this.#model = immutable(identity(options.embedding.ref));
     } catch (error) {
-      if (TessarError.isInstance(error)) throw new TessarRagError(INVALID_CONFIGURATION, error.message, { cause: error });
+      if (BeavoryError.isInstance(error)) throw new BeavoryRagError(INVALID_CONFIGURATION, error.message, { cause: error });
       throw error;
     }
     this.#embedding = options.embedding;

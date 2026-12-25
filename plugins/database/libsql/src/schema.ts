@@ -1,6 +1,6 @@
 import type { Database } from "./database.js";
 import { transaction } from "./transaction.js";
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 import { recordTables } from "./versions.js";
 export { recordTables };
 
@@ -13,7 +13,7 @@ const TEXT_TABLE = /^CREATE VIRTUAL TABLE .* USING fts5\(text\)$/s;
 
 interface Table {
   name: string;
-  /** Each starts with the column's name and type: they decide whether an existing table is Tessar's. */
+  /** Each starts with the column's name and type: they decide whether an existing table is Beavory's. */
   columns: readonly string[];
   constraints?: readonly string[];
   /** Named `<table>_<name>`. */
@@ -25,12 +25,12 @@ export async function initializeSchema(db: Database): Promise<void> {
     createTables(db, stateTables(db.prefix));
     const saved = db.prepare(`SELECT version FROM ${db.prefix}schema WHERE id=1`).get() as { version: number } | undefined;
     if (saved && saved.version !== SCHEMA_VERSION)
-      fail(INVALID_CONFIGURATION, `Unsupported libSQL schema version in table "${db.prefix}schema"; if the table is not Tessar's, set the namespace option`);
+      fail(INVALID_CONFIGURATION, `Unsupported libSQL schema version in table "${db.prefix}schema"; if the table is not Beavory's, set the namespace option`);
     db.prepare(`INSERT INTO ${db.prefix}schema(id,version) VALUES(1,?) ON CONFLICT(id) DO NOTHING`).run(SCHEMA_VERSION);
   });
 }
 
-/** Creates what is missing, once every name is known to be free or already Tessar's. Runs inside the opening transaction. */
+/** Creates what is missing, once every name is known to be free or already Beavory's. Runs inside the opening transaction. */
 function createTables(db: Database, tables: readonly Table[]): void {
   assertNames(db, tables);
   for (const { name, columns, constraints = [], indexes = [] } of tables) {
@@ -56,15 +56,15 @@ function readObjects(db: Database, names: readonly string[]): Map<string, Databa
   return new Map(rows.map((row) => [row.key, row]));
 }
 
-function taken({ type, name }: DatabaseObject, reason = "that Tessar did not create"): never {
-  fail(INVALID_CONFIGURATION, `The database already has a ${type} "${name}" ${reason}; set the namespace option to give Tessar's tables other names`);
+function taken({ type, name }: DatabaseObject, reason = "that Beavory did not create"): never {
+  fail(INVALID_CONFIGURATION, `The database already has a ${type} "${name}" ${reason}; set the namespace option to give Beavory's tables other names`);
 }
 
 const isIndexOn = (object: DatabaseObject | undefined, table: string) =>
   object?.type === "index" && object.tbl_name.toLowerCase() === table;
 
 /**
- * The database is the application's, so a name can be taken. One transaction creates all `tables`, so they are Tessar's
+ * The database is the application's, so a name can be taken. One transaction creates all `tables`, so they are Beavory's
  * only when every one exists with its columns; a single table that looks right can be the application's.
  */
 function assertNames(db: Database, tables: readonly Table[]): void {
@@ -81,7 +81,7 @@ function assertNames(db: Database, tables: readonly Table[]): void {
   }
   const present = tables.flatMap(({ name }) => objects.get(db.prefix + name) ?? []);
   const missing = tables.find(({ name }) => !objects.has(db.prefix + name));
-  if (present[0] && missing) taken(present[0], `without "${db.prefix}${missing.name}", which Tessar creates with it`);
+  if (present[0] && missing) taken(present[0], `without "${db.prefix}${missing.name}", which Beavory creates with it`);
 }
 
 /** Each column's name and type, generated and hidden ones included. */
@@ -194,7 +194,7 @@ export function initializeVectorSchema(db: Database): void {
   ]);
 }
 
-/** Whether the collection's vector table exists, with vectors of any size. It is Tessar's only together with its index. */
+/** Whether the collection's vector table exists, with vectors of any size. It is Beavory's only together with its index. */
 export function hasVectorIndex(db: Database, table: string): boolean {
   const index = `${table}_idx`;
   const objects = readObjects(db, [table, index, ...VECTOR_INDEX_SUFFIXES.map((suffix) => index + suffix)]);

@@ -5,11 +5,11 @@ import { createServer } from "node:http";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { TypeSafe, TypeSafeAPIError, typesafeCalls } from "@tessar/typesafe";
-import { TessarError, createRecords, errorInfo } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { TypeSafe, TypeSafeAPIError, typesafeCalls } from "@beavory/typesafe";
+import { BeavoryError, createRecords, errorInfo } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
 
-const directory = await mkdtemp(join(tmpdir(), "tessar-typesafe-"));
+const directory = await mkdtemp(join(tmpdir(), "beavory-typesafe-"));
 const filename = join(directory, "state.db");
 const requests: Record<string, any>[] = [];
 const exampleError: unknown = new TypeSafeAPIError(
@@ -17,7 +17,7 @@ const exampleError: unknown = new TypeSafeAPIError(
   { detail: "busy" },
   "fixture-request",
 );
-assert.equal(TessarError.isInstance(exampleError), true);
+assert.equal(BeavoryError.isInstance(exampleError), true);
 assert.ok(TypeSafeAPIError.isInstance(exampleError));
 assert.equal(exampleError.status, 429);
 assert.equal(errorInfo(exampleError).source, "provider");

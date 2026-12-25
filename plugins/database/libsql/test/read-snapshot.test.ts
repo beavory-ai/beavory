@@ -3,14 +3,14 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { HumanMessage, MessageCodec } from "@tessar/core";
+import { HumanMessage, MessageCodec } from "@beavory/core";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 import { createLibsqlBackend } from "../src/backend.js";
 import { recordTables } from "../src/schema.js";
 
 it.each(["get", "list", "history"] as const)("keeps a consistent %s snapshot when another connection purges", async operation => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-read-snapshot-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-read-snapshot-"));
   const filename = join(directory, "state.db");
   const reader = new NativeDatabase(filename), writer = new NativeDatabase(filename);
   reader.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000");

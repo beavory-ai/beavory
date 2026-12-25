@@ -1,4 +1,4 @@
-import { defineInterruption, tool, ToolDecision, type Plugin, type PluginContext } from "@tessar/core";
+import { defineInterruption, tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 
 const PLUGIN_ID = "tool-approval";
@@ -17,7 +17,7 @@ const approval = defineInterruption({
 });
 
 // Lists the interruption in every typed Agent's interrupts, so `resume` takes `{ approved }` for it.
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface InterruptionMap {
     [APPROVAL_ID]: typeof approval;
   }
@@ -33,9 +33,9 @@ export class ToolApprovalPlugin implements Plugin {
     this.configurationId = JSON.stringify([...this.tools].sort());
   }
 
-  setup(tessar: PluginContext): void {
-    tessar.interruptions.register(approval);
-    tessar.hook(tool.before, (event, execution) => {
+  setup(beavory: PluginContext): void {
+    beavory.interruptions.register(approval);
+    beavory.hook(tool.before, (event, execution) => {
       if (!this.tools.has(event.payload.tool.name)) return;
       return execution.suspend(approval, {
         toolName: event.payload.tool.name,

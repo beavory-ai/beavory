@@ -7,14 +7,14 @@ description: Run a multi-step workflow as a graph of Agent calls and plain TypeS
 
 A graph runs a workflow as a set of steps, called nodes, that share one typed state. A node can call an Agent, run plain TypeScript or wait for a person's answer. Edges and routes between the nodes decide what runs next, so the order of the work is fixed in your code instead of being left to a model.
 
-`@tessar/graph` needs no Controller or Session. A node calls an Agent the same way any other code does. You can run a graph in a script, store its runs in a database, serve it over HTTP and run it from the CLI.
+`@beavory/graph` needs no Controller or Session. A node calls an Agent the same way any other code does. You can run a graph in a script, store its runs in a database, serve it over HTTP and run it from the CLI.
 
 ## Quickstart
 
-This graph, `report`, researches a topic with one Agent and summarizes the notes with a second one. If the notes are too thin, it goes back to research. Install the package in a project created with `npx @tessar/cli new` (see [Installation](installation.md)):
+This graph, `report`, researches a topic with one Agent and summarizes the notes with a second one. If the notes are too thin, it goes back to research. Install the package in a project created with `npx @beavory/cli new` (see [Installation](installation.md)):
 
 ```sh
-npm install @tessar/graph
+npm install @beavory/graph
 ```
 
 Put each part in its own file, then compose the graph at the end:
@@ -35,7 +35,7 @@ The state lists every field the nodes share. Each field has a reducer, which tak
 
 ```ts
 // src/state.ts
-import { append, last, reduce, type StateOf, type UpdateOf } from "@tessar/graph";
+import { append, last, reduce, type StateOf, type UpdateOf } from "@beavory/graph";
 import { z } from "zod";
 
 export const state = {
@@ -55,7 +55,7 @@ The two Agents share one model:
 
 ```ts
 // src/model.ts
-import { OpenAIChat } from "@tessar/openai";
+import { OpenAIChat } from "@beavory/openai";
 
 export const model = new OpenAIChat({
   apiKey: process.env.OPENAI_API_KEY!,
@@ -67,8 +67,8 @@ The `research` node streams its Agent and forwards each piece of text with `ctx.
 
 ```ts
 // src/nodes/research.ts
-import { Agent, stream, text } from "@tessar/core";
-import type { NodeContext } from "@tessar/graph";
+import { Agent, stream, text } from "@beavory/core";
+import type { NodeContext } from "@beavory/graph";
 import { model } from "../model.js";
 import type { State, Update } from "../state.js";
 
@@ -97,8 +97,8 @@ The `analyze` node waits for the whole answer with `generate()` and turns it int
 
 ```ts
 // src/nodes/analyze.ts
-import { Agent } from "@tessar/core";
-import type { NodeContext } from "@tessar/graph";
+import { Agent } from "@beavory/core";
+import type { NodeContext } from "@beavory/graph";
 import { model } from "../model.js";
 import type { State, Update } from "../state.js";
 
@@ -125,7 +125,7 @@ A route reads that decision and picks the next node. Keep it next to the list of
 
 ```ts
 // src/routes.ts
-import { END } from "@tessar/graph";
+import { END } from "@beavory/graph";
 import type { State } from "./state.js";
 
 const MAX_RESEARCH_ROUNDS = 3;
@@ -142,7 +142,7 @@ export function afterAnalyze(state: Readonly<State>): (typeof AFTER_ANALYZE)[num
 
 ```ts
 // src/graph.ts
-import { Graph } from "@tessar/graph";
+import { Graph } from "@beavory/graph";
 import { analyze } from "./nodes/analyze.js";
 import { research } from "./nodes/research.js";
 import { AFTER_ANALYZE, afterAnalyze } from "./routes.js";
@@ -188,7 +188,7 @@ A run where the analyst asked for more once prints:
 
 `run()` resolves with the run's outcome: `graphId`, `runId`, `status`, the whole `state` at the end, `interrupts`, `checkpoint`, `error`, `startedAt` and `endedAt`. See [The outcome](#the-outcome).
 
-To start from one file instead, `npx @tessar/cli g graph review` writes a small graph to `src/graphs/review.ts` and prints how to register it.
+To start from one file instead, `npx @beavory/cli g graph review` writes a small graph to `src/graphs/review.ts` and prints how to register it.
 
 ## When to use a graph
 
@@ -247,7 +247,7 @@ A graph runs in steps. In each step, every node that is ready runs at the same t
 Use a fixed edge, `.edge(from, to)`, when one node always runs after another.
 
 ```ts
-import { append, END, Graph, last, reduce } from "@tessar/graph";
+import { append, END, Graph, last, reduce } from "@beavory/graph";
 import { z } from "zod";
 
 const words = new Graph({
@@ -303,7 +303,7 @@ The outcome holds the state at the end. To see each step's nodes, updates and me
 Use a route when the next node depends on the state: an amount over a limit, a classifier's answer, a check that failed.
 
 ```ts
-import { append, END, Graph, last } from "@tessar/graph";
+import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 const REVIEW_THRESHOLD = 100;
@@ -337,7 +337,7 @@ const small = await order.run({ amount: 40 });
 
 - A route runs after its node's step, on the state with that step's updates merged.
 - It returns one target, `END`, or an array of targets to run together in the next step. An empty array ends that branch.
-- The target list is checked while the run executes. A route that returns a target outside it fails the run with `GraphUnknownNode`. `toMermaid()` and `npx @tessar/cli graph draw` draw each listed target as a dashed arrow.
+- The target list is checked while the run executes. A route that returns a target outside it fails the run with `GraphUnknownNode`. `toMermaid()` and `npx @beavory/cli graph draw` draw each listed target as a dashed arrow.
 - A node can have a fixed edge and a route at the same time; the next step runs the targets of both.
 
 ## Loops
@@ -345,7 +345,7 @@ const small = await order.run({ amount: 40 });
 A route that returns an earlier node makes a loop. Keep a counter in state and stop at a limit, as the Quickstart does with `rounds`:
 
 ```ts
-import { END, Graph, last, reduce } from "@tessar/graph";
+import { END, Graph, last, reduce } from "@beavory/graph";
 import { z } from "zod";
 
 const GOOD_ENOUGH = 3;
@@ -389,7 +389,7 @@ const outcome = await draft.run({});
 An edge to an array of nodes runs them in the same step. An edge from an array, called a fan-in, waits for all of them:
 
 ```ts
-import { append, END, Graph, last } from "@tessar/graph";
+import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 const PII = /\b\d{3}-\d{2}-\d{4}\b/;
@@ -488,7 +488,7 @@ A good split is to let the Agent produce text and a plain node or route make the
 A failure while the run executes does not reject `run()`: it resolves with `status: "failed"`, and the outcome's `error` says why. The error keeps the `step` it happened in, the `node` when a node caused it, and the thrown error as `details.cause`:
 
 ```ts
-import { END, Graph, last } from "@tessar/graph";
+import { END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 const AFTER_FETCH = ["store", END] as const;
@@ -537,7 +537,7 @@ Each graph error and `InvalidData` error here also has `details.step`. `details.
 The graph never retries by itself. A stored run that failed can be retried with [`{ recover }`](#store-runs), as an Agent retries a failed execution. To recover from an expected failure within the run, handle it inside the node and write the outcome to state, so a route can send the run to a fallback:
 
 ```ts
-import type { NodeContext } from "@tessar/graph";
+import type { NodeContext } from "@beavory/graph";
 
 const PRICES_URL = "https://example.com/prices";
 const MAX_ATTEMPTS = 3;
@@ -562,7 +562,7 @@ A route can then return `"fallback"` when `error` is set. Throw only for failure
 The field schemas compose one strict object schema, which is the run input's schema. You write no separate input schema:
 
 ```ts
-import { append, END, Graph, last } from "@tessar/graph";
+import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 const ticket = new Graph({
@@ -591,7 +591,7 @@ const outcome = await ticket.run({ subject: "Login fails" });
 Context is per-run data that is not state: the tenant, the user's plan, a request ID. Declare its schema with `contextSchema` and pass it with the `context` option; nodes read the parsed value as `ctx.context`:
 
 ```ts
-import { END, Graph, last } from "@tessar/graph";
+import { END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
 
 const tickets = new Graph({
@@ -648,7 +648,7 @@ The run starts with `graph.started`, then each step yields these events, in this
 A node's `progressSchema` parses each `ctx.progress()` value, and `node.progress` events of that node carry the schema's output. Without one, a node may report any JSON value:
 
 ```ts
-import { END, Graph, last, reduce } from "@tessar/graph";
+import { END, Graph, last, reduce } from "@beavory/graph";
 import { z } from "zod";
 
 const index = new Graph({
@@ -680,7 +680,7 @@ A node pauses the run by returning `ctx.suspend(definition, payload)`. The defin
 
 ```ts
 // src/approval.ts
-import { defineNodeInterruption } from "@tessar/graph";
+import { defineNodeInterruption } from "@beavory/graph";
 import { z } from "zod";
 
 export const approval = defineNodeInterruption({
@@ -696,7 +696,7 @@ The node sends the summary as the payload, which `payloadSchema` parses:
 
 ```ts
 // src/nodes/approve.ts
-import type { NodeContext } from "@tessar/graph";
+import type { NodeContext } from "@beavory/graph";
 import { approval } from "../approval.js";
 import type { State } from "../state.js";
 
@@ -709,7 +709,7 @@ Send a ready summary to `approve` instead of ending:
 
 ```ts
 // src/routes.ts
-import { END } from "@tessar/graph";
+import { END } from "@beavory/graph";
 import type { State } from "./state.js";
 
 const MAX_RESEARCH_ROUNDS = 3;
@@ -726,7 +726,7 @@ Add the node, register the interruption and end after it:
 
 ```ts
 // src/graph.ts
-import { END, Graph } from "@tessar/graph";
+import { END, Graph } from "@beavory/graph";
 import { approval } from "./approval.js";
 import { analyze } from "./nodes/analyze.js";
 import { approve } from "./nodes/approve.js";
@@ -789,7 +789,7 @@ Pass `{ store }` to save a run in a `GraphStore` after every step. The checkpoin
 
 ```ts
 // src/stored.ts
-import { MemoryGraphStore } from "@tessar/graph";
+import { MemoryGraphStore } from "@beavory/graph";
 import { approval } from "./approval.js";
 import { report } from "./graph.js";
 
@@ -831,24 +831,24 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 
 ### Database stores
 
-`MemoryGraphStore` loses its runs when the process exits. To keep them, use the graph store of a database package. Each one creates its tables or collections the first time it opens: `graph_runs` and `graph_steps`. If something of your own in the database already has one of these names, opening fails with `InvalidConfiguration`: set `namespace` for libSQL and MongoDB (`namespace: "app"` creates `app_graph_runs`), or another `schema` for PostgreSQL. You own the connection: `store.close()` leaves it open, and later calls on the store reject `Disposed`. Install `@tessar/graph` beside the database package.
+`MemoryGraphStore` loses its runs when the process exits. To keep them, use the graph store of a database package. Each one creates its tables or collections the first time it opens: `graph_runs` and `graph_steps`. If something of your own in the database already has one of these names, opening fails with `InvalidConfiguration`: set `namespace` for libSQL and MongoDB (`namespace: "app"` creates `app_graph_runs`), or another `schema` for PostgreSQL. You own the connection: `store.close()` leaves it open, and later calls on the store reject `Disposed`. Install `@beavory/graph` beside the database package.
 
 With libSQL:
 
 ```ts
 // src/store.ts
 import Database from "libsql";
-import { createLibsqlGraphStore } from "@tessar/libsql/graph";
+import { createLibsqlGraphStore } from "@beavory/libsql/graph";
 
 const database = new Database("./graph.db");
 export const store = await createLibsqlGraphStore({ database });
 ```
 
-With PostgreSQL, pass a `pg` pool. Tables go in the `tessar` schema unless you pass `schema`:
+With PostgreSQL, pass a `pg` pool. Tables go in the `beavory` schema unless you pass `schema`:
 
 ```ts
 import pg from "pg";
-import { createPostgresqlGraphStore } from "@tessar/postgresql/graph";
+import { createPostgresqlGraphStore } from "@beavory/postgresql/graph";
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 export const store = await createPostgresqlGraphStore({ pool });
@@ -858,13 +858,13 @@ With MongoDB, pass a `Db`. MongoDB needs a replica set or a sharded deployment, 
 
 ```ts
 import { MongoClient } from "mongodb";
-import { createMongoDBGraphStore } from "@tessar/mongodb/graph";
+import { createMongoDBGraphStore } from "@beavory/mongodb/graph";
 
 const client = await new MongoClient(process.env.MONGODB_URL!).connect();
 export const store = await createMongoDBGraphStore({ database: client.db("app") });
 ```
 
-To keep runs somewhere else, implement the `GraphStore` interface and check it with `graphStoreConformance()` from `@tessar/graph/testing`; see [GraphStore](../reference/graph.md#graphstore).
+To keep runs somewhere else, implement the `GraphStore` interface and check it with `graphStoreConformance()` from `@beavory/graph/testing`; see [GraphStore](../reference/graph.md#graphstore).
 
 ## Types from the graph
 
@@ -880,7 +880,7 @@ Derive types from the graph value instead of writing type arguments:
 | `GraphAnswer<typeof report>` | One answer, with `value` typed by its interruption's `responseSchema` |
 
 ```ts
-import type { GraphOutcome } from "@tessar/graph";
+import type { GraphOutcome } from "@beavory/graph";
 import { report } from "./graph.js";
 
 export function summaryOf(outcome: GraphOutcome<typeof report>): string {
@@ -890,24 +890,24 @@ export function summaryOf(outcome: GraphOutcome<typeof report>): string {
 
 ## Serve graphs over HTTP
 
-Register each graph with its store on the `Tessar` runtime of [`@tessar/server`](server/index.md):
+Register each graph with its store on the `Beavory` runtime of [`@beavory/server`](server/index.md):
 
 ```ts
 // src/index.ts
-import { Tessar } from "@tessar/server";
+import { Beavory } from "@beavory/server";
 import { report } from "./graph.js";
 import { store } from "./store.js";
 
-export default new Tessar({ graphs: [{ graph: report, store }] });
+export default new Beavory({ graphs: [{ graph: report, store }] });
 ```
 
-This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../reference/http-api.md#graphs) lists every route. From [`@tessar/client`](client.md):
+This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../reference/http-api.md#graphs) lists every route. From [`@beavory/client`](client.md):
 
 ```ts
 // src/client.ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({ baseURL: "http://127.0.0.1:4117" });
+const client = new BeavoryClient({ baseURL: "http://127.0.0.1:4117" });
 const graph = client.getGraph("report");
 
 const run = await graph.run({ topic: "solid-state batteries" });
@@ -926,21 +926,21 @@ for await (const event of events) {
 
 - **The same calls as in process.** `run` answers the outcome that `graph.run()` resolves with, without its checkpoint: `completed`, `suspended` with its `interrupts`, `stopped`, `failed` or `cancelled`, all with HTTP 200. Errors before the run starts keep their status: input, answers or context their schemas reject answer 400; an unknown run or interrupt 404; a `runId` already taken, a run that is not suspended or one already being resumed, 409 `GraphRunConflict`.
 - **Checkpoints stay on the server.** Responses and events never contain one. A client answers a run's `interrupts` with `{ interrupt: { id }, value }` records; the client sends only each interrupt's `id`, so you can pass `run.interrupts[i]` as is.
-- **The stream names its run first.** `POST .../stream` answers with a `tessar-run-id` header before any event, so a client knows the run before it reads; `@tessar/client` exposes it as `events.runId`.
+- **The stream names its run first.** `POST .../stream` answers with a `beavory-run-id` header before any event, so a client knows the run before it reads; `@beavory/client` exposes it as `events.runId`.
 - **Context is a call option.** Pass it in `options.context`; the graph's `contextSchema` parses it, and the run stores it for its resumes.
 - **Disconnecting does not cancel a run.** It finishes and is stored; read it later with `graph.runs.get(runId).info()`.
-- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run with its `reason`, or `"Cancelled"` without one, and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. It also cancels a `suspended` run, and a run whose process crashed once its lease expired, as an Agent abort cancels a stored execution. A run that ended, or that another process runs, answers 409 `GraphRunConflict`, as an ended Agent execution answers 409, and an unknown one 404. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404. `tessar.shutdown()` cancels runs still in progress with the reason `Tessar is shut down` and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
+- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run with its `reason`, or `"Cancelled"` without one, and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. It also cancels a `suspended` run, and a run whose process crashed once its lease expired, as an Agent abort cancels a stored execution. A run that ended, or that another process runs, answers 409 `GraphRunConflict`, as an ended Agent execution answers 409, and an unknown one 404. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404. `beavory.shutdown()` cancels runs still in progress with the reason `Beavory is shut down` and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
 
 ## Run graphs from the CLI
 
-The CLI loads the default `Tessar` export of `src/index.ts` and runs its graphs in its own process, so Agent nodes spend real tokens:
+The CLI loads the default `Beavory` export of `src/index.ts` and runs its graphs in its own process, so Agent nodes spend real tokens:
 
 ```sh
-npx @tessar/cli graph list
-npx @tessar/cli graph run report --input '{"topic":"solid-state batteries"}'
-npx @tessar/cli graph resume report <runId> --answer '{"approved":true}'
-npx @tessar/cli graph runs report --status suspended
-npx @tessar/cli graph draw report -o report.mmd
+npx @beavory/cli graph list
+npx @beavory/cli graph run report --input '{"topic":"solid-state batteries"}'
+npx @beavory/cli graph resume report <runId> --answer '{"approved":true}'
+npx @beavory/cli graph runs report --status suspended
+npx @beavory/cli graph draw report -o report.mmd
 ```
 
 - `run` and `resume` print each step, each `ctx.progress()` value and each node as it finishes. A suspended run prints its `runId`, each interrupt's ID and payload, and the `resume` command to answer it.
@@ -956,7 +956,7 @@ Because routes and nodes are plain functions in their own files, you can test ea
 
 ```ts
 // test/routes.test.ts
-import { END } from "@tessar/graph";
+import { END } from "@beavory/graph";
 import { expect, test } from "vitest";
 import { afterAnalyze } from "../src/routes.js";
 
@@ -968,7 +968,7 @@ test("goes back to research until the notes are ready", () => {
 });
 ```
 
-To run the whole graph without a model, replace the shared model with a `MockModel` from `@tessar/core/testing`. Its responses play in order, one per model call:
+To run the whole graph without a model, replace the shared model with a `MockModel` from `@beavory/core/testing`. Its responses play in order, one per model call:
 
 ```ts
 // test/report.test.ts
@@ -976,7 +976,7 @@ import { expect, test, vi } from "vitest";
 import { report } from "../src/graph.js";
 
 vi.mock("../src/model.js", async () => {
-  const { MockModel } = await import("@tessar/core/testing");
+  const { MockModel } = await import("@beavory/core/testing");
   return {
     model: new MockModel([
       { text: "Fact one." },
@@ -1067,4 +1067,4 @@ Keep work in one node when the parts always run together and share local values 
 | Every CLI command and flag | [Graph reference: CLI](../reference/graph.md#cli) |
 | Write your own `GraphStore` | [GraphStore](../reference/graph.md#graphstore) and its conformance suite |
 
-The [`@tessar/graph` reference](../reference/graph.md) lists every export, event, run status and error code.
+The [`@beavory/graph` reference](../reference/graph.md) lists every export, event, run status and error code.

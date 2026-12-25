@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { tool as toolHooks } from "../../src/events/type.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage, ToolMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
@@ -88,7 +88,7 @@ it.each([
         outputSchema: z.object({ n: z.number() }),
         execute: async () => {
           calls++;
-          throw new TessarError("StorageUnavailable", "ack lost");
+          throw new BeavoryError("StorageUnavailable", "ack lost");
         },
         recovery: {
           idempotencyKey: (_input, { id }) => id,

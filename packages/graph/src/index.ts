@@ -1,4 +1,4 @@
-export { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
+export { GRAPH_ERROR_CODE, BeavoryGraphError, type GraphErrorCode } from "./errors.js";
 export {
   last,
   append,

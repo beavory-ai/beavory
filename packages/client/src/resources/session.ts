@@ -7,7 +7,7 @@ import { wireOptions } from "../output.js";
 import { CallSignal, signalReason, withinAbortLimit } from "./call-signal.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
 import type { SessionInfo, Input, CallArguments, ResumeInput, RecoverInput, SessionCallOptions, SessionContinuationOptions, SessionSignalInput, ExecutionReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, ScopedPageOptions, ScopedRequestOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
-import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
+import { BeavoryClientError, CLIENT_ERROR_CODE } from "../errors.js";
 
 /** `A` is the Session's Agent's registered types (see `Register`); JSON without a registration. Reads take `scope`, as core `getSession(id, { scope })` does. */
 export class SessionClient<A extends AgentTypes = UntypedAgent> {
@@ -21,12 +21,12 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
   }
   /** Pass the state's `interrupt` as is; only its `id` is sent. */
   async resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
-    if (!isObject(input) || !isObject(input.interrupt)) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id }, value }");
+    if (!isObject(input) || !isObject(input.interrupt)) throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id }, value }");
     const { signal, ...call } = options;
     return this.call(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: wireOptions(call) }, signal);
   }
   async recover(input: RecoverInput, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
-    if (!isObject(input)) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes { streamId }");
+    if (!isObject(input)) throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes { streamId }");
     const { signal, ...call } = options;
     return this.call(RESOURCE.RECOVER, { streamId: input.streamId, options: wireOptions(call) }, signal);
   }

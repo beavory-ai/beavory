@@ -7,18 +7,18 @@ import {
   type Checkpoint,
   type EventContext,
   type PluginContext,
-} from "@tessar/core";
+} from "@beavory/core";
 import type { TraceRuntime } from "./trace.js";
 import { THREAD_TRACE_SCHEMA, type ThreadTraceState } from "./types.js";
 
 /** Persists Thread Turn counters and observes each execution segment. */
 export function registerLifecycleHooks(
-  tessar: PluginContext,
+  beavory: PluginContext,
   tracing: TraceRuntime,
 ): void {
   const { executions, links, update, begin, current, parentTurn, end, finish } =
     tracing;
-  const savedTrace = tessar.state.define({
+  const savedTrace = beavory.state.define({
     namespace: "trace",
     version: 1,
     schema: THREAD_TRACE_SCHEMA,
@@ -28,7 +28,7 @@ export function registerLifecycleHooks(
     },
     fork: "reset",
   });
-  tessar.hook(input.prepare, (event, context) => {
+  beavory.hook(input.prepare, (event, context) => {
     if (!event.sessionId || !event.streamId) return;
     const saved = context.state.get(savedTrace);
     links.set(event.streamId, {
@@ -36,7 +36,7 @@ export function registerLifecycleHooks(
       turnId: saved.turnId,
     });
   });
-  tessar.hook(turn.start, (event, context) => {
+  beavory.hook(turn.start, (event, context) => {
     if (!event.sessionId || !event.payload.turnId) return;
     const link = links.get(event.streamId!);
     if (!link) return;
@@ -50,13 +50,13 @@ export function registerLifecycleHooks(
     context.state.update(savedTrace, value);
     Object.assign(link, value);
   });
-  tessar.defer(async () => {
+  beavory.defer(async () => {
     for (const streamId of [...executions.keys()])
       finish({ streamId }, "interrupted");
     links.clear();
     await tracing.shutdown();
   });
-  tessar.hook(stream.started, (event) => {
+  beavory.hook(stream.started, (event) => {
     begin(event, undefined, event.payload.startedAt);
   });
   const restore = (
@@ -114,14 +114,14 @@ export function registerLifecycleHooks(
     context: { thread?: { getCheckpoint(id: string): Promise<Checkpoint | null> } },
     id: string,
   ) => context.thread?.getCheckpoint(id).catch(() => null);
-  tessar.hook(checkpointHooks.committed, async (event, context) => {
+  beavory.hook(checkpointHooks.committed, async (event, context) => {
     // Recovery can publish saved tool results before stream.resumed. Open its
     // segment first; normal input.prepare has already installed its counter.
     if (!event.streamId || current(event) || links.has(event.streamId)) return;
     const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     if (checkpoint?.execution) restore(event, checkpoint.id, checkpoint);
   });
-  tessar.hook(stream.resumed, async (event, context) => {
+  beavory.hook(stream.resumed, async (event, context) => {
     const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     const state = restore(event, event.payload.checkpointId, checkpoint);
     if (state)
@@ -130,12 +130,12 @@ export function registerLifecycleHooks(
         metadata: { inputSource: "resume" },
       });
   });
-  tessar.hook(input.received, (event) => {
+  beavory.hook(input.received, (event) => {
     const state = current(event);
     if (!state) return;
     update(state.root, "agent", { input: event.payload.messages });
   });
-  tessar.hook(turn.start, (event) => {
+  beavory.hook(turn.start, (event) => {
     const state = current(event);
     if (!state) return;
     state.currentTurn = event.payload.turnId;
@@ -144,7 +144,7 @@ export function registerLifecycleHooks(
     if (!state.link)
       parentTurn(state, event, event.payload.turnId, event.payload.index);
   });
-  tessar.hook(turn.end, (event) => {
+  beavory.hook(turn.end, (event) => {
     const state = current(event),
       turn = state?.turns.get(event.payload.turnId);
     if (!turn) return;
@@ -157,7 +157,7 @@ export function registerLifecycleHooks(
     if (state!.currentTurn === event.payload.turnId)
       state!.currentTurn = undefined;
   });
-  tessar.hook(message.committed, (event) => {
+  beavory.hook(message.committed, (event) => {
     const state = current(event),
       value = event.payload.message;
     if (!state || (value.role !== "assistant" && value.role !== "tool")) return;
@@ -168,10 +168,10 @@ export function registerLifecycleHooks(
     // The Turn span takes its output once, when it ends.
     turn?.output.push(value);
   });
-  tessar.hook(stream.suspended, (event) => {
+  beavory.hook(stream.suspended, (event) => {
     finish(event, "suspended");
   });
-  tessar.hook(stream.end, (event) => {
+  beavory.hook(stream.end, (event) => {
     finish(
       event,
       event.payload.status,
@@ -180,7 +180,7 @@ export function registerLifecycleHooks(
       event.payload.endedAt,
     );
   });
-  tessar.hook(stream.error, (event) => {
+  beavory.hook(stream.error, (event) => {
     if (event.payload.target === "consumer") return;
     begin(event);
     finish(

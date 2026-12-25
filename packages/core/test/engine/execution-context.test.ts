@@ -26,8 +26,8 @@ const askCall = {
 function observer(seen: unknown[], events: string[] = ["turn.start"]): Plugin {
   return {
     id: "context-observer",
-    setup(tessar) {
-      for (const name of events) tessar.hook(name as "turn.start", (_event, context) => { seen.push(context.context); });
+    setup(beavory) {
+      for (const name of events) beavory.hook(name as "turn.start", (_event, context) => { seen.push(context.context); });
     },
   };
 }

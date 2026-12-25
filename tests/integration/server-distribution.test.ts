@@ -21,7 +21,7 @@ async function command(args: string[], cwd: string) {
 }
 
 test("server tarball installs independently and public declarations compile", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-server-package-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-server-package-"));
   try {
     const archives: string[] = [];
     for (const path of ["packages/core", "packages/server", "integrations/auth/api-key"]) {
@@ -36,67 +36,67 @@ test("server tarball installs independently and public declarations compile", as
     const workspaceServer = JSON.parse(await readFile(resolve("packages/server/package.json"), "utf8"));
     await writeFile(join(project, "package.json"), JSON.stringify({
       private: true, type: "module", packageManager: "pnpm@11.5.3",
-      dependencies: { "@tessar/core": `file:${archives[0]}`, "@tessar/server": `file:${archives[1]}`, "@tessar/auth-api-key": `file:${archives[2]}`, fastify: workspaceServer.dependencies.fastify, zod: external.zod }
+      dependencies: { "@beavory/core": `file:${archives[0]}`, "@beavory/server": `file:${archives[1]}`, "@beavory/auth-api-key": `file:${archives[2]}`, fastify: workspaceServer.dependencies.fastify, zod: external.zod }
     }));
     await writeFile(join(project, "pnpm-workspace.yaml"), JSON.stringify({ overrides: external }));
     await command(["install", "--prefer-offline", "--ignore-scripts"], project);
-    const manifest = JSON.parse(await readFile(join(project, "node_modules/@tessar/server/package.json"), "utf8"));
-    expect(manifest.peerDependencies["@tessar/core"]).not.toContain("workspace:");
+    const manifest = JSON.parse(await readFile(join(project, "node_modules/@beavory/server/package.json"), "utf8"));
+    expect(manifest.peerDependencies["@beavory/core"]).not.toContain("workspace:");
     expect(manifest.exports["./standalone"]).toBeUndefined();
     expect(manifest.exports["./self-host"]).toBeUndefined();
     for (const adapter of ["./hono", "./express", "./fastify"]) {
-      expect(existsSync(join(project, "node_modules/@tessar/server", manifest.exports[adapter].import))).toBe(true);
-      expect(existsSync(join(project, "node_modules/@tessar/server", manifest.exports[adapter].types))).toBe(true);
+      expect(existsSync(join(project, "node_modules/@beavory/server", manifest.exports[adapter].import))).toBe(true);
+      expect(existsSync(join(project, "node_modules/@beavory/server", manifest.exports[adapter].types))).toBe(true);
     }
     expect(Object.keys(manifest.dependencies)).toEqual(["fastify"]);
     expect(manifest.peerDependenciesMeta.hono.optional).toBe(true);
     const installed = await readdir(join(project, "node_modules/.pnpm"));
     expect(installed.some(name => /^(?:hono|@hono\+node-server|express|@nestjs\+core)@/.test(name))).toBe(false);
-    const authManifest = JSON.parse(await readFile(join(project, "node_modules/@tessar/auth-api-key/package.json"), "utf8"));
-    expect(authManifest.peerDependencies["@tessar/server"]).not.toContain("workspace:");
+    const authManifest = JSON.parse(await readFile(join(project, "node_modules/@beavory/auth-api-key/package.json"), "utf8"));
+    expect(authManifest.peerDependencies["@beavory/server"]).not.toContain("workspace:");
     expect(existsSync(join(project, "node_modules/jose"))).toBe(false);
-    expect(await readFile(join(project, "node_modules/@tessar/server/LICENSE"), "utf8")).toContain("Apache");
+    expect(await readFile(join(project, "node_modules/@beavory/server/LICENSE"), "utf8")).toContain("Apache");
     await writeFile(join(project, "usage.ts"), `
-import { Agent } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { ApiKeyAuth } from "@tessar/auth-api-key";
-import { Tessar, TessarServerAdapter } from "@tessar/server";
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { ApiKeyAuth } from "@beavory/auth-api-key";
+import { Beavory, BeavoryServerAdapter } from "@beavory/server";
 import Fastify from "fastify";
-import { TessarServer as FastifyServer } from "@tessar/server/fastify";
-import type { TessarRequestHandler } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new MockModel([])})], server:{
+import { BeavoryServer as FastifyServer } from "@beavory/server/fastify";
+import type { BeavoryRequestHandler } from "@beavory/server";
+const beavory = new Beavory({ agents: [new Agent({id:"packed",model:new MockModel([])})], server:{
   auth: { provider: new ApiKeyAuth({ key: "packed-key-of-at-least-thirty-two-bytes", identity: { id: "packed-user" } }), scope: user => ({ userId: user.id }) } } });
-class Adapter extends TessarServerAdapter<{ handler?: TessarRequestHandler }> {
-  protected registerHandler(handler: TessarRequestHandler) { this.app.handler = handler; }
+class Adapter extends BeavoryServerAdapter<{ handler?: BeavoryRequestHandler }> {
+  protected registerHandler(handler: BeavoryRequestHandler) { this.app.handler = handler; }
 }
-const app: { handler?: TessarRequestHandler } = {};
-const host = new Adapter({ app, tessar });
+const app: { handler?: BeavoryRequestHandler } = {};
+const host = new Adapter({ app, beavory });
 await host.init();
 if ((await app.handler!(new Request("http://test/api/agents"))).status !== 401) throw new Error("Auth bypass");
 if ((await app.handler!(new Request("http://test/api/agents", { headers: { authorization: "Bearer packed-key-of-at-least-thirty-two-bytes" } }))).status !== 200) throw new Error("Auth failed");
 await host.shutdown();
 const fastify = Fastify();
-const integrated = new FastifyServer({ app: fastify, tessar, prefix: "/tessar" });
+const integrated = new FastifyServer({ app: fastify, beavory, prefix: "/beavory" });
 await integrated.init();
-const result = await fastify.inject({ url: "/tessar/api/agents", headers: { authorization: "Bearer packed-key-of-at-least-thirty-two-bytes" } });
+const result = await fastify.inject({ url: "/beavory/api/agents", headers: { authorization: "Bearer packed-key-of-at-least-thirty-two-bytes" } });
 if (result.statusCode !== 200 || result.json()[0].id !== "packed") throw new Error("Fastify adapter failed");
 await fastify.close();
-await tessar.shutdown();
+await beavory.shutdown();
 `);
     await execute(process.execPath, [resolve("node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--skipLibCheck", "--target", "ES2023", "--module", "NodeNext", "usage.ts"], { cwd: project, windowsHide: true });
     await execute(process.execPath, ["usage.ts"], { cwd: project, windowsHide: true, timeout: 10000 });
     // A developer starts the standalone host from their own code.
     await writeFile(join(project, "serve.mjs"), `
-import { Agent } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new MockModel([]) })],
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory } from "@beavory/server";
+const beavory = new Beavory({ agents: [new Agent({ id: "packed", model: new MockModel([]) })],
   server: { configure(app) {
     app.register(async plugin => { plugin.get("/health", async () => ({ status: "fastify" })); });
   } },
 });
-const server = await tessar.listen(0);
-console.log("Tessar listening at " + server.url);
+const server = await beavory.listen(0);
+console.log("Beavory listening at " + server.url);
 process.once("message", () => void server.shutdown());
 `);
     const host = spawn(process.execPath, ["serve.mjs"], {
@@ -107,8 +107,8 @@ process.once("message", () => void server.shutdown());
     host.stdout!.on("data", chunk => { stdout += chunk; });
     host.stderr!.on("data", chunk => { stderr += chunk; });
     try {
-      await expect.poll(() => stdout.match(/Tessar listening at (http:\/\/[^\s]+)/)?.[1], { timeout: 10000 }).toBeTruthy();
-      const baseURL = stdout.match(/Tessar listening at (http:\/\/[^\s]+)/)![1];
+      await expect.poll(() => stdout.match(/Beavory listening at (http:\/\/[^\s]+)/)?.[1], { timeout: 10000 }).toBeTruthy();
+      const baseURL = stdout.match(/Beavory listening at (http:\/\/[^\s]+)/)![1];
       expect(await fetch(baseURL + "/health").then(response => response.json())).toEqual({ status: "fastify" });
       expect(await fetch(baseURL + "/api/agents").then(response => response.json())).toMatchObject([{ id: "packed" }]);
     } finally {

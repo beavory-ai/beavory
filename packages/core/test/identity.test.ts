@@ -63,8 +63,8 @@ it("registers plugin Agents and retains them until captured work releases the pl
   const agent = new Agent({ id: "plugin-agent", model });
   await host.attach({
     id: "worker",
-    setup(tessar) {
-      tessar.agent.register(agent);
+    setup(beavory) {
+      beavory.agent.register(agent);
     },
   });
   const lease = host.capture();
@@ -83,8 +83,8 @@ it("rolls back registered Agents when plugin setup fails", async () => {
   await expect(
     host.attach({
       id: "broken",
-      setup(tessar) {
-        tessar.agent.register(new Agent({ id: "rolled-back", model }));
+      setup(beavory) {
+        beavory.agent.register(new Agent({ id: "rolled-back", model }));
         throw new Error("setup failed");
       },
     }),
@@ -103,8 +103,8 @@ it("includes the configured Agent in the Controller registry and rejects duplica
     plugins: [
       {
         id: "duplicate",
-        setup(tessar) {
-          tessar.agent.register(agent);
+        setup(beavory) {
+          beavory.agent.register(agent);
         },
       },
     ],

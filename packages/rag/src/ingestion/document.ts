@@ -1,5 +1,5 @@
-import { immutable, requireId, type JsonObject } from "@tessar/core";
-import { TessarRagError, asRagError } from "../errors.js";
+import { immutable, requireId, type JsonObject } from "@beavory/core";
+import { BeavoryRagError, asRagError } from "../errors.js";
 import { extract } from "./formats.js";
 import { loadSource, snapshotSource } from "./source.js";
 import { keys, object } from "./validation.js";
@@ -28,7 +28,7 @@ export class DocumentReader {
     keys(options, ["metadata", "maxBytes"]);
     const { maxBytes } = options;
     if (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1))
-      throw new TessarRagError(INVALID_CONFIGURATION, "maxBytes must be a positive safe integer");
+      throw new BeavoryRagError(INVALID_CONFIGURATION, "maxBytes must be a positive safe integer");
     const source = snapshotSource(input.source, maxBytes);
     const suppliedMetadata =
       options.metadata === undefined ? {} : options.metadata;
@@ -39,7 +39,7 @@ export class DocumentReader {
       "read id",
     );
     if (this.#active.has(id))
-      throw new TessarRagError(
+      throw new BeavoryRagError(
         "RegistrationConflict",
         "Read ID is already active: " + id,
       );
@@ -84,11 +84,11 @@ export class DocumentReader {
       cancel: (reason?: string) => {
         if (settled) return;
         if (reason !== undefined && typeof reason !== "string")
-          throw new TessarRagError(
+          throw new BeavoryRagError(
             INVALID_CONFIGURATION,
             "Cancellation reason must be a string",
           );
-        const error = new TessarRagError(
+        const error = new BeavoryRagError(
           "Cancelled",
           reason ?? "Content reading cancelled",
         );

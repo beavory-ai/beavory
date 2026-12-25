@@ -21,7 +21,7 @@ it("runs built offline headless and CLI consumers", () => {
   });
 });
 it("resumes a CLI tool approval across process restart with the same logical stream", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-cli-")),
+  const directory = await mkdtemp(join(tmpdir(), "beavory-cli-")),
     filename = join(directory, "state.db");
   try {
     const pending = run("tests/fixtures/apps/cli/dist/main.js", [

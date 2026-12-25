@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
 import { MAX_OUTPUT_SCHEMA_BYTES, checkConverted, outputSchemaFromJson } from "../src/http/output-schema.js";

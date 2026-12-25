@@ -1,12 +1,12 @@
 {
-  "name": "@tessar/auth-jwt",
+  "name": "@beavory/auth-jwt",
   "version": "0.1.1",
-  "description": "jwt request authentication provider for Tessar servers.",
+  "description": "jwt request authentication provider for Beavory servers.",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "integrations/auth/jwt"
   },
   "publishConfig": {
@@ -26,12 +26,12 @@
     "node": ">=24.22.1"
   },
   "peerDependencies": {
-    "@tessar/server": "workspace:^",
+    "@beavory/server": "workspace:^",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tessar/core": "workspace:*",
-    "@tessar/server": "workspace:*",
+    "@beavory/core": "workspace:*",
+    "@beavory/server": "workspace:*",
     "zod": "^4.6.7"
   },
   "dependencies": {

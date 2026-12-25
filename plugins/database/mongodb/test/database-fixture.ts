@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MongoClient, type Db, type MongoClientOptions } from "mongodb";
 import { afterEach } from "vitest";
 
-export const uri = process.env.TESSAR_TEST_MONGODB_URL;
+export const uri = process.env.BEAVORY_TEST_MONGODB_URL;
 
 /** Limits for a slow machine: each test builds and drops databases of its own. */
 export const TEST_TIMEOUT_MS = 60_000;
@@ -17,7 +17,7 @@ export function testDatabase() {
     return client;
   };
   const newName = () => {
-    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const name = "beavory_test_" + randomUUID().replaceAll("-", "");
     names.push(name);
     return name;
   };

@@ -1,12 +1,12 @@
 {
-  "name": "@tessar/auth-better-auth",
+  "name": "@beavory/auth-better-auth",
   "version": "0.1.0",
-  "description": "better-auth request authentication provider for Tessar servers.",
+  "description": "better-auth request authentication provider for Beavory servers.",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "integrations/auth/better-auth"
   },
   "publishConfig": {
@@ -26,10 +26,10 @@
     "node": ">=24.22.1"
   },
   "peerDependencies": {
-    "@tessar/server": "workspace:^"
+    "@beavory/server": "workspace:^"
   },
   "devDependencies": {
-    "@tessar/server": "workspace:*",
+    "@beavory/server": "workspace:*",
     "better-auth": "1.7.31"
   },
   "scripts": {

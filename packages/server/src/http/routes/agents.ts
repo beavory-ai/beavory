@@ -2,7 +2,7 @@ import { json, noContent, type EndpointRequest, type EndpointRouter } from "../e
 import {
   EventEnvelope, aggregateUsage, stateChanged, stream as streamEvents, errorInfo, errorFromInfo,
   type Agent, type AgentInput, type RecoverTarget, type ResumeTarget, type SendSignalOptions, type StreamEvent,
-} from "@tessar/core";
+} from "@beavory/core";
 import { agentDescriptor, toolDescriptor } from "../descriptors.js";
 import { body, query, required, bad, safeError, callOptions, continuationTarget, idHeaders, ROUTE_PARAM, HTTP_ERROR_MESSAGE, AGENT_CALL_OPTION_FIELDS } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";

@@ -12,22 +12,22 @@ Prerequisites: [Sessions and threads](../docs/sessions-and-threads.md) and [Stat
 ## 1. Install a backend
 
 ```sh
-npm install @tessar/core @tessar/libsql libsql@0.5.29
+npm install @beavory/core @beavory/libsql libsql@0.5.29
 ```
 
 On Windows (x64), the native `libsql` 0.5.29 driver can end the whole process when many databases are open and are closed together: in our runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close each when you no longer need it.
 
-The root entry covers state and checkpoints. Vector storage lives in `@tessar/libsql/vector` and needs `@tessar/rag`; see [Retrieve with RAG](../docs/rag.md).
+The root entry covers state and checkpoints. Vector storage lives in `@beavory/libsql/vector` and needs `@beavory/rag`; see [Retrieve with RAG](../docs/rag.md).
 
 ## 2. Save and restore a Session
 
 Save as `storage.ts`. The database, Agent ID and model `connectionId` must stay the same across runs.
 
 ```ts
-import { Agent, Controller, text as textEvents, stream } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent, Controller, text as textEvents, stream } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 import Database from "libsql";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
 
 const agent = new Agent({
   id: "assistant",
@@ -96,22 +96,22 @@ The first run prints a Session ID. The second restores that Session and prints i
 
 Swap the import, connection and plugin; do not register several backends.
 
-PostgreSQL (`npm install @tessar/postgresql pg`, plus `@types/pg` for TypeScript):
+PostgreSQL (`npm install @beavory/postgresql pg`, plus `@types/pg` for TypeScript):
 
 ```ts
 import { Pool } from "pg";
-import { PostgresqlStoragePlugin } from "@tessar/postgresql";
+import { PostgresqlStoragePlugin } from "@beavory/postgresql";
 
 const pool = new Pool({ connectionString: process.env.POSTGRES_URL!, max: 10 });
 const storage = new PostgresqlStoragePlugin({ pool, schema: "agent_state" });
 // Controller options: plugins: [storage]; after disposing the Controller: await pool.end()
 ```
 
-MongoDB (`npm install @tessar/mongodb mongodb`):
+MongoDB (`npm install @beavory/mongodb mongodb`):
 
 ```ts
 import { MongoClient } from "mongodb";
-import { MongoDBStoragePlugin } from "@tessar/mongodb";
+import { MongoDBStoragePlugin } from "@beavory/mongodb";
 
 const client = new MongoClient(process.env.MONGODB_URL!, { maxPoolSize: 10 });
 await client.connect();
@@ -122,9 +122,9 @@ const storage = new MongoDBStoragePlugin({
 // Controller options: plugins: [storage]; after disposing the Controller: await client.close()
 ```
 
-MongoDB needs a replica set or sharded deployment that supports transactions. Collection and table names have no prefix (`threads`, `sessions`). `namespace` prefixes libSQL and MongoDB names (`app_threads`); PostgreSQL uses a `schema` (default `tessar`). When something of your own in the database, such as a table, collection, view or index, already has a name the storage needs, opening it fails with `InvalidConfiguration`; set `namespace` for libSQL and MongoDB, or a `schema` of its own for PostgreSQL.
+MongoDB needs a replica set or sharded deployment that supports transactions. Collection and table names have no prefix (`threads`, `sessions`). `namespace` prefixes libSQL and MongoDB names (`app_threads`); PostgreSQL uses a `schema` (default `beavory`). When something of your own in the database, such as a table, collection, view or index, already has a name the storage needs, opening it fails with `InvalidConfiguration`; set `namespace` for libSQL and MongoDB, or a `schema` of its own for PostgreSQL.
 
-In MongoDB, do not create Tessar's collections yourself: open the storage once with a user who may create collections and indexes.
+In MongoDB, do not create Beavory's collections yourself: open the storage once with a user who may create collections and indexes.
 
 ## Read stored data
 
@@ -153,8 +153,8 @@ Records hold JSON that must be inspected apart from any conversation, such as a 
 ```ts
 import Database from "libsql";
 import { z } from "zod";
-import { createRecords, defineRecord } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { createRecords, defineRecord } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
 
 const decisions = defineRecord({
   namespace: "decisions",
@@ -182,7 +182,7 @@ try {
 }
 ```
 
-`createRecords` puts the typed facade over the backend's untyped `records` port: `append` validates `data` with the schema, and reads parse each row again (`InvalidData`, `details.target: "record"`). Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, `define` the record in `setup()` and use `tessar.storage.records` after the `ready` hook fires; see [Store independent records](../docs/state-and-checkpoints.md#store-independent-records).
+`createRecords` puts the typed facade over the backend's untyped `records` port: `append` validates `data` with the schema, and reads parse each row again (`InvalidData`, `details.target: "record"`). Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, `define` the record in `setup()` and use `beavory.storage.records` after the `ready` hook fires; see [Store independent records](../docs/state-and-checkpoints.md#store-independent-records).
 
 ## Store graph runs
 

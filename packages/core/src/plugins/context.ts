@@ -22,7 +22,7 @@ import type { Agent } from "../agent.js";
 export type Disposer = () => void | Promise<void>;
 /**
  * Plugin packages declare the capability kinds they register here, so `registry.get` and `list` return the
- * declared type: `declare module "@tessar/core" { interface CapabilityMap { search: SearchIndex } }`.
+ * declared type: `declare module "@beavory/core" { interface CapabilityMap { search: SearchIndex } }`.
  */
 export interface CapabilityMap {
   tool: Tool;
@@ -123,5 +123,5 @@ export interface Plugin {
   readonly id: string;
   readonly version?: number;
   readonly configurationId?: string;
-  setup(tessar: PluginContext): void | Disposer | Promise<void | Disposer>;
+  setup(beavory: PluginContext): void | Disposer | Promise<void | Disposer>;
 }

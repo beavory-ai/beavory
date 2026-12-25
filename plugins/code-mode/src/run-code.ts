@@ -1,10 +1,10 @@
-import { defineTool, TessarError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@tessar/core";
-import type { ToolExecutionContext } from "@tessar/core/tool";
-import type { Sandbox } from "@tessar/sandbox";
+import { defineTool, BeavoryError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@beavory/core";
+import type { ToolExecutionContext } from "@beavory/core/tool";
+import type { Sandbox } from "@beavory/sandbox";
 import vm from "node:vm";
 import { z } from "zod";
 import { IDENTIFIER, renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription } from "./declarations.js";
-import { invalidConfiguration, TessarCodeModeError } from "./errors.js";
+import { invalidConfiguration, BeavoryCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
 import { spawnNode } from "./host-process.js";
 import { KeywordToolSearch, type ToolSearch, type ToolSearchEntry } from "./search.js";
@@ -120,8 +120,8 @@ function size(value: unknown): number {
   return JSON.stringify(value)?.length ?? 0;
 }
 
-function tooLarge(what: string): TessarCodeModeError {
-  return new TessarCodeModeError(
+function tooLarge(what: string): BeavoryCodeModeError {
+  return new BeavoryCodeModeError(
     CODE_VALUE_TOO_LARGE,
     `${what} is longer than ${MAX_VALUE_LENGTH} characters as JSON. Return less, or write the data somewhere and pass a reference.`,
   );
@@ -133,7 +133,7 @@ function scriptError(name: string, message: string): Error {
 }
 
 function failure(error: unknown, logs: string[]): ExecuteResult {
-  if (error instanceof TessarCodeModeError) return { error: { name: error.code, message: error.message }, logs };
+  if (error instanceof BeavoryCodeModeError) return { error: { name: error.code, message: error.message }, logs };
   if (error instanceof Error) return { error: { name: error.name, message: error.message }, logs };
   return { error: { name: "Error", message: String(error) }, logs };
 }
@@ -295,7 +295,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     // Only runs that can pause pay for two storage writes per call. A resume always replays its journal, even when the
     // configuration changed since the pause and no tool can pause any more, so completed calls do not run again.
     const journaled = journal !== undefined && (canPause || response !== undefined);
-    // Aborted with a TessarCodeModeError on timeout, an oversized value, decline or divergence, which becomes the result,
+    // Aborted with a BeavoryCodeModeError on timeout, an oversized value, decline or divergence, which becomes the result,
     // or with a PendingCall, which becomes the suspension.
     const stop = new AbortController();
     const signal = AbortSignal.any([context.signal, stop.signal]);
@@ -303,7 +303,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       stop.abort(error);
       throw error;
     };
-    const diverged = (message: string) => new TessarCodeModeError(
+    const diverged = (message: string) => new BeavoryCodeModeError(
       CODE_REPLAY_DIVERGED,
       `${message} Scripts that pause must call tools in a fixed order with fixed inputs.`,
     );
@@ -323,7 +323,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       try {
         return await context.effects.execute(journal!.effect, { name, input }, { key }) as Stored;
       } catch (error) {
-        if (TessarError.isInstance(error) && error.code === COMMIT_CONFLICT)
+        if (BeavoryError.isInstance(error) && error.code === COMMIT_CONFLICT)
           end(diverged(`The call to ${name} has a different input than when the run paused.`));
         throw error;
       } finally {
@@ -366,7 +366,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       if ("$codeModeApproval" in marker) {
         const parsed = APPROVAL_RESPONSE.safeParse(value);
         if (!parsed.success) return { $codeModeApproval: true, invalidResponse: z.prettifyError(parsed.error) };
-        if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
+        if (!parsed.data.approved) end(new BeavoryCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
         return track(path, n, async () => toStored(path, unwrapped(tool, await tool.execute(input, inner))));
       }
       // A suspension is stored only after checkPayload, which requires a responseSchema; one removed since the pause cannot check the answer.
@@ -430,15 +430,15 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       ...discovery, ...Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
         const result = queue.then(() => call(path, tool, seq++, input));
         queue = result.catch(() => { });
-        // A Tessar error such as InvalidData reaches the script with its code as the name.
+        // A Beavory error such as InvalidData reaches the script with its code as the name.
         return result.catch((error: unknown) => {
-          throw TessarError.isInstance(error) ? scriptError(error.code, error.message) : error;
+          throw BeavoryError.isInstance(error) ? scriptError(error.code, error.message) : error;
         });
       }]))
     };
 
     const timer = setTimeout(
-      () => stop.abort(new TessarCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),
+      () => stop.abort(new BeavoryCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),
       timeoutMs,
     );
     // A replay reruns the script: lines written before it reaches the call it paused at were reported by the earlier run.
@@ -459,7 +459,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     // The run's own stop wins however the executor settled, unless the caller aborted.
     if (!context.signal.aborted) {
       if (reason instanceof PendingCall) return context.suspend(reason.payload as JsonValue);
-      if (reason instanceof TessarCodeModeError) return failure(reason, []);
+      if (reason instanceof BeavoryCodeModeError) return failure(reason, []);
     }
     if ("error" in settled) throw settled.error;
     let outcome = settled.outcome;

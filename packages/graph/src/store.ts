@@ -1,4 +1,4 @@
-import type { ErrorInfo, JsonObject, JsonValue, Page, PageOptions, Scope, StateQuery } from "@tessar/core";
+import type { ErrorInfo, JsonObject, JsonValue, Page, PageOptions, Scope, StateQuery } from "@beavory/core";
 import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "./events.js";
 
 export const GRAPH_RUN_STATUS = {

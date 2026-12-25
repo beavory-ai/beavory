@@ -5,14 +5,14 @@ import { mkdtemp } from "node:fs/promises";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import { CommitCoordinator } from "../../../../packages/core/src/state/commit.js";
 import { createLibsqlBackend } from "../src/backend.js";
 
 it("stores changed message versions once without losing retry checks", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-versions-")),
+  const directory = await mkdtemp(join(tmpdir(), "beavory-versions-")),
     filename = join(directory, "state.db");
   const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
   try {

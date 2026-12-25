@@ -6,7 +6,7 @@ import {
   ToolMessage,
   normalizeInstruction,
   type MessageData,
-} from "@tessar/core";
+} from "@beavory/core";
 import { OpenAIChat } from "../src/provider.js";
 import { decodeOutput, encodeInput } from "../src/codec.js";
 import { decodeChatMessage, encodeChatMessages } from "../src/chat-codec.js";

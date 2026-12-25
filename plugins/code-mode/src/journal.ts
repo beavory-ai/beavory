@@ -1,4 +1,4 @@
-import { defineEffect, type JsonValue } from "@tessar/core";
+import { defineEffect, type JsonValue } from "@beavory/core";
 import { z } from "zod";
 import type { CallJournal } from "./run-code.js";
 

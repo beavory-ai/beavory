@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, buildInstruction, defineTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, buildInstruction, defineTool } from "@beavory/core";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { LaminarAdapter, OpenTelemetryPlugin } from "../src/index.js";
 
@@ -37,8 +37,8 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
     }, { text: "It is 30 degrees." }, { text: "Bring water." }, { text: "New conversation." }],
     plugins: [new OpenTelemetryPlugin({ realtime: true, tags: ["laminar-test"], adapters: [adapter] }), {
       id: "prepared-instructions",
-      setup(tessar) {
-        tessar.hook("context.prepare", event => ({
+      setup(beavory) {
+        beavory.hook("context.prepare", event => ({
           ...event.payload,
           instructions: buildInstruction([{ id: "prepared", content: `Prepared request ${++requestNumber}` }]),
         }));
@@ -104,7 +104,7 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
   const tool = spans.find(span => span.attributes["lmnr.span.type"] === "TOOL")!;
   expect(read(tool, "lmnr.span.input")).toEqual({});
   expect(read(tool, "lmnr.span.output")).toEqual({ temperature: 30 });
-  expect(read(models[0]!, "tessar.output").content[0].type).toBe("reasoning");
+  expect(read(models[0]!, "beavory.output").content[0].type).toBe("reasoning");
 });
 
 it("maps spans whose JSON attributes were cut by attribute length limits", async () => {
@@ -116,16 +116,16 @@ it("maps spans whose JSON attributes were cut by attribute length limits", async
       const span = {
         name: type,
         attributes: {
-          "tessar.observation.type": type,
-          "tessar.input": cut,
-          "tessar.output": cut,
-          "tessar.usage": cut,
-          "tessar.instructions": cut,
-          "tessar.metadata.purpose": cut,
+          "beavory.observation.type": type,
+          "beavory.input": cut,
+          "beavory.output": cut,
+          "beavory.usage": cut,
+          "beavory.instructions": cut,
+          "beavory.metadata.purpose": cut,
         },
         spanContext: () => ({ traceId: "1".repeat(32), spanId: "1".repeat(16), traceFlags: 1 }),
       } as unknown as ReadableSpan;
       const mapped = (adapter as unknown as { mapSpan(span: ReadableSpan): ReadableSpan }).mapSpan(span);
-      expect(mapped.attributes["tessar.input"]).toBe(cut);
+      expect(mapped.attributes["beavory.input"]).toBe(cut);
     }
 });

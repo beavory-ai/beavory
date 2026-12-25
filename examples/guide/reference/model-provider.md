@@ -5,15 +5,15 @@ description: The ModelAdapter and ModelProviderRegistration contracts for connec
 
 # Model providers
 
-A model provider connects Tessar to a model API. Tessar ships [`@tessar/openai`](../integrations/openai.md). For another API, implement `ModelAdapter`: one object that streams a model's answer as chunks. Pass it to an [Agent](agent.md) as its `model`, or register a `ModelProviderRegistration` from a [plugin](plugin.md) so that model references and `session.model.switch()` can create adapters by ID.
+A model provider connects Beavory to a model API. Beavory ships [`@beavory/openai`](../integrations/openai.md). For another API, implement `ModelAdapter`: one object that streams a model's answer as chunks. Pass it to an [Agent](agent.md) as its `model`, or register a `ModelProviderRegistration` from a [plugin](plugin.md) so that model references and `session.model.switch()` can create adapters by ID.
 
 ## Usage example
 
 ```ts
 import {
-  Agent, AssistantMessage, Controller, MessageCodec, TessarError, normalizeUsage,
+  Agent, AssistantMessage, Controller, MessageCodec, BeavoryError, normalizeUsage,
   type ModelAdapter, type ModelCallContext, type ModelChunk, type ModelRef, type ModelRequest, type Plugin,
-} from "@tessar/core";
+} from "@beavory/core";
 
 class EchoModel implements ModelAdapter {
   readonly ref: ModelRef;
@@ -27,7 +27,7 @@ class EchoModel implements ModelAdapter {
 
   validate(request: ModelRequest): void {
     if (request.model.providerId !== this.ref.providerId)
-      throw new TessarError("ModelContextIncompatible", "Not an echo model");
+      throw new BeavoryError("ModelContextIncompatible", "Not an echo model");
   }
 
   async *stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk> {
@@ -58,8 +58,8 @@ console.log((await direct.generate("hi")).status);
 // ...or register a provider and refer to models by ID.
 const echoProvider: Plugin = {
   id: "provider.echo",
-  setup(tessar) {
-    tessar.models.register({ id: "echo", create: modelId => new EchoModel(modelId) });
+  setup(beavory) {
+    beavory.models.register({ id: "echo", create: modelId => new EchoModel(modelId) });
   },
 };
 const agent = new Agent({ id: "echo-agent", model: { providerId: "echo", modelId: "echo-1" } });
@@ -94,10 +94,10 @@ interface ModelOptionsMap {}
 type ModelOptionsFor<S> = /* the options type of selection S */;
 ```
 
-`modelOptions` is typed by the `model` of an Agent or Session call or of `session.model.switch()`, or, on an Agent call without one, by the Agent's default (a Session call without one takes `JsonObject`, since the selected model can change): an adapter instance gives its own `options` type, a `"providerId/modelId"` string or a `ModelRef` whose `providerId` is a literal gives the provider's `ModelOptionsMap` entry, anything else (a bare `"modelId"`, an unknown provider) gives `JsonObject`. Every key is optional. Provider packages declare their entry; `@tessar/openai` declares `openai`:
+`modelOptions` is typed by the `model` of an Agent or Session call or of `session.model.switch()`, or, on an Agent call without one, by the Agent's default (a Session call without one takes `JsonObject`, since the selected model can change): an adapter instance gives its own `options` type, a `"providerId/modelId"` string or a `ModelRef` whose `providerId` is a literal gives the provider's `ModelOptionsMap` entry, anything else (a bare `"modelId"`, an unknown provider) gives `JsonObject`. Every key is optional. Provider packages declare their entry; `@beavory/openai` declares `openai`:
 
 ```ts
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface ModelOptionsMap {
     echo: { temperature?: number };
   }
@@ -112,9 +112,9 @@ The types do not change runtime checks: the adapter still validates the options 
 | --- | --- | --- |
 | `ref` (required) | `ModelRef` | The model this adapter calls. |
 | `connection` | `ModelConnectionDescriptor` | The connection, without secrets. |
-| `options` | `object` | Default request options, such as temperature. Must be JSON data; Tessar snapshots them with `snapshotModelOptions()`. |
+| `options` | `object` | Default request options, such as temperature. Must be JSON data; Beavory snapshots them with `snapshotModelOptions()`. |
 | `validate(request)` (required) | `void` | Throws if this adapter cannot serve `request`, for example for another provider. Called before the request is sent. |
-| `stream(request, context)` (required) | `AsyncIterable<ModelChunk>` | Calls the model and yields [chunks](#modelchunk). Throw on failure; Tessar marks the error with `source: "provider"`. |
+| `stream(request, context)` (required) | `AsyncIterable<ModelChunk>` | Calls the model and yields [chunks](#modelchunk). Throw on failure; Beavory marks the error with `source: "provider"`. |
 | `withModel(modelId)` | `ModelAdapter` | Same connection, another model. When the adapter is passed directly as the Agent's model, switching a Session to another model ID of the same provider needs it; without it the switch throws `UnsupportedModelSelection`. |
 | `effortOptions(level, options)` | `JsonObject` | Maps an effort level such as `"low"` to request options. Needed for `session.model.setEffort()`; without it that throws `UnsupportedOption`. |
 
@@ -129,9 +129,9 @@ An adapter passed as an Agent's `model` is registered as a provider for that Con
 | `messages` | `readonly MessageData[]` | Conversation messages. See [messages](messages.md). |
 | `tools` | `readonly ToolDescription[]` | `{ name, description, inputSchema }`, with `inputSchema` as JSON Schema. |
 | `options` | `JsonObject` | Request options for this call, over the adapter's `options`. |
-| `output` | `ModelOutputFormat` | Optional. Present when the call has an `outputSchema`: `{ name, jsonSchema, strict? }`. Send it as the provider's native JSON Schema output so the final assistant text is JSON matching `jsonSchema`. Tessar sets `name` to `"output"` and never sets `strict`. The Agent loop's requests carry it; an auxiliary request made through `context.models` never gets the call's, and carries `output` only when the plugin sets it. A `context.prepare` hook that removes or changes it fails the execution with `ModelContextIncompatible`. |
+| `output` | `ModelOutputFormat` | Optional. Present when the call has an `outputSchema`: `{ name, jsonSchema, strict? }`. Send it as the provider's native JSON Schema output so the final assistant text is JSON matching `jsonSchema`. Beavory sets `name` to `"output"` and never sets `strict`. The Agent loop's requests carry it; an auxiliary request made through `context.models` never gets the call's, and carries `output` only when the plugin sets it. A `context.prepare` hook that removes or changes it fails the execution with `ModelContextIncompatible`. |
 
-An adapter that cannot honor `output` throws `UnsupportedOption` from `validate()`. For a new execution with an `outputSchema`, Tessar calls `validate()` with the first request before the Thread is created, so `generate()` rejects with that error and nothing is stored.
+An adapter that cannot honor `output` throws `UnsupportedOption` from `validate()`. For a new execution with an `outputSchema`, Beavory calls `validate()` with the first request before the Thread is created, so `generate()` rejects with that error and nothing is stored.
 
 ### ModelCallContext
 
@@ -173,7 +173,7 @@ Rules, checked for every adapter; a violation throws `InvalidModelStream`:
 ## ModelProviderRegistration
 
 ```ts
-tessar.models.register(provider: ModelProviderRegistration): void
+beavory.models.register(provider: ModelProviderRegistration): void
 ```
 
 | Field | Type | Description |

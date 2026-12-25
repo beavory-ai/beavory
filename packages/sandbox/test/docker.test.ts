@@ -27,7 +27,7 @@ let root: string;
 let sandbox: DockerSandbox | undefined;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "tessar-docker-sandbox-"));
+  root = await mkdtemp(join(tmpdir(), "beavory-docker-sandbox-"));
 });
 
 afterEach(async () => {
@@ -38,7 +38,7 @@ afterEach(async () => {
 
 /** A socket path or named pipe where nothing listens. */
 function nowhere(): string {
-  return process.platform === "win32" ? `//./pipe/tessar-nowhere-${randomUUID()}` : join(tmpdir(), `tessar-nowhere-${randomUUID()}.sock`);
+  return process.platform === "win32" ? `//./pipe/beavory-nowhere-${randomUUID()}` : join(tmpdir(), `beavory-nowhere-${randomUUID()}.sock`);
 }
 
 it("requires a root", () => {

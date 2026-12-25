@@ -1,5 +1,5 @@
 import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
-import { AssistantMessage, defineTool, MessageCodec } from "@tessar/core";
+import { AssistantMessage, defineTool, MessageCodec } from "@beavory/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -11,19 +11,19 @@ import {
   type StorageBackend,
   type PluginStateSnapshot,
   type ToolExecutionRecord,
-} from "@tessar/core";
+} from "@beavory/core";
 import { CommitCoordinator } from "../../../../packages/core/src/state/commit.js";
 import {
   initialBatch,
   storageConformance,
-} from "@tessar/core/testing/storage-conformance";
+} from "@beavory/core/testing/storage-conformance";
 import { createPostgresqlBackend } from "../src/index.js";
 
-const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
+const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 const resources: { schema: string; backends: StorageBackend[]; pools: Pool[]; admin: Pool }[] =
   [];
 async function fixture() {
-  const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+  const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
   const resource = {
     schema,
     backends: [] as StorageBackend[],
@@ -47,7 +47,7 @@ afterEach(async () => {
   for (const resource of resources.splice(0)) {
     try {
       await Promise.all(resource.backends.map((backend) => backend.close()));
-      if (!/^tessar_test_[0-9a-f]{32}$/.test(resource.schema))
+      if (!/^beavory_test_[0-9a-f]{32}$/.test(resource.schema))
         throw Error("Unsafe test schema cleanup");
       await resource.admin.query(
         `DROP SCHEMA IF EXISTS "${resource.schema}" CASCADE`,
@@ -89,7 +89,7 @@ const session = (
 });
 
 describe.skipIf(!connectionString)(
-  "PostgreSQL (requires TESSAR_TEST_POSTGRES_URL)",
+  "PostgreSQL (requires BEAVORY_TEST_POSTGRES_URL)",
   () => {
     beforeAll(async () => {
       const probe = new Pool({

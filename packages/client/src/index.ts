@@ -1,10 +1,10 @@
-export { TessarClient } from "./client.js";
-export { TessarClientError } from "./errors.js";
+export { BeavoryClient } from "./client.js";
+export { BeavoryClientError } from "./errors.js";
 export { AgentClient } from "./resources/agent.js";
 export { SessionClient } from "./resources/session.js";
 export { ThreadClient } from "./resources/thread.js";
 export { GraphClient, GraphRunClient } from "./resources/graph.js";
-export type { TessarClientOptions, RequestOptions } from "./transport.js";
+export type { BeavoryClientOptions, RequestOptions } from "./transport.js";
 export type { StateStream, GraphEventStream } from "./sse.js";
 export type * from "./types.js";
 export type { Register, AgentTypes, GraphTypes } from "./register.js";

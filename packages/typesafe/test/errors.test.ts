@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
-import { TessarError, errorInfo } from "@tessar/core";
+import { BeavoryError, errorInfo } from "@beavory/core";
 import { TypeSafeAPIError, TypeSafeResponseError } from "../src/index.js";
 
 it("inherits the shared guard and preserves concrete fields and provider source", () => {
   const http = new TypeSafeAPIError(429, { detail: "busy" }, "request-1");
   const malformed = new TypeSafeResponseError("Invalid response", "raw body");
-  expect(TessarError.isInstance(http)).toBe(true);
-  expect(TessarError.isInstance(malformed)).toBe(true);
+  expect(BeavoryError.isInstance(http)).toBe(true);
+  expect(BeavoryError.isInstance(malformed)).toBe(true);
   expect(TypeSafeAPIError.isInstance(http)).toBe(true);
   expect(TypeSafeAPIError.isInstance(malformed)).toBe(false);
   expect(TypeSafeResponseError.isInstance(malformed)).toBe(true);

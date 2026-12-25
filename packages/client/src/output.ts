@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
+import { CLIENT_ERROR_CODE, BeavoryClientError } from "./errors.js";
 import type { JsonObject, JsonValue, RuntimeState } from "./wire.js";
 
 const COMPLETED = "completed";
@@ -32,7 +32,7 @@ export function wireOptions<O extends { outputSchema?: z.ZodType }>(options: O):
   try {
     return { ...rest, outputJsonSchema: outputSchema.toJSONSchema(OUTPUT_JSON_SCHEMA) as JsonObject };
   } catch (cause) {
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "outputSchema cannot be represented as JSON Schema: " + (cause as Error).message, { cause });
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "outputSchema cannot be represented as JSON Schema: " + (cause as Error).message, { cause });
   }
 }
 
@@ -41,7 +41,7 @@ export function parseOutput(schema: z.ZodType, status: RuntimeState["status"], o
   if (status !== COMPLETED || output === null) return output;
   const parsed = schema.safeParse(output);
   if (!parsed.success)
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "The output does not match outputSchema", { cause: parsed.error });
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "The output does not match outputSchema", { cause: parsed.error });
   // Parsed from JSON by a schema JSON Schema can represent: JSON again, typed by the caller as the schema's output.
   return parsed.data as JsonValue;
 }

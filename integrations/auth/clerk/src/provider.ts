@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, customFetch, jwtVerify, errors, type JWTPayload } from "jose";
-import { TessarServerError, type AuthProvider } from "@tessar/server";
+import { BeavoryServerError, type AuthProvider } from "@beavory/server";
 import type { z } from "zod";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
@@ -32,16 +32,16 @@ export class ClerkAuth<C extends z.ZodType<object> | undefined = undefined> impl
   // the last member accepts the public options type from a generic caller.
   constructor(options: ClerkAuthOptions<C> & { claimsSchema: C } | ClerkAuthOptions | ClerkAuthOptions<C>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     let issuer: URL;
     try { issuer = new URL(options.issuer); }
-    catch { throw new TessarServerError(INVALID_CONFIGURATION, "Clerk issuer must be a valid HTTPS origin"); }
+    catch { throw new BeavoryServerError(INVALID_CONFIGURATION, "Clerk issuer must be a valid HTTPS origin"); }
     if (issuer.protocol !== HTTPS_PROTOCOL || issuer.username || issuer.password || issuer.pathname !== "/" || issuer.search || issuer.hash ||
       options.authorizedParties !== undefined && (!Array.isArray(options.authorizedParties) || !options.authorizedParties.length || options.authorizedParties.some(value => typeof value !== "string" || !value.trim())) ||
       options.fetch !== undefined && typeof options.fetch !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "Clerk requires an HTTPS issuer and nonempty authorized parties when specified");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Clerk requires an HTTPS issuer and nonempty authorized parties when specified");
     if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "Clerk claimsSchema must be a Zod schema");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Clerk claimsSchema must be a Zod schema");
     this.issuer = issuer.origin;
     this.authorizedParties = options.authorizedParties && [...options.authorizedParties];
     this.keys = createRemoteJWKSet(new URL(JWKS_PATH, issuer), { [customFetch]: options.fetch });

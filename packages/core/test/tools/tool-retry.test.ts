@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineTool, type ToolExecutionContext } from "../../src/tools/tool.js";
 import { executeTool } from "../../src/engine/tool-executor.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 
 const definition = { name: "read", description: "Read", inputSchema: z.object({}) };
 const timeout = () => Object.assign(new Error("Operation timed out"), { code: "ETIMEDOUT" });
@@ -42,7 +42,7 @@ it.each([
   Object.assign(new Error("Permission denied"), { code: "EACCES" }),
   Object.assign(new Error("API rejected the request"), { status: 503 }),
   new Error("Request timed out"),
-  new TessarError("StorageUnavailable", "Backend failed", { cause: timeout() }),
+  new BeavoryError("StorageUnavailable", "Backend failed", { cause: timeout() }),
 ])("preserves unclassified and non-tool failures (%s)", async (failure) => {
   const execute = vi.fn().mockRejectedValue(failure);
   const tool = defineTool({ ...definition, retry: { maxRetries: 2, delayMs: 0 }, execute });
@@ -65,5 +65,5 @@ it.each([
   { maxRetries: 1, delayMs: -1 },
 ])("rejects invalid retry options (%j)", (retry) => {
   expect(() => defineTool({ ...definition, retry, execute: () => "done" }))
-    .toThrow(TessarError);
+    .toThrow(BeavoryError);
 });

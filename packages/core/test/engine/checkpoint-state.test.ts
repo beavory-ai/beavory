@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { AssistantMessage, HumanMessage, MessageCodec, TessarError, checkpoint, defineTool, message, type CommitBatch, type MessageData, type StorageBackend } from "../../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, BeavoryError, checkpoint, defineTool, message, type CommitBatch, type MessageData, type StorageBackend } from "../../src/index.js";
 import { z } from "zod";
 import type { Checkpoint } from "../../src/state/schema.js";
 import { ThreadService } from "../../src/state/threads.js";
@@ -17,9 +17,9 @@ it("executes only tool calls that remain in the prepared assistant message", asy
       }
     }],
     plugins: [{
-      id: "prepare", setup(tessar) {
-        tessar.tools.register(defineTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
-        tessar.hook(message.prepare, ({ payload }) => {
+      id: "prepare", setup(beavory) {
+        beavory.tools.register(defineTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
+        beavory.hook(message.prepare, ({ payload }) => {
           if (payload.role !== "assistant") return payload;
           prepares++;
           return { ...payload, content: [{ type: "text", text: "Edited response" }] };
@@ -234,7 +234,7 @@ it("sends a message again with the next commit when the commit that carried it f
       // The signal's commit waits behind this one and runs before the failed execution lets go of the thread.
       await h.agent.sendSignal({ streamId: stream.id!, content: "hurry" });
       await new Promise(resolve => setImmediate(resolve));
-      throw new TessarError("StorageUnavailable", "write lost");
+      throw new BeavoryError("StorageUnavailable", "write lost");
     };
     const stream = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("ask"))] });
     await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
@@ -267,9 +267,9 @@ it("drops stream- and turn-owned plugin state when the stream ends", async () =>
   const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }],
     plugins: [{
-      id: "scoped", setup(tessar) {
-        const state = tessar.state.define({ namespace: "scoped", version: 1, schema: z.object({ value: z.number() }), initial: { value: 0 } });
-        tessar.hook("turn.start", (event, context) => {
+      id: "scoped", setup(beavory) {
+        const state = beavory.state.define({ namespace: "scoped", version: 1, schema: z.object({ value: z.number() }), initial: { value: 0 } });
+        beavory.hook("turn.start", (event, context) => {
           context.state.update(state, { value: 1 });
           context.state.withOwner({ type: "stream", id: event.streamId! }).update(state, { value: 2 });
           context.state.withOwner({ type: "turn", id: event.payload.turnId }).update(state, { value: 3 });

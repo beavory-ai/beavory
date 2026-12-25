@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
-import { DocumentReader, DocumentSplitter, TessarRagError, type Content, type VectorFilter } from "@tessar/rag";
+import { DocumentReader, DocumentSplitter, BeavoryRagError, type Content, type VectorFilter } from "@beavory/rag";
 import { LibsqlVectorStore } from "../src/vector.js";
 import * as sqlite from "../src/index.js";
 
@@ -18,7 +18,7 @@ const open = (options = {}) => {
   return store;
 };
 async function file() {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-vector-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-vector-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return join(directory, "vectors.db");
 }
@@ -61,7 +61,7 @@ it("isolates collections and files, and refuses to change existing dimensions", 
   expect((await b.list()).items).toEqual([]);
   expect((await separate.list()).items).toEqual([]);
   const mismatched = open({ filename, collection: "a'; DROP TABLE nope;--", dimensions: 3 });
-  await expect(mismatched.insert([content("wrong dimensions")])).rejects.toThrow(TessarRagError);
+  await expect(mismatched.insert([content("wrong dimensions")])).rejects.toThrow(BeavoryRagError);
   expect((await a.get(id!))?.content.text).toBe("kept");
 });
 
@@ -116,7 +116,7 @@ it.each([
   const store = open();
   await insertVectors(store, { contents: [content("keep")], vectors: [[1, 2]] });
   await expect(store.delete(selector as never)).rejects.toSatisfy(error =>
-    TessarRagError.isInstance(error) && error.code === "InvalidConfiguration");
+    BeavoryRagError.isInstance(error) && error.code === "InvalidConfiguration");
   expect((await store.list()).items.length).toBe(1);
 });
 
@@ -130,7 +130,7 @@ it.each([
   { contents: [{ ...content("a"), position: { contentIndex: 0, start: 3, end: 1 } }], vectors: [[1, 2]] },
 ])("rejects invalid inserts before writing: %j", async input => {
   const store = open();
-  await expect(insertVectors(store, input as never)).rejects.toBeInstanceOf(TessarRagError);
+  await expect(insertVectors(store, input as never)).rejects.toBeInstanceOf(BeavoryRagError);
   expect((await store.list()).items).toEqual([]);
 });
 
@@ -145,7 +145,7 @@ it("rolls back a late SQLite insert failure and retains the native error", async
     const error = await insertVectors(store, { contents: [content("first"), content("reject")], vectors: [[1, 2], [3, 4]] })
       .catch((error: unknown) => error);
     expect(error).toMatchObject({ code: "SQLITE_CONSTRAINT_TRIGGER", message: "late write failure" });
-    expect(TessarRagError.isInstance(error)).toBe(false);
+    expect(BeavoryRagError.isInstance(error)).toBe(false);
     expect((await store.list()).items).toEqual([]);
     expect(await store.searchText("first reject")).toEqual([]);
     expect(await insertVectors(store, { contents: [content("after")], vectors: [[1, 2]] })).toHaveLength(1);
@@ -154,11 +154,11 @@ it("rolls back a late SQLite insert failure and retains the native error", async
 
 it("validates configuration, pagination and closed handles", async () => {
   for (const configuration of [{ embedding: null }, { embedding: {} }, { collection: " " }, { database: null }, { unexpected: true }])
-    expect(() => open(configuration)).toThrow(TessarRagError);
+    expect(() => open(configuration)).toThrow(BeavoryRagError);
   const store = open();
   for (const query of [null, [], { limit: 0 }, { limit: 201 }, { limit: 1.5 }, { limit: null }, { limit: "1" }, { offset: 1 }, { cursor: null }, { cursor: 1 }, { order: "desc" }])
     await expect(store.list(query as never)).rejects.toSatisfy(error =>
-      TessarRagError.isInstance(error) && error.code === "InvalidConfiguration");
+      BeavoryRagError.isInstance(error) && error.code === "InvalidConfiguration");
   expect(await insertVectors(store, { contents: [], vectors: [] })).toEqual([]);
   await store.close();
   await store.close();
@@ -192,7 +192,7 @@ it("keeps native SQLite errors for unavailable database paths", async () => {
   catch (caught) { error = caught; }
   expect(error).toBeInstanceOf(Error);
   expect((error as Error).message).toMatch(/open|connection/i);
-  expect(TessarRagError.isInstance(error)).toBe(false);
+  expect(BeavoryRagError.isInstance(error)).toBe(false);
 });
 
 const fixtureEmbedding = () => ({
@@ -212,12 +212,12 @@ it("parses metadata with metadataSchema before embedding or writing, and stores 
     { ...content("good"), metadata: { team: "core", year: 2026 } },
     { ...content("bad"), metadata: { team: 1, year: "x" } as never },
   ]).catch((error: unknown) => error);
-  expect(TessarRagError.isInstance(error)).toBe(true);
+  expect(BeavoryRagError.isInstance(error)).toBe(true);
   expect(error).toMatchObject({
     code: "InvalidData",
     details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] },
   });
-  expect(JSON.stringify((error as TessarRagError).details)).not.toContain('"x"');
+  expect(JSON.stringify((error as BeavoryRagError).details)).not.toContain('"x"');
   expect(embedding.embedDocuments).not.toHaveBeenCalled();
   expect((await store.list()).items).toEqual([]);
   const [id] = await store.insert([{ ...content("good"), metadata: { team: "core", year: 2026 } }]);
@@ -270,7 +270,7 @@ it("defaults list to 50 records, accepts 200 and rejects bad or foreign cursors 
   const forged = Buffer.from(JSON.stringify(["default", 1.5])).toString("base64url");
   for (const cursor of ["", "garbage", "1", "50", foreign, forged, first.nextCursor + "=", first.nextCursor!.slice(1)])
     await expect(store.list({ cursor })).rejects.toSatisfy(error =>
-      TessarRagError.isInstance(error) && error.code === "InvalidData");
+      BeavoryRagError.isInstance(error) && error.code === "InvalidData");
 });
 
 it("matches metadata filter keys and values with quote, dollar and dot characters literally", async () => {
@@ -298,14 +298,14 @@ it("parses async metadataSchema refinements and transforms, and names target and
   });
   onTestFinished(() => store.close());
   await expect(store.insert([{ ...content("a"), metadata: { team: "core" } }, { ...content("b"), metadata: { team: "blocked" } }]))
-    .rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "InvalidData"
+    .rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "InvalidData"
       && JSON.stringify(error.details) === JSON.stringify({ target: "metadata", issues: ["team: custom"], index: 1 }));
   expect(embedding.embedDocuments).not.toHaveBeenCalled();
   const [id] = await store.insert([{ ...content("a"), metadata: { team: "core" } }]);
   expect((await store.get(id!))?.content.metadata).toEqual({ team: "CORE" });
   const arrays = new LibsqlVectorStore({ database: createTestDatabase(":memory:"), embedding, metadataSchema: z.any().transform(() => [1]) as never });
   onTestFinished(() => arrays.close());
-  await expect(arrays.insert([content("a"), content("b")])).rejects.toSatisfy(error => TessarRagError.isInstance(error)
+  await expect(arrays.insert([content("a"), content("b")])).rejects.toSatisfy(error => BeavoryRagError.isInstance(error)
     && error.code === "InvalidData" && error.message === "metadata does not match its schema: result: expected object"
     && JSON.stringify(error.details) === JSON.stringify({ target: "metadata", issues: ["result: expected object"], index: 0 }));
   expect((await arrays.list()).items).toEqual([]);
@@ -384,7 +384,7 @@ it("rejects every call with Disposed after close, and close stays idempotent", a
     () => store.insert([content("b")]), () => store.info(), () => store.get(id!), () => store.list(),
     () => store.search("a"), () => store.searchText("a"), () => store.delete({ ids: [id!] }),
   ])
-    await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
+    await expect(call()).rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "Disposed");
 });
 
 it("rejects filters with unstorable text or an oversized token as InvalidConfiguration", async () => {

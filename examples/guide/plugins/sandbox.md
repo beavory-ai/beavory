@@ -1,26 +1,26 @@
 ---
 title: Sandbox
-description: Run the commands an agent starts away from the rest of your machine with @tessar/sandbox. Pick LocalSandbox, DockerSandbox or your own, allow network hosts, hide secrets, and share one sandbox between Workspace and Code Mode.
+description: Run the commands an agent starts away from the rest of your machine with @beavory/sandbox. Pick LocalSandbox, DockerSandbox or your own, allow network hosts, hide secrets, and share one sandbox between Workspace and Code Mode.
 ---
 
 # Sandbox
 
 A sandbox runs the commands an agent starts away from the rest of your machine. When a model writes shell commands or scripts, it can make mistakes, and the text it reads (a web page, an issue, a file) can tell it to do things you did not ask for. A sandbox limits what such a command can reach: it can read and write the project directory, it has no network unless you allow hosts, and it cannot read your credentials.
 
-`@tessar/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. [Workspace tools](workspace-tools.md) run `exec_command` through a sandbox, and [Code Mode](code-mode.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
+`@beavory/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. [Workspace tools](workspace-tools.md) run `exec_command` through a sandbox, and [Code Mode](code-mode.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
 
 ## Quickstart
 
 Install the package:
 
 ```sh
-npm install @tessar/sandbox
+npm install @beavory/sandbox
 ```
 
 Save this as `sandbox.ts` and run `node sandbox.ts` on Linux:
 
 ```ts
-import { LocalSandbox } from "@tessar/sandbox";
+import { LocalSandbox } from "@beavory/sandbox";
 
 const sandbox = new LocalSandbox({ root: process.cwd() });
 try {
@@ -89,7 +89,7 @@ Package managers write caches in your home directory, which is read-only inside 
 `writableCaches: true` makes your real caches writable instead (`~/.npm`, `~/.cache`, `~/.local/share/pnpm/store`, `~/.cargo/registry` and `~/go/pkg`, when they exist):
 
 ```ts
-import { LocalSandbox } from "@tessar/sandbox";
+import { LocalSandbox } from "@beavory/sandbox";
 
 const sandbox = new LocalSandbox({ root: process.cwd(), writableCaches: true });
 ```
@@ -101,7 +101,7 @@ This is faster, but it lets a command plant code that your machine later runs ou
 `DockerSandbox` creates one long-lived container for the sandbox and runs each command as an `exec` in it. It talks to the Docker Engine API over its socket (`/var/run/docker.sock`, or the named pipe `//./pipe/docker_engine` on Windows), so it needs neither the Docker CLI nor an SDK.
 
 ```ts
-import { DockerSandbox } from "@tessar/sandbox";
+import { DockerSandbox } from "@beavory/sandbox";
 
 const sandbox = new DockerSandbox({
   root: process.cwd(),
@@ -136,12 +136,12 @@ A sandbox moves through three steps:
 **You own the sandbox.** Workspace and Code Mode call `start()` in their `setup()`, so a sandbox that cannot start (Docker not running, image not found) fails `controller.initialize()` with `SandboxUnavailable` instead of failing the model's first command. They never call `close()`, so one instance can serve several plugins, and you close it after the Controller:
 
 ```ts
-import { Agent, Controller } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { MockModel } from "@tessar/core/testing";
-import { CodeModePlugin } from "@tessar/code-mode";
-import { DockerSandbox } from "@tessar/sandbox";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { Agent, Controller } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { MockModel } from "@beavory/core/testing";
+import { CodeModePlugin } from "@beavory/code-mode";
+import { DockerSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
 import { z } from "zod";
 
 const listEvents = defineTool({
@@ -173,11 +173,11 @@ try {
 
 Every command shares the sandbox's temporary directory, caches and (for Docker) container. To keep users or conversations apart, create one sandbox per Controller and close each yourself.
 
-If your process ends before `close()`, `LocalSandbox` still removes its temporary directories, as long as Node runs its `exit` event: an uncaught error or `process.exit()` does, but a kill signal such as an unhandled Ctrl+C does not. `DockerSandbox` leaves its containers and network behind. They carry the `tessar.sandbox` label, so you can remove them:
+If your process ends before `close()`, `LocalSandbox` still removes its temporary directories, as long as Node runs its `exit` event: an uncaught error or `process.exit()` does, but a kill signal such as an unhandled Ctrl+C does not. `DockerSandbox` leaves its containers and network behind. They carry the `beavory.sandbox` label, so you can remove them:
 
 ```sh
-docker rm -f $(docker ps -aq --filter label=tessar.sandbox)
-docker network rm $(docker network ls -q --filter label=tessar.sandbox)
+docker rm -f $(docker ps -aq --filter label=beavory.sandbox)
+docker network rm $(docker network ls -q --filter label=beavory.sandbox)
 ```
 
 This also removes the sandboxes of applications that are still running.
@@ -187,7 +187,7 @@ This also removes the sandboxes of applications that are still running.
 Commands have no network by default. List the hosts they may reach in `allowedDomains`:
 
 ```ts
-import { LocalSandbox } from "@tessar/sandbox";
+import { LocalSandbox } from "@beavory/sandbox";
 
 const sandbox = new LocalSandbox({
   root: process.cwd(),
@@ -207,7 +207,7 @@ Traffic goes through an HTTP proxy that only forwards to the listed hosts. The s
 Every sandbox hides these paths from commands, whether or not you configure anything: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`, `~/.config/gh`, `~/.git-credentials`, and every file or directory whose name starts with `.env` at the top of the project. On Linux and in Docker a hidden directory or file appears empty; on macOS reading it fails. Add more with `denyRead`; relative paths start at the project root and `~` is your home directory:
 
 ```ts
-import { LocalSandbox } from "@tessar/sandbox";
+import { LocalSandbox } from "@beavory/sandbox";
 
 const sandbox = new LocalSandbox({
   root: process.cwd(),
@@ -239,7 +239,7 @@ Its limits:
 
 ## Handle sandbox failures
 
-Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
+Sandbox errors are `BeavorySandboxError`, a `BeavoryError` with a `code`:
 
 - `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback. `spawn()` also rejects with it, before starting the command, when `cwd` is not a string, leads outside the root (also through a link, resolved the way commands see it) or is not an existing directory that commands can enter, and when the program name is empty or starts with `-`. `LocalSandbox` checks all of this before starting anything. `DockerSandbox` rejects a `cwd` that is not a string or that leaves the root as written, such as `..`, before contacting Docker; it resolves links and checks the directory inside the container, so it may start the container and runs one short check first.
 - `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
@@ -251,10 +251,10 @@ When the failing call is a tool call, such as `exec_command`, the model receives
 
 ## Write your own sandbox
 
-Implement the `Sandbox` interface for anything Tessar does not ship. Declare how strong the isolation is and whether commands see the host's project directory:
+Implement the `Sandbox` interface for anything Beavory does not ship. Declare how strong the isolation is and whether commands see the host's project directory:
 
 ```ts
-import type { Sandbox, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
+import type { Sandbox, SandboxProcess, SandboxSpawnOptions } from "@beavory/sandbox";
 
 export class MySandbox implements Sandbox {
   readonly isolation = "container";
@@ -294,7 +294,7 @@ A sandbox with `location: "remote"` has its own filesystem instead of `hostRoot`
 Then run the same conformance suite the built-in sandboxes pass. Save this as `my-sandbox.test.ts` and run it with Vitest:
 
 ```ts
-import { sandboxConformance } from "@tessar/sandbox/testing";
+import { sandboxConformance } from "@beavory/sandbox/testing";
 import { MySandbox } from "./my-sandbox.js";
 
 sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
@@ -323,4 +323,4 @@ A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandb
 | Give an agent file and shell tools | [Workspace tools](workspace-tools.md) |
 | Run model-written scripts that call your tools | [Code Mode](code-mode.md) |
 | Ask a person before a command runs | [Plugins and hooks](plugins-and-hooks.md) |
-| Every option, guarantee and error code | [`@tessar/sandbox` README](../../../packages/sandbox/README.md) |
+| Every option, guarantee and error code | [`@beavory/sandbox` README](../../../packages/sandbox/README.md) |

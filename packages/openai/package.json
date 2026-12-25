@@ -1,16 +1,16 @@
 {
-  "name": "@tessar/openai",
+  "name": "@beavory/openai",
   "version": "0.1.9",
   "license": "Apache-2.0",
-  "description": "OpenAI Responses, Chat Completions and embedding models for Tessar.",
-  "keywords": ["tessar","openai","ai-agent","llm","typescript","responses-api","chat-completions","streaming","tool-calling","embeddings","rag","vector-search"],
+  "description": "OpenAI Responses, Chat Completions and embedding models for Beavory.",
+  "keywords": ["beavory","openai","ai-agent","llm","typescript","responses-api","chat-completions","streaming","tool-calling","embeddings","rag","vector-search"],
   "type": "module",
   "engines": { "node": ">=24.22.1" },
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist", "MODELS-DEV-LICENSE"],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "packages/openai"
   },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
@@ -20,6 +20,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": { "openai": "7.34.0" },
-  "peerDependencies": { "@tessar/core": "workspace:^" },
-  "devDependencies": { "@tessar/core": "workspace:*" }
+  "peerDependencies": { "@beavory/core": "workspace:^" },
+  "devDependencies": { "@beavory/core": "workspace:*" }
 }

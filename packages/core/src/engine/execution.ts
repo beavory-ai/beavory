@@ -5,7 +5,7 @@ import {
   input as inputHooks,
   stateChanged,
 } from "../events/type.js";
-import { TessarError, errorInfo, errorFromInfo, fail } from "../errors.js";
+import { BeavoryError, errorInfo, errorFromInfo, fail } from "../errors.js";
 
 import type { RegistryLease } from "../plugins/registry.js";
 import type { Lease } from "../state/storage-ports.js";
@@ -148,7 +148,7 @@ export async function execute(
     const held = request.session && execution.agent.held(request.threadId, true);
     const lease = await acquire().catch(async (error) => {
       if (!held || errorInfo(error).code !== OWNER_ACTIVE) throw error;
-      await abortable(held.catch(() => { }), sink.controller.signal, () => new TessarError(ERROR_CODE.CANCELLED, "Execution cancelled before admission"));
+      await abortable(held.catch(() => { }), sink.controller.signal, () => new BeavoryError(ERROR_CODE.CANCELLED, "Execution cancelled before admission"));
       leaseSentAt = Date.now();
       return acquire();
     });
@@ -302,7 +302,7 @@ export async function execute(
       if (sink.stream.id) failAdmission(execution.agent, sink.stream.id);
     }
     if (frame?.ownershipError)
-      error = new TessarError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
+      error = new BeavoryError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
     const info = errorInfo(error);
     const { cancelReason } = sink;
     if (

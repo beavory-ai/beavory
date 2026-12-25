@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { domainToASCII, domainToUnicode } from "node:url";
-import { invalidConfiguration, TessarSandboxError } from "./errors.js";
+import { invalidConfiguration, BeavorySandboxError } from "./errors.js";
 
 /** Hidden from commands in every sandbox, in addition to `denyRead`. */
 export const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.git-credentials"];
@@ -83,7 +83,7 @@ export function checkDirectory(root: string, directory: string, cwd: string | un
     if (!statSync(real).isDirectory()) invalidConfiguration(`spawn cwd ${cwd} must be an existing directory`);
     accessSync(real, fileConstants.X_OK);
   } catch (error) {
-    if (error instanceof TessarSandboxError) throw error;
+    if (error instanceof BeavorySandboxError) throw error;
     if (PERMISSION_ERRORS.includes((error as NodeJS.ErrnoException).code ?? ""))
       invalidConfiguration(`spawn cwd ${cwd} must be a directory commands can enter`, error);
     invalidConfiguration(`spawn cwd ${cwd} must be an existing directory`, error);

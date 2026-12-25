@@ -1,4 +1,4 @@
-import { defineTool } from "@tessar/core/tool";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidPath } from "./errors.js";
 import { runFileOperation } from "./files/failure.js";

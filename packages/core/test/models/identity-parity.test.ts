@@ -28,8 +28,8 @@ it.each([
     const host = new PluginHost();
     await host.attach({
       id: "provider",
-      setup(tessar) {
-        tessar.models.register(registration);
+      setup(beavory) {
+        beavory.models.register(registration);
       },
     });
     const lease = host.capture();

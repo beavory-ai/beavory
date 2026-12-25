@@ -1,10 +1,10 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import type { PluginContext } from "@tessar/core";
+import type { PluginContext } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import type { Tool, ToolExecutionContext } from "@tessar/core/tool";
-import type { Sandbox } from "@tessar/sandbox";
+import type { Tool, ToolExecutionContext } from "@beavory/core/tool";
+import type { Sandbox } from "@beavory/sandbox";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createReadFile, WorkspacePlugin } from "../src/index.js";
 
@@ -14,7 +14,7 @@ const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
 let directory: string, root: string, outside: string;
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(temporaryRoot, "tessar-plugin-"));
+  directory = await mkdtemp(join(temporaryRoot, "beavory-plugin-"));
   root = join(directory, "root");
   outside = join(directory, "outside");
   await mkdir(root);

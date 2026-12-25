@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
+import { vectorStoreConformance } from "@beavory/rag/testing/vector-store-conformance";
 import { LibsqlVectorStore } from "../src/vector.js";
 import { createTestDatabase } from "./database-fixture.js";
 

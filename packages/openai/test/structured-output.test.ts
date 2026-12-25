@@ -9,7 +9,7 @@ import {
   type JsonObject,
   type ModelCallContext,
   type ModelRequest,
-} from "@tessar/core";
+} from "@beavory/core";
 import { OpenAIChat } from "../src/index.js";
 
 type Protocol = "responses" | "chat-completions";

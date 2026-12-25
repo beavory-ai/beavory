@@ -1,12 +1,12 @@
 import type { Hono } from "hono";
-import { TessarServerAdapter } from "./server-adapter.js";
-import type { TessarRequestHandler } from "../types.js";
+import { BeavoryServerAdapter } from "./server-adapter.js";
+import type { BeavoryRequestHandler } from "../types.js";
 
 const CONTENT_LENGTH = "content-length";
 const CONTENT_ENCODING = "content-encoding";
 
-export class TessarServer extends TessarServerAdapter<Hono> {
-  protected registerHandler(handler: TessarRequestHandler): void {
+export class BeavoryServer extends BeavoryServerAdapter<Hono> {
+  protected registerHandler(handler: BeavoryRequestHandler): void {
     this.app.use("*", async (context, next) => {
       if (!this.accepts(new URL(context.req.url).pathname)) return next();
       const request = context.req.raw;

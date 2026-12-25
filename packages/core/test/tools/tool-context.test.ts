@@ -73,7 +73,7 @@ it("fails at admission when a plugin tool's context is not satisfied", async () 
     backend,
     contextSchema: agentContext,
     modelScripts: [{ text: "x" }],
-    plugins: [{ id: "regional", setup: (tessar) => tessar.tools.register(plugin) }],
+    plugins: [{ id: "regional", setup: (beavory) => beavory.tools.register(plugin) }],
   });
   try {
     await expect(h.agent.generate("hi", { context: { tenantId: "t1", plan: "p" } })).rejects.toMatchObject({
@@ -185,7 +185,7 @@ it("fails the tool call when its context no longer parses at tool start", async 
   const h = await MockRuntime.create({
     tools: { flaky: tool },
     modelScripts: [callScript("flaky"), { text: "done" }],
-    plugins: [{ id: "ends", setup: (tessar) => { tessar.hook("tool.end", (event) => { ends.push(event); }); } }],
+    plugins: [{ id: "ends", setup: (beavory) => { beavory.hook("tool.end", (event) => { ends.push(event); }); } }],
   });
   try {
     await h.agent.generate("hi", { context: { tenantId: "t1" } });

@@ -12,8 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@tessar/core": "^{{coreVersion}}",
-    "@tessar/openai": "^{{openaiVersion}}",
+    "@beavory/core": "^{{coreVersion}}",
+    "@beavory/openai": "^{{openaiVersion}}",
     "zod": "{{zodVersion}}"
   },
   "devDependencies": {

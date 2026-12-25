@@ -2,7 +2,7 @@
 
 Reference implementations for developers reading the repository. Copy a plugin
 into your application and adapt its policy. Each file implements one application
-concern using public Tessar APIs.
+concern using public Beavory APIs.
 
 | Plugin | Application use |
 | --- | --- |
@@ -36,7 +36,7 @@ configured time zone, operating system/kernel release, CPU architecture, Node.js
 version and working directory. Values are read on each `context.prepare`, keeping
 the time fresh while preserving existing instructions and message history.
 
-The information describes the process hosting Tessar. On a server, these are the
+The information describes the process hosting Beavory. On a server, these are the
 server's environment and directory, rather than the browser user's device. The
 plugin uses Node.js APIs and does not collect environment variables or credentials.
 

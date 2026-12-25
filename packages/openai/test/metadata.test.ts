@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { Agent, Controller, type ModelProviderRegistration } from "@tessar/core";
+import { Agent, Controller, type ModelProviderRegistration } from "@beavory/core";
 import { OpenAIPlugin } from "../src/plugin.js";
 import { OpenAIChat } from "../src/provider.js";
 import { resetProfilesForTest } from "../src/profiles.js";

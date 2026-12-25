@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 it("writes only the OpenAI provider from a models.dev source", () => {
-  const root = mkdtempSync(join(tmpdir(), "tessar-models-update-"));
+  const root = mkdtempSync(join(tmpdir(), "beavory-models-update-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const source = join(root, "api.json"),
     output = join(root, "profiles.json");

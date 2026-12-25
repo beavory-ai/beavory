@@ -9,7 +9,7 @@ import { LibsqlVectorStore } from "../src/vector.js";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-vector-index-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-vector-index-"));
   onTestFinished(() => removeSqliteTestDirectory(directory));
   return join(directory, "data.db");
 }

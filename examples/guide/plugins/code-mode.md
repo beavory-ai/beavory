@@ -1,31 +1,31 @@
 ---
 title: Code Mode
-description: Give an agent with many tools one codemode tool. The model searches your tools and writes one short script that calls them, with @tessar/code-mode.
+description: Give an agent with many tools one codemode tool. The model searches your tools and writes one short script that calls them, with @beavory/code-mode.
 ---
 
 # Code Mode
 
 Code Mode is for agents with many tools. Normally every tool's name, description and input schema goes into every model request, and every tool call costs a model round trip: the model calls a tool, reads the whole result, then decides on the next call. With dozens of tools the definitions fill the context, and a task that chains five calls takes five round trips and puts every intermediate result in front of the model.
 
-`@tessar/code-mode` replaces all of that with one tool, `codemode`. Its description lists only your tool namespaces (groups such as `calendar` or `mail`). Inside a script, the model calls `codemode.search()` and `codemode.describe()` to find the tools it needs and read their TypeScript declarations, then writes a short JavaScript script that calls them, filters the results and returns only what it needs. The context stays small however many tools you add, several dependent calls cost one round trip, and large intermediate results never reach the model.
+`@beavory/code-mode` replaces all of that with one tool, `codemode`. Its description lists only your tool namespaces (groups such as `calendar` or `mail`). Inside a script, the model calls `codemode.search()` and `codemode.describe()` to find the tools it needs and read their TypeScript declarations, then writes a short JavaScript script that calls them, filters the results and returns only what it needs. The context stays small however many tools you add, several dependent calls cost one round trip, and large intermediate results never reach the model.
 
-Code Mode is a [plugin](plugins-and-hooks.md). Your tools stay ordinary Tessar tools made with `defineTool`, and they run in your process; only the model's script runs in a separate Node process.
+Code Mode is a [plugin](plugins-and-hooks.md). Your tools stay ordinary Beavory tools made with `defineTool`, and they run in your process; only the model's script runs in a separate Node process.
 
 ## Quickstart
 
 Install the package:
 
 ```sh
-npm install @tessar/code-mode
+npm install @beavory/code-mode
 ```
 
 Save this as `code-mode.ts`. The scripted model writes the script a real model would write, so it runs without an API key:
 
 ```ts
-import { Agent, Controller } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { MockModel } from "@tessar/core/testing";
-import { CodeModePlugin } from "@tessar/code-mode";
+import { Agent, Controller } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { MockModel } from "@beavory/core/testing";
+import { CodeModePlugin } from "@beavory/code-mode";
 import { z } from "zod";
 
 const listEvents = defineTool({
@@ -233,7 +233,7 @@ interface ToolSearchMatch { path: string; score: number }
 This one ranks by embedding similarity. The entries array is built once per `codemode` tool and passed to every search, so it can serve as a cache key:
 
 ```ts
-import { CodeModePlugin, type ToolSearch, type ToolSearchEntry, type ToolSearchMatch } from "@tessar/code-mode";
+import { CodeModePlugin, type ToolSearch, type ToolSearchEntry, type ToolSearchMatch } from "@beavory/code-mode";
 
 type Embed = (text: string) => Promise<number[]>;
 
@@ -341,7 +341,7 @@ new CodeModePlugin({ tools: { reports: [runReport] }, timeoutMs: 120_000 });
 
 ## Hooks and inner calls
 
-From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow that:
+From Beavory's point of view, a script is one tool call: `codemode`. Hooks follow that:
 
 - `tool.prepare`, `tool.before`, `tool.start`, `tool.result` and `tool.end` run for the `codemode` call, not for the tools the script calls. A `tool.before` policy that blocks `sendEmail`, like the ones in [Example plugins](examples.md), does not stop a script from calling `mail.sendEmail`.
 - A `tool.before` hook can still read the script in `event.payload.arguments.code` and deny the whole `codemode` call.
@@ -359,10 +359,10 @@ From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow
 
 Lines the script writes to `console` arrive the same way as `{ logs }`, while the script runs. They are gathered and sent once they reach 8 KiB as JSON or after 100 ms, and always before the next call's status, so the order is kept. Reporting stops at the first line that would take the reported lines past 1,000,000 characters as JSON, so a script that logs a lot cannot flood a slow stream consumer; the result's `logs` is trimmed separately, as described above. A script that runs again after an approval reports only the lines written after the call it paused at.
 
-`@tessar/code-mode` declares `codemode` in core's `ToolMap`, so with a typed Agent these progress values, the `{ result, logs }` or `{ error, logs }` output and the paused run's `CodeModePending` payload are typed without a cast:
+`@beavory/code-mode` declares `codemode` in core's `ToolMap`, so with a typed Agent these progress values, the `{ result, logs }` or `{ error, logs }` output and the paused run's `CodeModePending` payload are typed without a cast:
 
 ```ts
-import { tool } from "@tessar/core";
+import { tool } from "@beavory/core";
 
 for await (const event of agent.stream("What is on my calendar today?")) {
   if (event.type !== tool.progress || event.payload.toolName !== "codemode") continue;
@@ -435,9 +435,9 @@ A tool in `tools` that asks for input itself, with `context.suspend()` and a `re
 
 ### What approval costs
 
-Calls are stored only when something can pause: `requireApproval` is set or a listed tool has `resume` or `responseSchema`. Then every inner call is saved in the Thread's plugin state through Tessar's tracked effects, which writes the Thread's checkpoint twice per call. The records last as long as the Thread, so long Threads with many calls grow storage. Pending approvals survive a restart only with persistent [storage](../integrations/storage.md).
+Calls are stored only when something can pause: `requireApproval` is set or a listed tool has `resume` or `responseSchema`. Then every inner call is saved in the Thread's plugin state through Beavory's tracked effects, which writes the Thread's checkpoint twice per call. The records last as long as the Thread, so long Threads with many calls grow storage. Pending approvals survive a restart only with persistent [storage](../integrations/storage.md).
 
-When nothing can pause, calls run directly and nothing is stored. Then, if your process crashes while a script runs, Tessar runs `codemode` again on recovery and calls that already completed may run a second time. With stored calls, a completed call does not run again; a call that was running during the crash fails as recovery required.
+When nothing can pause, calls run directly and nothing is stored. Then, if your process crashes while a script runs, Beavory runs `codemode` again on recovery and calls that already completed may run a second time. With stored calls, a completed call does not run again; a call that was running during the crash fails as recovery required.
 
 ## Run scripts in a sandbox
 
@@ -446,10 +446,10 @@ Each script runs in a new `node` process with Node's permission model (`--permis
 That is a guard against mistakes, not against an attacker. `node:vm` is not a security boundary, and a script that escapes it reaches a process that can still open network connections. To run model-written code you do not trust, pass a [sandbox](sandbox.md). One sandbox can serve both Workspace and Code Mode:
 
 ```ts
-import { Agent, Controller } from "@tessar/core";
-import { CodeModePlugin } from "@tessar/code-mode";
-import { DockerSandbox } from "@tessar/sandbox";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { Agent, Controller } from "@beavory/core";
+import { CodeModePlugin } from "@beavory/code-mode";
+import { DockerSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const sandbox = new DockerSandbox({ root: process.cwd() });
 const agent = new Agent({ id: "assistant", model });
@@ -485,7 +485,7 @@ The host kills the script's process on a timeout, an oversized value, a pending 
 The value a script returns reaches the model unchanged, up to the 1,000,000-character cap. A script that returns a 5,000-row table fills the context as surely as a tool would. To cap what a script can put into the context, set `transformResult`, which runs on every successful result before the model sees it. `truncateResult` shrinks a value until it fits a token budget and keeps it valid JSON:
 
 ```ts
-import { CodeModePlugin, truncateResult } from "@tessar/code-mode";
+import { CodeModePlugin, truncateResult } from "@beavory/code-mode";
 
 new CodeModePlugin({
   tools: { calendar: [listEvents] },
@@ -507,8 +507,8 @@ The marker tells the model there is more, so it can write a narrower script. If 
 `createRunCode()` builds the same `codemode` tool for an Agent without a Controller plugin. It takes the same options:
 
 ```ts
-import { Agent } from "@tessar/core";
-import { createRunCode } from "@tessar/code-mode";
+import { Agent } from "@beavory/core";
+import { createRunCode } from "@beavory/code-mode";
 
 const runCode = createRunCode({ tools: { calendar: [listEvents, createEvent] } });
 const agent = new Agent({ id: "assistant", model, tools: { codemode: runCode } });
@@ -539,4 +539,4 @@ It cannot pause: calls are never stored, so there is nothing to replay. `require
 | Keep pending approvals across restarts | [Storage](../integrations/storage.md) |
 | Write your own plugin or hook | [Plugins and hooks](plugins-and-hooks.md) |
 
-The [`@tessar/code-mode` README](../../../plugins/code-mode/README.md) has the full API: every option and default, the `search` and `describe` results, error names, progress events, limits, the replay rules and the `ToolSearch` interface.
+The [`@beavory/code-mode` README](../../../plugins/code-mode/README.md) has the full API: every option and default, the `search` and `describe` results, error names, progress events, limits, the replay rules and the `ToolSearch` interface.

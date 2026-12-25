@@ -5,12 +5,12 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { Agent, Controller, defineRecord, type PluginContext } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller, defineRecord, type PluginContext } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { createLibsqlBackend, LibsqlStoragePlugin } from "../src/index.js";
 
 it("uses the SQLite backend through plugin record access and persists across reopen", async () => {
-  const path = await mkdtemp(join(tmpdir(), "tessar-records-"));
+  const path = await mkdtemp(join(tmpdir(), "beavory-records-"));
   const filename = join(path, "state.db");
   let storage!: PluginContext["storage"];
   const decisions = defineRecord({ namespace: "decisions", schema: z.object({ answer: z.string() }) });
@@ -18,7 +18,7 @@ it("uses the SQLite backend through plugin record access and persists across reo
     id: "sqlite-records-controller",
     agent: new Agent({ id: "sqlite-records-agent", model: new MockModel([]) }),
     plugins: [
-      { id: "consumer-first", setup(tessar) { storage = tessar.storage; storage.records.define(decisions); } },
+      { id: "consumer-first", setup(beavory) { storage = beavory.storage; storage.records.define(decisions); } },
       new LibsqlStoragePlugin({ database: createTestDatabase(filename) }),
     ],
   });

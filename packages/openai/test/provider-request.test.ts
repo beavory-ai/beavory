@@ -9,7 +9,7 @@ import {
   type ModelAdapter,
   type ModelRequest,
   normalizeInstruction,
-} from "@tessar/core";
+} from "@beavory/core";
 import { OpenAIChat } from "../src/index.js";
 
 type Protocol = "responses" | "chat-completions";
@@ -88,8 +88,8 @@ for (const api of ["responses", "chat-completions"] as const) {
       plugins: [
         {
           id: "native",
-          setup(tessar) {
-            tessar.hook("provider.request", (event) => {
+          setup(beavory) {
+            beavory.hook("provider.request", (event) => {
               expect(event.payload).toMatchObject({
                 protocol: api,
                 model: f.model.ref,
@@ -189,7 +189,7 @@ for (const api of ["responses", "chat-completions"] as const) {
           signal: new AbortController().signal,
           prepareRequest: async (_protocol, body) => ({ ...body, ...patch }),
         }),
-      ).rejects.toMatchObject({ name: "TessarError" });
+      ).rejects.toMatchObject({ name: "BeavoryError" });
       expect(f.sent).toEqual([]);
     },
   );

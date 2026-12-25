@@ -1,4 +1,4 @@
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 
 export const GRAPH_ERROR_CODE = {
   INVALID: "GraphInvalid",
@@ -13,8 +13,8 @@ export const GRAPH_ERROR_CODE = {
 export const INVALID_CONFIGURATION = "InvalidConfiguration";
 export type GraphErrorCode = (typeof GRAPH_ERROR_CODE)[keyof typeof GRAPH_ERROR_CODE];
 
-export class TessarGraphError extends TessarError {
-  readonly name = "TessarGraphError";
+export class BeavoryGraphError extends BeavoryError {
+  readonly name = "BeavoryGraphError";
 }
 
 export function graphError(
@@ -23,5 +23,5 @@ export function graphError(
   details?: Record<string, unknown>,
   cause?: unknown,
 ): never {
-  throw new TessarGraphError(code, message, { details, ...(cause === undefined ? {} : { cause }) });
+  throw new BeavoryGraphError(code, message, { details, ...(cause === undefined ? {} : { cause }) });
 }

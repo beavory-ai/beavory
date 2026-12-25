@@ -1,13 +1,13 @@
 import { arch, platform, release } from "node:os";
-import { buildInstruction, context, type Plugin, type PluginContext } from "@tessar/core";
+import { buildInstruction, context, type Plugin, type PluginContext } from "@beavory/core";
 
 const ENVIRONMENT_ORDER = 1000;
 
 export class EnvironmentContextPlugin implements Plugin {
   readonly id = "environment-context";
 
-  setup(tessar: PluginContext): void {
-    tessar.hook(context.prepare, event => ({
+  setup(beavory: PluginContext): void {
+    beavory.hook(context.prepare, event => ({
       ...event.payload,
       instructions: buildInstruction([
         ...event.payload.instructions.sections,

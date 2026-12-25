@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { Page } from "@tessar/core";
+import type { Page } from "@beavory/core";
 import { DocumentReader } from "../src/index.js";
 import type {
   Chunk, Content, Reranker, RerankResult, SearchResult, VectorFilter, VectorRecord, VectorStore,

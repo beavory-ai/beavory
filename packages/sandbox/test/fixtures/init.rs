@@ -24,9 +24,9 @@ fn main() {
         return;
     }
     if let Err(err) = verify_guest() {
-        eprintln!("tessar guest check failed: {err}");
+        eprintln!("beavory guest check failed: {err}");
     } else {
-        println!("TESSAR_MICROVM_BOOT_OK");
+        println!("BEAVORY_MICROVM_BOOT_OK");
     }
     io::stdout().flush().unwrap();
     if std::path::Path::new("/hold").exists() {

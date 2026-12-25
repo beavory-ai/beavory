@@ -1,4 +1,4 @@
-import type { JsonValue } from "@tessar/core";
+import type { JsonValue } from "@beavory/core";
 import { describe, expect, it } from "vitest";
 import { truncateResult } from "../src/truncate.js";
 

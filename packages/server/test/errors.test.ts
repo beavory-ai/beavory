@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
-import { TessarError, errorInfo } from "@tessar/core";
+import { BeavoryError, errorInfo } from "@beavory/core";
 import { bad, required, describeHttpError } from "../src/http/protocol.js";
-import { TessarServerError } from "../src/index.js";
+import { BeavoryServerError } from "../src/index.js";
 
 function httpError(error: unknown): Response {
   const { status, payload } = describeHttpError(error);
@@ -10,19 +10,19 @@ function httpError(error: unknown): Response {
 
 test("server-owned errors use the public subclass and preserve cause and serialization", () => {
   const cause = new Error("original");
-  const error = new TessarServerError("InvalidRequest", "bad request", { cause });
-  expect(error).toBeInstanceOf(TessarError);
+  const error = new BeavoryServerError("InvalidRequest", "bad request", { cause });
+  expect(error).toBeInstanceOf(BeavoryError);
   expect(error.cause).toBe(cause);
-  expect(error.toJSON()).toMatchObject({ name: "TessarServerError", code: "InvalidRequest", source: "tessar" });
-  expect(() => bad("bad request")).toThrow(TessarServerError);
-  expect(() => required(null)).toThrow(TessarServerError);
+  expect(error.toJSON()).toMatchObject({ name: "BeavoryServerError", code: "InvalidRequest", source: "beavory" });
+  expect(() => bad("bad request")).toThrow(BeavoryServerError);
+  expect(() => required(null)).toThrow(BeavoryServerError);
 });
 
 test("HTTP responses identify server-owned exceptions", async () => {
   for (const [status, code] of [[400, "InvalidRequest"], [404, "NotFound"], [404, "GraphNotFound"]] as const) {
-    const response = httpError(new TessarServerError(code, "test"));
+    const response = httpError(new BeavoryServerError(code, "test"));
     expect(response.status).toBe(status);
-    expect((await response.json()).error).toMatchObject({ name: "TessarServerError", code, source: "tessar" });
+    expect((await response.json()).error).toMatchObject({ name: "BeavoryServerError", code, source: "beavory" });
   }
 });
 
@@ -31,9 +31,9 @@ test("HTTP errors preserve origin and safe upstream status without exposing secr
   try {
     const provider = Object.assign(new Error("secret api key"), { status: 401 });
     errorInfo(provider, { source: "provider", providerId: "test" });
-    const cases = [[provider, 502], [new TessarError("SessionBusy", "busy"), 409], [new TessarError("InputQueueFull", "full"), 429],
-    [new TessarError("CommitConflict", "stale"), 409], [new TessarError("ThreadNotFound", "missing"), 404],
-    [new TessarError("InvalidCursor", "bad"), 400], [new Error("secret password"), 500]] as const;
+    const cases = [[provider, 502], [new BeavoryError("SessionBusy", "busy"), 409], [new BeavoryError("InputQueueFull", "full"), 429],
+    [new BeavoryError("CommitConflict", "stale"), 409], [new BeavoryError("ThreadNotFound", "missing"), 404],
+    [new BeavoryError("InvalidCursor", "bad"), 400], [new Error("secret password"), 500]] as const;
     for (const [error, expected] of cases) {
       const response = httpError(error);
       expect(response.status).toBe(expected);
@@ -62,7 +62,7 @@ test("provider and application codes cannot impersonate local SDK errors", async
 });
 
 test.each(["ThreadNotDeleted", "ThreadReferenced", "RecoveryRequired", "InvalidTransition"])("maps %s to a state conflict", async code => {
-  const response = httpError(new TessarError(code, "Resolve the current state first"));
+  const response = httpError(new BeavoryError(code, "Resolve the current state first"));
   expect(response.status).toBe(409);
   expect((await response.json()).error.code).toBe(code);
 });

@@ -5,7 +5,7 @@ import {
   type ModelConnectionDescriptor,
   type ModelRef,
   type ModelRequest,
-} from "@tessar/core";
+} from "@beavory/core";
 
 export const CONTINUITY_VERSION = 1;
 

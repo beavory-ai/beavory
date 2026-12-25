@@ -5,18 +5,18 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { TessarError } from "@tessar/core";
-import * as rag from "@tessar/rag";
-import type { EmbeddingModel } from "@tessar/rag";
-import * as ragTesting from "@tessar/rag/testing";
-import { OpenAIEmbedding, OpenAIReranker } from "@tessar/openai";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { PostgresqlVectorStore } from "@tessar/postgresql/vector";
-import { MongoDBVectorStore } from "@tessar/mongodb/vector";
+import { BeavoryError } from "@beavory/core";
+import * as rag from "@beavory/rag";
+import type { EmbeddingModel } from "@beavory/rag";
+import * as ragTesting from "@beavory/rag/testing";
+import { OpenAIEmbedding, OpenAIReranker } from "@beavory/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { PostgresqlVectorStore } from "@beavory/postgresql/vector";
+import { MongoDBVectorStore } from "@beavory/mongodb/vector";
 
 assert.equal(typeof PostgresqlVectorStore, "function");
 assert.equal(typeof MongoDBVectorStore, "function");
-assert.deepEqual(Object.keys(rag).sort(), ["DocumentReader", "DocumentSplitter", "TessarRagError"]);
+assert.deepEqual(Object.keys(rag).sort(), ["BeavoryRagError", "DocumentReader", "DocumentSplitter"]);
 assert.deepEqual(Object.keys(ragTesting).sort(), ["MockEmbedding", "MockReranker"]);
 const mockDatabase = new Database(":memory:");
 const mockStore = new LibsqlVectorStore({ database: mockDatabase, embedding: new ragTesting.MockEmbedding() });
@@ -143,7 +143,7 @@ assert.equal(reranked[0]!.score, 0.9);
 assert.ok(embeddingRequests.every(body => body.dimensions === 2 && !("input_type" in body)));
 assert.throws(
   () => new rag.DocumentSplitter({ strategy: "recursive", maxSize: 0 }),
-  error => rag.TessarRagError.isInstance(error) && error.code === "InvalidConfiguration",
+  error => rag.BeavoryRagError.isInstance(error) && error.code === "InvalidConfiguration",
 );
 assert.equal(new rag.DocumentSplitter({ strategy: "recursive", maxSize: 1 })
   .chunk({ text: "x".repeat(350000), format: "text", metadata: {} }).length, 350000);
@@ -154,7 +154,7 @@ bytes.fill(0);
 assert.equal((await byteRead.result())[0]!.text, "original");
 assert.match(byteRead.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
 
-const directory = await mkdtemp(join(tmpdir(), "tessar-rag-"));
+const directory = await mkdtemp(join(tmpdir(), "beavory-rag-"));
 const received = Promise.withResolvers<void>();
 const server = createServer((_request, response) => {
   response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
@@ -192,14 +192,14 @@ try {
   const slowResult = slow.result();
   assert.throws(
     () => reader.load({ id: "slow-http", source: { text: "duplicate" } }),
-    (error: unknown) => rag.TessarRagError.isInstance(error) && TessarError.isInstance(error) && error.code === "RegistrationConflict",
+    (error: unknown) => rag.BeavoryRagError.isInstance(error) && BeavoryError.isInstance(error) && error.code === "RegistrationConflict",
   );
   const independent = reader.load({ source: { text: "independent read" } });
   await received.promise;
   slow.cancel("User cancelled");
   await assert.rejects(
     slowResult,
-    (error: unknown) => rag.TessarRagError.isInstance(error) && TessarError.isInstance(error) && error.code === "Cancelled",
+    (error: unknown) => rag.BeavoryRagError.isInstance(error) && BeavoryError.isInstance(error) && error.code === "Cancelled",
   );
   assert.equal(slow.result(), slowResult);
   assert.equal((await independent.result())[0]!.text, "independent read");

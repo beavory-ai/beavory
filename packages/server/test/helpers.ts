@@ -2,22 +2,22 @@ import { createAdaptorServer } from "@hono/node-server";
 import { Hono } from "hono";
 import { once } from "node:events";
 import type { Server } from "node:http";
-import { TessarServer } from "../src/framework/hono.js";
-import { Agent, Controller } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar } from "../src/index.js";
-import type { GraphRegistration, TessarOptions } from "../src/index.js";
+import { BeavoryServer } from "../src/framework/hono.js";
+import { Agent, Controller } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory } from "../src/index.js";
+import type { GraphRegistration, BeavoryOptions } from "../src/index.js";
 
 export async function start<User extends object = any>(
-  options: TessarOptions<readonly Agent[], readonly Controller[], readonly GraphRegistration[], User> = {}, boot = startServer,
+  options: BeavoryOptions<readonly Agent[], readonly Controller[], readonly GraphRegistration[], User> = {}, boot = startServer,
 ) {
-  const tessar = new Tessar({
+  const beavory = new Beavory({
     ...(options.agents === undefined && options.controllers === undefined && options.graphs === undefined ? {
       controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "Hello" }]) }) })],
     } : {}),
     ...options
   });
-  const server = await boot(tessar);
+  const server = await boot(beavory);
   const { url } = server;
   const request = async (path: string, method = "GET", body?: unknown) => {
     const response = await fetch(url + path, {
@@ -30,11 +30,11 @@ export async function start<User extends object = any>(
   return { server, url, request };
 }
 
-export async function startServer(tessar: Tessar, configure?: (app: Hono) => void) {
+export async function startServer(beavory: Beavory, configure?: (app: Hono) => void) {
   const app = new Hono();
   configure?.(app);
   const hostname = "127.0.0.1";
-  let adapter: TessarServer | undefined;
+  let adapter: BeavoryServer | undefined;
   const listener = createAdaptorServer({ fetch: app.fetch, overrideGlobalObjects: false }) as Server;
   let disposal: Promise<void> | undefined;
   const shutdown = () => disposal ??= (async () => {
@@ -44,10 +44,10 @@ export async function startServer(tessar: Tessar, configure?: (app: Hono) => voi
       listener.close();
       listener.closeAllConnections();
     }
-    await Promise.all([closed, tessar.shutdown()]);
+    await Promise.all([closed, beavory.shutdown()]);
   })();
   try {
-    adapter = new TessarServer({ app, tessar });
+    adapter = new BeavoryServer({ app, beavory });
     await adapter.init();
     listener.listen(0, hostname);
     await once(listener, "listening");

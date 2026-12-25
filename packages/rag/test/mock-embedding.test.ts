@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { TessarRagError } from "../src/index.js";
+import { BeavoryRagError } from "../src/index.js";
 import { MockEmbedding, type MockEmbeddingOptions } from "../src/testing/index.js";
 
 function cosine(left: number[], right: number[]): number {
@@ -37,10 +37,10 @@ it("names the mock model and uses the configured dimensions", () => {
 it("rejects invalid options", () => {
   for (const options of [{ dimensions: 0 }, { dimensions: 1.5 }, { dimensions: "8" }, { modelId: "" }, { extra: 1 }]) {
     expect(() => new MockEmbedding(options as MockEmbeddingOptions), JSON.stringify(options)).toThrow(
-      expect.objectContaining({ name: "TessarRagError", code: "InvalidConfiguration" }),
+      expect.objectContaining({ name: "BeavoryRagError", code: "InvalidConfiguration" }),
     );
   }
-  expect(() => new MockEmbedding(null as never)).toThrow(TessarRagError);
+  expect(() => new MockEmbedding(null as never)).toThrow(BeavoryRagError);
 });
 
 it("rejects with the reason of an aborted signal", async () => {

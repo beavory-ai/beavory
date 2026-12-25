@@ -1,5 +1,5 @@
 import { MongoClient } from "mongodb";
-import { MongoDBStoragePlugin } from "@tessar/mongodb";
+import { MongoDBStoragePlugin } from "@beavory/mongodb";
 
 export function createStorage() {
   const url = process.env.MONGODB_URL;

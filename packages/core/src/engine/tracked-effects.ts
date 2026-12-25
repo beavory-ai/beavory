@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   fail,
   requireId,
-  TessarError,
+  BeavoryError,
   errorInfo,
   errorFromInfo,
   type ErrorInfo,
@@ -218,7 +218,7 @@ export class EffectService {
         definition.execute(input, { ...this.context, key, operationId }),
         this.context.signal,
         () =>
-          new TessarError(
+          new BeavoryError(
             RECOVERY_REQUIRED,
             "Effect cancelled with unknown external outcome",
           ),

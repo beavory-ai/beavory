@@ -1,4 +1,4 @@
-import type { MessageData, ModelRequest } from "@tessar/core";
+import type { MessageData, ModelRequest } from "@beavory/core";
 
 type TraceMessage = Pick<MessageData, "role" | "content" | "toolCallId">;
 

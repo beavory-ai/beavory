@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type Db, type Collection, type Document, type ClientSession } from "mongodb";
-import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
+import { canonicalJson, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
 import {
-  TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
+  BeavoryRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
   type VectorSearchOptions, type TextSearchOptions, type SearchResult,
-} from "@tessar/rag";
+} from "@beavory/rag";
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
 import { createNativeTextIndex, createSearchIndex, initializeVectorSchema, vectorCollections, type VectorCollectionRow } from "./schema.js";
@@ -86,7 +86,7 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
       if (options.embedding.ref.connectionId !== undefined) nonempty(options.embedding.ref.connectionId, "embedding connectionId");
       this.#model = immutable(identity(options.embedding.ref));
     } catch (error) {
-      if (TessarError.isInstance(error)) throw new TessarRagError(INVALID_CONFIGURATION, error.message, { cause: error });
+      if (BeavoryError.isInstance(error)) throw new BeavoryRagError(INVALID_CONFIGURATION, error.message, { cause: error });
       throw error;
     }
     this.#embedding = options.embedding;

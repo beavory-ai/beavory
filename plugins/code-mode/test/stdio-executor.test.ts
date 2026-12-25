@@ -1,5 +1,5 @@
-import type { JsonValue } from "@tessar/core";
-import type { SandboxProcess } from "@tessar/sandbox";
+import type { JsonValue } from "@beavory/core";
+import type { SandboxProcess } from "@beavory/sandbox";
 import { describe, expect, it } from "vitest";
 import type { CodeFunctions } from "../src/executor.js";
 import { spawnNode } from "../src/host-process.js";

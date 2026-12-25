@@ -7,13 +7,13 @@ import {
   type ModelChunk,
   type ModelOptionsFor,
   type ModelRequest,
-} from "@tessar/core";
+} from "@beavory/core";
 
 interface AcmeOptions {
   temperature: number;
   mode: "fast" | "deep";
 }
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface ModelOptionsMap {
     acme: AcmeOptions;
   }

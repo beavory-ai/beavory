@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import OpenAI from "openai";
-import { Agent, errorInfo, normalizeInstruction } from "@tessar/core";
+import { Agent, errorInfo, normalizeInstruction } from "@beavory/core";
 import { OpenAIChat } from "../src/index.js";
 import { OpenAIAdapter } from "../src/adapter.js";
 import { OpenAIChatAdapter } from "../src/chat-adapter.js";
@@ -127,7 +127,7 @@ it.each([OpenAIAdapter, OpenAIChatAdapter])(
       }
     }).rejects.toBe(failure);
     expect(errorInfo(failure)).toMatchObject({
-      source: "tessar",
+      source: "beavory",
       name: "TypeError",
     });
   },

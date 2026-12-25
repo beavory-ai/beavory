@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { Agent, Controller } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 
 const WARMUPS = 2;
 const SAMPLES = 7;
@@ -16,8 +16,8 @@ const [first, second, third, fourth] = process.argv.slice(2);
 const compare = first === "--compare";
 const reportPath = compare ? fourth : second;
 const builds = await Promise.all((compare ? [second, third] : [first]).map(async entry => ({
-  entry: entry ?? "@tessar/logger",
-  logger: await import(entry ? pathToFileURL(resolve(entry)).href : "@tessar/logger"),
+  entry: entry ?? "@beavory/logger",
+  logger: await import(entry ? pathToFileURL(resolve(entry)).href : "@beavory/logger"),
   cases: [],
 })));
 const entries = Array.from({ length: FILE_ENTRIES }, (_, index) => ({
@@ -28,7 +28,7 @@ const entries = Array.from({ length: FILE_ENTRIES }, (_, index) => ({
 }));
 
 async function sample(name, { LoggerPlugin, FileTransport }) {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-logger-bench-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-logger-bench-"));
   const path = join(directory, "events.jsonl");
   const transport = new FileTransport({ path });
   let rows, elapsedMs, disposeMs;

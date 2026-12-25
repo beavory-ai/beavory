@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
-import { defineTool } from "@tessar/core/tool";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidPatch } from "./errors.js";
 import { PATCH_INSTRUCTIONS, parsePatch, updateText } from "./patch.js";

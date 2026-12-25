@@ -1,12 +1,12 @@
 {
-  "name": "@tessar/auth-api-key",
+  "name": "@beavory/auth-api-key",
   "version": "0.1.1",
-  "description": "api-key request authentication provider for Tessar servers.",
+  "description": "api-key request authentication provider for Beavory servers.",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "integrations/auth/api-key"
   },
   "publishConfig": {
@@ -26,10 +26,10 @@
     "node": ">=24.22.1"
   },
   "peerDependencies": {
-    "@tessar/server": "workspace:^"
+    "@beavory/server": "workspace:^"
   },
   "devDependencies": {
-    "@tessar/server": "workspace:*"
+    "@beavory/server": "workspace:*"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

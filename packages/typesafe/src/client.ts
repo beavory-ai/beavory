@@ -1,6 +1,6 @@
 import {
   DATA_TARGET,
-  TessarError,
+  BeavoryError,
   errorInfo,
   fail,
   immutable,
@@ -10,7 +10,7 @@ import {
   requireSchema,
   type JsonObject,
   type Records,
-} from "@tessar/core";
+} from "@beavory/core";
 import type { z } from "zod";
 import { typesafeCalls } from "./records.js";
 import { prepareRequest, validateResponse } from "./validation.js";
@@ -39,7 +39,7 @@ async function parseMetadata(schema: z.ZodType, value: unknown): Promise<JsonObj
   const metadata: unknown = await parseDataAsync(absent, value, DATA_TARGET.METADATA);
   if (metadata === null) return undefined;
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
-    throw new TessarError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`, {
+    throw new BeavoryError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`, {
       details: { target: DATA_TARGET.METADATA, issues: [OBJECT_OUTPUT_ISSUE] },
     });
   return metadata as JsonObject;

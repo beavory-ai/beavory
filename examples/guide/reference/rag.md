@@ -5,16 +5,16 @@ description: DocumentReader, DocumentSplitter, the EmbeddingModel, VectorStore a
 
 # RAG
 
-`@tessar/rag` reads sources into text (`DocumentReader`) and splits text into chunks (`DocumentSplitter`). It also defines three contracts that other packages implement: `EmbeddingModel` turns text into vectors, `VectorStore` saves chunks with their vectors and searches them, and `Reranker` reorders candidates. Tessar provides `OpenAIEmbedding` and `OpenAIReranker` in `@tessar/openai` and vector stores for libSQL, PostgreSQL and MongoDB. For another embedding API, database or reranker, implement the contract yourself.
+`@beavory/rag` reads sources into text (`DocumentReader`) and splits text into chunks (`DocumentSplitter`). It also defines three contracts that other packages implement: `EmbeddingModel` turns text into vectors, `VectorStore` saves chunks with their vectors and searches them, and `Reranker` reorders candidates. Beavory provides `OpenAIEmbedding` and `OpenAIReranker` in `@beavory/openai` and vector stores for libSQL, PostgreSQL and MongoDB. For another embedding API, database or reranker, implement the contract yourself.
 
 None of it needs an Agent, Controller or Session, and nothing is sent to a model automatically. The [RAG guide](../docs/rag.md) shows the full pipeline.
 
 ## Usage example
 
 ```ts
-import { DocumentReader, DocumentSplitter } from "@tessar/rag";
-import { OpenAIEmbedding } from "@tessar/openai";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { DocumentReader, DocumentSplitter } from "@beavory/rag";
+import { OpenAIEmbedding } from "@beavory/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
 import Database from "libsql";
 
 const contents = await new DocumentReader().load({ source: { path: "./manual.pdf" } }).result();
@@ -114,7 +114,7 @@ interface Chunk<Metadata extends JsonObject = JsonObject> extends Content<Metada
 }
 ```
 
-`contentIndex` is the index of the source `Content`. `start` and `end` (exclusive) are UTF-16 offsets, so `contents[contentIndex].text.slice(start, end)` is the chunk's text. Chunks keep the original text and copy the source and metadata. They have no ID. Invalid options or a single character larger than a token budget throw `TessarRagError`.
+`contentIndex` is the index of the source `Content`. `start` and `end` (exclusive) are UTF-16 offsets, so `contents[contentIndex].text.slice(start, end)` is the chunk's text. Chunks keep the original text and copy the source and metadata. They have no ID. Invalid options or a single character larger than a token budget throw `BeavoryRagError`.
 
 ## EmbeddingModel
 
@@ -128,7 +128,7 @@ interface EmbeddingModel {
 
 Implement this interface to use another embedding API; no base class is needed. `embedDocuments` returns one vector per input, in order; `Content` and `Chunk` objects are accepted for their `text`. `embedQuery` returns one vector. An aborted `signal` rejects the call with the signal's reason. `ref` identifies the model; vector stores save it per collection.
 
-`OpenAIEmbedding` from `@tessar/openai` implements it for the OpenAI embeddings protocol. It passes `signal` to every request and starts no further batch after an abort. See its [README](../../../packages/openai/README.md#embeddings) for batching and request options.
+`OpenAIEmbedding` from `@beavory/openai` implements it for the OpenAI embeddings protocol. It passes `signal` to every request and starts no further batch after an abort. See its [README](../../../packages/openai/README.md#embeddings) for batching and request options.
 
 ## VectorStore
 
@@ -157,7 +157,7 @@ Implement this interface to store vectors in another database. The built-in stor
 
 `SearchResult` has `id`, `createdAt`, `content` and `score`. From `search()` the score is the cosine similarity (1 minus the cosine distance), where higher is closer; it is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; from `searchText()` the `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
 
-`VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@tessar/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it. The built-in stores default `limit` to 50 and accept 1 to 200; other values fail with `InvalidConfiguration`. Their cursor marks the last record returned, so records inserted or deleted between pages never make a page skip or repeat a record, and a cursor that is not a `nextCursor` from the same collection fails with `InvalidData`.
+`VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@beavory/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it. The built-in stores default `limit` to 50 and accept 1 to 200; other values fail with `InvalidConfiguration`. Their cursor marks the last record returned, so records inserted or deleted between pages never make a page skip or repeat a record, and a cursor that is not a `nextCursor` from the same collection fails with `InvalidData`.
 
 `VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store (metadata type `JsonObject`), `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly. A value of `undefined` is a malformed filter, which the built-in stores reject with `InvalidConfiguration` like any other malformed option; TypeScript catches it at compile time only with `exactOptionalPropertyTypes`.
 
@@ -180,13 +180,13 @@ Every built-in store applies the same limits, and a store you write should too:
 
 | Store | Import | Options | Needs |
 | --- | --- | --- | --- |
-| `LibsqlVectorStore` | `@tessar/libsql/vector` | `database`, `embedding`, `collection` (default `"default"`), `namespace`, `metadataSchema` | `libsql`. BM25 uses SQLite FTS5. |
-| `PostgresqlVectorStore` | `@tessar/postgresql/vector` | `pool`, `embedding`, `schema` (default `"tessar"`), `collection` (default `"default"`), `metadataSchema` | The pgvector extension; `pg_search` for BM25. Adds `searchNative()`. |
-| `MongoDBVectorStore` | `@tessar/mongodb/vector` | `database`, `embedding`, `namespace`, `collection` (default `"default"`), `metadataSchema` | A replica set or sharded cluster; a Search deployment for vector and BM25 search. Adds `searchNative()`. |
+| `LibsqlVectorStore` | `@beavory/libsql/vector` | `database`, `embedding`, `collection` (default `"default"`), `namespace`, `metadataSchema` | `libsql`. BM25 uses SQLite FTS5. |
+| `PostgresqlVectorStore` | `@beavory/postgresql/vector` | `pool`, `embedding`, `schema` (default `"beavory"`), `collection` (default `"default"`), `metadataSchema` | The pgvector extension; `pg_search` for BM25. Adds `searchNative()`. |
+| `MongoDBVectorStore` | `@beavory/mongodb/vector` | `database`, `embedding`, `namespace`, `collection` (default `"default"`), `metadataSchema` | A replica set or sharded cluster; a Search deployment for vector and BM25 search. Adds `searchNative()`. |
 
 `metadataSchema` is an optional zod schema whose output is a JSON object. The store's `Metadata` type is inferred as its output and `MetadataInput` as its input; without it both are `JsonObject`. A metadata type you write yourself must be a `type` alias or inferred from zod, because an `interface` is not assignable to `JsonObject`. `insert()` parses every content's metadata before calling the embedding model, with async refinements and transforms allowed, and stores the output. A failure saves nothing and throws `InvalidData` with `details: { target: "metadata", index, issues }`, where `index` is the content's position and `issues` lists paths and expectations, never values; output that is not an object reports `["result: expected object"]`. Stored records are not parsed again on read.
 
-Each needs `@tessar/rag` installed. Tessar never installs database extensions. See the [libSQL](../../../plugins/database/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
+Each needs `@beavory/rag` installed. Beavory never installs database extensions. See the [libSQL](../../../plugins/database/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 
 ## Reranker
 
@@ -209,7 +209,7 @@ Implement this interface to use another reranking API; no base class is needed. 
 ## OpenAIReranker
 
 ```ts
-import { OpenAIReranker } from "@tessar/openai";
+import { OpenAIReranker } from "@beavory/openai";
 
 new OpenAIReranker(options: { endpoint: string; apiKey: string; model: string; fetch?: typeof fetch })
 rerank<T>(query: string, candidates: readonly T[], options?: { topK?: number; scoreThreshold?: number; signal?: AbortSignal }): Promise<{ document: T; score: number }[]>
@@ -219,10 +219,10 @@ Implements `Reranker`. Sends `{ model, query, documents, top_n }` to `endpoint` 
 
 ## Testing
 
-`@tessar/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run, with any test runner. [`vectorStoreConformance`](#vectorstoreconformance), the suite every `VectorStore` must pass, has its own entry, `@tessar/rag/testing/vector-store-conformance`, because it needs `vitest`, an optional peer dependency.
+`@beavory/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run, with any test runner. [`vectorStoreConformance`](#vectorstoreconformance), the suite every `VectorStore` must pass, has its own entry, `@beavory/rag/testing/vector-store-conformance`, because it needs `vitest`, an optional peer dependency.
 
 ```ts
-import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
+import { MockEmbedding, MockReranker } from "@beavory/rag/testing";
 
 new MockEmbedding(options?: { dimensions?: number; modelId?: string })
 new MockReranker()
@@ -246,7 +246,7 @@ Implements `Reranker`. A document's score is the share of the query's distinct w
 ### vectorStoreConformance()
 
 ```ts
-import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
+import { vectorStoreConformance } from "@beavory/rag/testing/vector-store-conformance";
 
 vectorStoreConformance(
   name: string,
@@ -268,14 +268,14 @@ Registers a Vitest `describe(name)` block with the contract every `VectorStore` 
 - With `maxDimensions`, vectors one longer than it reject `InvalidData` with nothing stored. Without it the case is skipped, for a store that has no maximum.
 - `close()` twice resolves, then every method, `searchText` included, rejects `Disposed`.
 
-`searchText` and `searchNative` results are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once searches reflect every insert and delete. With `settle`, each test may run for up to 5 minutes instead of Vitest's `testTimeout`, because a search index can take that long to build. `maxDimensions` must be a positive safe integer, or registering the suite throws `InvalidConfiguration`. Pass `maxDimensions` when your store has a largest vector length. Tessar runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
+`searchText` and `searchNative` results are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once searches reflect every insert and delete. With `settle`, each test may run for up to 5 minutes instead of Vitest's `testTimeout`, because a search index can take that long to build. `maxDimensions` must be a positive safe integer, or registering the suite throws `InvalidConfiguration`. Pass `maxDimensions` when your store has a largest vector length. Beavory runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
 
 ```ts
 import { randomUUID } from "node:crypto";
 import Database from "libsql";
 import { afterEach } from "vitest";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { vectorStoreConformance } from "@beavory/rag/testing/vector-store-conformance";
 
 const databases: Database.Database[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });
@@ -290,7 +290,7 @@ vectorStoreConformance("libsql vector store", async ({ embedding }) => {
 
 ## Errors
 
-`TessarRagError` extends `TessarError`; check it with `TessarRagError.isInstance(error)`. Codes include `InvalidConfiguration`, `InvalidData`, `RegistrationConflict`, `UnsupportedFormat`, `SourceTooLarge`, `SourceReadFailed` (non-success HTTP status, with `status` and URL in `details`), `ExtractionUnavailable`, `Cancelled` and, from the built-in vector stores, `Disposed` (any call after `close()`) and `InvalidState` (MongoDB, while a search index is not ready yet). File system, network and parser errors are thrown unchanged.
+`BeavoryRagError` extends `BeavoryError`; check it with `BeavoryRagError.isInstance(error)`. Codes include `InvalidConfiguration`, `InvalidData`, `RegistrationConflict`, `UnsupportedFormat`, `SourceTooLarge`, `SourceReadFailed` (non-success HTTP status, with `status` and URL in `details`), `ExtractionUnavailable`, `Cancelled` and, from the built-in vector stores, `Disposed` (any call after `close()`) and `InvalidState` (MongoDB, while a search index is not ready yet). File system, network and parser errors are thrown unchanged.
 
 ## Related
 

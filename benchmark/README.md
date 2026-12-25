@@ -1,6 +1,6 @@
-# Tessar benchmarks
+# Beavory benchmarks
 
-Use [agent-loop.mjs](agent-loop.mjs) as the Tessar baseline for framework
+Use [agent-loop.mjs](agent-loop.mjs) as the Beavory baseline for framework
 comparisons. It uses the real Agent, Controller, checkpoints and stream iterator
 with a deterministic local model and tool. Start with `tools-short`,
 `tools-history` and `stream-history` for execution and streaming overhead.
@@ -32,14 +32,14 @@ by Git. The script exits unsuccessfully if the task fails or its model/tool/hook
 counts or final answer change.
 
 To compare a separately built baseline without editing the working tree, point
-`TESSAR_BENCH_CORE` to that build's public `dist/index.js`:
+`BEAVORY_BENCH_CORE` to that build's public `dist/index.js`:
 
 ```powershell
-$env:TESSAR_BENCH_CORE = "C:\path\to\baseline\packages\core\dist\index.js"
+$env:BEAVORY_BENCH_CORE = "C:\path\to\baseline\packages\core\dist\index.js"
 try {
   node --expose-gc benchmark/agent-loop.mjs | Set-Content -Encoding utf8 benchmark/results/before.json
 } finally {
-  Remove-Item Env:TESSAR_BENCH_CORE
+  Remove-Item Env:BEAVORY_BENCH_CORE
 }
 ```
 
@@ -80,7 +80,7 @@ attribute every sample to the timed interval.
 | Self-hosted JSON requests, SSE task completion and viewer RSS | `node benchmark/server-self-host.mjs fastify` |
 
 The server benchmark starts the built CLI and exercises the server with
-`TessarClient`. The historical self-host migration comparison used Windows,
+`BeavoryClient`. The historical self-host migration comparison used Windows,
 Node 24.22.2, eight JSON workers, 60 tasks and 32 concurrent SSE viewers.
 
 | Historical metric | Hono | Fastify |
@@ -91,29 +91,29 @@ Node 24.22.2, eight JSON workers, 60 tasks and 32 concurrent SSE viewers.
 | Task completion p95 | 15.67 ms | 13.26 ms |
 | Process RSS with 32 SSE viewers | 151.7 MiB | 157.3 MiB |
 
-The [execution overhead report](execution-overhead.md) compares Tessar before and
+The [execution overhead report](execution-overhead.md) compares Beavory before and
 after the single-transaction commits, and with LangGraph and Mastra, including
 what each one stores. Earlier Core measurements are recorded in [execution analysis](analysis.md),
 [checkpoint analysis](commit-pipeline.md) and [memory lifecycle](memory-lifecycle.md).
 
 ## PostgreSQL execution comparison
 
-Set `TESSAR_BENCH_POSTGRES_URL` to a developer-provided test connection string;
-the benchmark creates a fresh `tessar_bench_<uuid>` schema per run and **keeps
+Set `BEAVORY_BENCH_POSTGRES_URL` to a developer-provided test connection string;
+the benchmark creates a fresh `beavory_bench_<uuid>` schema per run and **keeps
 those schemas and data**. The pool closes even when setup fails. It does not
 install extensions, drop schemas or change server settings.
 
 ```powershell
-$env:TESSAR_BENCH_POSTGRES_URL = $env:TESSAR_TEST_POSTGRES_URL
-$env:TESSAR_BENCH_CASES = "tools-history,session-tools-history,stream-history"
-$env:TESSAR_BENCH_CORE = "benchmark/results/commit-before-core/dist/index.js"
+$env:BEAVORY_BENCH_POSTGRES_URL = $env:BEAVORY_TEST_POSTGRES_URL
+$env:BEAVORY_BENCH_CASES = "tools-history,session-tools-history,stream-history"
+$env:BEAVORY_BENCH_CORE = "benchmark/results/commit-before-core/dist/index.js"
 node --expose-gc benchmark/agent-loop.mjs | Set-Content -Encoding utf8 benchmark/results/postgresql-before-loop.json
-Remove-Item Env:\TESSAR_BENCH_CORE
+Remove-Item Env:\BEAVORY_BENCH_CORE
 node --expose-gc benchmark/agent-loop.mjs | Set-Content -Encoding utf8 benchmark/results/postgresql-after-loop.json
 ```
 
 When a baseline build is selected, the runner also resolves every adapter's
-`@tessar/core` import to that same build. This prevents comparing a baseline
+`@beavory/core` import to that same build. This prevents comparing a baseline
 Agent against storage validation helpers from a newer core. With no PostgreSQL
-URL the runner continues using memory storage. `TESSAR_BENCH_CASES` optionally
+URL the runner continues using memory storage. `BEAVORY_BENCH_CASES` optionally
 selects comma-separated existing workloads; otherwise all seven run.

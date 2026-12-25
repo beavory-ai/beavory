@@ -1,6 +1,6 @@
 import type { AttributeValue, Attributes } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import type { MessageData, ModelRequest, ModelUsage } from "@tessar/core";
+import type { MessageData, ModelRequest, ModelUsage } from "@beavory/core";
 import { TRACE_ATTRIBUTE, mappedSpan, readJson } from "../attributes.js";
 import { genAIMessages, inputMessages } from "../messages.js";
 import { OTLPAdapter } from "./otlp.js";
@@ -56,7 +56,7 @@ export class LaminarAdapter extends OTLPAdapter {
       attributes["session.id"] = span.attributes[CONVERSATION_ATTRIBUTE];
 
     // Association metadata is trace-wide in Laminar. Keep attempt/tool identity
-    // on its original tessar.* fields instead of propagating it to every span.
+    // on its original beavory.* fields instead of propagating it to every span.
     if (type === "agent") {
       if (span.attributes[SESSION_ATTRIBUTE])
         attributes["lmnr.association.properties.session_id"] = span.attributes[CONVERSATION_ATTRIBUTE];

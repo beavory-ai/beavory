@@ -14,9 +14,9 @@ import {
   defineTool,
   stream,
   type Session,
-} from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
+} from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
 
 function next(
   session: Session,
@@ -37,7 +37,7 @@ function next(
 }
 
 it("persists accepted suspended signals across SQLite restart without replay or transient leakage", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-signals-")),
+  const directory = await mkdtemp(join(tmpdir(), "beavory-signals-")),
     filename = join(directory, "state.db");
   let executions = 0;
   const ask = defineTool({

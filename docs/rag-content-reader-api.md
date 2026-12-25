@@ -1,12 +1,12 @@
 # RAG content reader API
 
-**Status:** API contract agreed on 2026-10-29; implemented in `@tessar/rag`.
+**Status:** API contract agreed on 2026-10-29; implemented in `@beavory/rag`.
 
 The incremental [specification](superpowers/specs/2026-10-29-rag-design.md) and
 [implementation plan](superpowers/plans/2026-10-29-rag.md)
 cover this reader and will be extended as subsequent RAG APIs are agreed.
 
-Tessar provides independent tools that developers compose themselves. The reader
+Beavory provides independent tools that developers compose themselves. The reader
 combines source loading and content extraction in one public operation. It runs
 without an Agent, Controller or Session. It does not manage document updates,
 persist results, create chunks, embed content or inject agent context.
@@ -57,7 +57,7 @@ interface ReadTask {
 }
 ```
 
-`JsonObject` is Tessar's JSON-compatible object type. Each call accepts exactly
+`JsonObject` is Beavory's JSON-compatible object type. Each call accepts exactly
 one source variant. Text defaults to `text/plain`; byte input requires a MIME
 type. A path is resolved on the machine running the SDK. Paths and URLs are
 loaded and extracted through the same public operation.
@@ -106,7 +106,7 @@ Example result, assuming the reader can identify a PDF page:
 ```json
 [
   {
-    "text": "Tessar configuration instructions...",
+    "text": "Beavory configuration instructions...",
     "format": "text",
     "source": {
       "uri": "file:///D:/docs/manual.pdf",
@@ -134,11 +134,11 @@ Example result, assuming the reader can identify a PDF page:
 
 ## Implementation scope
 
-RAG-owned failures use exported `TessarRagError extends TessarError`, following
+RAG-owned failures use exported `BeavoryRagError extends BeavoryError`, following
 the shared class/instance-guard design. It inherits the core constructor and
 `isInstance(error: unknown)`. Both the specific guard and the shared parent guard
 recognize these failures. Native source/parser exceptions and other sibling
-Tessar error subclasses retain their original identity. Source classification
+Beavory error subclasses retain their original identity. Source classification
 is independent of inheritance; HTTP response failures retain source `provider`.
 
 Start with ordinary extraction. OCR, learned layout/table analysis and VLM

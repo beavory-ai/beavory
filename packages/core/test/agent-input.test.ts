@@ -6,7 +6,7 @@ import {
   AssistantMessage,
   Controller,
   MessageCodec,
-  TessarError,
+  BeavoryError,
   defineTool,
   errorFromInfo,
   stream as events,
@@ -32,7 +32,7 @@ const write = defineTool({
   description: "Write",
   inputSchema: z.object({}),
   execute: () => {
-    throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+    throw new BeavoryError("StorageUnavailable", "lost external acknowledgement");
   },
 });
 function call(name: string, toolCallId = "call"): MockModelScript {
@@ -464,7 +464,7 @@ it("a stream.error handler awaiting abort does not wait for itself", async () =>
         settled = true;
       });
       plugin.hook(events.started, () => {
-        throw new TessarError("StorageUnavailable", "boom");
+        throw new BeavoryError("StorageUnavailable", "boom");
       });
     },
   }]);

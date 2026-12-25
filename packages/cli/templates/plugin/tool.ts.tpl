@@ -1,12 +1,12 @@
-import type { Plugin, PluginContext, Tool } from "@tessar/core";
+import type { Plugin, PluginContext, Tool } from "@beavory/core";
 
 export class {{className}}Plugin implements Plugin {
   readonly id = "{{name}}";
 
   constructor(private readonly tool: Tool) {}
 
-  setup(tessar: PluginContext): void {
-    // Use tessar.defer() for resources this plugin creates.
-    tessar.tools.register(this.tool);
+  setup(beavory: PluginContext): void {
+    // Use beavory.defer() for resources this plugin creates.
+    beavory.tools.register(this.tool);
   }
 }

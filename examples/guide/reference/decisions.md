@@ -79,4 +79,4 @@ The set of handlers is fixed when an execution starts. After a resume or a recov
 
 ## Helpers
 
-`@tessar/core` exports `ToolDecision` (`allow()`, `deny(reason)`, `stop(reason)`), `TurnDecision` (`allow()`, `continue()`, `stop(reason)`) and `InputDecision` (`continue(messages)`, `handled({ output })`, `reject(error)`) for building results. `InputDecision` is for `input.prepare`, a transformation, not a decision hook.
+`@beavory/core` exports `ToolDecision` (`allow()`, `deny(reason)`, `stop(reason)`), `TurnDecision` (`allow()`, `continue()`, `stop(reason)`) and `InputDecision` (`continue(messages)`, `handled({ output })`, `reject(error)`) for building results. `InputDecision` is for `input.prepare`, a transformation, not a decision hook.

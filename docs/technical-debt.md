@@ -1,6 +1,6 @@
 # Technical debt
 
-Tessar targets both CLI agents and agents embedded in applications. This ledger
+Beavory targets both CLI agents and agents embedded in applications. This ledger
 records missing capabilities and future direction, not implementation designs.
 A working terminal example does not establish browser application support.
 
@@ -13,8 +13,8 @@ the real browser end-to-end flow.
 
 ### Gap
 
-The optional `@tessar/server` package adds standalone HTTP APIs and accumulated
-SSE state around the existing runtime. `@tessar/client` now wraps its runtime APIs,
+The optional `@beavory/server` package adds standalone HTTP APIs and accumulated
+SSE state around the existing runtime. `@beavory/client` now wraps its runtime APIs,
 with typed resource handles, native fetch and accumulated state SSE. Real HTTP
 tests cover multiple turns, reconnecting with existing IDs, history/model/records,
 independent Session selections, shared Thread viewers, abort and suspension/resume.
@@ -94,7 +94,7 @@ independent of the HTTP server/browser client SDK in TD-002.
 
 ### Gap
 
-Tessar already supports building and packaging CLI applications. Stream events
+Beavory already supports building and packaging CLI applications. Stream events
 and Session subscriptions currently stay within their process. Two CLI tabs
 using the same persistent backend do not automatically share live rendering.
 Thread ownership protects execution and writes; it does not broadcast UI state.
@@ -122,31 +122,31 @@ design. A Controller plugin alone does not establish a shared runtime.
 ## TD-006 — Production build, start and deployment
 
 **Status:** deferred (2026-11-05). **Scope:** production CLI capabilities;
-infrastructure and a managed Tessar Cloud are separate concerns.
+infrastructure and a managed Beavory Cloud are separate concerns.
 
 ### Gap
 
-`tessar dev` loads the default Tessar export from `src/index.ts` and runs a local
-HTTP server using TypeScript source loading. Tessar does not yet provide a
+`beavory dev` loads the default Beavory export from `src/index.ts` and runs a local
+HTTP server using TypeScript source loading. Beavory does not yet provide a
 production artifact, production start command or deployment command.
 
 ### Direction
 
-- `tessar build`: produce a runnable JavaScript artifact with the application
+- `beavory build`: produce a runnable JavaScript artifact with the application
   files and dependency information needed for production, including native
   dependencies when used. Do not package credentials or local secrets.
-- `tessar start`: load the built artifact without the development TypeScript
+- `beavory start`: load the built artifact without the development TypeScript
   loader, initialize the server, accept deployment environment configuration
   and handle startup failure and bounded shutdown.
 - Define production health/readiness, stdout/stderr logging and SSE behavior
   behind a reverse proxy as part of the build/start contract.
-- `tessar deploy`: use a developer-selected deployment adapter to deliver the
+- `beavory deploy`: use a developer-selected deployment adapter to deliver the
   artifact to a target and report deployment results. Deployment requires a
   target, but the framework must not require a particular cloud provider.
 - Keep infrastructure (servers, containers, networking, databases, domains and
-  deployment operations) separate from the framework. A managed Tessar Cloud
+  deployment operations) separate from the framework. A managed Beavory Cloud
   could be a future deployment target; it is not a prerequisite for self-hosting.
-- Applications integrating Tessar into their existing backend may retain their
+- Applications integrating Beavory into their existing backend may retain their
   own build/start/deploy pipeline without using these CLI commands.
 
 Design build and its artifact first, production start second, then the deployment
@@ -155,7 +155,7 @@ layout, adapters and infrastructure provisioning are not yet decided.
 
 Completion requires building and starting an artifact in a clean production
 environment and verifying a deployment through the agreed adapter. Running
-`tessar dev` alone is not evidence of production deployment support.
+`beavory dev` alone is not evidence of production deployment support.
 
 ## TD-007 — Workspace documents and original file attachments
 
@@ -164,7 +164,7 @@ for tools working with files in a developer-configured workspace.
 
 ### Gap
 
-`@tessar/workspace` reads UTF-8 text. `DocumentReader` in `@tessar/rag` already extracts
+`@beavory/workspace` reads UTF-8 text. `DocumentReader` in `@beavory/rag` already extracts
 text from PDF, DOCX and XLSX. A scanned PDF can have no extractable text.
 The OpenAI Responses adapter handles file parts in user messages and currently
 handles text and JSON in tool results.
@@ -181,57 +181,57 @@ handles text and JSON in tool results.
 
 ## TD-008 — CLI development workflow
 
-**Status:** decided (2026-12-15). **Scope:** `@tessar/cli`. Production build and
+**Status:** decided (2026-12-15). **Scope:** `@beavory/cli`. Production build and
 start remain TD-006.
 
-The CLI is a development tool. It creates projects (`tessar new`), generates files
-(`tessar generate`, including `graph`) and runs registered graphs
-(`tessar graph`). It never adds packages to a project; when something is missing
+The CLI is a development tool. It creates projects (`beavory new`), generates files
+(`beavory generate`, including `graph`) and runs registered graphs
+(`beavory graph`). It never adds packages to a project; when something is missing
 it prints what to install.
 
 ### Decided
 
 - **The CLI does not run or serve a project.**
-  - The old `tessar dev`, which started the standalone server, is removed.
-  - A short-lived `tessar server`, and a `tessar dev` script runner with reload,
+  - The old `beavory dev`, which started the standalone server, is removed.
+  - A short-lived `beavory server`, and a `beavory dev` script runner with reload,
     were built and then removed.
 
   Running belongs to the developer:
   - `npm start` for scripts;
-  - `await tessar.listen(port?, hostname?)`, or an adapter, for
+  - `await beavory.listen(port?, hostname?)`, or an adapter, for
     HTTP/SSE.
 
   Integrations consume the HTTP/SSE API and build their own UI.
-- **A future `tessar dev` will open a playground** for looking at agents and runs.
+- **A future `beavory dev` will open a playground** for looking at agents and runs.
   Chat and inspecting stored Sessions, Threads or history belong there, not in CLI
   commands.
   - The playground must never be a project dependency, because production does
     not need it.
   - Whether it is a hosted UI or ships inside the CLI is open.
-- **`tessar new` adds no `dev` script and no package.** `tessar generate graph`
-  prints the `@tessar/graph` install command and the registration line.
+- **`beavory new` adds no `dev` script and no package.** `beavory generate graph`
+  prints the `@beavory/graph` install command and the registration line.
 
 ### Gap
 
-- The playground and the `tessar dev` that opens it.
-- `@tessar/core/plugin` `PluginManager` can discover, install, update and remove
+- The playground and the `beavory dev` that opens it.
+- `@beavory/core/plugin` `PluginManager` can discover, install, update and remove
   plugins, but the CLI has no command for it.
 - There is no command to export the OpenAPI document to a file, and no
   environment check.
 
 ### Direction
 
-Design the playground first; it decides what `tessar dev` does. Design the other
+Design the playground first; it decides what `beavory dev` does. Design the other
 commands when a concrete use case appears, without adding packages to a project.
 
 ## TD-009 — Linux microVM sandbox
 
-**Status:** deferred (2026-12-17) after phase 1. **Scope:** `@tessar/sandbox`
+**Status:** deferred (2026-12-17) after phase 1. **Scope:** `@beavory/sandbox`
 (public since the [sandbox levels design](superpowers/specs/2026-12-17-sandbox-levels-design.md));
 the [plan](superpowers/plans/2026-11-26-native-sandbox.md) and
 [design](workspace-sandbox-code-mode.md#linux-microvm-sandbox) stay current.
 
-`@tessar/sandbox` ships the `Sandbox` interface with `LocalSandbox` (process
+`@beavory/sandbox` ships the `Sandbox` interface with `LocalSandbox` (process
 level: bubblewrap on Linux, `sandbox-exec` on macOS) and `DockerSandbox`
 (container level), used by Workspace and Code Mode. Its unexported phase-1 boot
 runner boots one Firecracker guest and waits for it to shut down; there is no
@@ -250,13 +250,13 @@ microVM level yet.
 Resume with phase 2 on a KVM host: a static Rust guest agent over vsock and a
 `FirecrackerSandbox` class that implements the existing `Sandbox` interface
 (`isolation: "microvm"`; `spawn`, `start`, `close`, and `files` once it runs
-remotely) and passes `sandboxConformance` from `@tessar/sandbox/testing`. Then
+remotely) and passes `sandboxConformance` from `@beavory/sandbox/testing`. Then
 Workspace and Code Mode use it with no changes. Add the jailer and network policy
 before accepting untrusted code, then the remote runner.
 
 ## TD-010 — Race-free workspace file confinement
 
-**Status:** open (2026-12-17). **Scope:** `@tessar/workspace` file tools
+**Status:** open (2026-12-17). **Scope:** `@beavory/workspace` file tools
 (`plugins/workspace/src/files/confine.ts`, `read.ts` and `publish.ts`).
 
 With `confine` on, the file tools resolve a path by name (`lstat` and
@@ -296,7 +296,7 @@ platform, which means native code; until then the README keeps calling
 
 ## TD-011 — Tools read text only
 
-**Status:** open (2026-12-22). **Scope:** `@tessar/workspace` `read_file`,
+**Status:** open (2026-12-22). **Scope:** `@beavory/workspace` `read_file`,
 `exec_command` and `command_output` (`plugins/workspace/src/files/read.ts`,
 `text.ts`, `command-output.ts`).
 

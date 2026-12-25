@@ -46,8 +46,8 @@ it("receives a closing Thread's next message without making its hook wait", asyn
     plugins: [
       {
         id: "closing",
-        setup(tessar) {
-          tessar.hook(stream.end, async (_event, context) => {
+        setup(beavory) {
+          beavory.hook(stream.end, async (_event, context) => {
             if (!sent && typeof context.threadId === "string") {
               sent = true;
               await agent.sendSignal({
@@ -122,8 +122,8 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
     plugins: [
       {
         id: "storage",
-        setup(tessar) {
-          tessar.storage.register(backend);
+        setup(beavory) {
+          beavory.storage.register(backend);
         },
       },
     ],
@@ -365,8 +365,8 @@ it("never checkpoints transient initial input in stream.before decision cursors"
     plugins: [
       {
         id: "policy",
-        setup(tessar) {
-          tessar.hook(stream.before, () => ({ decision: "allow" }));
+        setup(beavory) {
+          beavory.hook(stream.before, () => ({ decision: "allow" }));
         },
       },
     ],
@@ -405,8 +405,8 @@ it("finishes handled transient initial input without calling the provider", asyn
     plugins: [
       {
         id: "handled",
-        setup(tessar) {
-          tessar.hook(input.prepare, (event) => ({
+        setup(beavory) {
+          beavory.hook(input.prepare, (event) => ({
             ...event.payload,
             handled: {
               output: [
@@ -467,12 +467,12 @@ it("retains transient stream.before input only in memory when resuming later han
     plugins: [
       {
         id: "approve",
-        setup(tessar) {
-          tessar.interruptions.register(approval);
-          tessar.hook(stream.before, (_event, context) =>
+        setup(beavory) {
+          beavory.interruptions.register(approval);
+          beavory.hook(stream.before, (_event, context) =>
             context.suspend(approval, { question: "continue?" }),
           );
-          tessar.hook(stream.before, (event) => {
+          beavory.hook(stream.before, (event) => {
             inspected = JSON.stringify(event.payload.input).includes(
               "PRIVATE_RESUME_MARKER",
             );
@@ -527,11 +527,11 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   });
   let asked = false;
   const plugins = [
-    { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } },
+    { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } },
     {
-      id: "pause", setup(tessar: PluginContext) {
-        tessar.interruptions.register(pause);
-        tessar.hook(stream.before, (_event, context) => {
+      id: "pause", setup(beavory: PluginContext) {
+        beavory.interruptions.register(pause);
+        beavory.hook(stream.before, (_event, context) => {
           if (asked) return;
           asked = true;
           return context.suspend(pause);

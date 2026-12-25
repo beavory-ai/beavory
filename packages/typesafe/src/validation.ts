@@ -1,4 +1,4 @@
-import { assertJson, fail, immutable, requireId } from "@tessar/core";
+import { assertJson, fail, immutable, requireId } from "@beavory/core";
 import { TypeSafeResponseError } from "./errors.js";
 import type { Questions, TypeSafeRequest, TypeSafeResponse } from "./types.js";
 

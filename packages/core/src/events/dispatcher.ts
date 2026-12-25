@@ -1,4 +1,4 @@
-import { TessarError, errorInfo } from "../errors.js";
+import { BeavoryError, errorInfo } from "../errors.js";
 import {
   EventEnvelope,
   type AnyEvent,
@@ -19,7 +19,7 @@ import { attempt } from "../helpers/attempt.js";
 const RECOVERY_CODES = ["StorageUnavailable", "CommitConflict", "OwnershipLost"];
 /** Whether a hook's failure is one of core's own recovery failures; false, not a throw, for one whose reads throw. */
 function isRecoveryFailure(cause: unknown): boolean {
-  return attempt(() => TessarError.isInstance(cause) && cause.source === "tessar" && RECOVERY_CODES.includes(cause.code), false);
+  return attempt(() => BeavoryError.isInstance(cause) && cause.source === "beavory" && RECOVERY_CODES.includes(cause.code), false);
 }
 
 export async function dispatch<D extends AnyEvent>(
@@ -62,7 +62,7 @@ export async function dispatch<D extends AnyEvent>(
       kind !== "notification" &&
       kind !== "barrier"
     )
-      throw new TessarError("Cancelled", "Execution cancelled");
+      throw new BeavoryError("Cancelled", "Execution cancelled");
     try {
       const event = new EventEnvelope(
         definition,

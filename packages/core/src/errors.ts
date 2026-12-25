@@ -2,7 +2,7 @@ import { attempt, read } from "./helpers/attempt.js";
 import { isTransportFailure } from "./helpers/transport-failure.js";
 
 export interface ErrorOrigin {
-  source: "tessar" | "provider" | "plugin" | "tool" | "storage" | "application";
+  source: "beavory" | "provider" | "plugin" | "tool" | "storage" | "application";
   providerId?: string;
   modelId?: string;
   pluginId?: string;
@@ -36,7 +36,7 @@ const causes = new WeakMap<ErrorInfo, unknown>();
 const RETRYABLE_STATUS = [408, 429];
 const SERVER_ERROR_STATUS = 500;
 function isRetryable(error: unknown): boolean {
-  if (TessarError.isInstance(error)) return read(error, "retryable") === true;
+  if (BeavoryError.isInstance(error)) return read(error, "retryable") === true;
   if (error === null || typeof error !== "object") return false;
   const retryable = read(error, "retryable"), status = read(error, "status");
   if (typeof retryable === "boolean" && attempt(() => Object.hasOwn(error, "retryable"), false)) return retryable;
@@ -45,18 +45,18 @@ function isRetryable(error: unknown): boolean {
   return typeof status === "number" && (RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS);
 }
 
-export interface TessarErrorOptions extends ErrorOptions {
+export interface BeavoryErrorOptions extends ErrorOptions {
   source?: ErrorOrigin["source"];
   details?: Record<string, unknown>;
   /** Whether a later attempt may succeed; reported as `ErrorInfo.retryable`. Default false. */
   retryable?: boolean;
 }
 
-export class TessarError extends Error {
+export class BeavoryError extends Error {
   readonly source: ErrorOrigin["source"];
   readonly details?: Record<string, unknown>;
   readonly retryable: boolean;
-  static isInstance<E extends TessarError>(
+  static isInstance<E extends BeavoryError>(
     this: abstract new (...args: any[]) => E,
     value: unknown,
   ): value is E {
@@ -69,11 +69,11 @@ export class TessarError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    options: TessarErrorOptions = {},
+    options: BeavoryErrorOptions = {},
   ) {
     super(message, options);
-    this.name = new.target === TessarError ? "TessarError" : new.target.name;
-    this.source = options.source ?? "tessar";
+    this.name = new.target === BeavoryError ? "BeavoryError" : new.target.name;
+    this.source = options.source ?? "beavory";
     this.details = options.details;
     this.retryable = options.retryable ?? false;
   }
@@ -82,7 +82,7 @@ export class TessarError extends Error {
   }
 }
 export function fail(code: string, message: string): never {
-  throw new TessarError(code, message);
+  throw new BeavoryError(code, message);
 }
 export function requireId(id: string, name = "id", code = "InvalidConfiguration"): string {
   if (typeof id !== "string" || !id.trim())
@@ -95,15 +95,15 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
       ? error
       : undefined;
   const previous = object && origins.get(object);
-  const source = TessarError.isInstance(error) ? read(error, "source") : undefined;
+  const source = BeavoryError.isInstance(error) ? read(error, "source") : undefined;
   const selected: ErrorOrigin = previous ?? {
-    ...(origin ?? { source: "tessar" as const }),
+    ...(origin ?? { source: "beavory" as const }),
     ...(typeof source === "string" ? { source: source as ErrorOrigin["source"] } : {}),
   };
   if (object && origin && !previous) origins.set(object, selected);
   const value = object as Record<string, unknown> | undefined;
   const details =
-    TessarError.isInstance(error)
+    BeavoryError.isInstance(error)
       ? (read(error, "details") as Record<string, unknown> | undefined)
       : Object.fromEntries(
         ["status", "requestID", "request_id", "type", "param"].flatMap(
@@ -146,8 +146,8 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
 export function errorFromInfo(info: ErrorInfo): unknown {
   if (causes.has(info)) return causes.get(info);
   const error =
-    info.source === "tessar"
-      ? new TessarError(info.code, info.message, { details: info.details, retryable: info.retryable })
+    info.source === "beavory"
+      ? new BeavoryError(info.code, info.message, { details: info.details, retryable: info.retryable })
       : Object.assign(new Error(info.message), {
         name: info.name,
         code: info.code,

@@ -26,7 +26,7 @@ Used the existing local `test` database with separate retained UUID schemas.
 No server extension was installed or changed.
 
 - Visit 125 idle Sessions containing 32 KiB of history each: 100 cached handles
-  remain after pruning. After Tessar shutdown, zero extra handles remain after GC.
+  remain after pruning. After Beavory shutdown, zero extra handles remain after GC.
 - While the model waits, send 500 HTTP follow-ups containing 32 KiB each:
   100 accepted, 400 rejected with 429, 100 queued. Retained heap: 3.54 MiB,
   compared with 17.01 MiB when all 500 were accepted before the fix.

@@ -1,4 +1,4 @@
-import { TessarError, fail, requireId } from "../errors.js";
+import { BeavoryError, fail, requireId } from "../errors.js";
 import type { ModelAdapter, ModelRef, ModelSelection } from "./contract.js";
 import type { Model } from "./profile.js";
 
@@ -40,7 +40,7 @@ export function useModelSelection<T>(
   try {
     return use(resolved);
   } catch (error) {
-    if (typeof selection === "string" && error instanceof TessarError && error.code === MISSING_PROVIDER)
+    if (typeof selection === "string" && error instanceof BeavoryError && error.code === MISSING_PROVIDER)
       unreachableProvider(MISSING_PROVIDER, UNREACHABLE_PROVIDER.NOT_REGISTERED, selection, current);
     throw error;
   }

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
-import type { SandboxExit, SandboxProcess } from "@tessar/sandbox";
+import type { SandboxExit, SandboxProcess } from "@beavory/sandbox";
 
 const FORCE_KILL = "SIGKILL";
 

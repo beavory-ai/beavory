@@ -1,4 +1,4 @@
-import type { Plugin, PluginContext } from "@tessar/core";
+import type { Plugin, PluginContext } from "@beavory/core";
 import {
   BatchSpanProcessor,
   SimpleSpanProcessor,
@@ -31,7 +31,7 @@ export class OpenTelemetryPlugin implements Plugin {
     };
   }
 
-  async setup(tessar: PluginContext): Promise<void> {
+  async setup(beavory: PluginContext): Promise<void> {
     const processors: SpanProcessor[] = [];
     const Processor = this.#options.realtime
       ? SimpleSpanProcessor
@@ -40,9 +40,9 @@ export class OpenTelemetryPlugin implements Plugin {
       for (const adapter of this.#options.adapters)
         processors.push(new Processor(adapter.createExporter()));
       const tracing = createTracing(this.#options, processors);
-      registerLifecycleHooks(tessar, tracing);
-      registerModelHooks(tessar, tracing);
-      registerToolHooks(tessar, tracing);
+      registerLifecycleHooks(beavory, tracing);
+      registerModelHooks(beavory, tracing);
+      registerToolHooks(beavory, tracing);
     } catch (error) {
       await Promise.allSettled(
         processors.map((processor) => processor.shutdown()),

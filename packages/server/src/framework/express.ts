@@ -2,10 +2,10 @@ import type { Express, Request as ExpressRequest, Response as ExpressResponse } 
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
-import { TessarServerAdapter } from "./server-adapter.js";
-import { TessarServerError } from "../errors.js";
+import { BeavoryServerAdapter } from "./server-adapter.js";
+import { BeavoryServerError } from "../errors.js";
 import { HTTP_ERROR_CODE, HTTP_STATUS } from "../http/protocol.js";
-import type { TessarRequestHandler } from "../types.js";
+import type { BeavoryRequestHandler } from "../types.js";
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 const CONTENT_LENGTH = "content-length";
@@ -13,7 +13,7 @@ const CONTENT_ENCODING = "content-encoding";
 // Only the pathname is read before dispatch, so any valid base works for the route check.
 const PATH_BASE = "http://localhost";
 
-async function dispatch(request: ExpressRequest, response: ExpressResponse, url: URL, handler: TessarRequestHandler): Promise<void> {
+async function dispatch(request: ExpressRequest, response: ExpressResponse, url: URL, handler: BeavoryRequestHandler): Promise<void> {
   const connection = new AbortController();
   response.once("close", () => { if (!response.writableFinished) connection.abort(); });
   const headers = new Headers();
@@ -46,14 +46,14 @@ async function dispatch(request: ExpressRequest, response: ExpressResponse, url:
   else response.end();
 }
 
-export class TessarServer extends TessarServerAdapter<Express> {
-  protected registerHandler(handler: TessarRequestHandler): void {
+export class BeavoryServer extends BeavoryServerAdapter<Express> {
+  protected registerHandler(handler: BeavoryRequestHandler): void {
     this.app.use((request, response, next) => {
       if (!this.accepts(new URL(request.url, PATH_BASE).pathname)) return next();
       let url: URL;
       try { url = new URL(request.url, `${request.protocol}://${request.get("host") ?? "localhost"}`); }
       catch {
-        response.status(HTTP_STATUS.BAD_REQUEST).json({ error: new TessarServerError(HTTP_ERROR_CODE.INVALID_REQUEST, "Invalid Host header").toJSON() });
+        response.status(HTTP_STATUS.BAD_REQUEST).json({ error: new BeavoryServerError(HTTP_ERROR_CODE.INVALID_REQUEST, "Invalid Host header").toJSON() });
         return;
       }
       void dispatch(request, response, url, handler).catch(next);

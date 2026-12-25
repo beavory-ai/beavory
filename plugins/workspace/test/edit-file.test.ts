@@ -1,19 +1,19 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { Agent, AssistantMessage, MessageCodec } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, AssistantMessage, MessageCodec } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile } from "../src/index.js";
+import { WorkspacePlugin, BeavoryWorkspaceError, createApplyPatch, createEditFile } from "../src/index.js";
 
 const temporaryRoot = resolve(tmpdir());
 const context = { signal: new AbortController().signal } as ToolExecutionContext;
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(temporaryRoot, "tessar-edit-"));
+  root = await mkdtemp(join(temporaryRoot, "beavory-edit-"));
 });
 
 afterEach(async () => {
@@ -89,7 +89,7 @@ it("requires an existing workspace file and respects abort before writing", asyn
   const edit = createEditFile({ root });
   const edits = [{ oldText: "before", newText: "after" }];
   for (const path of ["\uD800.ts", "missing.ts"]) {
-    await expect(edit.execute({ path, edits }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
+    await expect(edit.execute({ path, edits }, context)).rejects.toBeInstanceOf(BeavoryWorkspaceError);
   }
   await writeFile(join(root, "order.ts"), "before");
   await expect(edit.execute({ path: "order.ts", edits }, {

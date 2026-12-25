@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { canonicalJson, fail, type ModelRef } from "@tessar/core";
+import { canonicalJson, fail, type ModelRef } from "@beavory/core";
 import type { Database } from "./database.js";
 import { retryTakenNames, transaction } from "./transaction.js";
 
@@ -30,7 +30,7 @@ interface Index { name: string; unique?: true; on?: string }
 
 interface Table {
   name: string;
-  /** Each starts with the column's name and type: they decide whether an existing table is Tessar's. */
+  /** Each starts with the column's name and type: they decide whether an existing table is Beavory's. */
   columns: readonly string[];
   constraints?: readonly string[];
   /** Named `<table>_<name>`. One without `on` is created later, but its name must be free from the start. */
@@ -46,7 +46,7 @@ export async function initializeSchema(db: Database): Promise<void> {
     if (!objects.size) return [async (client) => { await createTables(client, db, tables); await saveVersion(client); }];
     const { rows: [saved] } = await client.query(`SELECT version FROM ${metadata} WHERE id='postgresql'`);
     if (saved && saved.version !== SCHEMA_VERSION)
-      fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "schema_metadata" of the schema "${db.schema}"; if the table is not Tessar's, set the schema option`);
+      fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "schema_metadata" of the schema "${db.schema}"; if the table is not Beavory's, set the schema option`);
     return [...(saved ? [] : [saveVersion]), ...missingIndexes(db, tables, objects)];
   });
 }
@@ -55,7 +55,7 @@ export async function initializeSchema(db: Database): Promise<void> {
 type Step = (client: PoolClient) => Promise<unknown>;
 
 /**
- * Opens one kind of storage. `inspect` checks the names, refuses what is not Tessar's and returns a step for each missing part.
+ * Opens one kind of storage. `inspect` checks the names, refuses what is not Beavory's and returns a step for each missing part.
  * Complete storage is only read, without a lock. Otherwise every step runs under the lock all openings share, after a new
  * inspection, because another opening may have done it. That lock is never held together with the lock of a vector collection.
  */
@@ -116,12 +116,12 @@ async function readObjects(client: PoolClient, db: Database, tables: readonly Ta
   return new Map((rows as DatabaseObject[]).map((row) => [row.name, row]));
 }
 
-function taken(db: Database, { kind, name }: DatabaseObject, reason = "that Tessar did not create"): never {
-  fail(INVALID_CONFIGURATION, `The PostgreSQL schema "${db.schema}" already has a ${KIND_NAME[kind] ?? "relation"} "${name}" ${reason}; set the schema option to give Tessar's tables a schema of their own`);
+function taken(db: Database, { kind, name }: DatabaseObject, reason = "that Beavory did not create"): never {
+  fail(INVALID_CONFIGURATION, `The PostgreSQL schema "${db.schema}" already has a ${KIND_NAME[kind] ?? "relation"} "${name}" ${reason}; set the schema option to give Beavory's tables a schema of their own`);
 }
 
 /**
- * The schema can be the application's, so a name can be taken. One transaction creates all `tables`, so they are Tessar's
+ * The schema can be the application's, so a name can be taken. One transaction creates all `tables`, so they are Beavory's
  * only when every one exists with its columns; a single table that looks right can be the application's.
  */
 function assertNames(db: Database, objects: Map<string, DatabaseObject>, tables: readonly Table[]): void {
@@ -135,7 +135,7 @@ function assertNames(db: Database, objects: Map<string, DatabaseObject>, tables:
   }
   const present = tables.flatMap(({ name }) => objects.get(name) ?? []);
   const missing = tables.find(({ name }) => !objects.has(name));
-  if (present[0] && missing) taken(db, present[0], `without "${missing.name}", which Tessar creates with it`);
+  if (present[0] && missing) taken(db, present[0], `without "${missing.name}", which Beavory creates with it`);
 }
 
 /** A column's name and type as the catalog has them, without the schema of an extension's type. */
@@ -288,9 +288,9 @@ export async function initializeVectorSchema(db: Database, { collection, table }
     assertNames(db, objects, [data]);
     const collections = objects.get(VECTOR_COLLECTIONS), existing = objects.get(data.name);
     const saved = collections && (await client.query(`SELECT model FROM ${db.table(VECTOR_COLLECTIONS)} WHERE name=$1`, [collection])).rows[0];
-    // One step creates a collection's row and its table, so one without the other is not Tessar's.
-    if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Tessar adds with it`);
-    if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Tessar creates with it`);
+    // One step creates a collection's row and its table, so one without the other is not Beavory's.
+    if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Beavory adds with it`);
+    if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Beavory creates with it`);
     if (saved && canonicalJson(saved.model) !== canonicalJson(model)) fail(INVALID_CONFIGURATION, "Existing collection has a different embedding model");
     if (existing) return missingIndexes(db, [collectionsTable, data], objects);
     return [async (client) => {

@@ -1,6 +1,6 @@
 import { NodeHtmlMarkdown } from "node-html-markdown";
 import { parse } from "csv-parse/sync";
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 import type { ExtractedContent } from "./binary.js";
 import { MIME_TYPE, type LoadedSource } from "./source.js";
 

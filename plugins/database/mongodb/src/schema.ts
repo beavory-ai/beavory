@@ -1,5 +1,5 @@
 import { MongoServerError, type Collection, type Document, type IndexDescription } from "mongodb";
-import { canonicalJson, fail, TessarError } from "@tessar/core";
+import { canonicalJson, fail, BeavoryError } from "@beavory/core";
 import type { Database } from "./database.js";
 import type { Row } from "./queries.js";
 import { MONGO_ERROR_CODE } from "./error-codes.js";
@@ -8,8 +8,8 @@ import { isDuplicateKey, retryOpening, transaction } from "./transaction.js";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
 const SCHEMA = "schema";
-/** Marks the documents of the schema collection as Tessar's: the application can have a collection of that name. */
-const OWNER = "tessar";
+/** Marks the documents of the schema collection as Beavory's: the application can have a collection of that name. */
+const OWNER = "beavory";
 /** The ids of the markers: each kind of storage has one, written in the transaction that creates its collections. */
 const STORAGE_KIND = { STATE: "state", GRAPH: "graph", VECTORS: "vectors" } as const;
 type StorageKind = (typeof STORAGE_KIND)[keyof typeof STORAGE_KIND];
@@ -138,7 +138,7 @@ export async function createSearchIndex<Data extends Document>(
   catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.INDEX_ALREADY_EXISTS)) throw error; }
 }
 
-/** Collections that one transaction creates together with the document `mark`: all of them exist and are Tessar's, or none does. */
+/** Collections that one transaction creates together with the document `mark`: all of them exist and are Beavory's, or none does. */
 interface Part {
   schemas: readonly CollectionSchema[];
   markedIn: string;
@@ -151,7 +151,7 @@ const kindOf = (kind: StorageKind, schemas: readonly CollectionSchema[]): Part =
 const primary = <T extends Document>({ database, prefix }: Database, name: string) => database.collection<T>(prefix + name, { readPreference: "primary" });
 
 function taken(db: Database, name: string, reason: string): never {
-  fail(INVALID_CONFIGURATION, `The MongoDB database already has a collection or view "${db.prefix}${name}" ${reason}; set the namespace option to give Tessar's collections names of their own`);
+  fail(INVALID_CONFIGURATION, `The MongoDB database already has a collection or view "${db.prefix}${name}" ${reason}; set the namespace option to give Beavory's collections names of their own`);
 }
 
 /** Which of `names` exist, read from the primary as the marks are. Refuses what is no collection. */
@@ -166,9 +166,9 @@ async function presentOf(db: Database, names: readonly string[]): Promise<Set<st
 async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
   const names = [SCHEMA, ...parts.flatMap(({ schemas }) => schemas.map(({ name }) => name))];
   let present = await presentOf(db, names);
-  // One more than Tessar's markers: with that many documents, one is not Tessar's.
+  // One more than Beavory's markers: with that many documents, one is not Beavory's.
   const markers = present.has(SCHEMA) ? await primary<Part["mark"]>(db, SCHEMA).find().limit(Object.keys(STORAGE_KIND).length + 1).toArray() : [];
-  if (present.has(SCHEMA) && (!markers.length || markers.some(({ owner }) => owner !== OWNER))) taken(db, SCHEMA, "that Tessar did not create");
+  if (present.has(SCHEMA) && (!markers.length || markers.some(({ owner }) => owner !== OWNER))) taken(db, SCHEMA, "that Beavory did not create");
   const absent: Part[] = [], existing: CollectionSchema[] = [];
   for (const part of parts) {
     const { schemas, markedIn, mark } = part;
@@ -178,7 +178,7 @@ async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
       fail(INVALID_CONFIGURATION, `Unsupported MongoDB schema version in "${db.prefix}${SCHEMA}"`);
     if (!found) {
       const foreign = schemas.find(({ name }) => present.has(name));
-      if (foreign) taken(db, foreign.name, "that Tessar did not create");
+      if (foreign) taken(db, foreign.name, "that Beavory did not create");
       absent.push(part);
       continue;
     }
@@ -187,7 +187,7 @@ async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
     if (schemas.some(isMissing)) present = await presentOf(db, names);
     const missing = schemas.find(isMissing);
     if (missing)
-      fail(INVALID_CONFIGURATION, `The MongoDB collection "${db.prefix}${missing.name}" is missing, though "${db.prefix}${markedIn}" says that Tessar created it`);
+      fail(INVALID_CONFIGURATION, `The MongoDB collection "${db.prefix}${missing.name}" is missing, though "${db.prefix}${markedIn}" says that Beavory created it`);
     existing.push(...schemas);
   }
   await createMissingIndexes(db, existing);
@@ -219,13 +219,13 @@ async function createMissingIndexes(db: Database, schemas: readonly CollectionSc
     const rules = existing.map(indexRule), missing = indexes.map(named).filter((index) => !rules.includes(indexRule(index)));
     // A collection can have one text index only, whatever its name.
     const conflict = existing.find((other) => missing.some((index) => other.name === index.name || ("_fts" in other.key && "_fts" in index.key)));
-    if (conflict) taken(db, name, `with an index "${conflict.name}" that Tessar did not create`);
+    if (conflict) taken(db, name, `with an index "${conflict.name}" that Beavory did not create`);
     if (missing.length) creations.push(async () => {
       try { await collection.createIndexes(missing); }
       catch (error) {
         if (!isDuplicateKey(error)) throw error;
         const unique = missing.filter((index) => index.unique).map((index) => `"${index.name}"`).join(", ");
-        throw new TessarError(INVALID_CONFIGURATION, `The missing unique index ${unique} of the MongoDB collection "${db.prefix}${name}" cannot be built, because the collection holds duplicate values`, { cause: error });
+        throw new BeavoryError(INVALID_CONFIGURATION, `The missing unique index ${unique} of the MongoDB collection "${db.prefix}${name}" cannot be built, because the collection holds duplicate values`, { cause: error });
       }
     });
   }

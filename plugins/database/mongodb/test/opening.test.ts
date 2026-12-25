@@ -1,8 +1,8 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Collection, Db, MongoServerError, type CommandStartedEvent, type MongoClient } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HumanMessage, MessageCodec, type CommitBatch } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec, type CommitBatch } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { createMongoDBBackend } from "../src/index.js";
 import { createMongoDBGraphStore } from "../src/graph.js";
 import { MongoDBVectorStore } from "../src/vector.js";
@@ -113,7 +113,7 @@ function serverError(message: string, code: number, transient: boolean) {
   return error;
 }
 
-describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!uri)("opening MongoDB storage (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   it.each(KINDS)("only reads, from the primary, when %s storage opens on its own collections", async (kind) => {
     const client = newClient({ monitorCommands: true, readPreference: "secondaryPreferred" }), database = client.db(newName());
     await open[kind](database);
@@ -215,7 +215,7 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
     expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
   });
 
-  it("leaves Tessar's complete set or only the application's collection, whenever the application writes", async () => {
+  it("leaves Beavory's complete set or only the application's collection, whenever the application writes", async () => {
     const client = newClient(), application = newClient(), complete = newDatabase();
     await open.state(complete);
     const all = await names(complete), seen = new Set<string>();
@@ -234,7 +234,7 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
 
   describe.each(KINDS)("%s storage", (kind) => {
     const refused = {
-      name: kind === "vector" ? "TessarRagError" : "TessarError", code: "InvalidConfiguration",
+      name: kind === "vector" ? "BeavoryRagError" : "BeavoryError", code: "InvalidConfiguration",
       message: expect.stringMatching(new RegExp(`"${COLLECTION[kind]}".*namespace option`)),
     };
     it.each<[string, (database: Db) => Promise<unknown>]>([
@@ -336,6 +336,6 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
     await open.vector(database);
     const store = vectors(database), name = (await database.listCollections({ name: /^v_/ }).toArray())[0]!.name;
     await database.collection(name).createIndex({ text: "text" }, { name: "mine", default_language: "english" });
-    await expect(store.searchNative("text")).rejects.toMatchObject({ name: "TessarRagError", code: "InvalidConfiguration" });
+    await expect(store.searchNative("text")).rejects.toMatchObject({ name: "BeavoryRagError", code: "InvalidConfiguration" });
   });
 });

@@ -1,5 +1,5 @@
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";

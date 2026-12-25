@@ -1,10 +1,10 @@
 {
-  "name": "@tessar/client",
+  "name": "@beavory/client",
   "version": "0.1.3",
-  "description": "Typed HTTP and SSE client for Tessar servers in browsers and Node.js.",
+  "description": "Typed HTTP and SSE client for Beavory servers in browsers and Node.js.",
   "license": "Apache-2.0",
   "type": "module",
-  "repository": { "type": "git", "url": "git+https://github.com/tessar-ai/tessar.git", "directory": "packages/client" },
+  "repository": { "type": "git", "url": "git+https://github.com/beavory-ai/beavory.git", "directory": "packages/client" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],

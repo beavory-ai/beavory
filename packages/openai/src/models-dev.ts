@@ -1,4 +1,4 @@
-import type { ProfilePatch, ModelPricing } from "@tessar/core";
+import type { ProfilePatch, ModelPricing } from "@beavory/core";
 
 /** models.dev `context_over_200k` rates apply above this many context tokens. */
 const CONTEXT_OVER_200K_TOKENS = 200000;

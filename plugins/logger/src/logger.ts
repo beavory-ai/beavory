@@ -11,13 +11,13 @@ import {
   input as inputHooks,
   text,
   reasoning,
-} from "@tessar/core";
+} from "@beavory/core";
 import {
   type EventContext,
   type PayloadOf,
   type Plugin,
   type PluginContext,
-} from "@tessar/core";
+} from "@beavory/core";
 import { ConsoleTransport, type LogTransport } from "./transports.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
@@ -132,17 +132,17 @@ export class LoggerPlugin implements Plugin {
       throw new Error("Logger transports must implement LogTransport");
   }
 
-  setup(tessar: PluginContext): void {
+  setup(beavory: PluginContext): void {
     const pending = new Set<Promise<void>>();
     // Session notifications can outlive the API call that emitted them.
-    tessar.hook(shutdownHooks, async () => {
+    beavory.hook(shutdownHooks, async () => {
       while (pending.size) await Promise.allSettled(pending);
     });
-    tessar.defer(() =>
+    beavory.defer(() =>
       settle(this.#transports.map((transport) => () => transport.close?.())),
     );
     for (const name of LOGGED_EVENTS)
-      tessar.hook(name, (event) => {
+      beavory.hook(name, (event) => {
         const level: LogLevel =
           "error" in event.payload && event.payload.error
             ? "error"

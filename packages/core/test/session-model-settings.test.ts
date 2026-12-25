@@ -26,8 +26,8 @@ it("persists current model options before separate option/model notifications an
     plugins: [
       {
         id: "models",
-        setup(tessar) {
-          tessar.models.register({ id: "mock", create: connection });
+        setup(beavory) {
+          beavory.models.register({ id: "mock", create: connection });
         },
       },
     ],
@@ -77,9 +77,9 @@ it("authorizes a model switch before creating the target model handle", async ()
     agent,
     plugins: [{
       id: "models",
-      setup(tessar) {
-        tessar.models.register({ id: "mock", create: (modelId) => scripted.withModel(modelId) });
-        tessar.hook("session.model.before-change", () => ({ decision: "deny" as const }));
+      setup(beavory) {
+        beavory.models.register({ id: "mock", create: (modelId) => scripted.withModel(modelId) });
+        beavory.hook("session.model.before-change", () => ({ decision: "deny" as const }));
       },
     }],
   });

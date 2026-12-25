@@ -9,9 +9,9 @@ import {
   defineTool,
   checkpoint,
   stream,
-} from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
+} from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
 import { z } from "zod";
 
 const [command, filename] = process.argv.slice(2) as [string, string];
@@ -62,8 +62,8 @@ const controller = new Controller({
     new LibsqlStoragePlugin({ database }),
     {
       id: "crash-boundary",
-      setup(tessar) {
-        tessar.hook(checkpoint.committed, async (event, context) => {
+      setup(beavory) {
+        beavory.hook(checkpoint.committed, async (event, context) => {
           const cp = await context.thread?.getCheckpoint(
             event.payload.checkpointId,
           );

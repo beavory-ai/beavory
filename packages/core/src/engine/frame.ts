@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Agent } from "../agent.js";
 import type { ExecutionRuntime } from "./runtime.js";
-import { errorInfo, TessarError, type ErrorInfo } from "../errors.js";
+import { errorInfo, BeavoryError, type ErrorInfo } from "../errors.js";
 import type { JsonObject, JsonValue } from "../helpers/json.js";
 import type { MessageData } from "../messages/message.js";
 import type { ModelAdapter, ModelRef } from "../models/contract.js";
@@ -284,7 +284,7 @@ export function watchLease(
   const watchExpiry = () => {
     clearTimeout(deadline);
     deadline = setTimeout(
-      () => lose(renewError ?? new TessarError(OWNERSHIP_LOST, "Lease could not be renewed before it expired")),
+      () => lose(renewError ?? new BeavoryError(OWNERSHIP_LOST, "Lease could not be renewed before it expired")),
       frame.leaseSentAt + LEASE_TTL_MS - LEASE_MARGIN_MS - Date.now(),
     );
     deadline.unref?.();
@@ -307,7 +307,7 @@ export function watchLease(
       (error: unknown) => {
         if (stopped) return;
         // An unreadable code (a throwing getter) is a transient failure: a throw here would be an unhandled rejection.
-        if (attempt(() => TessarError.isInstance(error) && error.code === OWNERSHIP_LOST, false)) return lose(error);
+        if (attempt(() => BeavoryError.isInstance(error) && error.code === OWNERSHIP_LOST, false)) return lose(error);
         renewError = error;
         schedule(LEASE_RETRY_MS);
       },

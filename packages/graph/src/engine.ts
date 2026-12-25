@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, hasUnstorableText, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
-import { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
+import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, hasUnstorableText, parseData, parsePayload, systemClock, BeavoryError, type ErrorInfo, type JsonObject, type JsonValue } from "@beavory/core";
+import { GRAPH_ERROR_CODE, BeavoryGraphError, type GraphErrorCode } from "./errors.js";
 import {
   GRAPH_EVENT, GRAPH_OUTCOME_STATUS, GRAPH_STOP_REASON, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
 } from "./events.js";
@@ -42,7 +42,7 @@ export interface Start { cursor: Cursor; resumed?: readonly Resumed[] }
 export function checkMaxSteps(options: EngineOptions = {}): number {
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
   if (!Number.isInteger(maxSteps) || maxSteps < 1)
-    throw new TessarGraphError(GRAPH_ERROR_CODE.INVALID, "maxSteps must be a positive integer");
+    throw new BeavoryGraphError(GRAPH_ERROR_CODE.INVALID, "maxSteps must be a positive integer");
   return maxSteps;
 }
 
@@ -118,15 +118,15 @@ export async function* execute(
   cursor.state = deepFreeze(cursor.state);
   cursor.context = deepFreeze(cursor.context);
   const failRun = (code: GraphErrorCode, message: string, details: Record<string, unknown> = {}, cause?: unknown): never => {
-    throw new TessarGraphError(code, message, {
+    throw new BeavoryGraphError(code, message, {
       details: { ...details, step: cursor.step },
       ...(cause === undefined ? {} : { cause }),
     });
   };
-  /** Rethrows a TessarError (such as InvalidData) with the run's step added to its details; anything else as it is. */
+  /** Rethrows a BeavoryError (such as InvalidData) with the run's step added to its details; anything else as it is. */
   function failWith(error: unknown): never {
-    if (!TessarError.isInstance(error)) throw error;
-    const Class = error.constructor as typeof TessarError;
+    if (!BeavoryError.isInstance(error)) throw error;
+    const Class = error.constructor as typeof BeavoryError;
     throw new Class(error.code, error.message, {
       details: { ...error.details, step: cursor.step },
       ...(error.cause === undefined ? {} : { cause: error.cause }),
@@ -177,7 +177,7 @@ export async function* execute(
     const updates = settled.map((entry) => [entry.node, (entry.value ?? {}) as object] as const);
     try { cursor.state = deepFreeze(mergeStep(definition.reducers, cursor.state, updates)); }
     catch (error) {
-      if (TessarError.isInstance(error)) failWith(error);
+      if (BeavoryError.isInstance(error)) failWith(error);
       failRun(GRAPH_ERROR_CODE.NODE_FAILED, "A state reducer failed", { phase: PHASE.MERGE }, error);
     }
     yield { type: GRAPH_EVENT.STEP_END, step: cursor.step, state: cursor.state };

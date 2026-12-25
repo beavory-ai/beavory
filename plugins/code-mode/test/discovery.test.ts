@@ -1,5 +1,5 @@
-import { defineTool, type JsonValue, type Tool } from "@tessar/core";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import { defineTool, type JsonValue, type Tool } from "@beavory/core";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { renderNamespaceDeclaration, renderToolDeclaration } from "../src/declarations.js";

@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import type * as Core from "@tessar/core";
+import type * as Core from "@beavory/core";
 import type * as Client from "../src/index.js";
 import type * as Wire from "../src/wire.js";
 

@@ -26,8 +26,8 @@ it("validates context-prepared tools against the actual registry", async () => {
     plugins: [
       {
         id: "invalid-tool",
-        setup(tessar) {
-          tessar.hook("context.prepare", (event) => ({
+        setup(beavory) {
+          beavory.hook("context.prepare", (event) => ({
             ...event.payload,
             tools: [
               { name: "unregistered", description: "invalid", inputSchema: {} },
@@ -55,19 +55,19 @@ it("publishes one Thread mutation event with already-updated Session state", asy
     plugins: [
       {
         id: "observe",
-        setup(tessar) {
-          tessar.hook("thread.started", (event, ctx) => {
+        setup(beavory) {
+          beavory.hook("thread.started", (event, ctx) => {
             if (ctx.session)
               expect(ctx.session.thread.getId()).toBe(event.payload.id);
             seen.push("hook:create");
           });
-          tessar.hook("thread.renamed", () => {
+          beavory.hook("thread.renamed", () => {
             seen.push("hook:rename");
           });
-          tessar.hook("thread.forked", () => {
+          beavory.hook("thread.forked", () => {
             seen.push("hook:fork");
           });
-          tessar.hook("thread.deleted", (_event, ctx) => {
+          beavory.hook("thread.deleted", (_event, ctx) => {
             expect(ctx.session?.thread.getId()).toBeNull();
             seen.push("hook:delete");
           });

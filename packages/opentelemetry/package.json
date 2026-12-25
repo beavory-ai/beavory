@@ -1,10 +1,10 @@
 {
-  "name": "@tessar/opentelemetry",
+  "name": "@beavory/opentelemetry",
   "version": "0.1.5",
   "license": "Apache-2.0",
-  "description": "OpenTelemetry tracing for Tessar with OTLP, Langfuse and Laminar adapters.",
+  "description": "OpenTelemetry tracing for Beavory with OTLP, Langfuse and Laminar adapters.",
   "keywords": [
-    "tessar",
+    "beavory",
     "ai-agent",
     "opentelemetry",
     "otlp",
@@ -23,10 +23,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "packages/opentelemetry"
   },
-  "homepage": "https://github.com/tessar-ai/tessar#readme",
+  "homepage": "https://github.com/beavory-ai/beavory#readme",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -44,8 +44,8 @@
     "@opentelemetry/exporter-trace-otlp-http": "0.223.0",
     "@opentelemetry/resources": "2.12.0"
   },
-  "peerDependencies": { "@tessar/core": "workspace:^", "zod": "^4.6.7" },
-  "devDependencies": { "@tessar/core": "workspace:*", "zod": "^4.6.7" },
+  "peerDependencies": { "@beavory/core": "workspace:^", "zod": "^4.6.7" },
+  "devDependencies": { "@beavory/core": "workspace:*", "zod": "^4.6.7" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",

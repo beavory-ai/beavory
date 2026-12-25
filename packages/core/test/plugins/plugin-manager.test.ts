@@ -45,36 +45,36 @@ async function run(root: string, body: string) {
   );
 }
 it("discovers local JS/TS and folders, preserves the host SDK for lazy imports and releases its resolver", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar plugins "));
+  const root = await mkdtemp(join(tmpdir(), "beavory plugins "));
   try {
     await file(
       root,
       "plugins/a.mts",
-      `import { Tool, tool as toolHooks } from '@tessar/core';
+      `import { Tool, tool as toolHooks } from '@beavory/core';
    const id: string = 'a'; export default {id, sdkClass:Tool, event:toolHooks.before, setup(){}, async lazy(){return (await import('./lazy.mjs')).Tool;}, async after(){return (await import('./after.mjs')).Tool;}};`,
     );
     await file(
       root,
       "plugins/lazy.mjs",
-      `export {Tool} from '@tessar/core'; export default {id:'helper',setup(){}};`,
+      `export {Tool} from '@beavory/core'; export default {id:'helper',setup(){}};`,
     );
     await file(
       root,
       "plugins/folder/index.cjs",
-      `const {Tool}=require('@tessar/core');module.exports={id:'folder',sdkClass:Tool,setup(){}};`,
+      `const {Tool}=require('@beavory/core');module.exports={id:'folder',sdkClass:Tool,setup(){}};`,
     );
     await file(root, "plugins/types.d.ts", "export type Ignore = string;");
     await file(
       root,
-      "node_modules/@tessar/core/package.json",
+      "node_modules/@beavory/core/package.json",
       JSON.stringify({ type: "module", exports: "./index.mjs" }),
     );
     await file(
       root,
-      "node_modules/@tessar/core/index.mjs",
+      "node_modules/@beavory/core/index.mjs",
       "export class Tool {};",
     );
-    await file(root, "outside.mjs", `export {Tool} from '@tessar/core';`);
+    await file(root, "outside.mjs", `export {Tool} from '@beavory/core';`);
     await run(
       root,
       `
@@ -84,7 +84,7 @@ it("discovers local JS/TS and folders, preserves the host SDK for lazy imports a
    assert.equal(plugins[0].sdkClass,Tool);assert.equal(plugins[0].event,'tool.before');assert.equal(await plugins[0].lazy(),Tool);
    assert.equal(plugins[1].sdkClass,Tool);
    const outside=await import(pathToFileURL(join(directory,'outside.mjs')));assert.notEqual(outside.Tool,Tool);
-   const {writeFile}=await import('node:fs/promises');await writeFile(join(directory,'plugins/after.mjs'),"export {Tool} from '@tessar/core';");
+   const {writeFile}=await import('node:fs/promises');await writeFile(join(directory,'plugins/after.mjs'),"export {Tool} from '@beavory/core';");
    manager.dispose();assert.notEqual(await plugins[0].after(),Tool);await assert.rejects(manager.load(),/disposed/i);
   `,
     );
@@ -98,7 +98,7 @@ it("discovers local JS/TS and folders, preserves the host SDK for lazy imports a
   }
 });
 it("resolves import-only package exports and their own dependencies from the plugin environment", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar package "));
+  const root = await mkdtemp(join(tmpdir(), "beavory package "));
   try {
     await file(
       root,
@@ -170,7 +170,7 @@ it("resolves import-only package exports and their own dependencies from the plu
   }
 });
 it("rejects invalid manifests, invalid exports, duplicate IDs and module failures with source context", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar invalid "));
+  const root = await mkdtemp(join(tmpdir(), "beavory invalid "));
   try {
     await run(root, `assert.deepEqual(await manager.load(),[]);`);
     await file(root, "plugins.json", JSON.stringify({ packages: "bad" }));
@@ -200,7 +200,7 @@ it("rejects invalid manifests, invalid exports, duplicate IDs and module failure
   }
 });
 it("installs, updates and removes a real local npm plugin without activating helper dependencies", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar npm & "));
+  const root = await mkdtemp(join(tmpdir(), "beavory npm & "));
   try {
     await file(
       root,
@@ -263,7 +263,7 @@ it("installs, updates and removes a real local npm plugin without activating hel
    let manifest=JSON.parse(await readFile(join(directory,'npm/package.json'),'utf8'));
    let config=JSON.parse(await readFile(join(directory,'plugins.json'),'utf8'));
    assert.equal(manifest.description,'preserved');assert.equal(config.other,true);
-   assert.deepEqual(config.packages,['fixture-plugin']);assert.equal(manifest.tessar,undefined);
+   assert.deepEqual(config.packages,['fixture-plugin']);assert.equal(manifest.beavory,undefined);
    assert.ok(manifest.dependencies['fixture-helper']);assert.ok(manifest.dependencies['fixture-plugin']);
    await assert.rejects(manager.install('./missing; unexpected-command',{name:'missing-plugin'}));
    assert.deepEqual(await manager.discover(),['fixture-plugin']);
@@ -290,7 +290,7 @@ it("installs, updates and removes a real local npm plugin without activating hel
 
 it("removes a configured plugin whose npm dependency is already gone", async () => {
   const { PluginManager } = await import("../../src/plugins/node/plugin-manager.js");
-  const root = await mkdtemp(join(tmpdir(), "tessar-plugin-remove-"));
+  const root = await mkdtemp(join(tmpdir(), "beavory-plugin-remove-"));
   const manager = new PluginManager({ directory: root });
   try {
     await file(root, "plugins.json", JSON.stringify({ packages: ["ghost-plugin"] }));

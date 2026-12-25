@@ -13,9 +13,9 @@ type Stored = { count: number; label: string };
 const notes = definePluginState({ pluginId: "p", namespace: "notes", version: 1, schema, initial: { count: 0 } });
 
 test("a definition is typed by its schema and requires one", () => {
-  void ((tessar: PluginContext) => {
+  void ((beavory: PluginContext) => {
     expectTypeOf(notes).toEqualTypeOf<PluginStateDefinition<typeof schema>>();
-    const defined = tessar.state.define({
+    const defined = beavory.state.define({
       namespace: "notes",
       version: 2,
       schema,
@@ -32,11 +32,11 @@ test("a definition is typed by its schema and requires one", () => {
     });
     expectTypeOf(defined).toEqualTypeOf<PluginStateDefinition<typeof schema>>();
     // @ts-expect-error a definition without a schema is rejected
-    tessar.state.define({ namespace: "loose", version: 1, initial: { count: 0 } });
+    beavory.state.define({ namespace: "loose", version: 1, initial: { count: 0 } });
     // @ts-expect-error initial is the schema input
-    tessar.state.define({ namespace: "wrong", version: 1, schema, initial: { count: "0" } });
+    beavory.state.define({ namespace: "wrong", version: 1, schema, initial: { count: "0" } });
     // @ts-expect-error migrate returns the schema input
-    tessar.state.define({ namespace: "wrong", version: 2, schema, initial: { count: 0 }, migrate: () => ({ total: 1 }) });
+    beavory.state.define({ namespace: "wrong", version: 2, schema, initial: { count: 0 }, migrate: () => ({ total: 1 }) });
   });
 });
 

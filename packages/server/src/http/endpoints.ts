@@ -1,4 +1,4 @@
-import { errorInfo } from "@tessar/core";
+import { errorInfo } from "@beavory/core";
 import type { RuntimeContext } from "../runtime/context.js";
 import { HTTP_ERROR_CODE, ROUTE_PARAM } from "./protocol.js";
 import { registerAgents } from "./routes/agents.js";

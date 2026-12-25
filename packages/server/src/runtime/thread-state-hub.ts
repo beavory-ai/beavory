@@ -1,5 +1,5 @@
-import { EventEnvelope, stateChanged, stream, thread, errorInfo, type ErrorInfo, type RuntimeState, type Session } from "@tessar/core";
-import { TessarServerError } from "../errors.js";
+import { EventEnvelope, stateChanged, stream, thread, errorInfo, type ErrorInfo, type RuntimeState, type Session } from "@beavory/core";
+import { BeavoryServerError } from "../errors.js";
 
 type StateEvent = EventEnvelope<{ state: RuntimeState }>;
 const THREAD_UNAVAILABLE = { code: "ThreadNotFound", message: "Selected Thread is unavailable" } as const;
@@ -100,7 +100,7 @@ export class ThreadStateHub {
     const own = session.state.get();
     const id = session.thread.getId();
     const view = id && this.threads.get(this.key(controllerId, id));
-    if (view && view.deleted) throw new TessarServerError(THREAD_UNAVAILABLE.code, THREAD_UNAVAILABLE.message);
+    if (view && view.deleted) throw new BeavoryServerError(THREAD_UNAVAILABLE.code, THREAD_UNAVAILABLE.message);
     if (!view || !view.state) return own;
     const shared = { ...view.state, queuedInputs: own.queuedInputs };
     if (!this.sessions.get(session)?.localError) return shared;
@@ -131,7 +131,7 @@ export class ThreadStateHub {
     if (id) {
       const handle = await session.thread.get(id);
       if (session.thread.getId() !== id) return this.getSnapshot(controllerId, session);
-      if (!handle) throw new TessarServerError(THREAD_UNAVAILABLE.code, THREAD_UNAVAILABLE.message);
+      if (!handle) throw new BeavoryServerError(THREAD_UNAVAILABLE.code, THREAD_UNAVAILABLE.message);
       handle.dispose();
     }
     return this.snapshot(controllerId, session);

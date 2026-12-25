@@ -1,4 +1,4 @@
-import { defineRecord, type ErrorInfo, type JsonObject } from "@tessar/core";
+import { defineRecord, type ErrorInfo, type JsonObject } from "@beavory/core";
 import { z } from "zod";
 import type { TypeSafeRequest, TypeSafeResponse } from "./types.js";
 

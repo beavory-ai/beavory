@@ -9,8 +9,8 @@ import {
   MessageCodec,
   buildInstruction,
   defineTool,
-} from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+} from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
@@ -143,8 +143,8 @@ it("exports one shared trace through all three adapters without mixing their map
         }),
         {
           id: "dynamic-instructions",
-          setup(tessar) {
-            tessar.hook("context.prepare", (event) => ({
+          setup(beavory) {
+            beavory.hook("context.prepare", (event) => ({
               ...event.payload,
               instructions: buildInstruction([
                 { id: "memory", content: "Use Celsius.", order: 10 },
@@ -207,7 +207,7 @@ it("exports one shared trace through all three adapters without mixing their map
       { type: "text", content: "Use Celsius." },
     ]);
     const rawRequest = JSON.parse(
-      String(read(generation.attributes, "tessar.input")),
+      String(read(generation.attributes, "beavory.input")),
     );
     expect(rawRequest).toEqual(harness.provider.calls.at(-1));
     expect(rawRequest.messages[0].role).toBe("user");
@@ -338,7 +338,7 @@ it("exports one shared trace through all three adapters without mixing their map
       JSON.parse(
         String(read(lfGeneration.attributes, "langfuse.observation.output")),
       ),
-    ).toEqual(JSON.parse(String(read(generation.attributes, "tessar.output"))));
+    ).toEqual(JSON.parse(String(read(generation.attributes, "beavory.output"))));
     expect(
       JSON.stringify([...received.values()].map((value) => value.payloads)),
     ).not.toContain("sk-test");

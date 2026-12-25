@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { fail, requireId, type JsonObject, type JsonValue } from "@tessar/core";
+import { fail, requireId, type JsonObject, type JsonValue } from "@beavory/core";
 import { INVALID_CONFIGURATION } from "./errors.js";
 import { jsonSchema } from "./json-schema.js";
 

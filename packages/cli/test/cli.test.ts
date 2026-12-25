@@ -2,11 +2,11 @@ import { mkdtemp, readFile, mkdir, writeFile, symlink, rm, readdir } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { TessarCLI } from "../src/cli.js";
+import { BeavoryCLI } from "../src/cli.js";
 import { USAGE as GRAPH_USAGE } from "../src/graph/command.js";
 import type { ScaffoldMetadata } from "../src/scaffolding/templates.js";
 import { defaultProjectOptions } from "../src/scaffolding/project-options.js";
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 
 const metadata: ScaffoldMetadata = {
   coreVersion: "0.1.5", openaiVersion: "0.1.4", zodVersion: "^4.6.7",
@@ -20,26 +20,26 @@ afterEach(async () => {
   for (const directory of temporaryDirectories.splice(0)) await rm(directory, { recursive: true, force: true });
 });
 async function fixture() {
-  const cwd = await mkdtemp(join(tmpdir(), "tessar-cli-"));
+  const cwd = await mkdtemp(join(tmpdir(), "beavory-cli-"));
   temporaryDirectories.push(cwd);
   const output: string[] = [];
-  const cli = new TessarCLI(cwd, metadata, "0.1.0", (line) => output.push(line), async () => ({ ...defaultProjectOptions }));
+  const cli = new BeavoryCLI(cwd, metadata, "0.1.0", (line) => output.push(line), async () => ({ ...defaultProjectOptions }));
   return { cwd, cli, output };
 }
 describe("CLI scaffolding", () => {
-  it("uses a CLI-specific TessarError for its own validation failures", async () => {
+  it("uses a CLI-specific BeavoryError for its own validation failures", async () => {
     const { cli } = await fixture();
     const error = await cli.run(["new", "../escape"]).catch(error => error);
-    expect(error).toBeInstanceOf(TessarError);
-    expect(error).toMatchObject({ name: "TessarCLIError", code: "InvalidName", source: "tessar" });
+    expect(error).toBeInstanceOf(BeavoryError);
+    expect(error).toMatchObject({ name: "BeavoryCLIError", code: "InvalidName", source: "beavory" });
     const command = await cli.run(["unknown"]).catch(error => error);
-    expect(command).toMatchObject({ name: "TessarCLIError", code: "InvalidArguments" });
+    expect(command).toMatchObject({ name: "BeavoryCLIError", code: "InvalidArguments" });
   });
 
   it("has no command that runs a project", async () => {
     const { cli } = await fixture();
     for (const command of ["dev", "server"])
-      await expect(cli.run([command])).rejects.toMatchObject({ code: "InvalidArguments", message: `Unknown command: ${command}. Run tessar --help.` });
+      await expect(cli.run([command])).rejects.toMatchObject({ code: "InvalidArguments", message: `Unknown command: ${command}. Run beavory --help.` });
   });
 
   it("preserves native filesystem failures when a generated file already exists", async () => {
@@ -48,7 +48,7 @@ describe("CLI scaffolding", () => {
     await cli.run(["g", "agent", "helper"]);
     const error = await cli.run(["g", "agent", "helper"]).catch(error => error);
     expect(error.code).toBe("EEXIST");
-    expect(error).not.toBeInstanceOf(TessarError);
+    expect(error).not.toBeInstanceOf(BeavoryError);
   });
   it("generates a graph, prints the install notice and edits nothing else", async () => {
     const { cwd, cli, output } = await fixture();
@@ -56,8 +56,8 @@ describe("CLI scaffolding", () => {
     await cli.run(["generate", "graph", "review-flow"]);
     expect(output).toEqual([[
       "Created src/graphs/review-flow.ts.",
-      "Install @tessar/graph: npm install @tessar/graph",
-      "Then register it in src/index.ts with a store: new Tessar({ agents: [...], graphs: [{ graph: reviewFlowGraph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @tessar/graph; use a database graph store to keep runs)",
+      "Install @beavory/graph: npm install @beavory/graph",
+      "Then register it in src/index.ts with a store: new Beavory({ agents: [...], graphs: [{ graph: reviewFlowGraph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @beavory/graph; use a database graph store to keep runs)",
     ].join("\n")]);
     expect(await readFile(join(cwd, "package.json"), "utf8")).toBe("{}");
     const error = await cli.run(["g", "graph", "review-flow"]).catch(error => error);
@@ -65,7 +65,7 @@ describe("CLI scaffolding", () => {
   });
   it("does not write files until confirmed, and cancellation leaves nothing", async () => {
     const { cwd } = await fixture();
-    const cli = new TessarCLI(cwd, metadata, "0.1.0", () => { }, async () => {
+    const cli = new BeavoryCLI(cwd, metadata, "0.1.0", () => { }, async () => {
       expect(await readdir(cwd)).toEqual([]);
       return null;
     });
@@ -76,7 +76,7 @@ describe("CLI scaffolding", () => {
     const { cwd } = await fixture();
     await mkdir(join(cwd, "existing"));
     let prompted = false;
-    const cli = new TessarCLI(cwd, metadata, "0.1.0", () => { }, async () => {
+    const cli = new BeavoryCLI(cwd, metadata, "0.1.0", () => { }, async () => {
       prompted = true;
       return { ...defaultProjectOptions };
     });
@@ -121,7 +121,7 @@ describe("CLI scaffolding", () => {
   });
   it("rejects directories redirected outside the project", async () => {
     const { cwd, cli } = await fixture();
-    const outside = await mkdtemp(join(tmpdir(), "tessar-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "beavory-outside-"));
     temporaryDirectories.push(outside);
     await writeFile(join(cwd, "package.json"), "{}");
     await mkdir(join(cwd, "src"));
@@ -140,7 +140,7 @@ describe("CLI scaffolding", () => {
     await cli.run(["--help"]);
     const help = output.join("\n");
     for (const usage of Object.values(GRAPH_USAGE)) expect(help).toContain(`  ${usage.replace(/^Usage: /, "")}\n`);
-    for (const line of ["tessar new <name>", "tessar generate <agent|tool|controller|session|plugin|graph> <name>", "tessar g <agent|tool|controller|session|plugin|graph> <name>"])
+    for (const line of ["beavory new <name>", "beavory generate <agent|tool|controller|session|plugin|graph> <name>", "beavory g <agent|tool|controller|session|plugin|graph> <name>"])
       expect(help).toContain(`  ${line}\n`);
   });
 });

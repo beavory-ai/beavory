@@ -19,7 +19,7 @@ import {
   type ModelRef,
   type ModelRequest,
   type ModelConnectionDescriptor,
-} from "@tessar/core";
+} from "@beavory/core";
 import { Parts } from "./parts.js";
 import {
   functionArguments,
@@ -312,7 +312,7 @@ export class OpenAIAdapter implements ModelAdapter {
       this.outputBody(request, OPENAI_API.RESPONSES);
       encodeInput(request, this.connection);
     } catch (error) {
-      errorInfo(error, { source: "tessar", ...this.ref });
+      errorInfo(error, { source: "beavory", ...this.ref });
       throw error;
     }
   }
@@ -547,7 +547,7 @@ export class OpenAIAdapter implements ModelAdapter {
       if (context.signal.aborted) throw context.signal.reason;
       markConnectionRetryable(error);
       errorInfo(error, {
-        source: error instanceof OpenAIError ? "provider" : "tessar",
+        source: error instanceof OpenAIError ? "provider" : "beavory",
         ...this.ref,
       });
       throw error;

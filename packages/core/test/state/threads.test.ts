@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { TessarError, fail } from "../../src/errors.js";
+import { BeavoryError, fail } from "../../src/errors.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { StorageBackend } from "../../src/state/storage-ports.js";
 import { ThreadService } from "../../src/state/threads.js";
@@ -34,7 +34,7 @@ it.each(["CommitConflict", "OwnershipLost"])("turns %s into RegistrationConflict
 
 it("rethrows a commit error unchanged when no Thread has the id", async () => {
   const backend = createMemoryBackend();
-  const original = new TessarError("CommitConflict", "Head changed");
+  const original = new BeavoryError("CommitConflict", "Head changed");
   const error = await new ThreadService(racedBackend(backend, async () => { throw original; }))
     .create({ id: "fresh" }).catch((e: unknown) => e);
   expect(error).toBe(original);

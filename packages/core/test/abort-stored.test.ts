@@ -36,8 +36,8 @@ async function process({ backend, id }: Database, { scripts = [], id: agentId = 
   const agent = new Agent({ id: agentId, model: new MockModel(scripts), ...(tools ? { tools: { ask, work } } : {}) }) as unknown as Agent;
   const controller = new Controller({
     id: randomUUID(), agent, plugins: [
-      { id: "kept", setup(tessar) { tessar.storage.register(backend); } },
-      { id: "test", setup(tessar) { tessar.hook("stream.cancel", ({ payload }) => { hooks.push(payload.reason); }); return setup(tessar as never); } },
+      { id: "kept", setup(beavory) { beavory.storage.register(backend); } },
+      { id: "test", setup(beavory) { beavory.hook("stream.cancel", ({ payload }) => { hooks.push(payload.reason); }); return setup(beavory as never); } },
     ],
   }) as unknown as Controller;
   await controller.initialize();
@@ -92,7 +92,7 @@ describe("agent.abort() of an execution that only storage holds", () => {
   });
 
   it.each(["the same process", "a new process"])("cancels one that ended interrupted, from %s, without running its tool again", async (from) => {
-    const db = database(), first = await process(db, { scripts: [WORK], execute: async () => { throw new (await import("../src/index.js")).TessarError("StorageUnavailable", "down"); } });
+    const db = database(), first = await process(db, { scripts: [WORK], execute: async () => { throw new (await import("../src/index.js")).BeavoryError("StorageUnavailable", "down"); } });
     const left = await run(first);
     expect(await stored(db, left)).toMatch(/^interrupted/);
     let last = first;
@@ -215,7 +215,7 @@ describe("agent.abort() of an execution that only storage holds", () => {
 describe("who runs an execution, as stored", () => {
   it.each(["suspended", "interrupted"])("keeps a Session's %s execution from the Agent, before and after a restart", async (status) => {
     const db = database(), first = await process(db, {
-      scripts: [status === "suspended" ? ASK : WORK], execute: async () => { throw new (await import("../src/index.js")).TessarError("StorageUnavailable", "down"); },
+      scripts: [status === "suspended" ? ASK : WORK], execute: async () => { throw new (await import("../src/index.js")).BeavoryError("StorageUnavailable", "down"); },
     });
     const left = await run(first, "session"), target = { recover: { threadId: left.threadId, streamId: left.streamId } };
     await expect(first.agent.abort(left.streamId)).rejects.toMatchObject({ code: "StreamNotFound" });

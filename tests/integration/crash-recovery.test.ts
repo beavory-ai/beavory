@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { createLibsqlBackend } from "@beavory/libsql";
 import { COMMIT_CRASHES, HOOK_CRASHES, runCrashes } from "../../packages/core/test/engine/crash-matrix.js";
 import { createTestDatabase } from "../../plugins/database/libsql/test/database-fixture.js";
 

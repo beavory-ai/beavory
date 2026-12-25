@@ -1,4 +1,4 @@
-import { TessarError, fail, requireId } from "../errors.js";
+import { BeavoryError, fail, requireId } from "../errors.js";
 import {
   randomIds,
   systemClock,
@@ -57,13 +57,13 @@ export class ThreadService {
       fail(REGISTRATION_CONFLICT, "Thread ID already exists: " + id);
     const conflict = async (error: unknown, leasing = false): Promise<never> => {
       if (
-        TessarError.isInstance(error) &&
+        BeavoryError.isInstance(error) &&
         CREATE_RACE_CODES.includes(error.code) &&
         // The pre-check showed the id is no Thread, so the lease holder is another create of it.
         ((leasing && error.code === OWNER_ACTIVE) ||
           (await this.backend.threads.get(id, { includeDeleted: true })))
       )
-        throw new TessarError(
+        throw new BeavoryError(
           REGISTRATION_CONFLICT,
           (leasing ? "Thread ID is taken or being created: " : "Thread ID already exists: ") + id,
           { cause: error },

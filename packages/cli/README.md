@@ -1,16 +1,16 @@
-# @tessar/cli
+# @beavory/cli
 
-Create Tessar projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. Requires Node.js 24.22.1 or newer.
+Create Beavory projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. Requires Node.js 24.22.1 or newer.
 
-CLI validation and scaffolding errors use `TessarCLIError`, extending core's
-`TessarError`. Core is installed as a runtime dependency of the CLI. Native
+CLI validation and scaffolding errors use `BeavoryCLIError`, extending core's
+`BeavoryError`. Core is installed as a runtime dependency of the CLI. Native
 filesystem and library failures retain their original errors; contextual project
 validation errors keep the original failure as `cause`. Errors still print to
 stderr with a nonzero exit status.
 
 ```sh
-npm install -g @tessar/cli
-tessar new my-agent
+npm install -g @beavory/cli
+beavory new my-agent
 ```
 
 `new` asks whether to include a Controller, then optionally a Session and a storage
@@ -26,11 +26,11 @@ cd my-agent
 npm install
 ```
 
-Without a global installation, use `npx @tessar/cli new my-agent` or
-`npx @tessar/cli g <kind> <name>`.
+Without a global installation, use `npx @beavory/cli new my-agent` or
+`npx @beavory/cli g <kind> <name>`.
 
-`tessar g graph <name>` writes `src/graphs/<name>.ts`. It does not install
-`@tessar/graph` or register the graph; it prints the install command and the line
+`beavory g graph <name>` writes `src/graphs/<name>.ts`. It does not install
+`@beavory/graph` or register the graph; it prints the install command and the line
 to add to `src/index.ts`.
 
 Copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `OPENAI_MODEL`, then run:
@@ -55,20 +55,20 @@ Piped answers work for scripts too. EOF cancels rather than creating a default
 project. For example, choose Agent only and confirm:
 
 ```sh
-printf 'n\ny\n' | tessar new my-agent
+printf 'n\ny\n' | beavory new my-agent
 ```
 
 Run generators from your project root:
 
 ```sh
-tessar generate agent researcher
-tessar g tool search
-tessar g controller main
-tessar g session chat
-tessar g plugin logging
-tessar g plugin guard --type hook --event tool.before
-tessar g plugin context --type hook --event context.prepare
-tessar g graph review-flow
+beavory generate agent researcher
+beavory g tool search
+beavory g controller main
+beavory g session chat
+beavory g plugin logging
+beavory g plugin guard --type hook --event tool.before
+beavory g plugin context --type hook --event context.prepare
+beavory g graph review-flow
 ```
 
 | Kind | Destination |
@@ -82,12 +82,12 @@ tessar g graph review-flow
 
 Names use lowercase kebab-case. Existing files are never overwritten. Generators
 create files; import and connect the resulting exports yourself. Existing projects
-need `@tessar/core`; tool templates also need `zod`.
+need `@beavory/core`; tool templates also need `zod`.
 
 Plugin `--type` supports `basic` (default), `tool`, `hook`, `provider`, `storage`
 and `capability`. These are templates for the same SDK Plugin contract. Tool,
 provider, storage and capability templates accept values through constructors and
-register them in setup. Resources created by your plugin should use `tessar.defer()`
+register them in setup. Resources created by your plugin should use `beavory.defer()`
 for cleanup. Connections passed in remain your responsibility.
 
 Hook templates require `--event` with a built-in event identifier. Transformation
@@ -114,7 +114,7 @@ The factory uses `controller.createSession(options)`. Without an explicit `id`,
 each call gets a fresh ID. Pass `threadId` to create a thread immediately, or
 create/select one through the returned Session before submitting follow-ups.
 
-Use `tessar --help` or `tessar --version`. This package provides scaffolding;
+Use `beavory --help` or `beavory --version`. This package provides scaffolding;
 runtime hosting, watch mode and an interactive chat interface are outside its scope.
 
 ## Maintaining templates
@@ -122,7 +122,7 @@ runtime hosting, watch mode and an interactive chat interface are outside its sc
 Editable source templates live in `templates/`: a project directory and separate
 agent, tool, controller, session, plugin and graph templates. `.tpl` files contain ordinary output
 text with `{{name}}`, `{{className}}`, `{{variableName}}`, `{{event}}` or dependency
-version placeholders. Generated projects give every `@tessar/*` dependency a compatible `^` range, so the
+version placeholders. Generated projects give every `@beavory/*` dependency a compatible `^` range, so the
 selected backend's peer requirement can pick a newer Core patch. Missing
 placeholder values fail before writing output.
 
@@ -141,33 +141,33 @@ alongside their own templates as the SDK grows.
 
 The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
 serve your runtime over HTTP/SSE, start it from your own code with
-`await tessar.listen()` on your `Tessar` runtime, or mount it in your app
+`await beavory.listen()` on your `Beavory` runtime, or mount it in your app
 with an adapter. See the [server guide](../../examples/guide/docs/server/index.md).
-A future `tessar dev` will open a playground for looking at agents and runs.
+A future `beavory dev` will open a playground for looking at agents and runs.
 
 ## Source organization
 
 `src/bin.ts` is the executable entry; `src/cli.ts` parses arguments and dispatches
 commands. `commands/` contains the new and generate handlers, and `runner.ts`,
 which starts the child runner. `development/` owns that runner, `graph-runner.ts`,
-and `project.ts`, which loads the project's default `Tessar` export.
-`graph/command.ts` parses and runs the `tessar graph` subcommands. `scaffolding/` owns project options,
+and `project.ts`, which loads the project's default `Beavory` export.
+`graph/command.ts` parses and runs the `beavory graph` subcommands. `scaffolding/` owns project options,
 the wizard, template rendering and safe file creation. Help/version stay in the
 dispatcher; no command registry or extra CLI framework is required.
 
 ## Graphs
 
-`tessar graph` loads the default `Tessar` export of `src/index.ts`
-and runs its registered graphs in-process. The project installs `@tessar/graph`;
+`beavory graph` loads the default `Beavory` export of `src/index.ts`
+and runs its registered graphs in-process. The project installs `@beavory/graph`;
 the CLI uses the project's copy.
 
 ```sh
-tessar graph list
-tessar graph run <graphId> (--input <json> | --input-file <path>)
-tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
-tessar graph recover <graphId> <runId>
-tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
-tessar graph draw <graphId> [-o <file>]
+beavory graph list
+beavory graph run <graphId> (--input <json> | --input-file <path>)
+beavory graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+beavory graph recover <graphId> <runId>
+beavory graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
+beavory graph draw <graphId> [-o <file>]
 ```
 
 `run`, `resume` and `recover` print step and node events live. `recover` continues a

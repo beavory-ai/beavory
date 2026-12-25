@@ -2,14 +2,14 @@ import { openDatabase, type Database, type LibsqlStorageOptions } from "./databa
 import { transaction } from "./transaction.js";
 import { createTextIndex, createVectorIndex, hasTextIndex, hasVectorIndex, initializeVectorSchema } from "./schema.js";
 import { createHash } from "node:crypto";
-import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
+import { canonicalJson, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
 import {
-  TessarRagError,
+  BeavoryRagError,
   type VectorDelete, type VectorCollectionInfo, type VectorListOptions, type VectorRecord, type VectorStore,
   type EmbeddingModel, type Content, type Chunk,
   type VectorSearchOptions,
   type TextSearchOptions, type SearchResult,
-} from "@tessar/rag";
+} from "@beavory/rag";
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
@@ -54,8 +54,8 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
         nonempty(options.embedding.ref.connectionId, "embedding connectionId");
       this.#model = immutable(modelIdentity(options.embedding.ref));
     } catch (error) {
-      if (TessarError.isInstance(error))
-        throw new TessarRagError(INVALID_CONFIGURATION, error.message, { cause: error });
+      if (BeavoryError.isInstance(error))
+        throw new BeavoryRagError(INVALID_CONFIGURATION, error.message, { cause: error });
       throw error;
     }
     this.#collection = options.collection ?? "default";
@@ -255,7 +255,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
   }
 
   #ensureIndex(dimensions: number): void {
-    // Saved dimensions mean that Tessar created the table: an exact lookup is enough, where the full check reads more under the write lock.
+    // Saved dimensions mean that Beavory created the table: an exact lookup is enough, where the full check reads more under the write lock.
     const created = this.#dimensions() !== null
       && this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#indexTable);
     this.#db.prepare(`INSERT INTO ${this.#db.prefix}vector_collections(name,dimensions) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)

@@ -99,7 +99,7 @@ describe("run input", () => {
     const graph = new Graph({ id: "g", state: { topic: last(z.string().min(3)) } })
       .node("a", noop).edge("a", END).start("a");
     await expect(graph.run({ topic: "x" })).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: ["topic: too_small"] } });
-    expect(await graph.run({ topic: "tessar" })).toMatchObject({ status: "completed", state: { topic: "tessar" } });
+    expect(await graph.run({ topic: "beavory" })).toMatchObject({ status: "completed", state: { topic: "beavory" } });
   });
 
   it("rejects unknown keys and starts from the parsed input", async () => {

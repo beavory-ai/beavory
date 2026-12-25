@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createMemoryBackend, createRecords, errorInfo, type RecordStore } from "@tessar/core";
+import { createMemoryBackend, createRecords, errorInfo, type RecordStore } from "@beavory/core";
 import { z } from "zod";
 import {
   TypeSafe,

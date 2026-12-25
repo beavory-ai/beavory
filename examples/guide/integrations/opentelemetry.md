@@ -1,6 +1,6 @@
 ---
 title: OpenTelemetry
-description: Send Agent, turn, model and tool traces to Langfuse, Laminar or an OTLP collector with @tessar/opentelemetry.
+description: Send Agent, turn, model and tool traces to Langfuse, Laminar or an OTLP collector with @beavory/opentelemetry.
 ---
 
 # OpenTelemetry
@@ -14,7 +14,7 @@ Prerequisites: an Agent from the [quick start](../docs/quick-start.md) and an ac
 ## 1. Install
 
 ```sh
-npm install @tessar/core @tessar/openai @tessar/opentelemetry
+npm install @beavory/core @beavory/openai @beavory/opentelemetry
 ```
 
 ## 2. Attach the plugin
@@ -22,9 +22,9 @@ npm install @tessar/core @tessar/openai @tessar/opentelemetry
 Save as `tracing.ts`, and put provider and destination credentials in `.env`:
 
 ```ts
-import { Agent, Controller, text as textEvents } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
-import { OpenTelemetryPlugin, LangfuseAdapter } from "@tessar/opentelemetry";
+import { Agent, Controller, text as textEvents } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
+import { OpenTelemetryPlugin, LangfuseAdapter } from "@beavory/opentelemetry";
 
 const agent = new Agent({
   id: "assistant",
@@ -72,7 +72,7 @@ A new trace with an Agent root appears in your destination, with turn, model att
 Put one or more adapters in `adapters`. Several adapters receive identical trace and span IDs.
 
 ```ts
-import { OTLPAdapter, LangfuseAdapter, LaminarAdapter } from "@tessar/opentelemetry";
+import { OTLPAdapter, LangfuseAdapter, LaminarAdapter } from "@beavory/opentelemetry";
 
 new LangfuseAdapter({ baseURL: "https://cloud.langfuse.com" }); // LANGFUSE_* keys
 new LaminarAdapter(); // reads LMNR_PROJECT_API_KEY
@@ -123,14 +123,14 @@ await ask("What is my name?");
 
 ## What is exported
 
-Traces use `gen_ai.*` attributes (operation, provider, model, agent, conversation, token usage, tool definitions, messages) plus Tessar-specific JSON under `tessar.input` and `tessar.output`. Unknown token counts stay absent. Destinations compute cost from their own pricing. Export is best effort and never fails the Agent. The plugin uses its own tracer and does not replace the global OpenTelemetry provider.
+Traces use `gen_ai.*` attributes (operation, provider, model, agent, conversation, token usage, tool definitions, messages) plus Beavory-specific JSON under `beavory.input` and `beavory.output`. Unknown token counts stay absent. Destinations compute cost from their own pricing. Export is best effort and never fails the Agent. The plugin uses its own tracer and does not replace the global OpenTelemetry provider.
 
-The `tessar.*` keys are exported as `TRACE_ATTRIBUTE`, so a custom adapter reads them without retyping strings. Install `@opentelemetry/core` and `@opentelemetry/sdk-trace-base` for the exporter types:
+The `beavory.*` keys are exported as `TRACE_ATTRIBUTE`, so a custom adapter reads them without retyping strings. Install `@opentelemetry/core` and `@opentelemetry/sdk-trace-base` for the exporter types:
 
 ```ts
 import { ExportResultCode } from "@opentelemetry/core";
 import type { SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { TRACE_ATTRIBUTE, type TraceAdapter } from "@tessar/opentelemetry";
+import { TRACE_ATTRIBUTE, type TraceAdapter } from "@beavory/opentelemetry";
 
 class ConsoleAdapter implements TraceAdapter {
   createExporter(): SpanExporter {
@@ -149,7 +149,7 @@ class ConsoleAdapter implements TraceAdapter {
 }
 ```
 
-Pass `new ConsoleAdapter()` in `adapters` like any other destination. Payload values (`INPUT`, `OUTPUT`, `USAGE`, `MODEL_PARAMETERS`, `INSTRUCTIONS` and each metadata key) are JSON strings. Metadata is one attribute per key under `TRACE_ATTRIBUTE.METADATA_PREFIX`, for example `tessar.metadata.sessionId`. The `gen_ai.*` keys follow the [GenAI conventions](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/) and are not re-exported.
+Pass `new ConsoleAdapter()` in `adapters` like any other destination. Payload values (`INPUT`, `OUTPUT`, `USAGE`, `MODEL_PARAMETERS`, `INSTRUCTIONS` and each metadata key) are JSON strings. Metadata is one attribute per key under `TRACE_ATTRIBUTE.METADATA_PREFIX`, for example `beavory.metadata.sessionId`. The `gen_ai.*` keys follow the [GenAI conventions](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/) and are not re-exported.
 
 ## Next steps
 

@@ -2,9 +2,9 @@ import type {
   ModelCallContext,
   ModelPartChunk,
   JsonObject,
-} from "@tessar/core";
+} from "@beavory/core";
 import { responseError } from "./response-error.js";
-import type { ModelRef } from "@tessar/core";
+import type { ModelRef } from "@beavory/core";
 
 type Kind = "text" | "reasoning" | "tool.call";
 export interface ToolCallIdentity {

@@ -1,9 +1,9 @@
 import Database from "libsql";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createLibsqlBackend } from "@tessar/libsql";
-import { createLibsqlGraphStore } from "@tessar/libsql/graph";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { createLibsqlBackend } from "@beavory/libsql";
+import { createLibsqlGraphStore } from "@beavory/libsql/graph";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
 
 const embedding = {
   ref: { providerId: "fixture", modelId: "model" },

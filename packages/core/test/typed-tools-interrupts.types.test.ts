@@ -44,7 +44,7 @@ const search = defineTool({
   },
 });
 // Declaration merging is global to the program: every typed Agent compiled with this file lists these entries.
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface InterruptionMap {
     approval: typeof approval;
   }

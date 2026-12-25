@@ -46,7 +46,7 @@ it("scores every document 0 for a query without words", async () => {
 it("rejects an invalid topK", async () => {
   for (const topK of [0, 1.5, -1])
     await expect(new MockReranker().rerank("q", ["q"], { topK })).rejects.toMatchObject({
-      name: "TessarRagError",
+      name: "BeavoryRagError",
       code: "InvalidConfiguration",
     });
 });
@@ -58,7 +58,7 @@ it("rejects with the reason of an aborted signal", async () => {
 
 it("validates its call like OpenAIReranker", async () => {
   const reranker = new MockReranker();
-  const code = (value: string) => expect.objectContaining({ name: "TessarRagError", code: value });
+  const code = (value: string) => expect.objectContaining({ name: "BeavoryRagError", code: value });
   await expect(reranker.rerank(1 as never, ["a"])).rejects.toEqual(code("InvalidData"));
   await expect(reranker.rerank("a", "a" as never)).rejects.toEqual(code("InvalidData"));
   await expect(reranker.rerank("a", [{ text: 1 }] as never)).rejects.toEqual(code("InvalidData"));

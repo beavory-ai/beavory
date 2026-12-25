@@ -1,14 +1,14 @@
-# @tessar/auth-google
+# @beavory/auth-google
 
 Verifies Google Bearer ID tokens using Google's JWKS, issuer, audience and expiry. This does not implement OAuth login.
 
-Install this package alongside `@tessar/core`, `@tessar/server`, `zod` and their required peers.
+Install this package alongside `@beavory/core`, `@beavory/server`, `zod` and their required peers.
 
 ```ts
-import { GoogleAuth } from "@tessar/auth-google";
+import { GoogleAuth } from "@beavory/auth-google";
 
 const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID! });
-// Configure: new Tessar({ server: { auth: { provider } } })
+// Configure: new Beavory({ server: { auth: { provider } } })
 ```
 
 `clientId` also takes an array, so one provider accepts ID tokens issued to any of your OAuth
@@ -18,12 +18,12 @@ throws `InvalidConfiguration`. Trim values you read from the environment.
 
 Without `claimsSchema` the user is the verified claims, typed `GoogleUser`. With it, the claims are
 parsed after the signature, issuer, audience and expiry checks: the user is the schema's output,
-and `Tessar` infers it for `authorize` and `scope`. Claims that fail the schema authenticate as
+and `Beavory` infers it for `authorize` and `scope`. Claims that fail the schema authenticate as
 `null`, so the server answers 401 without echoing any claim value.
 
 ```ts
 import { z } from "zod";
-import { GoogleAuth } from "@tessar/auth-google";
+import { GoogleAuth } from "@beavory/auth-google";
 
 const claimsSchema = z.object({ sub: z.string(), email: z.email(), email_verified: z.literal(true) });
 const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID!, claimsSchema });

@@ -3,10 +3,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, type GraphStore } from "@tessar/graph";
-import { Tessar, type ServerGraph } from "@tessar/server";
-import { Agent } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, type GraphStore } from "@beavory/graph";
+import { Beavory, type ServerGraph } from "@beavory/server";
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { graphCommand, parseGraphCommand, type GraphIO } from "../src/graph/command.js";
 import { projectSpecifier } from "../src/development/project.js";
 
@@ -27,25 +27,25 @@ const twoAsks = () => new Graph({ id: "two", state: { approved: append(z.boolean
   .node("b", (_state, ctx) => ctx.suspend(approval, { who: "b" }))
   .edge("a", END).edge("b", END).interruption(approval).start(["a", "b"]);
 
-const runner = () => import("@tessar/graph");
+const runner = () => import("@beavory/graph");
 let directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.map((path) => rm(path, { recursive: true, force: true }))); directories = []; });
 
 function setup(graphs: ServerGraph[], store: GraphStore = new MemoryGraphStore()) {
-  const tessar = new Tessar({ graphs: graphs.map((graph) => ({ graph, store })) });
+  const beavory = new Beavory({ graphs: graphs.map((graph) => ({ graph, store })) });
   const lines: string[] = [];
   const io: GraphIO = { print: (line) => { lines.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile: (path, text) => writeFile(path, text) };
-  const command = (...args: string[]) => graphCommand(tessar, runner, args, io);
-  return { tessar, store, lines, io, command };
+  const command = (...args: string[]) => graphCommand(beavory, runner, args, io);
+  return { beavory, store, lines, io, command };
 }
 const runIdOf = (lines: string[]) => lines.find((line) => line.startsWith("run "))!.slice(4);
 
-describe("tessar graph", () => {
+describe("beavory graph", () => {
   it("list prints each graph and its nodes", async () => {
     const { command, lines } = setup([linear(), approvalGraph()]);
     expect(await command("list")).toBe(0);
     expect(lines).toEqual(["linear  a", "approval  ask, done"]);
-    const agentsOnly = new Tessar({ agents: [new Agent({ id: "assistant", model: new MockModel([]) })] });
+    const agentsOnly = new Beavory({ agents: [new Agent({ id: "assistant", model: new MockModel([]) })] });
     const empty: string[] = [];
     await graphCommand(agentsOnly, runner, ["list"], { print: (line) => { empty.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile });
     expect(empty).toEqual(["No graphs registered."]);
@@ -56,7 +56,7 @@ describe("tessar graph", () => {
     const { command, lines } = setup([graph]);
     expect(await command("draw", "approval")).toBe(0);
     expect(lines).toEqual([graph.toMermaid()]);
-    const directory = await mkdtemp(join(tmpdir(), "tessar-graph-"));
+    const directory = await mkdtemp(join(tmpdir(), "beavory-graph-"));
     directories.push(directory);
     const file = join(directory, "approval.mmd");
     lines.length = 0;
@@ -92,7 +92,7 @@ describe("tessar graph", () => {
     const runId = runIdOf(lines);
     expect(lines.slice(-3)).toEqual([
       `suspended ${runId}`, `  0:ask  ${JSON.stringify({ amount: 5 })}`,
-      `Resume with: tessar graph resume approval ${runId} --answer '<json>'`,
+      `Resume with: beavory graph resume approval ${runId} --answer '<json>'`,
     ]);
   });
 
@@ -154,20 +154,20 @@ describe("tessar graph", () => {
   it("recover takes a graph id and a run id, and explains the in-memory store for an unknown run", async () => {
     const { command } = setup([linear()]);
     for (const args of [["recover", "linear"], ["recover", "linear", "r1", "r2"], ["recover", "linear", "r1", "--answer", "{}"]])
-      await expect(command(...args)).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("Usage: tessar graph recover <graphId> <runId>") });
+      await expect(command(...args)).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("Usage: beavory graph recover <graphId> <runId>") });
     await expect(command("recover", "linear", "missing")).rejects.toMatchObject({
       code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore"),
     });
   });
 
-  it("the in-memory hint survives an error from another copy of @tessar/core", async () => {
-    // A globally installed CLI loads its own @tessar/core, so the project's errors are not its TessarError.
+  it("the in-memory hint survives an error from another copy of @beavory/core", async () => {
+    // A globally installed CLI loads its own @beavory/core, so the project's errors are not its BeavoryError.
     const foreign = Object.assign(new Error("Run not found: missing"), { code: "GraphRunNotFound" });
     class ForeignStore extends MemoryGraphStore {
       override async get(): ReturnType<MemoryGraphStore["get"]> { throw foreign; }
     }
-    const { tessar, io } = setup([approvalGraph()], new ForeignStore());
-    await expect(graphCommand(tessar, runner, ["resume", "approval", "missing", "--answer", "{}"], io)).rejects.toMatchObject({
+    const { beavory, io } = setup([approvalGraph()], new ForeignStore());
+    await expect(graphCommand(beavory, runner, ["resume", "approval", "missing", "--answer", "{}"], io)).rejects.toMatchObject({
       code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore"),
     });
   });
@@ -234,10 +234,10 @@ describe("tessar graph", () => {
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
       }))
       .edge("a", END).start("a");
-    const { tessar, store, lines, io } = setup([graph]);
+    const { beavory, store, lines, io } = setup([graph]);
     const controller = new AbortController();
     const print = (line: string) => { lines.push(line); if (line.startsWith("step 0")) controller.abort("interrupted"); };
-    expect(await graphCommand(tessar, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
+    expect(await graphCommand(beavory, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
     // A cancelled run has a reason and no error, as an Agent's.
     expect(lines.at(-1)).toBe("cancelled: interrupted");
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled", reason: "interrupted" });
@@ -263,7 +263,7 @@ describe("tessar graph", () => {
 
   it("--input and --input-file are exclusive and the file is read as JSON", async () => {
     const { command, lines } = setup([linear()]);
-    const directory = await mkdtemp(join(tmpdir(), "tessar-graph-"));
+    const directory = await mkdtemp(join(tmpdir(), "beavory-graph-"));
     directories.push(directory);
     const file = join(directory, "input.json");
     await writeFile(file, "{}");
@@ -275,12 +275,12 @@ describe("tessar graph", () => {
 
   it("argument errors keep the specific parser message with the usage", () => {
     expect(() => parseGraphCommand(["run", "linear", "--bogus"])).toThrow(expect.objectContaining({
-      code: "InvalidArguments", message: expect.stringMatching(/--bogus[\s\S]*Usage: tessar graph run/),
+      code: "InvalidArguments", message: expect.stringMatching(/--bogus[\s\S]*Usage: beavory graph run/),
     }));
   });
 
   it("arguments are checked without a project", () => {
-    expect(() => parseGraphCommand([])).toThrow(expect.objectContaining({ code: "InvalidArguments", message: expect.stringContaining("Usage: tessar graph list") }));
+    expect(() => parseGraphCommand([])).toThrow(expect.objectContaining({ code: "InvalidArguments", message: expect.stringContaining("Usage: beavory graph list") }));
     expect(() => parseGraphCommand(["runs", "g", "--status", "done"])).toThrow(expect.objectContaining({ code: "InvalidArguments" }));
     expect(parseGraphCommand(["run", "g", "--input", "{}"])).toMatchObject({ subcommand: "run", positionals: ["g"] });
   });
@@ -294,15 +294,15 @@ describe("tessar graph", () => {
   });
 
   it("a command stopped before it starts creates no run", async () => {
-    const { tessar, store, io } = setup([linear()]);
+    const { beavory, store, io } = setup([linear()]);
     const controller = new AbortController();
     controller.abort("Stopped by SIGINT");
-    await expect(graphCommand(tessar, runner, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toBe("Stopped by SIGINT");
+    await expect(graphCommand(beavory, runner, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toBe("Stopped by SIGINT");
     expect((await store.list({ graphId: "linear" })).items).toEqual([]);
   });
 
   it("only the CLI's own module names map to project packages", () => {
-    expect(projectSpecifier("tessar:graph")).toBe("@tessar/graph");
+    expect(projectSpecifier("beavory:graph")).toBe("@beavory/graph");
     expect(projectSpecifier("constructor")).toBeUndefined();
     expect(projectSpecifier("toString")).toBeUndefined();
   });

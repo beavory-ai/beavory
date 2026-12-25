@@ -1,9 +1,9 @@
-import { stateChanged, TessarError, type Session, type SessionOptions, type Scope, type RuntimeState } from "@tessar/core";
+import { stateChanged, BeavoryError, type Session, type SessionOptions, type Scope, type RuntimeState } from "@beavory/core";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { visible } from "../http/access.js";
 import type { RuntimeRegistry } from "./runtime-registry.js";
 import { required, HTTP_ERROR_CODE } from "../http/protocol.js";
-import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
+import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
 
 const MAX_IDLE_SESSIONS = 100;
 const MAX_IDLE_SESSION_BYTES = 16 * 1024 * 1024;
@@ -29,7 +29,7 @@ export class SessionRegistry {
     private readonly removed: (session: Session) => void = () => { },
     private readonly canEvict: (session: Session) => boolean = () => true) { }
   private check(): void {
-    if (this.closed) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Session registry is shut down");
+    if (this.closed) throw new BeavoryServerError(SERVER_ERROR_CODE.DISPOSED, "Session registry is shut down");
   }
   private key(controllerId: string, sessionId: string) { return JSON.stringify([controllerId, sessionId]); }
   async request<T>(action: () => Promise<T>): Promise<T> {
@@ -143,7 +143,7 @@ export class SessionRegistry {
       const session = entry.session!;
       // Readers wait for eviction before restoring; never return a closing handle.
       entry.pending = session.dispose().then(() => session, error => {
-        if (!TessarError.isInstance(error) || error.code !== HTTP_ERROR_CODE.SESSION_BUSY) console.error(error);
+        if (!BeavoryError.isInstance(error) || error.code !== HTTP_ERROR_CODE.SESSION_BUSY) console.error(error);
         return session;
       });
       await entry.pending;

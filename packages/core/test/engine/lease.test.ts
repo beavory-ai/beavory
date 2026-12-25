@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { checkpoint as checkpointHooks, stream as streamHooks } from "../../src/events/type.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
@@ -71,7 +71,7 @@ async function leasedExecution(renew: (original: (lease: Lease, ttlMs: number) =
 it("keeps an execution running through a transient renew failure", async () => {
   let failures = 1;
   const run = await leasedExecution((original, lease, ttlMs) =>
-    failures-- > 0 ? Promise.reject(new TessarError("StorageUnavailable", "pool timeout")) : original(lease, ttlMs));
+    failures-- > 0 ? Promise.reject(new BeavoryError("StorageUnavailable", "pool timeout")) : original(lease, ttlMs));
   try {
     await run.advance(LEASE_TTL_MS * 2);
     expect(run.settledAt()).toBeUndefined();
@@ -83,7 +83,7 @@ it("keeps an execution running through a transient renew failure", async () => {
 });
 
 it("ends with OwnershipLost before its lease expires when renewals keep failing", async () => {
-  const run = await leasedExecution(() => Promise.reject(new TessarError("StorageUnavailable", "database down")));
+  const run = await leasedExecution(() => Promise.reject(new BeavoryError("StorageUnavailable", "database down")));
   try {
     const expiry = run.expiry();
     await run.advance(LEASE_TTL_MS);
@@ -101,7 +101,7 @@ it("retries a renew failure whose code cannot be read, without an unhandled reje
   const unhandled: unknown[] = [];
   const listener = (reason: unknown) => { unhandled.push(reason); };
   process.on("unhandledRejection", listener);
-  const unreadable = () => Object.defineProperty(new TessarError("StorageUnavailable", "database down"), "code", {
+  const unreadable = () => Object.defineProperty(new BeavoryError("StorageUnavailable", "database down"), "code", {
     get() { throw new Error("getter boom"); },
   });
   const run = await leasedExecution(() => Promise.reject(unreadable()));
@@ -119,7 +119,7 @@ it("retries a renew failure whose code cannot be read, without an unhandled reje
 });
 
 it("ends with OwnershipLost at once when another owner took the thread", async () => {
-  const run = await leasedExecution(() => Promise.reject(new TessarError("OwnershipLost", "Lease no longer owns thread")));
+  const run = await leasedExecution(() => Promise.reject(new BeavoryError("OwnershipLost", "Lease no longer owns thread")));
   try {
     await run.advance(LEASE_TTL_MS);
     expect((await run.outcome).error).toMatchObject({ code: "OwnershipLost" });
@@ -184,8 +184,8 @@ it("counts a resumed execution's lease from its acquire, however long the resume
     ],
     plugins: [{
       id: "slow-commit",
-      setup(tessar) {
-        tessar.hook(checkpointHooks.committed, async () => {
+      setup(beavory) {
+        beavory.hook(checkpointHooks.committed, async () => {
           if (!slow) return;
           slow = false;
           handlerStarted = true;
@@ -209,7 +209,7 @@ it("counts a resumed execution's lease from its acquire, however long the resume
     let acquired: Lease | undefined;
     const acquire = harness.backend.ownership.acquire.bind(harness.backend.ownership);
     harness.backend.ownership.acquire = async (request) => (acquired ??= await acquire(request));
-    harness.backend.ownership.renew = () => Promise.reject(new TessarError("StorageUnavailable", "database down"));
+    harness.backend.ownership.renew = () => Promise.reject(new BeavoryError("StorageUnavailable", "database down"));
     slow = true;
     let settled = false;
     const outcome = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId: suspended.id, value: "yes" }))

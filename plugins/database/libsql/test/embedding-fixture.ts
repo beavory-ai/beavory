@@ -1,6 +1,6 @@
 import { createTestDatabase } from "./database-fixture.js";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import type { Content, Chunk, EmbeddingModel, VectorSearchOptions } from "@tessar/rag";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import type { Content, Chunk, EmbeddingModel, VectorSearchOptions } from "@beavory/rag";
 
 class FixtureEmbedding implements EmbeddingModel {
   readonly ref = { providerId: "fixture", modelId: "model" };

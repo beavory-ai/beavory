@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@tessar/core";
-import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION, TessarGraphError } from "./errors.js";
+import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@beavory/core";
+import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION, BeavoryGraphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, route, unstored, type Resumed, type Start } from "./engine.js";
 import {
   GRAPH_EVENT, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphResumeTarget,
@@ -502,7 +502,7 @@ async function* detachable<E>(events: AsyncGenerator<E, void>): AsyncGenerator<E
     throw error;
   } finally {
     if (!ended) void (async () => { for await (const _event of events); })().catch((error) => {
-      if (!TessarGraphError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) console.error(error);
+      if (!BeavoryGraphError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) console.error(error);
     });
   }
 }

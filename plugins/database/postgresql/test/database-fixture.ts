@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient, type PoolConfig, type QueryResult } from "pg";
 import { afterEach } from "vitest";
 
-export const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
+export const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 
 /** Pools and random schemas for the tests of one file; after each test the schemas are dropped and the pools ended. */
 export function testDatabase() {
@@ -13,7 +13,7 @@ export function testDatabase() {
     return pool;
   };
   const newSchema = () => {
-    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
     schemas.push(schema);
     return schema;
   };

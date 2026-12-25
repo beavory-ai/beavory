@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { JsonValue } from "@tessar/core";
-import type { SandboxProcess } from "@tessar/sandbox";
-import { INVALID_CONFIGURATION, TessarCodeModeError } from "./errors.js";
+import type { JsonValue } from "@beavory/core";
+import type { SandboxProcess } from "@beavory/sandbox";
+import { INVALID_CONFIGURATION, BeavoryCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
 
 const CHILD_HEAP_MIB = 128;
@@ -78,10 +78,10 @@ function errorInfo(error: unknown): { name: string; message: string } {
   }
 }
 
-function exitedError(exitCode: number | null, signal: string | null): TessarCodeModeError {
+function exitedError(exitCode: number | null, signal: string | null): BeavoryCodeModeError {
   if (exitCode === COMMAND_NOT_FOUND)
-    return new TessarCodeModeError(INVALID_CONFIGURATION, "The sandbox could not run node: Code Mode needs node on the sandbox's PATH.");
-  return new TessarCodeModeError(
+    return new BeavoryCodeModeError(INVALID_CONFIGURATION, "The sandbox could not run node: Code Mode needs node on the sandbox's PATH.");
+  return new BeavoryCodeModeError(
     CODE_EXECUTOR_EXITED,
     `The code executor exited unexpectedly with ${signal === null ? `code ${exitCode}` : `signal ${signal}`}.`,
   );
@@ -126,7 +126,7 @@ export class StdioExecutor implements CodeExecutor {
       const drain = new AbortController();
       let writing = Promise.resolve();
       let ready = false;
-      const fail = (code: string, message: string) => finish(() => reject(new TessarCodeModeError(code, message)));
+      const fail = (code: string, message: string) => finish(() => reject(new BeavoryCodeModeError(code, message)));
       // Hello and ready prove both directions work before the script is sent.
       const startup = setTimeout(
         () => fail(INVALID_CONFIGURATION, `The sandbox process did not answer within ${this.#startupTimeoutMs} ms: Code Mode needs two-way stdio.`),

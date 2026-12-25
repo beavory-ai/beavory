@@ -2,9 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import Database from "libsql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { OpenAIEmbedding, OpenAIReranker } from "@tessar/openai";
-import type { Content } from "@tessar/rag";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { OpenAIEmbedding, OpenAIReranker } from "@beavory/openai";
+import type { Content } from "@beavory/rag";
 
 // Each provider runs the same suite and skips when its key is unset.
 const PROVIDERS = [

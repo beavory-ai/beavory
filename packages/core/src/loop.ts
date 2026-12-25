@@ -6,7 +6,7 @@ import {
   stream as streamHooks,
 } from "./events/type.js";
 import type { ExecutionFrame } from "./engine/frame.js";
-import { TessarError, errorInfo, fail } from "./errors.js";
+import { BeavoryError, errorInfo, fail } from "./errors.js";
 import { immutable, type Clock, type IdGenerator } from "./helpers/json.js";
 
 import type { AnyEvent, PayloadOf, ResultOf } from "./events/definition.js";
@@ -89,7 +89,7 @@ export async function loop(
 ): Promise<void> {
   while (true) {
     if (frame.sink.controller.signal.aborted)
-      throw new TessarError("Cancelled", "Execution cancelled");
+      throw new BeavoryError("Cancelled", "Execution cancelled");
     const position = frame.cp.execution!;
     const cursor = position.handlerCursor;
     if (cursor?.eventId === streamHooks.before) {

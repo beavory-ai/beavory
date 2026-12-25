@@ -6,7 +6,7 @@ import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { Agent } from "../../src/agent.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 const call = (toolCallId = "c") => ({
@@ -30,8 +30,8 @@ it("tracks auxiliary model attempts under their originating tool", async () => {
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -86,7 +86,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
     outputSchema: z.object({}),
     execute: async () => {
       calls++;
-      throw new TessarError("StorageUnavailable", "external ack lost");
+      throw new BeavoryError("StorageUnavailable", "external ack lost");
     },
   });
   const harness = await MockRuntime.create({
@@ -94,9 +94,9 @@ it("requires reconciliation for unknown effects and does not invoke the executor
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.effects.register(Effect);
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.effects.register(Effect);
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -106,7 +106,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
                   try {
                     await context.effects.execute(Effect, {}, { key: "once" });
                   } catch (error) {
-                    errors.push((error as TessarError).code);
+                    errors.push((error as BeavoryError).code);
                   }
                 return "unknown outcome was reported to host";
               },
@@ -149,9 +149,9 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.effects.register(Effect);
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.effects.register(Effect);
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -229,9 +229,9 @@ it("returns a completed effect's stored output on replay without parsing it agai
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.effects.register(Effect);
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.effects.register(Effect);
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -282,13 +282,13 @@ it("lets plugins compose independent agents without a core child-execution proto
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.agent.register(worker);
-          tessar.hook("context.prepare", (event, context) => {
+        setup(beavory) {
+          beavory.agent.register(worker);
+          beavory.hook("context.prepare", (event, context) => {
             hookHasExecutions ||= "executions" in context;
             return event.payload;
           });
-          tessar.tools.register(
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -342,9 +342,9 @@ it("runs an effect at most once per key across streams of the same Thread", asyn
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.effects.register(Effect);
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.effects.register(Effect);
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -356,7 +356,7 @@ it("runs an effect at most once per key across streams of the same Thread", asyn
                     await context.effects.execute(Effect, { amount }, { key: "order-1" }),
                   );
                 } catch (error) {
-                  outcomes.push((error as TessarError).code);
+                  outcomes.push((error as BeavoryError).code);
                 }
                 return "done";
               },
@@ -406,9 +406,9 @@ it("does not poison an effect key when execute succeeded but its output is inval
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.effects.register(Effect);
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.effects.register(Effect);
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",
@@ -460,9 +460,9 @@ it("turns a plain error thrown by an effect inside a tool into a tool failure th
     plugins: [
       {
         id: "work",
-        setup(tessar) {
-          tessar.effects.register(Effect);
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.effects.register(Effect);
+          beavory.tools.register(
             defineTool({
               name: "work",
               description: "work",

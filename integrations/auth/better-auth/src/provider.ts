@@ -1,4 +1,4 @@
-import { TessarServerError, type AuthProvider } from "@tessar/server";
+import { BeavoryServerError, type AuthProvider } from "@beavory/server";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const OPTION_KEYS = ["auth"];
@@ -10,9 +10,9 @@ export class BetterAuth<Session extends object> implements AuthProvider<Session>
   private readonly auth: BetterAuthInstance<Session>;
   constructor(options: BetterAuthOptions<Session>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     if (!options?.auth || typeof options.auth.api?.getSession !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "auth must provide api.getSession");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "auth must provide api.getSession");
     this.auth = options.auth;
   }
   authenticate(request: Request): Promise<Session | null> {

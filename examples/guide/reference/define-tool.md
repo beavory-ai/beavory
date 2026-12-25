@@ -8,16 +8,16 @@ description: defineTool defines a typed tool the model can call, with input and 
 `defineTool()` returns a `Tool`: a name, a description, a Zod input schema, an optional Zod output schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
 
 ```ts
-import { defineTool, Tool, ToolSuspension } from "@tessar/core/tool";
+import { defineTool, Tool, ToolSuspension } from "@beavory/core/tool";
 ```
 
-The same exports are also available from `@tessar/core`.
+The same exports are also available from `@beavory/core`.
 
 ## Usage example
 
 ```ts
-import { Agent } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
+import { Agent } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 const add = defineTool({
@@ -73,7 +73,7 @@ Every type parameter is inferred from the definition; you never write one. `I` i
 | --- | --- |
 | String | A [`ToolMessage`](messages.md#toolmessage) with a text part. |
 | Other JSON value | A `ToolMessage` with a `data` part. |
-| `ToolMessage` | Used as is. Leave `toolCallId` unset; Tessar binds it. |
+| `ToolMessage` | Used as is. Leave `toolCallId` unset; Beavory binds it. |
 | `context.suspend(payload)` | Suspends the execution and waits for an answer. |
 | `undefined` | Error `InvalidToolResult`. |
 
@@ -93,9 +93,9 @@ What the model receives for each kind of failure:
 | `execute` or `resume` throws | `Tool failed: <message>` | Continues |
 | The result fails `outputSchema` | `Tool failed: <InvalidData message>` | Continues |
 | The result is `undefined` or holds U+0000 | `Tool failed: <InvalidToolResult message>` | Continues |
-| A `TessarError` with `source` `provider` or `plugin`, or the code `PluginError` | Nothing | Ends `"failed"` with the error; `generate()` resolves with that outcome |
-| A `TessarError` with `source` `storage`, or the code `StorageUnavailable` or `RecoveryRequired` | Nothing. The call is recorded `interrupted` | Ends `"interrupted"` (`endedAt: null`, error set); `generate()` resolves with that outcome. Recover it, or in a Session recover or abort it. A `RecoveryRequired` after you cancelled ends `"cancelled"` instead |
-| A `TessarError` with the code `CommitConflict` or `OwnershipLost` | Nothing | No outcome: the stream ends with `stream.error` and `generate()` throws the error |
+| A `BeavoryError` with `source` `provider` or `plugin`, or the code `PluginError` | Nothing | Ends `"failed"` with the error; `generate()` resolves with that outcome |
+| A `BeavoryError` with `source` `storage`, or the code `StorageUnavailable` or `RecoveryRequired` | Nothing. The call is recorded `interrupted` | Ends `"interrupted"` (`endedAt: null`, error set); `generate()` resolves with that outcome. Recover it, or in a Session recover or abort it. A `RecoveryRequired` after you cancelled ends `"cancelled"` instead |
+| A `BeavoryError` with the code `CommitConflict` or `OwnershipLost` | Nothing | No outcome: the stream ends with `stream.error` and `generate()` throws the error |
 
 A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.
 
@@ -130,7 +130,7 @@ const writeNote = defineTool({
 });
 ```
 
-Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops while a tool is writing to another system, the outcome is unknown. Make such tools idempotent, and add [`recovery`](#recovery) so Tessar can check what happened.
+Beavory saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops while a tool is writing to another system, the outcome is unknown. Make such tools idempotent, and add [`recovery`](#recovery) so Beavory can check what happened.
 
 ## Output schema
 
@@ -146,7 +146,7 @@ const weather = defineTool({
 });
 ```
 
-Tessar parses every result except a suspension with `outputSchema` and returns the parsed value, so defaults and transforms apply. A `ToolMessage` or a value that fails parsing throws `InvalidData` with `details: { target: "toolOutput", issues, tool }`. The parsed value is stored as `output` on the tool execution record, on the Session's `state.tools` entry and on `tool.end`; without `outputSchema` it is the JSON value the tool returned, and for a `ToolMessage` result it is `null`. A `recovery.reconcile` result of `status: "completed"` goes through `outputSchema` the same way.
+Beavory parses every result except a suspension with `outputSchema` and returns the parsed value, so defaults and transforms apply. A `ToolMessage` or a value that fails parsing throws `InvalidData` with `details: { target: "toolOutput", issues, tool }`. The parsed value is stored as `output` on the tool execution record, on the Session's `state.tools` entry and on `tool.end`; without `outputSchema` it is the JSON value the tool returned, and for a `ToolMessage` result it is `null`. A `recovery.reconcile` result of `status: "completed"` goes through `outputSchema` the same way.
 
 ```text
 toolOutput does not match its schema: celsius: expected number
@@ -160,7 +160,7 @@ A `recovery.reconcile` result marked `completed` is checked against `outputSchem
 
 `tool.outputJsonSchema` is the schema's JSON Schema for its output side (fields with defaults are required; a transformed field has no type, `{}`); it is `undefined` without an `outputSchema`. `GET /api/agents/:agentId/tools` includes it as `outputSchema`.
 
-An Agent used as a tool should normally return text with no `outputSchema`. If it declares one, parse the Agent's output and retry inside `execute`; Tessar's validation is the final guard, not a retry loop.
+An Agent used as a tool should normally return text with no `outputSchema`. If it declares one, parse the Agent's output and retry inside `execute`; Beavory's validation is the final guard, not a retry loop.
 
 ## ToolExecutionContext
 
@@ -168,7 +168,7 @@ The second argument of `execute` and the third of `resume`, typed from the tool'
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. `signal.reason` is the reason of the cancel, or a `TessarError` with the code `Cancelled` when the Controller or Agent shuts down. |
+| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. `signal.reason` is the reason of the cancel, or a `BeavoryError` with the code `Cancelled` when the Controller or Agent shuts down. |
 | `context` | the parsed `contextSchema` | The tool's part of the execution context. Present only when the tool declares `contextSchema`. |
 | `threadId` | `string` | Current Thread. |
 | `streamId` | `string` | Current execution. |
@@ -182,7 +182,7 @@ The second argument of `execute` and the third of `resume`, typed from the tool'
 
 ## Suspend and resume
 
-Return `context.suspend(payload)` to ask for input; declare `payloadSchema` to check the payload and `responseSchema`, which a suspending tool requires, to check the answer. Tessar saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
+Return `context.suspend(payload)` to ask for input; declare `payloadSchema` to check the payload and `responseSchema`, which a suspending tool requires, to check the answer. Beavory saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
 
 ```ts
 const publishReport = defineTool({
@@ -202,7 +202,7 @@ Answer with [`agent.generate({ resume })`](agent.md#generate) or [`session.resum
 
 ## Recovery
 
-`recovery` tells Tessar how to settle a call that was running when the process stopped.
+`recovery` tells Beavory how to settle a call that was running when the process stopped.
 
 ```ts
 interface ToolRecovery<I> {
@@ -220,7 +220,7 @@ type ReconcileResult =
 
 ## Tool properties
 
-A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `contextSchema`, `contextJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `progressSchema`, `progressJsonSchema`, `payloadSchema`, `payloadJsonSchema`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidData` (`details.target` `"toolOutput"`) on a mismatch. `checkContext(value)` parses an execution context with `contextSchema` the way Tessar does when the tool starts and at admission: it returns the tool's parsed context, or throws `InvalidData` (`details.target` `"context"`, `details.tool` the tool's name), also when the tool has no `contextSchema`. `checkProgress(value)` and `checkPayload(value)` apply the same rules as `context.progress()` and `context.suspend()`: they return the parsed value, or throw `InvalidData` with `details.target` `"progress"` or `"payload"`; `checkPayload` throws `InvalidConfiguration` when the tool has no `responseSchema`. Without a `payloadSchema`, `checkPayload` accepts only `undefined` or `null` and returns `null`. A `ToolSuspension` a tool returns without `context.suspend()` is checked the same way, so its payload must match `payloadSchema` or be `null`.
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `contextSchema`, `contextJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `progressSchema`, `progressJsonSchema`, `payloadSchema`, `payloadJsonSchema`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Beavory does (a suspension passes, no schema returns the value) and throws `InvalidData` (`details.target` `"toolOutput"`) on a mismatch. `checkContext(value)` parses an execution context with `contextSchema` the way Beavory does when the tool starts and at admission: it returns the tool's parsed context, or throws `InvalidData` (`details.target` `"context"`, `details.tool` the tool's name), also when the tool has no `contextSchema`. `checkProgress(value)` and `checkPayload(value)` apply the same rules as `context.progress()` and `context.suspend()`: they return the parsed value, or throw `InvalidData` with `details.target` `"progress"` or `"payload"`; `checkPayload` throws `InvalidConfiguration` when the tool has no `responseSchema`. Without a `payloadSchema`, `checkPayload` accepts only `undefined` or `null` and returns `null`. A `ToolSuspension` a tool returns without `context.suspend()` is checked the same way, so its payload must match `payloadSchema` or be `null`.
 
 ## Related
 

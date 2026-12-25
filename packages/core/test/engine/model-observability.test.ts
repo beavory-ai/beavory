@@ -11,9 +11,9 @@ it.each(["primary", "auxiliary"] as const)("records %s cancellation when an adap
   let active: import("../../src/agent.js").Stream;
   const h = await MockRuntime.create({
     plugins: [{
-      id: "cancel-silent", setup(tessar) {
-        tessar.hook("model.start", event => { if (event.payload.purpose === purpose) active.abort("cancel"); });
-        tessar.hook("turn.decision", async (_event, ctx) => {
+      id: "cancel-silent", setup(beavory) {
+        beavory.hook("model.start", event => { if (event.payload.purpose === purpose) active.abort("cancel"); });
+        beavory.hook("turn.decision", async (_event, ctx) => {
           for await (const _ of ctx.models.stream({ model: { providerId: "mock", modelId: "test" }, instructions: buildInstruction([]), messages: [], tools: [] })) { }
         });
       }
@@ -36,9 +36,9 @@ it.each(["primary", "auxiliary"] as const)("records %s model cancellation consis
   let stream: import("../../src/agent.js").Stream;
   const h = await MockRuntime.create({
     modelScripts: [{ text: "primary" }, { text: "helper" }], plugins: [{
-      id: "abort", setup(tessar) {
-        tessar.hook("model.start", event => { if (event.payload.purpose === purpose) stream.abort("cancel"); });
-        tessar.hook("turn.decision", async (_event, ctx) => {
+      id: "abort", setup(beavory) {
+        beavory.hook("model.start", event => { if (event.payload.purpose === purpose) stream.abort("cancel"); });
+        beavory.hook("turn.decision", async (_event, ctx) => {
           const model = { providerId: "mock", modelId: "test" };
           for await (const _chunk of ctx.models.stream({ model, instructions: buildInstruction([]), messages: [], tools: [] })) { }
         });
@@ -113,8 +113,8 @@ it("reports auxiliary errors without turning a caught helper failure into a conv
   const harness = await MockRuntime.create({
     modelScripts: [{ text: "public answer" }, { error: Error("helper failed") }],
     plugins: [{
-      id: "helper", setup(tessar) {
-        tessar.hook("turn.decision", async (_event, context) => {
+      id: "helper", setup(beavory) {
+        beavory.hook("turn.decision", async (_event, context) => {
           try {
             for await (const _ of context.models.stream({ model, instructions: buildInstruction([]), messages: [], tools: [] })) { }
           } catch { /* The plugin deliberately handles its auxiliary failure. */ }

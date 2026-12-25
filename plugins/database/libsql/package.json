@@ -1,10 +1,10 @@
 {
-  "name": "@tessar/libsql",
+  "name": "@beavory/libsql",
   "version": "0.1.7",
   "license": "Apache-2.0",
-  "description": "Local libSQL persistence for Tessar state, checkpoints and indexed vector storage.",
+  "description": "Local libSQL persistence for Beavory state, checkpoints and indexed vector storage.",
   "keywords": [
-    "tessar",
+    "beavory",
     "ai-agent",
     "sqlite",
     "storage",
@@ -23,7 +23,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "plugins/database/libsql"
   },
   "publishConfig": {
@@ -45,17 +45,17 @@
     }
   },
   "peerDependencies": {
-    "@tessar/core": "workspace:^",
-    "@tessar/graph": "workspace:^",
-    "@tessar/rag": "workspace:^",
+    "@beavory/core": "workspace:^",
+    "@beavory/graph": "workspace:^",
+    "@beavory/rag": "workspace:^",
     "libsql": "0.5.29",
     "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
-    "@tessar/graph": {
+    "@beavory/graph": {
       "optional": true
     },
-    "@tessar/rag": {
+    "@beavory/rag": {
       "optional": true
     },
     "libsql": {
@@ -63,9 +63,9 @@
     }
   },
   "devDependencies": {
-    "@tessar/core": "workspace:*",
-    "@tessar/graph": "workspace:*",
-    "@tessar/rag": "workspace:*",
+    "@beavory/core": "workspace:*",
+    "@beavory/graph": "workspace:*",
+    "@beavory/rag": "workspace:*",
     "libsql": "0.5.29",
     "zod": "^4.6.7"
   },

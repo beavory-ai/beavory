@@ -5,24 +5,24 @@ description: Ship a plugin as a file or an npm package, let a Node host load and
 
 # Package and load plugins
 
-Most applications build their plugins in code and pass them to the Controller, as in [Plugins and hooks](plugins-and-hooks.md). This page is for the other case: a host, such as a CLI, that loads plugins it does not know at build time. You package a plugin as a module whose default export is the plugin instance, and the host loads it with `PluginManager` from `@tessar/core/plugin`.
+Most applications build their plugins in code and pass them to the Controller, as in [Plugins and hooks](plugins-and-hooks.md). This page is for the other case: a host, such as a CLI, that loads plugins it does not know at build time. You package a plugin as a module whose default export is the plugin instance, and the host loads it with `PluginManager` from `@beavory/core/plugin`.
 
-`PluginManager` finds plugin files in a directory you choose, installs plugin packages from npm into that directory, and imports them so that every plugin shares your host's copy of the Tessar SDK. It returns plain plugin objects: the Controller still runs `setup()` and owns their lifecycle.
+`PluginManager` finds plugin files in a directory you choose, installs plugin packages from npm into that directory, and imports them so that every plugin shares your host's copy of the Beavory SDK. It returns plain plugin objects: the Controller still runs `setup()` and owns their lifecycle.
 
 ## Quickstart
 
-Put a plugin file in a plugin directory. Save this as `.tessar/plugins/greeting.ts`:
+Put a plugin file in a plugin directory. Save this as `.beavory/plugins/greeting.ts`:
 
 ```ts
-import { type Plugin, type PluginContext } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
+import { type Plugin, type PluginContext } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 class GreetingPlugin implements Plugin {
   readonly id = "greeting";
 
-  setup(tessar: PluginContext): void {
-    tessar.tools.register(defineTool({
+  setup(beavory: PluginContext): void {
+    beavory.tools.register(defineTool({
       name: "greet",
       description: "Greet one person by name.",
       inputSchema: z.object({ name: z.string() }),
@@ -34,15 +34,15 @@ class GreetingPlugin implements Plugin {
 export default new GreetingPlugin();
 ```
 
-Then load the directory from your host. Save this as `host.ts` next to `.tessar/`:
+Then load the directory from your host. Save this as `host.ts` next to `.beavory/`:
 
 ```ts
 import { resolve } from "node:path";
-import { Agent, Controller } from "@tessar/core";
-import { PluginManager } from "@tessar/core/plugin";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller } from "@beavory/core";
+import { PluginManager } from "@beavory/core/plugin";
+import { MockModel } from "@beavory/core/testing";
 
-const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
+const manager = new PluginManager({ directory: resolve(".beavory"), hostUrl: import.meta.url });
 let controller: Controller | undefined;
 
 try {
@@ -61,8 +61,8 @@ Run `node host.ts`. It prints `[ 'greeting' ]`, and the Agent can now call `gree
 
 What happened:
 
-1. `load()` listed `.tessar/plugins/` and found `greeting.ts`. Node ran it directly, stripping the TypeScript types.
-2. The plugin's `import ... from "@tessar/core"` resolved to the host's copy of `@tessar/core`, because of `hostUrl`. The plugin has no `node_modules` of its own and needs none.
+1. `load()` listed `.beavory/plugins/` and found `greeting.ts`. Node ran it directly, stripping the TypeScript types.
+2. The plugin's `import ... from "@beavory/core"` resolved to the host's copy of `@beavory/core`, because of `hostUrl`. The plugin has no `node_modules` of its own and needs none.
 3. `load()` checked that the default export has an `id` and a `setup()` method and returned it. It did not call `setup()`.
 4. `controller.initialize()` called `setup()`, which registered the tool, exactly as for a plugin you pass in code.
 
@@ -81,20 +81,20 @@ Things to know:
 | Users install plugins by name, like an editor's extensions | `PluginManager` with `install()`, `update()` and `remove()` |
 | You need options per installation | Export the plugin class as well, and construct it in code |
 
-`PluginManager` needs Node.js, because it reads the file system, runs npm and installs Node module hooks. Import it only from `@tessar/core/plugin`; the main `@tessar/core` entry does not depend on it, so browser and edge bundles stay free of it.
+`PluginManager` needs Node.js, because it reads the file system, runs npm and installs Node module hooks. Import it only from `@beavory/core/plugin`; the main `@beavory/core` entry does not depend on it, so browser and edge bundles stay free of it.
 
 Loading and installing run the plugin's code with your host's permissions, and npm may run package install scripts. Load only sources you trust.
 
 ## Lay out the plugin directory
 
-You choose the directory; `.tessar` is only an example. `load()` reads:
+You choose the directory; `.beavory` is only an example. `load()` reads:
 
 ```text
-.tessar/
+.beavory/
   plugins/           local plugins
     greeting.ts      a single-file plugin
     audit/index.ts   a folder plugin; keep its helper modules in the folder
-  plugins.json       { "packages": ["@tessar/logger"] }, npm plugins to load
+  plugins.json       { "packages": ["@beavory/logger"] }, npm plugins to load
   npm/               npm's package.json and node_modules, managed by install()
 ```
 
@@ -110,30 +110,30 @@ You choose the directory; `.tessar` is only an example. `load()` reads:
 Pass a list to load only some sources:
 
 ```ts
-const plugins = await manager.load(["./plugins/greeting.ts", "@tessar/logger"]);
+const plugins = await manager.load(["./plugins/greeting.ts", "@beavory/logger"]);
 ```
 
 Relative and absolute paths start at the plugin directory. Package names resolve from `npm/`.
 
-Loading stops at the first source that fails, and `load()` rejects with `Cannot load plugin <source>: <reason>`. Typical reasons are a module that throws on import, a default export without `id` and `setup()` (`Expected a default Plugin export with id and setup(tessar)`), and two plugins with the same ID (`Duplicate plugin ID`). Nothing is set up yet at that point, so a failed load never leaves half-registered plugins, though code a module ran on import is not undone. Errors from `setup()` itself come later, from `controller.initialize()`.
+Loading stops at the first source that fails, and `load()` rejects with `Cannot load plugin <source>: <reason>`. Typical reasons are a module that throws on import, a default export without `id` and `setup()` (`Expected a default Plugin export with id and setup(beavory)`), and two plugins with the same ID (`Duplicate plugin ID`). Nothing is set up yet at that point, so a failed load never leaves half-registered plugins, though code a module ran on import is not undone. Errors from `setup()` itself come later, from `controller.initialize()`.
 
 Node caches imported modules for the life of the process. Restart the host after you change or update a plugin on disk; loading again in the same process returns the old code.
 
 ## Install plugins from npm
 
 ```ts
-const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
+const manager = new PluginManager({ directory: resolve(".beavory"), hostUrl: import.meta.url });
 try {
-  await manager.install("@tessar/logger");
+  await manager.install("@beavory/logger");
   await manager.update();
-  await manager.remove("@tessar/logger");
+  await manager.remove("@beavory/logger");
 } finally {
   manager.dispose();
 }
 ```
 
 - `install(source)` runs npm in `npm/`, saves the exact version, and adds the package name to `plugins.json`. Other fields of `plugins.json` and `npm/package.json` are kept. It resolves to the installed package name.
-- A source can be an npm spec (`@tessar/logger`, `@tessar/logger@0.1.1`) or a local path, absolute, `./…` or `file:…`, resolved from the plugin directory. For a git URL, tarball or other URL, also pass the package name: `install("git+https://example.com/team/plugin.git#v1", { name: "my-plugin" })`. A given `name` that does not match the source's package throws.
+- A source can be an npm spec (`@beavory/logger`, `@beavory/logger@0.1.1`) or a local path, absolute, `./…` or `file:…`, resolved from the plugin directory. For a git URL, tarball or other URL, also pass the package name: `install("git+https://example.com/team/plugin.git#v1", { name: "my-plugin" })`. A given `name` that does not match the source's package throws.
 - `update()` updates every installed plugin, or one when you pass its name. A package installed from the npm registry moves to its latest version, saved exactly again. Git and local sources go through `npm update`. A name that is not an installed plugin throws.
 - `remove(name)` uninstalls the package and drops it from `plugins.json`. It never deletes files in `plugins/`.
 
@@ -141,31 +141,31 @@ npm must be installed next to Node or on `PATH`. Installs, updates and removals 
 
 ## Publish a plugin to npm
 
-Publish compiled JavaScript with the plugin instance as the default export. Declare `@tessar/core` as an optional peer dependency, so npm does not install a second copy of the SDK next to the host's, and as a dev dependency to build and type-check:
+Publish compiled JavaScript with the plugin instance as the default export. Declare `@beavory/core` as an optional peer dependency, so npm does not install a second copy of the SDK next to the host's, and as a dev dependency to build and type-check:
 
 ```json
 {
-  "name": "@acme/tessar-greeting",
+  "name": "@acme/beavory-greeting",
   "version": "1.0.0",
   "type": "module",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],
-  "peerDependencies": { "@tessar/core": "^0.2.0" },
-  "peerDependenciesMeta": { "@tessar/core": { "optional": true } },
-  "devDependencies": { "@tessar/core": "^0.2.0" }
+  "peerDependencies": { "@beavory/core": "^0.2.0" },
+  "peerDependenciesMeta": { "@beavory/core": { "optional": true } },
+  "devDependencies": { "@beavory/core": "^0.2.0" }
 }
 ```
 
-Why the SDK must be shared: classes such as `TessarError` and checks such as `TessarError.isInstance()` only match across one copy of `@tessar/core`. When the host loads your package, its `@tessar/core` imports are redirected to the host's copy, including lazy `import()` calls. The loader does not adapt APIs, so declare the range of `@tessar/core` versions you support.
+Why the SDK must be shared: classes such as `BeavoryError` and checks such as `BeavoryError.isInstance()` only match across one copy of `@beavory/core`. When the host loads your package, its `@beavory/core` imports are redirected to the host's copy, including lazy `import()` calls. The loader does not adapt APIs, so declare the range of `@beavory/core` versions you support.
 
-Also export the class, so applications that do not use `PluginManager` can create it with their own options. `@tessar/logger` does both: `new LoggerPlugin({ level: "debug" })` in code, and a default instance with default options for `manager.install("@tessar/logger")`. The default instance cannot take options from the host, so give it defaults that work everywhere.
+Also export the class, so applications that do not use `PluginManager` can create it with their own options. `@beavory/logger` does both: `new LoggerPlugin({ level: "debug" })` in code, and a default instance with default options for `manager.install("@beavory/logger")`. The default instance cannot take options from the host, so give it defaults that work everywhere.
 
 ## Change a plugin without breaking saved work
 
-Executions can outlive your code. An execution can stop at a pending approval and resume days later, or be recovered after a crash, on whatever version of your plugin is installed then. Tessar saves each plugin's `version` and `configurationId` with every execution, and refuses to continue saved work under different values with `ResumeIncompatible`, so an old checkpoint never runs on code that cannot handle it.
+Executions can outlive your code. An execution can stop at a pending approval and resume days later, or be recovered after a crash, on whatever version of your plugin is installed then. Beavory saves each plugin's `version` and `configurationId` with every execution, and refuses to continue saved work under different values with `ResumeIncompatible`, so an old checkpoint never runs on code that cannot handle it.
 
 ```ts
-import { tool, type Plugin, type PluginContext } from "@tessar/core";
+import { tool, type Plugin, type PluginContext } from "@beavory/core";
 
 class BlockToolsPlugin implements Plugin {
   readonly id = "block-tools";
@@ -178,8 +178,8 @@ class BlockToolsPlugin implements Plugin {
     this.configurationId = JSON.stringify([...this.#blocked].sort());
   }
 
-  setup(tessar: PluginContext): void {
-    tessar.hook(tool.before, event => {
+  setup(beavory: PluginContext): void {
+    beavory.hook(tool.before, event => {
       if (this.#blocked.has(event.payload.tool.name))
         return { decision: "deny", reason: "This tool is turned off." };
     });

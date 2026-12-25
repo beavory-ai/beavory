@@ -33,26 +33,26 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     `POST ${g}/calls/:callId/abort`, `POST ${run}/abort`, `DELETE ${run}`,
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
-  const document = openapiDocument(app.routes, "/tessar");
+  const document = openapiDocument(app.routes, "/beavory");
   const documented = Object.entries(document.paths).flatMap(([path, methods]) => Object.keys(methods)
-    .map(method => `${method.toUpperCase()} ${path.replace(/^\/tessar/, "").replace(/\{([^}]+)\}/g, ":$1")}`));
+    .map(method => `${method.toUpperCase()} ${path.replace(/^\/beavory/, "").replace(/\{([^}]+)\}/g, ":$1")}`));
   expect(documented.sort()).toEqual(expected.sort());
-  const signals = document.paths["/tessar/api/agents/{agentId}/signals"]!.post as { responses: Record<string, unknown> };
+  const signals = document.paths["/beavory/api/agents/{agentId}/signals"]!.post as { responses: Record<string, unknown> };
   expect(signals.responses["204"]).toEqual({ description: "No content" });
   expect(signals.responses["413"]).toMatchObject({ description: "Request body too large" });
   expect(signals.responses["415"]).toMatchObject({ description: "Request body is not JSON" });
   expect(signals.responses["429"]).toMatchObject({ description: "Pending input capacity exceeded" });
-  const rename = document.paths["/tessar/api/agents/{agentId}/sessions/{sessionId}/threads/{threadId}"]!.patch as {
+  const rename = document.paths["/beavory/api/agents/{agentId}/sessions/{sessionId}/threads/{threadId}"]!.patch as {
     requestBody: { content: { "application/json": { schema: { required: string[] } } } };
   };
   expect(rename.requestBody.content["application/json"].schema.required).toEqual(["title"]);
-  const records = document.paths["/tessar/api/agents/{agentId}/records/{namespace}"]!.post as {
+  const records = document.paths["/beavory/api/agents/{agentId}/records/{namespace}"]!.post as {
     requestBody: { content: { "application/json": { schema: { required: string[] } } } };
   };
   expect(records.requestBody.content["application/json"].schema.required).toContain("data");
 
   type Operation = { parameters: { name: string }[]; requestBody?: { content: { "application/json": { schema: { required: string[]; properties: object } } } }; responses: Record<string, { description: string; content?: Record<string, unknown> }> };
-  const op = (path: string, method: string) => (document.paths["/tessar" + path] as Record<string, Operation>)[method]!;
+  const op = (path: string, method: string) => (document.paths["/beavory" + path] as Record<string, Operation>)[method]!;
   const graphPath = "/api/graphs/{graphId}", runPath = graphPath + "/runs/{runId}";
   for (const route of ["/run", "/stream"]) {
     const variants = (op(graphPath + route, "post").requestBody!.content["application/json"].schema as unknown as { oneOf: { required: string[]; properties: Record<string, { properties?: Record<string, { properties?: object; required?: string[] }>; required?: string[] }> }[] }).oneOf;
@@ -113,9 +113,9 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(Object.keys(model.properties)).toEqual(["model", "modelOptions"]);
   expect(model.required).toEqual(["model"]);
   const headers = (operation: Operation) => Object.keys((operation.responses["200"] as { headers?: object }).headers ?? {});
-  expect(headers(op(agentPath + "/stream", "post"))).toEqual(["tessar-stream-id", "tessar-thread-id"]);
-  expect(headers(op(sessionPath + "/state/stream", "get"))).toEqual(["tessar-thread-id"]);
-  expect(headers(op(graphPath + "/stream", "post"))).toEqual(["tessar-run-id"]);
+  expect(headers(op(agentPath + "/stream", "post"))).toEqual(["beavory-stream-id", "beavory-thread-id"]);
+  expect(headers(op(sessionPath + "/state/stream", "get"))).toEqual(["beavory-thread-id"]);
+  expect(headers(op(graphPath + "/stream", "post"))).toEqual(["beavory-run-id"]);
   expect(json(op(graphPath + "/run", "post"), "200")).toEqual({ $ref: "#/components/schemas/GraphOutcome" });
   expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "reason", "state", "interrupts", "error", "startedAt", "endedAt"] });
   expect(document.components.schemas.GraphOutcome!.properties).not.toHaveProperty("checkpoint");

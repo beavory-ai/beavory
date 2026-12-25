@@ -1,4 +1,4 @@
-import type { SandboxExit, SandboxProcess } from "@tessar/sandbox";
+import type { SandboxExit, SandboxProcess } from "@beavory/sandbox";
 import { describe, expect, it, vi } from "vitest";
 import { StdioExecutor } from "../src/stdio-executor.js";
 

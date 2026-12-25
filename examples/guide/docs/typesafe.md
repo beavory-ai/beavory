@@ -1,11 +1,11 @@
 ---
 title: TypeSafe
-description: Ask typed questions about your application's data with @tessar/typesafe, and use the answers to route requests, branch a graph or guard tool calls.
+description: Ask typed questions about your application's data with @beavory/typesafe, and use the answers to route requests, branch a graph or guard tool calls.
 ---
 
 # TypeSafe
 
-`@tessar/typesafe` is a client for the TypeSafe API. You send it some state from your application and a set of named questions, and it returns a typed answer for each one, with probabilities instead of free text. Use it for decisions your code acts on: which team gets a ticket, how urgent a message is, whether a tool call follows your policy.
+`@beavory/typesafe` is a client for the TypeSafe API. You send it some state from your application and a set of named questions, and it returns a typed answer for each one, with probabilities instead of free text. Use it for decisions your code acts on: which team gets a ticket, how urgent a message is, whether a tool call follows your policy.
 
 It is a standalone client, not a model for an Agent. It needs no Controller or Session, so you can call it from a request handler, a [graph](graph.md) node or a [plugin](../plugins/plugins-and-hooks.md) hook.
 
@@ -14,14 +14,14 @@ It is a standalone client, not a model for an Agent. It needs no Controller or S
 Install the packages and set `TYPESAFE_API_KEY` in your `.env` file:
 
 ```sh
-npm install @tessar/core @tessar/typesafe
+npm install @beavory/core @beavory/typesafe
 ```
 
 Save this as `route.ts`:
 
 ```ts
 // route.ts
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 
@@ -78,7 +78,7 @@ One client serves every purpose. It keeps no task state: each call carries its o
 A call can ask several questions about the same state. Each question has a `type` that fixes the shape of its answer:
 
 ```ts
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 
@@ -129,7 +129,7 @@ const review = await typesafe.generate({
 `generate()` infers each answer's type from the questions you pass inline. When you keep questions in a variable, to reuse them across calls, TypeScript widens `type: "choice"` to `string` and the call does not compile. Add `as const` or `satisfies Questions`:
 
 ```ts
-import { TypeSafe, type Questions } from "@tessar/typesafe";
+import { TypeSafe, type Questions } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 
@@ -160,7 +160,7 @@ for (const message of ["Charged twice", "The app crashed"]) {
 A probability is not a decision. Pick a threshold for each question and decide what happens below it:
 
 ```ts
-import { TypeSafe, type Questions } from "@tessar/typesafe";
+import { TypeSafe, type Questions } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 const MIN_CONFIDENCE = 0.8;
@@ -182,8 +182,8 @@ Start with a high threshold and a human fallback, then lower it once you have lo
 In a [graph](graph.md), call TypeSafe in a node and store the answer in state. A route then reads it. The route stays synchronous, and the answer is visible in the step's update:
 
 ```ts
-import { END, Graph, last } from "@tessar/graph";
-import { TypeSafe, type Questions } from "@tessar/typesafe";
+import { END, Graph, last } from "@beavory/graph";
+import { TypeSafe, type Questions } from "@beavory/typesafe";
 import { z } from "zod";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
@@ -229,8 +229,8 @@ Pass `ctx.signal`, so a cancelled run also cancels the TypeSafe call and its ret
 A `tool.before` hook runs before every tool call of a [Controller](controller.md)'s Agent. This plugin asks TypeSafe whether the call follows a policy and denies it below a threshold:
 
 ```ts
-import { tool, ToolDecision, type Plugin, type PluginContext } from "@tessar/core";
-import { TypeSafe } from "@tessar/typesafe";
+import { tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";
+import { TypeSafe } from "@beavory/typesafe";
 
 const MIN_ALLOWED = 0.95;
 const POLICY = "Do not delete configuration files or disclose secrets.";
@@ -238,10 +238,10 @@ const POLICY = "Do not delete configuration files or disclose secrets.";
 export class GuardrailPlugin implements Plugin {
   readonly id = "application-guardrail";
 
-  setup(tessar: PluginContext): void {
-    const typesafe = new TypeSafe({ model: "jev-latest", records: tessar.storage.records });
+  setup(beavory: PluginContext): void {
+    const typesafe = new TypeSafe({ model: "jev-latest", records: beavory.storage.records });
 
-    tessar.hook(tool.before, async (event) => {
+    beavory.hook(tool.before, async (event) => {
       try {
         const result = await typesafe.generate(
           {
@@ -266,16 +266,16 @@ Attach it to a Controller like any plugin: `new Controller({ id, agent, plugins:
 - **`deny` skips one call.** The model receives the reason as the tool's result and the run continues, so it can explain or try something else. `ToolDecision.stop(reason)` ends the whole run instead.
 - **Decide what an outage means.** If the hook throws, for example because `generate()` failed after its retries, the run fails. The `catch` above denies the call instead. Allowing it is also a choice; make it on purpose.
 - **Every tool call waits for TypeSafe.** Check only the tools that can do harm, by testing `event.payload.tool.name` first, to keep other calls fast.
-- **Records.** `records: tessar.storage.records` saves each decision in the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). The client registers its `typesafeCalls` definition on that facade when it is built, so build it in `setup()`. In a multi-user app, pass `scope` too: `metadata` is saved but does not filter reads.
+- **Records.** `records: beavory.storage.records` saves each decision in the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). The client registers its `typesafeCalls` definition on that facade when it is built, so build it in `setup()`. In a multi-user app, pass `scope` too: `metadata` is saved but does not filter reads.
 
 ## Record calls
 
-Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. The definition checks the row's shape loosely: `status`, the times and `attemptCount` are checked, while `request`, `response`, `error` and `metadata` are only checked to be plain JSON objects. Their TypeScript types come from the client, not from a full schema check. Inside a plugin, that is `tessar.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
+Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. The definition checks the row's shape loosely: `status`, the times and `attemptCount` are checked, while `request`, `response`, `error` and `metadata` are only checked to be plain JSON objects. Their TypeScript types come from the client, not from a full schema check. Inside a plugin, that is `beavory.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
 
 ```ts
-import { createRecords } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
-import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
+import { createRecords } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
+import { TypeSafe, typesafeCalls } from "@beavory/typesafe";
 import Database from "libsql";
 
 const database = new Database("./state.db");
@@ -320,11 +320,11 @@ database.close();
 
 ### Type and check metadata
 
-Pass a Zod `metadataSchema` to type and check the `metadata` of every call. Install `zod` next to `@tessar/typesafe`:
+Pass a Zod `metadataSchema` to type and check the `metadata` of every call. Install `zod` next to `@beavory/typesafe`:
 
 ```ts
-import { createMemoryBackend, createRecords } from "@tessar/core";
-import { TypeSafe } from "@tessar/typesafe";
+import { createMemoryBackend, createRecords } from "@beavory/core";
+import { TypeSafe } from "@beavory/typesafe";
 import { z } from "zod";
 
 const records = createRecords(createMemoryBackend().records);
@@ -344,7 +344,7 @@ await typesafe.generate(
 ```
 
 - **Types.** `metadata` is typed as the schema's input, so `{ channel: "fax" }` does not compile. It is required unless that input accepts `undefined`: a schema with an object-level `.default({ ... })` or `.optional()` keeps it optional. Without a schema it is an optional `JsonObject`.
-- **Checks.** The client parses `metadata` before it sends the request, also when you leave it out, so required fields hold and defaults apply; async refinements work. Metadata that does not match throws a `TessarError` with code `InvalidData` and `details: { target: "metadata", issues }`, such as `["ticket: expected string"]`. Nothing is sent or recorded. A `metadataSchema` that is not a Zod schema makes the constructor throw `InvalidConfiguration`.
+- **Checks.** The client parses `metadata` before it sends the request, also when you leave it out, so required fields hold and defaults apply; async refinements work. Metadata that does not match throws a `BeavoryError` with code `InvalidData` and `details: { target: "metadata", issues }`, such as `["ticket: expected string"]`. Nothing is sent or recorded. A `metadataSchema` that is not a Zod schema makes the constructor throw `InvalidConfiguration`.
 - **Stored value.** The record holds the schema's output, which must be a plain JSON object. An `.optional()` schema that outputs `undefined` stores no metadata; any other output fails with the issue `result: expected object`.
 - **Reading.** Metadata read back with `records.get(typesafeCalls, ...)` is plain JSON (`JsonObject`), not the schema's type; parse it with the same `metadataSchema` if you need the typed output.
 
@@ -353,7 +353,7 @@ await typesafe.generate(
 The client retries timeouts, connection errors, and HTTP 408, 429 and 5xx responses, up to 3 more times by default. It waits as long as a `Retry-After` or `retry-after-ms` header says, up to 60 seconds; otherwise it waits 500 ms, then doubles the wait up to 5 seconds. Other errors are thrown at once:
 
 ```ts
-import { TypeSafe, TypeSafeAPIError, TypeSafeResponseError } from "@tessar/typesafe";
+import { TypeSafe, TypeSafeAPIError, TypeSafeResponseError } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 const CALL_TIMEOUT_MS = 10_000;
@@ -374,8 +374,8 @@ try {
 | --- | --- |
 | `TypeSafeAPIError` | An error status, after any retries. Has `status`, the parsed `body` and `requestId`. |
 | `TypeSafeResponseError` | A success status with a body that is not a valid answer, such as a `choice` outside your `criteria`. Has the raw `body`. |
-| `TessarError` with code `InvalidConfiguration` | Invalid options, request or questions, before anything is sent |
-| `TessarError` with code `InvalidData` | `metadata` that does not match your `metadataSchema`, before anything is sent |
+| `BeavoryError` with code `InvalidConfiguration` | Invalid options, request or questions, before anything is sent |
+| `BeavoryError` with code `InvalidData` | `metadata` that does not match your `metadataSchema`, before anything is sent |
 | Your abort reason, network and timeout errors | Thrown unchanged |
 
 - `timeout` (default 30 seconds) applies to each attempt, so a call with retries can take longer. Pass a `signal` to put a limit on the whole call; it also stops a retry wait.
@@ -384,7 +384,7 @@ try {
 ## Configure the client
 
 ```ts
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({
   apiKey: process.env.TYPESAFE_KEY_FOR_SUPPORT!,

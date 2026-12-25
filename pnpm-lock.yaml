@@ -8,49 +8,49 @@ importers:
 
   .:
     devDependencies:
-      '@tessar/client':
+      '@beavory/client':
         specifier: workspace:*
         version: link:packages/client
-      '@tessar/code-mode':
+      '@beavory/code-mode':
         specifier: workspace:*
         version: link:plugins/code-mode
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:packages/core
-      '@tessar/graph':
+      '@beavory/graph':
         specifier: workspace:*
         version: link:packages/graph
-      '@tessar/libsql':
+      '@beavory/libsql':
         specifier: workspace:*
         version: link:plugins/database/libsql
-      '@tessar/logger':
+      '@beavory/logger':
         specifier: workspace:*
         version: link:plugins/logger
-      '@tessar/mongodb':
+      '@beavory/mongodb':
         specifier: workspace:*
         version: link:plugins/database/mongodb
-      '@tessar/openai':
+      '@beavory/openai':
         specifier: workspace:*
         version: link:packages/openai
-      '@tessar/opentelemetry':
+      '@beavory/opentelemetry':
         specifier: workspace:*
         version: link:packages/opentelemetry
-      '@tessar/postgresql':
+      '@beavory/postgresql':
         specifier: workspace:*
         version: link:plugins/database/postgresql
-      '@tessar/rag':
+      '@beavory/rag':
         specifier: workspace:*
         version: link:packages/rag
-      '@tessar/sandbox':
+      '@beavory/sandbox':
         specifier: workspace:*
         version: link:packages/sandbox
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:packages/server
-      '@tessar/typesafe':
+      '@beavory/typesafe':
         specifier: workspace:*
         version: link:packages/typesafe
-      '@tessar/workspace':
+      '@beavory/workspace':
         specifier: workspace:*
         version: link:plugins/workspace
       '@types/node':
@@ -86,13 +86,13 @@ importers:
 
   integrations/auth/api-key:
     devDependencies:
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../../../packages/server
 
   integrations/auth/better-auth:
     devDependencies:
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../../../packages/server
       better-auth:
@@ -105,7 +105,7 @@ importers:
         specifier: ^6.1.0
         version: 6.2.15
     devDependencies:
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../../../packages/server
       zod:
@@ -118,7 +118,7 @@ importers:
         specifier: ^6.1.0
         version: 6.2.15
     devDependencies:
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../../../packages/server
       zod:
@@ -131,10 +131,10 @@ importers:
         specifier: ^6.1.0
         version: 6.2.15
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../../../packages/server
       zod:
@@ -143,26 +143,26 @@ importers:
 
   packages/cli:
     dependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:^
         version: link:../core
     devDependencies:
-      '@tessar/graph':
+      '@beavory/graph':
         specifier: workspace:*
         version: link:../graph
-      '@tessar/libsql':
+      '@beavory/libsql':
         specifier: workspace:*
         version: link:../../plugins/database/libsql
-      '@tessar/mongodb':
+      '@beavory/mongodb':
         specifier: workspace:*
         version: link:../../plugins/database/mongodb
-      '@tessar/openai':
+      '@beavory/openai':
         specifier: workspace:*
         version: link:../openai
-      '@tessar/postgresql':
+      '@beavory/postgresql':
         specifier: workspace:*
         version: link:../../plugins/database/postgresql
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../server
 
@@ -187,7 +187,7 @@ importers:
         specifier: ^5.0.4
         version: 5.0.4(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(vite@8.3.4(@types/node@24.19.2))
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -200,7 +200,7 @@ importers:
         specifier: 7.34.0
         version: 7.34.0(zod@4.6.7)
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
 
@@ -222,7 +222,7 @@ importers:
         specifier: 2.12.0
         version: 2.12.0(@opentelemetry/api@1.9.0)
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -250,7 +250,7 @@ importers:
         specifier: ^9.3.13
         version: 9.3.13
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
       vitest:
@@ -259,7 +259,7 @@ importers:
 
   packages/sandbox:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
       vitest:
@@ -275,10 +275,10 @@ importers:
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
-      '@tessar/graph':
+      '@beavory/graph':
         specifier: workspace:*
         version: link:../graph
       '@types/express':
@@ -296,7 +296,7 @@ importers:
 
   packages/typesafe:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../core
       zod:
@@ -305,10 +305,10 @@ importers:
 
   plugins/code-mode:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@tessar/sandbox':
+      '@beavory/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
       zod:
@@ -317,13 +317,13 @@ importers:
 
   plugins/database/libsql:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@tessar/graph':
+      '@beavory/graph':
         specifier: workspace:*
         version: link:../../../packages/graph
-      '@tessar/rag':
+      '@beavory/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
       libsql:
@@ -335,13 +335,13 @@ importers:
 
   plugins/database/mongodb:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@tessar/graph':
+      '@beavory/graph':
         specifier: workspace:*
         version: link:../../../packages/graph
-      '@tessar/rag':
+      '@beavory/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
       mongodb:
@@ -353,13 +353,13 @@ importers:
 
   plugins/database/postgresql:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
-      '@tessar/graph':
+      '@beavory/graph':
         specifier: workspace:*
         version: link:../../../packages/graph
-      '@tessar/rag':
+      '@beavory/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
       '@types/pg':
@@ -374,16 +374,16 @@ importers:
 
   plugins/logger:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../packages/core
 
   plugins/workspace:
     devDependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@tessar/sandbox':
+      '@beavory/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
       zod:
@@ -392,13 +392,13 @@ importers:
 
   tests/fixtures/apps/cli:
     dependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../../packages/core
-      '@tessar/libsql':
+      '@beavory/libsql':
         specifier: workspace:*
         version: link:../../../../plugins/database/libsql
-      '@tessar/openai':
+      '@beavory/openai':
         specifier: workspace:*
         version: link:../../../../packages/openai
       libsql:
@@ -410,7 +410,7 @@ importers:
 
   tests/fixtures/apps/headless:
     dependencies:
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../../packages/core
 
@@ -419,13 +419,13 @@ importers:
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
-      '@tessar/core':
+      '@beavory/core':
         specifier: workspace:*
         version: link:../../../../packages/core
-      '@tessar/libsql':
+      '@beavory/libsql':
         specifier: workspace:*
         version: link:../../../../plugins/database/libsql
-      '@tessar/server':
+      '@beavory/server':
         specifier: workspace:*
         version: link:../../../../packages/server
       hono:

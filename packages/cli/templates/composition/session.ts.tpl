@@ -1,4 +1,4 @@
-  const { text: textEvents, stream } = await import("@tessar/core");
+  const { text: textEvents, stream } = await import("@beavory/core");
   const { createChatSession } = await import("./sessions/chat.js");
   const session = await createChatSession(controller);
   await session.thread.create({ title: "First conversation" });

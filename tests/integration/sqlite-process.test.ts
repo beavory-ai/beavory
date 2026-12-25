@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
-import { defineTool } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { defineTool } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
 import { appendFileSync } from "node:fs";
 const OPENING_PROCESSES = 4;
 const OPENED_DATABASES = 20;
@@ -17,7 +17,7 @@ const supportsSpawn = !spawnSync(process.execPath, ["--version"]).error;
 it.skipIf(!supportsSpawn)(
   "fences two real processes racing with the same logical controller ID",
   async () => {
-    const directory = await mkdtemp(join(tmpdir(), "tessar-process-")),
+    const directory = await mkdtemp(join(tmpdir(), "beavory-process-")),
       filename = join(directory, "state.db");
     const run = (participant: string) =>
       new Promise<void>((resolve, reject) => {
@@ -55,7 +55,7 @@ it.skipIf(!supportsSpawn)(
 it.skipIf(!supportsSpawn).each(["state", "graph", "vector"])(
   "lets several processes open the same empty databases for %s storage at once",
   async (kind) => {
-    const directory = await mkdtemp(join(tmpdir(), "tessar-open-"));
+    const directory = await mkdtemp(join(tmpdir(), "beavory-open-"));
     try {
       const children = Array.from({ length: OPENING_PROCESSES }, () => spawn(
         process.execPath,
@@ -81,7 +81,7 @@ it.skipIf(!supportsSpawn).each(["state", "graph", "vector"])(
 it.skipIf(!supportsSpawn).each(["crash-model-result", "crash-tool-dispatch"])(
   "recovers SQLite after an actual process exits at %s",
   async (mode) => {
-    const directory = await mkdtemp(join(tmpdir(), "tessar-crash-")),
+    const directory = await mkdtemp(join(tmpdir(), "beavory-crash-")),
       filename = join(directory, "state.db");
     try {
       await new Promise<void>((resolve, reject) => {
@@ -110,8 +110,8 @@ it.skipIf(!supportsSpawn).each(["crash-model-result", "crash-tool-dispatch"])(
         plugins: [
           {
             id: "tools",
-            setup(tessar) {
-              tessar.tools.register(
+            setup(beavory) {
+              beavory.tools.register(
                 defineTool({
                   name: "write",
                   description: "write",

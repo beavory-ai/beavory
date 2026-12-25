@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((done) => server.close(() => done())));
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "tessar-local-sandbox-"));
+  root = await mkdtemp(join(tmpdir(), "beavory-local-sandbox-"));
 });
 
 afterEach(async () => {
@@ -153,7 +153,7 @@ it.runIf(SUPPORTED)("kills a process that starts while the sandbox closes", asyn
 });
 
 it.runIf(SUPPORTED)("hides the whole ~/.docker directory, where Docker Desktop keeps its socket", async () => {
-  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const home = await mkdtemp(join(homedir(), ".beavory-fake-home-"));
   const saved = process.env.HOME;
   try {
     await mkdir(join(home, ".docker", "desktop"), { recursive: true });
@@ -171,14 +171,14 @@ it.runIf(SUPPORTED)("hides the whole ~/.docker directory, where Docker Desktop k
 
 it.skipIf(process.platform === "win32")("finds launchers outside root and the temporary directory", async () => {
   const planted = join(root, "node_modules", ".bin");
-  const elsewhere = await mkdtemp(join(homedir(), ".tessar-bin-"));
+  const elsewhere = await mkdtemp(join(homedir(), ".beavory-bin-"));
   const saved = process.env.PATH;
   try {
     await mkdir(planted, { recursive: true });
     for (const directory of [planted, elsewhere])
-      await writeFile(join(directory, "tessar-fake-launcher"), "#!/bin/sh\n", { mode: 0o755 });
+      await writeFile(join(directory, "beavory-fake-launcher"), "#!/bin/sh\n", { mode: 0o755 });
     process.env.PATH = `${planted}:${elsewhere}`;
-    expect(findExecutable("tessar-fake-launcher", [realpathSync(root)])).toBe(join(elsewhere, "tessar-fake-launcher"));
+    expect(findExecutable("beavory-fake-launcher", [realpathSync(root)])).toBe(join(elsewhere, "beavory-fake-launcher"));
   } finally {
     process.env.PATH = saved;
     await rm(elsewhere, { recursive: true, force: true });
@@ -203,8 +203,8 @@ it.runIf(SUPPORTED)("ignores a bwrap planted in a host PATH entry inside root", 
 
 it.runIf(SUPPORTED && process.platform === "linux")("keeps env values out of the launcher's command line", async () => {
   sandbox = new LocalSandbox({ root });
-  const secret = `tessar-secret-${randomUUID()}`;
-  const child = await sandbox.spawn("/bin/sh", { args: ["-c", "echo ready; sleep 5"], env: { TESSAR_TOKEN: secret } });
+  const secret = `beavory-secret-${randomUUID()}`;
+  const child = await sandbox.spawn("/bin/sh", { args: ["-c", "echo ready; sleep 5"], env: { BEAVORY_TOKEN: secret } });
   const reader = child.stdout.getReader();
   await reader.read();
   reader.releaseLock();
@@ -215,7 +215,7 @@ it.runIf(SUPPORTED && process.platform === "linux")("keeps env values out of the
 });
 
 it.runIf(SUPPORTED)("gives each sandbox its own temporary directory, kept until close", async () => {
-  const name = `tessar-own-tmp-${randomUUID()}`;
+  const name = `beavory-own-tmp-${randomUUID()}`;
   sandbox = new LocalSandbox({ root });
   const other = new LocalSandbox({ root });
   try {
@@ -234,21 +234,21 @@ it.runIf(SUPPORTED)("gives each sandbox its own temporary directory, kept until 
 });
 
 it.runIf(SUPPORTED)("lets commands write the host's package caches only with writableCaches: true", async () => {
-  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const home = await mkdtemp(join(homedir(), ".beavory-fake-home-"));
   const saved = process.env.HOME;
-  const write = 'echo probe > "$HOME/.cache/tessar-probe"; echo probe > "$HOME/tessar-probe"; echo probe > "$HOME/.cache/denied/planted"';
+  const write = 'echo probe > "$HOME/.cache/beavory-probe"; echo probe > "$HOME/beavory-probe"; echo probe > "$HOME/.cache/denied/planted"';
   try {
     await mkdir(join(home, ".cache", "denied"), { recursive: true });
     process.env.HOME = home;
     sandbox = new LocalSandbox({ root });
     await run(await shell(write));
-    await expect(stat(join(home, ".cache", "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
-    await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    await expect(stat(join(home, ".cache", "beavory-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    await expect(stat(join(home, "beavory-probe"))).rejects.toHaveProperty("code", "ENOENT");
     await sandbox.close();
     sandbox = new LocalSandbox({ root, denyRead: ["~/.cache/denied"], writableCaches: true });
     await run(await shell(write));
-    expect(await readFile(join(home, ".cache", "tessar-probe"), "utf8")).toBe("probe\n");
-    await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    expect(await readFile(join(home, ".cache", "beavory-probe"), "utf8")).toBe("probe\n");
+    await expect(stat(join(home, "beavory-probe"))).rejects.toHaveProperty("code", "ENOENT");
     await expect(stat(join(home, ".cache", "denied", "planted"))).rejects.toHaveProperty("code", "ENOENT");
   } finally {
     process.env.HOME = saved;
@@ -262,7 +262,7 @@ async function tree(directory: string): Promise<string[]> {
 }
 
 it.runIf(SUPPORTED)("gives commands their own package caches by default, kept between commands", async () => {
-  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const home = await mkdtemp(join(homedir(), ".beavory-fake-home-"));
   const saved = process.env.HOME;
   try {
     await mkdir(join(home, ".npm"));
@@ -274,7 +274,7 @@ it.runIf(SUPPORTED)("gives commands their own package caches by default, kept be
     const printed = (await run(await shell(variables.map((name) => `printenv ${name}`).join("; ")))).stdout.trim().split("\n");
     expect(printed).toHaveLength(variables.length);
     for (const path of printed) expect(path.startsWith(home)).toBe(false);
-    const name = `tessar-cache-${randomUUID()}`;
+    const name = `beavory-cache-${randomUUID()}`;
     for (const variable of variables)
       expect((await run(await shell(`mkdir -p "$${variable}" && echo kept > "$${variable}/${name}"`))).exitCode).toBe(0);
     for (const variable of variables)
@@ -291,21 +291,21 @@ it.runIf(SUPPORTED)("gives commands their own package caches by default, kept be
 const NPM = join(dirname(process.execPath), "npm");
 
 it.runIf(SUPPORTED && existsSync(NPM))("lets npm fill its cache without writing the host's", async () => {
-  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const home = await mkdtemp(join(homedir(), ".beavory-fake-home-"));
   const saved = process.env.HOME;
   try {
     await mkdir(join(home, ".npm"));
     const before = await tree(home);
     await mkdir(join(root, "probe"));
-    await writeFile(join(root, "probe", "package.json"), JSON.stringify({ name: "tessar-probe", version: "1.0.0" }));
+    await writeFile(join(root, "probe", "package.json"), JSON.stringify({ name: "beavory-probe", version: "1.0.0" }));
     process.env.HOME = home;
     sandbox = new LocalSandbox({ root });
     const env = { PATH: `${dirname(process.execPath)}:${process.env.PATH}` };
     const npm = (command: string) => sandbox!.spawn("/bin/sh", { args: ["-c", `"${NPM}" ${command} 2>&1`], env });
     expect((await run(await npm("pack ./probe"))).exitCode).toBe(0);
-    const added = await run(await npm("cache add ./tessar-probe-1.0.0.tgz"));
+    const added = await run(await npm("cache add ./beavory-probe-1.0.0.tgz"));
     expect(added.exitCode, added.stdout).toBe(0);
-    expect((await run(await npm("cache ls"))).stdout).toContain("tessar-probe");
+    expect((await run(await npm("cache ls"))).stdout).toContain("beavory-probe");
     expect(await tree(home)).toEqual(before);
   } finally {
     process.env.HOME = saved;
@@ -330,8 +330,8 @@ it.runIf(SUPPORTED && process.platform === "linux")("hides host sockets under /r
   if (existsSync("/etc/resolv.conf"))
     expect((await run(await shell("cat /etc/resolv.conf"))).stdout).toBe(await readFile("/etc/resolv.conf", "utf8"));
   if (existsSync("/run/WSL")) {
-    const result = await run(await shell("/mnt/c/Windows/System32/cmd.exe /c echo tessar-interop"));
-    expect(result.stdout).not.toContain("tessar-interop");
+    const result = await run(await shell("/mnt/c/Windows/System32/cmd.exe /c echo beavory-interop"));
+    expect(result.stdout).not.toContain("beavory-interop");
   }
 });
 
@@ -339,7 +339,7 @@ const WSL_SHARED = "/mnt/wsl";
 
 it.runIf(SUPPORTED && process.platform === "linux" && existsSync(WSL_SHARED))("cannot reach a host socket created under a hidden directory after the command started", async () => {
   sandbox = new LocalSandbox({ root });
-  const directory = join(WSL_SHARED, `tessar-late-${randomUUID()}`);
+  const directory = join(WSL_SHARED, `beavory-late-${randomUUID()}`);
   const socket = join(directory, "late.sock");
   const host = createSocketServer((connection) => connection.end());
   const child = await sandbox.spawn(process.execPath, {
@@ -369,7 +369,7 @@ it.runIf(SUPPORTED && process.platform === "linux" && existsSync(WSL_SHARED))("c
 });
 
 it.runIf(SUPPORTED)("removes its temporary directory on close even when commands made parts of it read-only", async () => {
-  const name = `tessar-locked-${randomUUID()}`;
+  const name = `beavory-locked-${randomUUID()}`;
   sandbox = new LocalSandbox({ root });
   expect((await run(await shell(`touch "\${TMPDIR:-/tmp}/${name}"`))).exitCode).toBe(0);
   const temporary = tmpdir();

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import semver from "semver";
 
 const registry = "https://registry.npmjs.org/";
-const repository = "git+https://github.com/tessar-ai/tessar.git";
+const repository = "git+https://github.com/beavory-ai/beavory.git";
 const dependencyKinds = [
   "dependencies",
   "optionalDependencies",
@@ -41,7 +41,7 @@ export function checkRelease({
     "Expected a release tag such as opentelemetry@0.1.0 or core@0.2.0-beta.1",
   );
   const [, shortName, version] = match;
-  const name = `@tessar/${shortName}`;
+  const name = `@beavory/${shortName}`;
   const matches = workspace(root).filter(
     (entry) => entry.manifest.name === name,
   );
@@ -189,7 +189,7 @@ export async function checkRegistry(plan, packed) {
   const dependencies = new Set();
   for (const kind of dependencyKinds.slice(0, 3)) {
     for (const [name, range] of Object.entries(packed[kind] ?? {})) {
-      if (!name.startsWith("@tessar/")) continue;
+      if (!name.startsWith("@beavory/")) continue;
       const key = `${name}@${range}`;
       if (dependencies.has(key)) continue;
       dependencies.add(key);

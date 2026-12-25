@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 import type { Database } from "./database.js";
 
 const COMMIT_CONFLICT = "CommitConflict";
@@ -60,7 +60,7 @@ export async function storageTransaction<T>(
 
 /**
  * Runs a transaction that checks names and then creates them. When someone else created one in between, a new run sees it:
- * it then refuses the name or finds Tessar's own tables complete.
+ * it then refuses the name or finds Beavory's own tables complete.
  */
 export async function retryTakenNames<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++)

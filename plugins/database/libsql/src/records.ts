@@ -7,7 +7,7 @@ import {
   requireId,
   type RecordStore,
   type StoredRecord,
-} from "@tessar/core";
+} from "@beavory/core";
 import { scopePredicate, sqlPage } from "./queries.js";
 
 export function createRecordStore(db: Database): RecordStore {

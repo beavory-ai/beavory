@@ -1,15 +1,15 @@
-# @tessar/client
+# @beavory/client
 
-Typed HTTP/SSE access to a Tessar server from a browser or Node.js. Uses native fetch; no UI framework dependency.
+Typed HTTP/SSE access to a Beavory server from a browser or Node.js. Uses native fetch; no UI framework dependency.
 
 ```sh
-pnpm add @tessar/client zod
+pnpm add @beavory/client zod
 ```
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({
+const client = new BeavoryClient({
   baseURL: "http://localhost:4117",
   // headers: { Authorization: "Bearer ..." },
   // credentials: "include", // for browser cookie authentication
@@ -29,7 +29,7 @@ Each direct Agent call with new input starts its own execution with a new Thread
 
 ## Configuration and resources
 
-`baseURL` is required and includes any integration prefix: `https://example.com/tessar` calls `/tessar/api/...`. Optional `headers`, `credentials` and a native-compatible `fetch` override apply to JSON and SSE requests. Authentication and CORS policy belong to the application/server. This package has no runtime dependencies and one peer, `zod`, for `outputSchema`: installing it does not install `@tessar/core` or `@tessar/server`, and it imports nothing from zod at run time. Its JSON request/response types are self-contained; core is used only as a compatibility oracle in repository tests. To type the handles from your server, declare `declare module "@tessar/client" { interface Register { tessar: typeof tessar } }` once with a type-only import of your `Tessar`; see [Types from your server](../../examples/guide/docs/client.md#types-from-your-server).
+`baseURL` is required and includes any integration prefix: `https://example.com/beavory` calls `/beavory/api/...`. Optional `headers`, `credentials` and a native-compatible `fetch` override apply to JSON and SSE requests. Authentication and CORS policy belong to the application/server. This package has no runtime dependencies and one peer, `zod`, for `outputSchema`: installing it does not install `@beavory/core` or `@beavory/server`, and it imports nothing from zod at run time. Its JSON request/response types are self-contained; core is used only as a compatibility oracle in repository tests. To type the handles from your server, declare `declare module "@beavory/client" { interface Register { beavory: typeof beavory } }` once with a type-only import of your `Beavory`; see [Types from your server](../../examples/guide/docs/client.md#types-from-your-server).
 
 `getAgent`, `agent.sessions.get` and `session.thread.get` construct local handles without fetching or creating server resources. Call `info()` to fetch their descriptors. `agent.sessions.create` and thread `create/switch/fork` return handles using the response ID without a second request. Lists retain the server's arrays or `{ items, nextCursor }` pages.
 
@@ -47,17 +47,17 @@ All network operations accept an optional `signal`, combined with domain options
 
 ## Streams and errors
 
-`await graph.stream(...)` returns a single-consumer `AsyncIterable<GraphStreamEvent>` with the run's `runId`, from the `tessar-run-id` header: every graph event in order, starting with `graph.started`. Leaving it does not cancel the run.
+`await graph.stream(...)` returns a single-consumer `AsyncIterable<GraphStreamEvent>` with the run's `runId`, from the `beavory-run-id` header: every graph event in order, starting with `graph.started`. Leaving it does not cancel the run.
 Graph events with missing or invalid required fields terminate iteration with `InvalidResponse`.
 
-`await agent.stream(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `StateStream`: an `AsyncIterable<StateEvent>` with `id` and `threadId` from the `tessar-stream-id`/`tessar-thread-id` headers (`id` is `null` on a Session stream) and `abort(reason?)`, which aborts the execution (or the Session), then closes the stream. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
+`await agent.stream(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `StateStream`: an `AsyncIterable<StateEvent>` with `id` and `threadId` from the `beavory-stream-id`/`beavory-thread-id` headers (`id` is `null` on a Session stream) and `abort(reason?)`, which aborts the execution (or the Session), then closes the stream. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 
 Breaking iteration closes the local connection; it does not abort server execution. Aborting the `signal` of `agent.generate()` or `agent.stream()` aborts the execution on the server (also before the response) and, as in core, the call ends with the cancelled outcome: `generate` resolves `cancelled`, and the stream ends with the cancelled state. A question that waits for a person stays: the call answers `suspended`, and a resume aborted before it starts rejects with the signal's reason. Only when the server refuses the abort, or does not find the call for 30 seconds, does the client close the request and reject with the signal's reason. On other methods, such as `session.state.stream()`, the signal only closes the request. Use `session.abort({ reason })`, `agent.abort(streamId, { reason })` or `graph.runs.get(runId).abort({ reason })` to stop other work. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
 
-HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. `generate` resolves every run that ran, including a model provider failure, with its `status` (`"failed"` with `error`, whose message the server replaces with a generic one); it rejects only when the server answers an error status. SSE EOF alone is not proof of execution success.
+HTTP/protocol failures throw `BeavoryClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `BeavoryError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. `generate` resolves every run that ran, including a model provider failure, with its `status` (`"failed"` with `error`, whose message the server replaces with a generic one); it rejects only when the server answers an error status. SSE EOF alone is not proof of execution success.
 
 The client closes the stream and throws `InvalidResponse` if buffered SSE lines for a single event exceed 64 Mi characters, including an incomplete line.
 
 No automatic retries, reconnects or mutation replay. After reconnecting to the same Session, the server sends its current state; it does not replay every intermediate event. A disconnected mutation may already have been admitted: inspect server state instead of blindly resending it.
 
-The SDK follows the current Tessar HTTP API, which has no version negotiation. Browser bundle and Web API behavior are tested; a real browser UI end-to-end flow remains part of TD-002. UI components, AI SDK adapters and plugin installation/management are outside this package.
+The SDK follows the current Beavory HTTP API, which has no version negotiation. Browser bundle and Web API behavior are tested; a real browser UI end-to-end flow remains part of TD-002. UI components, AI SDK adapters and plugin installation/management are outside this package.

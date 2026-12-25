@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, createMemoryBackend, defineTool } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { TessarClient } from "@tessar/client";
-import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@tessar/graph";
+import { Agent, Controller, createMemoryBackend, defineTool } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { BeavoryClient } from "@beavory/client";
+import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
 import { start } from "../../packages/server/test/helpers.js";
 
 /**
@@ -53,9 +53,9 @@ async function agentSide() {
   });
   const model = new MockModel([{ toolCalls: [{ name: "ask", input: {} }] }, { text: "done" }]);
   const agent = new Agent({ id: "a", model, tools: { ask } });
-  const host = await start({ controllers: [new Controller({ id: "c", agent, plugins: [{ id: "storage", setup(tessar) { tessar.storage.register(backend); } }] })] });
+  const host = await start({ controllers: [new Controller({ id: "c", agent, plugins: [{ id: "storage", setup(beavory) { beavory.storage.register(backend); } }] })] });
   shutdown = () => host.server.shutdown();
-  const client = new TessarClient({ baseURL: host.url, fetch: net.fetcher }).getAgent("a");
+  const client = new BeavoryClient({ baseURL: host.url, fetch: net.fetcher }).getAgent("a");
   const thread = async () => (await backend.threads.page({})).items[0]!;
   let streamId: string | null = null;
   const stored = async () => { streamId ??= (await thread())?.activeStreamId ?? null; return (streamId && await backend.executions.get("streams", streamId)) || undefined; };
@@ -88,7 +88,7 @@ async function graphSide() {
     .node("ask", (_state, ctx) => ctx.suspend(approval)).edge("ask", END).interruption(approval).start("ask");
   const host = await start({ graphs: [{ graph, store }] });
   shutdown = () => host.server.shutdown();
-  const client = new TessarClient({ baseURL: host.url, fetch: net.fetcher }).getGraph("g");
+  const client = new BeavoryClient({ baseURL: host.url, fetch: net.fetcher }).getGraph("g");
   const call = async (method: Method, input: any, signal?: AbortSignal, options: object = {}): Promise<Result> => {
     if (method === "value") return client.run(input, { ...options, signal }) as Promise<Result>;
     let result: any;

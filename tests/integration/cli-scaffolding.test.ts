@@ -20,8 +20,8 @@ const COMPOSITIONS = [
 ] as const;
 /** Fails to compile when a generated factory erases the Agent's id, context or tools types. */
 const TYPED_FACTORIES_PROBE = `
-import { Agent } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 import { createSampleAgent } from "./agents/sample.js";
 import { createSampleController } from "./controllers/sample.js";
@@ -53,12 +53,12 @@ async function run(bin: string, args: string[], cwd: string, answers?: string) {
 /** Links the built workspace packages and drivers into `directory`; projects below it resolve them by walking up. */
 async function linkSdk(directory: string) {
   for (const [name, source] of [
-    ["@tessar/core", "packages/core"],
-    ["@tessar/openai", "packages/openai"],
-    ["@tessar/graph", "packages/graph"],
-    ["@tessar/libsql", "plugins/database/libsql"],
-    ["@tessar/postgresql", "plugins/database/postgresql"],
-    ["@tessar/mongodb", "plugins/database/mongodb"],
+    ["@beavory/core", "packages/core"],
+    ["@beavory/openai", "packages/openai"],
+    ["@beavory/graph", "packages/graph"],
+    ["@beavory/libsql", "plugins/database/libsql"],
+    ["@beavory/postgresql", "plugins/database/postgresql"],
+    ["@beavory/mongodb", "plugins/database/mongodb"],
     ["zod", "node_modules/zod"],
     ["@types/node", "node_modules/@types/node"],
     ["libsql", "node_modules/libsql"],
@@ -73,7 +73,7 @@ async function linkSdk(directory: string) {
 }
 
 it("compiles every generated template and hook against the public SDK and runs generated factories", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar scaffolding "));
+  const root = await mkdtemp(join(tmpdir(), "beavory scaffolding "));
   try {
     await run(cli, ["new", "sample-app"], root);
     const project = join(root, "sample-app");
@@ -85,7 +85,7 @@ it("compiles every generated template and hook against the public SDK and runs g
     expect(manifest.scripts.typecheck).toBeTruthy();
     for (const name of ["core", "openai"]) {
       const sdk = JSON.parse(await readFile(resolve(`packages/${name}/package.json`), "utf8"));
-      expect(manifest.dependencies[`@tessar/${name}`]).toBe(`^${sdk.version}`);
+      expect(manifest.dependencies[`@beavory/${name}`]).toBe(`^${sdk.version}`);
     }
     await linkSdk(root);
     for (const [name, answers] of COMPOSITIONS) await run(cli, ["new", name], root, answers);
@@ -102,7 +102,7 @@ it("compiles every generated template and hook against the public SDK and runs g
 
     await writeFile(join(project, "smoke.mjs"), `
 import assert from "node:assert/strict";
-import { MockModel } from "@tessar/core/testing";
+import { MockModel } from "@beavory/core/testing";
 import { createSampleAgent } from "./dist/agents/sample.js";
 import { createSampleController } from "./dist/controllers/sample.js";
 import { createSampleSession } from "./dist/sessions/sample.js";
@@ -158,7 +158,7 @@ assert.equal(calls, 1);
 }, 60000);
 
 it("packs and installs the standalone CLI and scaffolds from a different working directory", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar installed scaffolding "));
+  const root = await mkdtemp(join(tmpdir(), "beavory installed scaffolding "));
   try {
     const host = join(root, "host"), work = join(root, "work"), cache = join(root, "cache");
     await mkdir(host);
@@ -170,13 +170,13 @@ it("packs and installs the standalone CLI and scaffolds from a different working
     const zodPacked = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--config.manage-package-manager-versions=false", "--json", "--pack-destination", root], realpathSync(resolve("node_modules/zod")), cache);
     const archives = [resolve(root, JSON.parse(corePacked.stdout).filename), resolve(root, JSON.parse(zodPacked.stdout).filename), tarball];
     await command("npm", ["install", "--global", "--prefix", host, "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=verbose", ...archives], work, cache);
-    const installed = join(host, process.platform === "win32" ? "node_modules" : "lib/node_modules", "@tessar/cli");
+    const installed = join(host, process.platform === "win32" ? "node_modules" : "lib/node_modules", "@beavory/cli");
     const manifest = JSON.parse(await readFile(join(installed, "package.json"), "utf8"));
-    expect(manifest.name).toBe("@tessar/cli");
+    expect(manifest.name).toBe("@beavory/cli");
     const coreManifest = JSON.parse(await readFile(resolve("packages/core/package.json"), "utf8"));
-    expect(manifest.dependencies).toEqual({ "@tessar/core": "^" + coreManifest.version });
-    expect(typeof manifest.bin.tessar).toBe("string");
-    const bin = join(installed, manifest.bin.tessar);
+    expect(manifest.dependencies).toEqual({ "@beavory/core": "^" + coreManifest.version });
+    expect(typeof manifest.bin.beavory).toBe("string");
+    const bin = join(installed, manifest.bin.beavory);
     expect(existsSync(bin)).toBe(true);
     expect(existsSync(join(installed, "templates/project/package.json.tpl"))).toBe(true);
     expect(existsSync(join(installed, "templates/project/_gitignore.tpl"))).toBe(true);
@@ -185,11 +185,11 @@ it("packs and installs the standalone CLI and scaffolds from a different working
     expect(existsSync(join(installed, "templates/session/session.ts.tpl"))).toBe(true);
     for (const backend of ["libsql", "postgresql", "mongodb"])
       expect(existsSync(join(installed, `templates/composition/${backend}/storage.ts.tpl`))).toBe(true);
-    const launcher = process.platform === "win32" ? join(host, "tessar.cmd") : join(host, "bin/tessar");
+    const launcher = process.platform === "win32" ? join(host, "beavory.cmd") : join(host, "bin/beavory");
     expect(existsSync(launcher)).toBe(true);
     const launched = process.platform === "win32"
-      ? await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "& $env:TESSAR_TEST_BIN --version; exit $LASTEXITCODE"], {
-        cwd: work, windowsHide: true, timeout: 10000, env: { ...process.env, TESSAR_TEST_BIN: launcher },
+      ? await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "& $env:BEAVORY_TEST_BIN --version; exit $LASTEXITCODE"], {
+        cwd: work, windowsHide: true, timeout: 10000, env: { ...process.env, BEAVORY_TEST_BIN: launcher },
       })
       : await execute(launcher, ["--version"], { cwd: work, timeout: 10000 });
     expect(launched.stdout.trim()).toBe(manifest.version);
@@ -201,13 +201,13 @@ it("packs and installs the standalone CLI and scaffolds from a different working
     await mkdir(local);
     await writeFile(join(local, "package.json"), JSON.stringify({ private: true }));
     await command("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", ...archives], local, cache);
-    expect((await command("npx", ["--offline", "@tessar/cli", "--version"], local, cache)).stdout.trim()).toBe(manifest.version);
+    expect((await command("npx", ["--offline", "@beavory/cli", "--version"], local, cache)).stdout.trim()).toBe(manifest.version);
     await run(bin, ["new", "installed-app"], work, "y\ny\n1\ny\n");
     const project = join(work, "installed-app");
     expect(existsSync(join(project, "src/controllers/main.ts"))).toBe(true);
     expect(existsSync(join(project, "src/sessions/chat.ts"))).toBe(true);
     const generated = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
-    expect(generated.dependencies["@tessar/core"]).toBe(manifest.dependencies["@tessar/core"]);
+    expect(generated.dependencies["@beavory/core"]).toBe(manifest.dependencies["@beavory/core"]);
     await run(bin, ["g", "plugin", "installed-hook", "--type", "hook", "--event", "context.prepare"], project);
     for (const kind of ["agent", "tool", "controller", "session"])
       await run(bin, ["g", kind, "installed-example"], project);

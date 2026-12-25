@@ -1,5 +1,5 @@
 import { ABORT_EVENT, HTTP_METHOD, type Transport } from "../transport.js";
-import { TessarClientError } from "../errors.js";
+import { BeavoryClientError } from "../errors.js";
 import type { Scope } from "../wire.js";
 import { RESOURCE } from "./paths.js";
 
@@ -39,7 +39,7 @@ export class CallSignal {
   private readonly onAbort = (): void => { this.abortExecution().catch(() => this.controller.abort(this.signal!.reason)); };
   /** The error a failed request rejects the call with: the signal's reason when core refused the call because the signal had aborted before it started. */
   failure(error: unknown): unknown {
-    return this.signal?.aborted && TessarClientError.isInstance(error) && error.remote?.code === CANCELLED ? this.signal.reason : error;
+    return this.signal?.aborted && BeavoryClientError.isInstance(error) && error.remote?.code === CANCELLED ? this.signal.reason : error;
   }
   readonly detach = (): void => { this.signal?.removeEventListener(ABORT_EVENT, this.onAbort); };
 }
@@ -62,7 +62,7 @@ export class RemoteCall extends CallSignal {
     while (!this.ended) {
       try { return await abort(); }
       catch (error) {
-        if (!TessarClientError.isInstance(error) || error.remote?.code !== NOT_FOUND || Date.now() >= deadline) throw error;
+        if (!BeavoryClientError.isInstance(error) || error.remote?.code !== NOT_FOUND || Date.now() >= deadline) throw error;
         await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
       }
     }

@@ -1,6 +1,6 @@
-import { Agent, Controller, type Records } from "@tessar/core";
+import { Agent, Controller, type Records } from "@beavory/core";
 import { invalid, isDotSegment } from "./validation.js";
-import type { GraphRegistration, TessarOptions } from "../types.js";
+import type { GraphRegistration, BeavoryOptions } from "../types.js";
 
 const GRAPH_STORE_METHODS = ["create", "claim", "renew", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
 /** `describe` for HTTP descriptors and `stream` for runs. */
@@ -14,7 +14,7 @@ export class RuntimeRegistry {
   readonly graphs = new Map<string, GraphRegistration>();
   private readonly independentAgents: readonly Agent[];
 
-  constructor(options: TessarOptions<any, any, any, any>) {
+  constructor(options: BeavoryOptions<any, any, any, any>) {
     const controllers = [...(options.controllers ?? [])];
     this.independentAgents = [...(options.agents ?? [])];
     for (const controller of controllers) {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { DEFAULT_CANCEL_REASON } from "@tessar/core";
+import { DEFAULT_CANCEL_REASON } from "@beavory/core";
 import { append, END, Graph, GRAPH_ERROR_CODE, GRAPH_STOP_REASON, last, MemoryGraphStore, reduce } from "../src/index.js";
 import { outcomeError } from "../src/engine.js";
 

@@ -1,11 +1,11 @@
 import Database from "libsql";
-import { stream as streamHooks, message as messageHooks } from "@tessar/core";
+import { stream as streamHooks, message as messageHooks } from "@beavory/core";
 import { z } from "zod";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { createLibsqlBackend } from "@beavory/libsql";
 import { existsSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
-import { MockModel } from "@tessar/core/testing";
-import { Agent, Controller, defineTool } from "@tessar/core";
+import { MockModel } from "@beavory/core/testing";
+import { Agent, Controller, defineTool } from "@beavory/core";
 import { appendFileSync } from "node:fs";
 const filename = process.argv[2]!, participant = process.argv[3]!;
 const database = new Database(filename);
@@ -16,12 +16,12 @@ if (participant.startsWith("crash-")) {
   const agent = new Agent({ id: "test-agent", model: new MockModel([{ toolCalls: [{ name: "write", input: {} }] }]) });
   const controller = new Controller({
     id: "test-controller", agent, plugins: [
-      { id: "test-storage", setup(tessar) { tessar.storage.register(backend); } },
-      { id: "tools", setup(tessar) { tessar.tools.register(defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
+      { id: "test-storage", setup(beavory) { beavory.storage.register(backend); } },
+      { id: "tools", setup(beavory) { beavory.tools.register(defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
       {
-        id: "crash-observer", setup(tessar) {
-          tessar.hook(streamHooks.started, event => { writeFileSync(filename + ".execution", JSON.stringify({ threadId: event.threadId, streamId: event.streamId })); });
-          tessar.hook(messageHooks.committed, event => { if (participant === "crash-model-result" && event.payload.message.role === "assistant") process.exit(0); });
+        id: "crash-observer", setup(beavory) {
+          beavory.hook(streamHooks.started, event => { writeFileSync(filename + ".execution", JSON.stringify({ threadId: event.threadId, streamId: event.streamId })); });
+          beavory.hook(messageHooks.committed, event => { if (participant === "crash-model-result" && event.payload.message.role === "assistant") process.exit(0); });
         }
       }
     ]

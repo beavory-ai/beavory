@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type OpenAI from "openai";
 import type { ClientOptions } from "openai";
 import type { EmbeddingCreateParams } from "openai/resources/embeddings";
-import { fail, requireId, snapshotModelOptions, TessarError, type JsonObject, type ModelRef } from "@tessar/core";
+import { fail, requireId, snapshotModelOptions, BeavoryError, type JsonObject, type ModelRef } from "@beavory/core";
 import { clientKeys, createClient, OPENAI_ENDPOINT, OPENAI_PROVIDER_ID } from "./adapter.js";
 import { markConnectionRetryable } from "./response-error.js";
 
@@ -161,7 +161,7 @@ function methodOptions(value: JsonObject | undefined): JsonObject {
 }
 
 function invalidResponse(message: string): never {
-  throw new TessarError(ERROR_CODE.INVALID_DATA, message, { source: "provider" });
+  throw new BeavoryError(ERROR_CODE.INVALID_DATA, message, { source: "provider" });
 }
 
 function decodeVector(value: unknown): number[] {

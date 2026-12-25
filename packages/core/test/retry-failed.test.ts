@@ -7,13 +7,13 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  TessarError,
+  BeavoryError,
   defineTool,
   stream as streamHooks,
   type StreamOutcome,
 } from "../src/index.js";
 import { normalizeUsage } from "../src/trace/usage.js";
-import { MockModel, type MockModelScript } from "@tessar/core/testing";
+import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { fixture } from "./test-fixture.js";
 import { MockRuntime } from "../src/testing/mock-runtime.js";
 
@@ -89,8 +89,8 @@ it("retries a failure on a later turn without running its earlier tool again", a
   };
   const { controller, provider } = await fixture([call, RATE_LIMITED, ANSWER], [{
     id: "lookup",
-    setup(tessar) {
-      tessar.tools.register(defineTool({
+    setup(beavory) {
+      beavory.tools.register(defineTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: () => { runs++; return "found"; },
       }));
@@ -123,15 +123,15 @@ it.each([
   const events: string[] = [];
   const { controller, provider } = await fixture([{ toolCalls: [{ name: "lookup", input: {} }] }, ANSWER], [{
     id: "lookup",
-    setup(tessar) {
+    setup(beavory) {
       let index = 0;
-      tessar.tools.register(defineTool({
+      beavory.tools.register(defineTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: () => { runs++; return "found"; },
       }));
-      tessar.hook("turn.start", ({ payload }) => { index = payload.index; events.push(`start ${index} ${payload.turnId}`); });
-      tessar.hook("turn.end", ({ payload }) => { events.push(`end ${payload.turnId}`); });
-      tessar.hook(hook, () => {
+      beavory.hook("turn.start", ({ payload }) => { index = payload.index; events.push(`start ${index} ${payload.turnId}`); });
+      beavory.hook("turn.end", ({ payload }) => { events.push(`end ${payload.turnId}`); });
+      beavory.hook(hook, () => {
         if (index === turn && failed < failures) { failed++; throw new Error("not now"); }
       });
     },
@@ -205,11 +205,11 @@ it("clears the failure's end when a retry ends at a tool whose outcome is unknow
   const h = await MockRuntime.create({
     modelScripts: [call], plugins: [{
       id: "charge",
-      setup(tessar) {
-        tessar.tools.register(defineTool({
+      setup(beavory) {
+        beavory.tools.register(defineTool({
           name: "charge", description: "Charge", inputSchema: z.object({}),
           // A plugin-sourced error escapes the tool and fails the execution while the call is in flight.
-          execute: () => { throw new TessarError("GatewayDown", "gateway down", { source: "plugin" }); },
+          execute: () => { throw new BeavoryError("GatewayDown", "gateway down", { source: "plugin" }); },
         }));
       },
     }]

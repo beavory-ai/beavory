@@ -1,9 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@tessar/core";
+import { AssistantMessage, HumanMessage, MessageCodec, BeavoryError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import { defineTool, type Tool, type ToolExecutionContext } from "@tessar/core/tool";
+import { defineTool, type Tool, type ToolExecutionContext } from "@beavory/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDecision } from "../src/index.js";
 
@@ -19,7 +19,7 @@ function interruptedError(events: readonly StreamEvent[]) {
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(temporaryRoot, "tessar-fs-recover-"));
+  root = await mkdtemp(join(temporaryRoot, "beavory-fs-recover-"));
   await writeFile(join(root, path), "const status = 'pending';\n");
 });
 
@@ -45,7 +45,7 @@ it.each([
         executions++;
         if (executions === 1) {
           if (scenario.decision === "completed") await tool.execute(input, context as ToolExecutionContext);
-          throw new TessarError("StorageUnavailable", "Tool result was lost");
+          throw new BeavoryError("StorageUnavailable", "Tool result was lost");
         }
         return ((await tool.execute(input, context as ToolExecutionContext)) as { message: ToolMessage }).message;
       },
@@ -62,8 +62,8 @@ it.each([
         plugins: [{
           id: plugin.id,
           configurationId: plugin.configurationId,
-          setup(tessar: PluginContext) {
-            return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
+          setup(beavory: PluginContext) {
+            return plugin.setup({ ...beavory, tools: { register: (tool) => beavory.tools.register(interruptFirstCall(tool)) } });
           },
         }]
       }
@@ -156,7 +156,7 @@ it.each([
         if (++executions === 1) {
           if (scenario.effect !== "none")
             await tool.execute({ patch: scenario.effect === "partial" ? patchFor(...update) : patch }, context as ToolExecutionContext);
-          throw new TessarError("StorageUnavailable", "Patch result was lost");
+          throw new BeavoryError("StorageUnavailable", "Patch result was lost");
         }
         return ((await tool.execute(input, context as ToolExecutionContext)) as { message: ToolMessage }).message;
       },
@@ -173,8 +173,8 @@ it.each([
         plugins: [{
           id: plugin.id,
           configurationId: plugin.configurationId,
-          setup(tessar: PluginContext) {
-            return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
+          setup(beavory: PluginContext) {
+            return plugin.setup({ ...beavory, tools: { register: (tool) => beavory.tools.register(interruptFirstCall(tool)) } });
           },
         }]
       }

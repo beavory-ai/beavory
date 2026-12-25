@@ -1,4 +1,4 @@
-import { TessarWorkspaceError } from "../errors.js";
+import { BeavoryWorkspaceError } from "../errors.js";
 
 export const FILE_ERROR = {
   INVALID_PATCH: "InvalidPatch",
@@ -59,7 +59,7 @@ function fileError(failure: FileFailure, signal: AbortSignal | undefined, displa
   if (failure.code === FILE_ERROR.CANCELLED && signal?.aborted) return signal.reason;
   const message = display(failure.message);
   if (!TOOL_ERRORS.has(failure.code)) return Object.assign(new Error(message), { code: failure.code });
-  return new TessarWorkspaceError(failure.code, message, {
+  return new BeavoryWorkspaceError(failure.code, message, {
     source: "tool",
     ...(failure.paths && { details: { paths: failure.paths.map(display) } }),
     ...(failure.failure && { cause: fileError(failure.failure, signal, display) }),

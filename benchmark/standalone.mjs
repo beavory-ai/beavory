@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-import { Agent, checkpoint, stream, text } from "@tessar/core";
+import { Agent, checkpoint, stream, text } from "@beavory/core";
 import { ANSWER, INPUT, INSTRUCTIONS, STREAM_DELTAS, addTool, fixedModel, median } from "./fixed-model.mjs";
 
 const WARMUPS = 300;

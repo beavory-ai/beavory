@@ -1,11 +1,11 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, MessageCodec } from "@tessar/core";
+import { AssistantMessage, MessageCodec } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile, createExecCommand, createReadFile } from "../src/index.js";
+import { WorkspacePlugin, BeavoryWorkspaceError, createApplyPatch, createEditFile, createExecCommand, createReadFile } from "../src/index.js";
 
 let directory: string;
 let root: string;
@@ -14,7 +14,7 @@ const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Pat
 const temporaryRoot = resolve(tmpdir());
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(temporaryRoot, "tessar-fs-"));
+  directory = await mkdtemp(join(temporaryRoot, "beavory-fs-"));
   root = join(directory, "workspace");
   await mkdir(root);
 });
@@ -84,7 +84,7 @@ it("checks every hunk before publishing changes", async () => {
       "*** Add File: new/test.ts", "+new test",
       "*** Update File: order.ts", "@@", `-${line}`, "+paid",
     );
-    await expect(write.execute({ patch: source }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
+    await expect(write.execute({ patch: source }, context)).rejects.toBeInstanceOf(BeavoryWorkspaceError);
     await expect(readFile(join(root, "new/test.ts"))).rejects.toHaveProperty("code", "ENOENT");
     expect(await readFile(join(root, "order.ts"), "utf8")).toBe("status\nstatus\n");
   }
@@ -121,7 +121,7 @@ it("updates a 200,000-line file with a hunk near its end", async () => {
 it("rejects exclusive creation over an existing file", async () => {
   await writeFile(join(root, "exists.ts"), "original");
   await expect(createApplyPatch({ root }).execute({ patch: patch("*** Add File: exists.ts", "+bad") }, context))
-    .rejects.toBeInstanceOf(TessarWorkspaceError);
+    .rejects.toBeInstanceOf(BeavoryWorkspaceError);
   expect(await readFile(join(root, "exists.ts"), "utf8")).toBe("original");
 });
 
@@ -146,7 +146,7 @@ it.skipIf(process.platform !== "win32")("checks Windows filenames before writing
         "*** Update File: order.ts", "@@", "-before", "+after",
         `*** Add File: ${path}`, "+bad",
       )
-    }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
+    }, context)).rejects.toBeInstanceOf(BeavoryWorkspaceError);
     expect(await readFile(target, "utf8")).toBe("before\n");
   }
 });

@@ -1,4 +1,4 @@
-import type { JsonValue } from "@tessar/core";
+import type { JsonValue } from "@beavory/core";
 import { invalidConfiguration } from "./errors.js";
 
 const DEFAULT_MAX_TOKENS = 6000;

@@ -37,7 +37,7 @@ import {
   type SessionRecord,
   type StorageBackend,
   type ThreadInfo,
-} from "@tessar/core";
+} from "@beavory/core";
 import { decode, mongoPage, scopeFilter, scopeTokens } from "./queries.js";
 import { createRecordStore } from "./records.js";
 import { DISPOSED, guardClosed } from "./closed.js";

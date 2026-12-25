@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { Tool, defineTool, ToolSuspension } from "@tessar/core/tool";
+import { Tool, defineTool, ToolSuspension } from "@beavory/core/tool";
 import { ToolMessage } from "../../src/messages/message.js";
 
 it("infers Zod arguments and describes their input before transforms", async () => {

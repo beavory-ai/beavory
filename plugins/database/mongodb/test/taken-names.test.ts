@@ -34,7 +34,7 @@ const empty = (name: string, options = {}) => (database: Db) => database.createC
 const insert = (name: string, document: object) => (database: Db) => database.collection(name).insertOne({ ...document });
 const view = (name: string) => (database: Db) => database.createCollection(name, { viewOn: "posts", pipeline: [] });
 
-describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!uri)("MongoDB names taken by the application (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   it.each<[Kind, string, string, (database: Db) => Promise<unknown>]>([
     ["state", "sessions", "a document", insert("sessions", { username: "kept" })],
     ["state", "commits", "a document", insert("commits", { sha: "1" })],
@@ -51,7 +51,7 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_T
     ["state", "sessions", "a view", view("sessions")],
     ["state", "records", "a time series", (database) => database.createCollection("records", { timeseries: { timeField: "at" } })],
     ["state", "schema", "a document", insert("schema", { type: "object" })],
-    // The id of Tessar's marker, and nothing else of it.
+    // The id of Beavory's marker, and nothing else of it.
     ["state", "schema", "a document with the marker's id", (database) => database.collection<{ _id: string; version: number }>("schema").insertOne({ _id: "state", version: 1 })],
     ["graph", "schema", "a document", insert("schema", { type: "object" })],
     ["vector", "schema", "a view", view("schema")],
@@ -65,7 +65,7 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_T
     await create(database);
     const before = await contentOf(database);
     const error = await open[kind](database).then(() => null, (error) => error);
-    expect(error).toMatchObject({ name: kind === "vector" ? "TessarRagError" : "TessarError", code: "InvalidConfiguration" });
+    expect(error).toMatchObject({ name: kind === "vector" ? "BeavoryRagError" : "BeavoryError", code: "InvalidConfiguration" });
     expect(error.message).toContain(`"${name}"`);
     expect(error.message).toContain("namespace option");
     expect(await contentOf(database)).toEqual(before);
@@ -75,7 +75,7 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_T
 
   it.each<[Kind, string, string]>([
     ["state", "commits", "threadId_1"], ["graph", "graph_steps", "graphId_1_runId_1_index_1"], ["vector", COLLECTION, "sequence"],
-  ])("refuses %s storage when an index of %s has the name of another one Tessar needs", async (kind, name, index) => {
+  ])("refuses %s storage when an index of %s has the name of another one Beavory needs", async (kind, name, index) => {
     const database = newDatabase();
     await open[kind](database);
     await database.collection(name).dropIndex(index);
@@ -114,11 +114,11 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_T
     await store.insert([{ text: "text", format: "text", metadata: {} }]);
     await database.collection(COLLECTION).createIndex({ content: "text" }, { name: "mine" });
     await expect(store.searchNative("text")).rejects.toMatchObject({
-      name: "TessarRagError", code: "InvalidConfiguration", message: expect.stringContaining(`"${COLLECTION}"`),
+      name: "BeavoryRagError", code: "InvalidConfiguration", message: expect.stringContaining(`"${COLLECTION}"`),
     });
   });
 
-  it("refuses vectors without the row of their collection, though the database holds other vectors of Tessar", async () => {
+  it("refuses vectors without the row of their collection, though the database holds other vectors of Beavory", async () => {
     const database = newDatabase();
     await vectors(database).insert([{ text: "text", format: "text", metadata: {} }]);
     await database.collection("vector_collections").deleteMany({});
@@ -140,7 +140,7 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_T
       const database = newDatabase();
       for (const kind of [...kinds, ...kinds]) await open[kind](database);
       expect(await database.collection("schema").find().sort({ _id: 1 }).toArray()).toEqual(
-        ["graph", "state", "vectors"].map((_id) => ({ _id, owner: "tessar", version: 1 })));
+        ["graph", "state", "vectors"].map((_id) => ({ _id, owner: "beavory", version: 1 })));
     });
 
   it("does not take the application's documents for its own because another kind is stored there", async () => {

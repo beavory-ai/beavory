@@ -1,7 +1,7 @@
-import { TessarServerError } from "../errors.js";
+import { BeavoryServerError } from "../errors.js";
 
 export function invalid(message: string): never {
-  throw new TessarServerError("InvalidConfiguration", message);
+  throw new BeavoryServerError("InvalidConfiguration", message);
 }
 export function isDotSegment(id: unknown): boolean {
   return id === "." || id === "..";

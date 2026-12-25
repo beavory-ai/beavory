@@ -1,6 +1,6 @@
-import { systemClock, TessarError, type JsonObject, type JsonValue } from "@tessar/core";
+import { systemClock, BeavoryError, type JsonObject, type JsonValue } from "@beavory/core";
 import { cancelReasonOf, checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
-import { GRAPH_ERROR_CODE, TessarGraphError } from "./errors.js";
+import { GRAPH_ERROR_CODE, BeavoryGraphError } from "./errors.js";
 import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type StepEntry } from "./events.js";
 import type { GraphDefinition } from "./graph.js";
 import { GRAPH_RUN_LEASE_MS } from "./run-state.js";
@@ -50,7 +50,7 @@ export async function* persist(
   let version = run.version;
   let leaseExpiresAt = run.leaseExpiresAt;
   let finished = false;
-  let fenced: TessarGraphError | undefined;
+  let fenced: BeavoryGraphError | undefined;
   const fence = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, fence.signal]) : fence.signal;
   const events = outcomes(definition, start, { ...options, signal }, { runId, startedAt: run.createdAt });
@@ -63,7 +63,7 @@ export async function* persist(
       let written: GraphRun;
       try { written = await action(); }
       catch (error) {
-        if (!TessarError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) written = await committed(error, status);
+        if (!BeavoryError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) written = await committed(error, status);
         // A conflict can also follow this writer's own write whose answer was lost after it committed; either way the
         // stored version is no longer this writer's, so it stops.
         else throw stop(`Run ${runId} was changed by another writer, or by a write of this one whose answer was lost; this writer stopped`, error);
@@ -91,8 +91,8 @@ export async function* persist(
     throw stop(`Run ${runId} was changed by another writer; this writer stopped`, error);
   };
   /** Fences this writer: no more writes, its nodes' signal aborts, and the run rejects with GraphRunConflict. */
-  const stop = (message: string, cause: unknown): TessarGraphError => {
-    fenced = new TessarGraphError(GRAPH_ERROR_CODE.RUN_CONFLICT, message, { cause });
+  const stop = (message: string, cause: unknown): BeavoryGraphError => {
+    fenced = new BeavoryGraphError(GRAPH_ERROR_CODE.RUN_CONFLICT, message, { cause });
     stopHeartbeat();
     fence.abort(fenced);
     return fenced;

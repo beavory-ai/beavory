@@ -1,5 +1,5 @@
 import Database from "libsql";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
 
 export function createStorage() {
   const path = process.env.LIBSQL_PATH;

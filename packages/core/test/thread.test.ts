@@ -87,12 +87,12 @@ it("runs Thread lifecycle hooks and prevents execution from disposed handles", a
     [
       {
         id: "lifecycle",
-        setup(tessar) {
-          tessar.hook(threadHooks.prepare, (e) => ({
+        setup(beavory) {
+          beavory.hook(threadHooks.prepare, (e) => ({
             ...e.payload,
             title: "prepared",
           }));
-          tessar.hook(threadHooks.started, () => {
+          beavory.hook(threadHooks.started, () => {
             seen.push("started");
           });
         },
@@ -118,8 +118,8 @@ it("a fork drops the title, instructions and messages a create-time thread.prepa
     [
       {
         id: "defaults",
-        setup(tessar) {
-          tessar.hook(threadHooks.prepare, (e) => ({
+        setup(beavory) {
+          beavory.hook(threadHooks.prepare, (e) => ({
             ...e.payload,
             title: "prepared",
             instructions: "prepared",
@@ -146,13 +146,13 @@ it("fires thread.prepare, thread.started and thread.forked on a fork, and a prep
     [
       {
         id: "fork-hooks",
-        setup(tessar) {
-          tessar.hook(threadHooks.prepare, (e) => {
+        setup(beavory) {
+          beavory.hook(threadHooks.prepare, (e) => {
             seen.push(threadHooks.prepare);
             return (change?.(e.payload) ?? { ...e.payload, metadata: { ...e.payload.metadata, prepared: true } }) as typeof e.payload;
           });
-          tessar.hook(threadHooks.started, () => { seen.push(threadHooks.started); });
-          tessar.hook(threadHooks.forked, () => { seen.push(threadHooks.forked); });
+          beavory.hook(threadHooks.started, () => { seen.push(threadHooks.started); });
+          beavory.hook(threadHooks.forked, () => { seen.push(threadHooks.forked); });
         },
       },
     ],

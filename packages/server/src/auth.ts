@@ -1,4 +1,4 @@
-import type { Scope } from "@tessar/core";
+import type { Scope } from "@beavory/core";
 
 /** Turns a request into a user, an object, or null when it does not authenticate. */
 export interface AuthProvider<User extends object = object> {

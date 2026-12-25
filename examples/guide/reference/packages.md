@@ -1,6 +1,6 @@
 ---
 title: Packages
-description: Every published Tessar package, what it provides, and its entry points.
+description: Every published Beavory package, what it provides, and its entry points.
 ---
 
 # Packages
@@ -11,29 +11,29 @@ Install only what your application uses. Core stays minimal; everything else is 
 
 | Package | Provides | Entries |
 | --- | --- | --- |
-| `@tessar/core` | Agents, Controllers, Sessions, messages, tools, hooks, state, checkpoints and in-memory storage. | `.`, `./tool`, `./plugin` (Node plugin discovery and npm management), `./testing`, `./testing/storage-conformance` |
-| `@tessar/server` | Runtime registration, HTTP and SSE APIs, and application adapters. See [HTTP API](http-api.md). | `.`, `./fastify`, `./express`, `./hono` |
-| `@tessar/client` | Typed HTTP and SSE client for browsers and Node.js. See [Call a server from a client](../docs/client.md). | `.` |
-| `@tessar/cli` | `tessar new`, `tessar generate` and `tessar graph`. See [Scaffold a project with the CLI](../docs/cli.md). | binary |
+| `@beavory/core` | Agents, Controllers, Sessions, messages, tools, hooks, state, checkpoints and in-memory storage. | `.`, `./tool`, `./plugin` (Node plugin discovery and npm management), `./testing`, `./testing/storage-conformance` |
+| `@beavory/server` | Runtime registration, HTTP and SSE APIs, and application adapters. See [HTTP API](http-api.md). | `.`, `./fastify`, `./express`, `./hono` |
+| `@beavory/client` | Typed HTTP and SSE client for browsers and Node.js. See [Call a server from a client](../docs/client.md). | `.` |
+| `@beavory/cli` | `beavory new`, `beavory generate` and `beavory graph`. See [Scaffold a project with the CLI](../docs/cli.md). | binary |
 
 ## Models and tools
 
 | Package | Provides | Entries |
 | --- | --- | --- |
-| `@tessar/openai` | OpenAI Responses, Chat Completions and embedding models. | `.` |
-| `@tessar/rag` | Document reading and structure-aware chunking. See [Retrieve with RAG](../docs/rag.md) and the [RAG reference](rag.md). | `.` |
-| `@tessar/graph` | Graph workflows: typed state, conditional and parallel steps, node-level suspend and resume, and stored runs. See [Build workflows with graphs](../docs/graph.md). | `.`, `./testing` (store conformance suite) |
-| `@tessar/typesafe` | Typed inference with retries, cancellation and optional record persistence. See [Make decisions with TypeSafe](../docs/typesafe.md) and the [TypeSafe reference](typesafe.md). | `.` |
-| `@tessar/workspace` | Local file and shell tools. See [Give an agent workspace tools](../plugins/workspace-tools.md). | `.` |
-| `@tessar/code-mode` | Code Mode: the model writes one script that calls many tools, and finds them with `codemode.search` and `codemode.describe`. See [Code Mode](../plugins/code-mode.md). | `.` |
-| `@tessar/sandbox` | The `Sandbox` interface, `LocalSandbox` and `DockerSandbox` for Workspace commands and Code Mode scripts. See [Sandbox](../plugins/sandbox.md). | `.`, `./testing` (sandbox conformance suite) |
+| `@beavory/openai` | OpenAI Responses, Chat Completions and embedding models. | `.` |
+| `@beavory/rag` | Document reading and structure-aware chunking. See [Retrieve with RAG](../docs/rag.md) and the [RAG reference](rag.md). | `.` |
+| `@beavory/graph` | Graph workflows: typed state, conditional and parallel steps, node-level suspend and resume, and stored runs. See [Build workflows with graphs](../docs/graph.md). | `.`, `./testing` (store conformance suite) |
+| `@beavory/typesafe` | Typed inference with retries, cancellation and optional record persistence. See [Make decisions with TypeSafe](../docs/typesafe.md) and the [TypeSafe reference](typesafe.md). | `.` |
+| `@beavory/workspace` | Local file and shell tools. See [Give an agent workspace tools](../plugins/workspace-tools.md). | `.` |
+| `@beavory/code-mode` | Code Mode: the model writes one script that calls many tools, and finds them with `codemode.search` and `codemode.describe`. See [Code Mode](../plugins/code-mode.md). | `.` |
+| `@beavory/sandbox` | The `Sandbox` interface, `LocalSandbox` and `DockerSandbox` for Workspace commands and Code Mode scripts. See [Sandbox](../plugins/sandbox.md). | `.`, `./testing` (sandbox conformance suite) |
 
 ## Plugins and observability
 
 | Package | Provides | Entries |
 | --- | --- | --- |
-| `@tessar/logger` | Structured logging with console and file transports. | `.` |
-| `@tessar/opentelemetry` | OpenTelemetry tracing with OTLP, Langfuse and Laminar adapters. See [Trace executions with OpenTelemetry](../integrations/opentelemetry.md). | `.` |
+| `@beavory/logger` | Structured logging with console and file transports. | `.` |
+| `@beavory/opentelemetry` | OpenTelemetry tracing with OTLP, Langfuse and Laminar adapters. See [Trace executions with OpenTelemetry](../integrations/opentelemetry.md). | `.` |
 
 ## Storage
 
@@ -41,11 +41,11 @@ Pass your own connection to a backend. See [Persist conversations](../integratio
 
 | Package | Backend | Entries |
 | --- | --- | --- |
-| `@tessar/libsql` | libSQL | `.`, `./vector`, `./graph` |
-| `@tessar/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
-| `@tessar/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
+| `@beavory/libsql` | libSQL | `.`, `./vector`, `./graph` |
+| `@beavory/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
+| `@beavory/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
 
-The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../docs/graph.md#store-runs).
+The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@beavory/graph`; see [Store runs](../docs/graph.md#store-runs).
 
 ## Authentication
 
@@ -53,8 +53,8 @@ Each provider plugs into the server `auth` option. See [Authenticate server requ
 
 | Package | Provider |
 | --- | --- |
-| `@tessar/auth-api-key` | API keys |
-| `@tessar/auth-jwt` | JSON Web Tokens |
-| `@tessar/auth-clerk` | Clerk |
-| `@tessar/auth-better-auth` | better-auth |
-| `@tessar/auth-google` | Google |
+| `@beavory/auth-api-key` | API keys |
+| `@beavory/auth-jwt` | JSON Web Tokens |
+| `@beavory/auth-clerk` | Clerk |
+| `@beavory/auth-better-auth` | better-auth |
+| `@beavory/auth-google` | Google |

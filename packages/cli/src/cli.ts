@@ -4,22 +4,22 @@ import { parseArgs } from "node:util";
 import type { ScaffoldMetadata } from "./scaffolding/templates.js";
 import { ProjectWizard } from "./scaffolding/project-wizard.js";
 import type { ProjectOptions } from "./scaffolding/project-options.js";
-import { CLI_ERROR_CODE, TessarCLIError } from "./errors.js";
+import { CLI_ERROR_CODE, BeavoryCLIError } from "./errors.js";
 import { spawnRunner } from "./commands/runner.js";
 
 const GRAPH_COMMAND = "graph";
 const GRAPH_RUNNER = "graph-runner.js";
 
 const help = `Usage:
-  tessar new <name>
-  tessar generate <agent|tool|controller|session|plugin|graph> <name>
-  tessar g <agent|tool|controller|session|plugin|graph> <name>
-  tessar graph list
-  tessar graph run <graphId> (--input <json> | --input-file <path>)
-  tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
-  tessar graph recover <graphId> <runId>
-  tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
-  tessar graph draw <graphId> [-o <file>]
+  beavory new <name>
+  beavory generate <agent|tool|controller|session|plugin|graph> <name>
+  beavory g <agent|tool|controller|session|plugin|graph> <name>
+  beavory graph list
+  beavory graph run <graphId> (--input <json> | --input-file <path>)
+  beavory graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+  beavory graph recover <graphId> <runId>
+  beavory graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
+  beavory graph draw <graphId> [-o <file>]
 
 graph runs the graphs registered in src/index.ts in-process: Agent nodes spend
 real tokens. resume, recover and runs need a persistent graph store. A failed run
@@ -39,7 +39,7 @@ src/controllers, src/sessions, src/plugins or src/graphs. Existing files are nev
   --help, -h      Show help
   --version, -v   Show version`;
 
-export class TessarCLI {
+export class BeavoryCLI {
   constructor(
     private readonly cwd: string,
     private readonly metadata: ScaffoldMetadata,
@@ -66,12 +66,12 @@ export class TessarCLI {
     });
     const [command, ...rest] = positionals;
     if (command === "new") {
-      if (rest.length !== 1 || Object.keys(values).length) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Usage: tessar new <name>");
+      if (rest.length !== 1 || Object.keys(values).length) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Usage: beavory new <name>");
       await runNew(rest[0], { cwd: this.cwd, metadata: this.metadata, print: this.print, chooseProject: this.chooseProject });
       return;
     }
-    if (command !== "g" && command !== "generate") throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Unknown command: ${command}. Run tessar --help.`);
-    if (rest.length !== 2) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Usage: tessar generate <kind> <name>");
+    if (command !== "g" && command !== "generate") throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Unknown command: ${command}. Run beavory --help.`);
+    if (rest.length !== 2) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Usage: beavory generate <kind> <name>");
     const [kind, name] = rest;
     await runGenerate(kind!, name, values, { cwd: this.cwd, metadata: this.metadata, print: this.print });
   }

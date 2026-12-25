@@ -1,4 +1,4 @@
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
@@ -35,17 +35,17 @@ export class OpenAIReranker {
 
   constructor(configuration: OpenAIRerankerOptions) {
     if (!configuration || typeof configuration !== "object")
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker configuration must be an object");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker configuration must be an object");
     for (const key of ["endpoint", "apiKey", "model"] as const)
       if (typeof configuration[key] !== "string" || !configuration[key].trim())
-        throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, key + " must be a nonempty string");
+        throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, key + " must be a nonempty string");
     let url: URL;
     try { url = new URL(configuration.endpoint); }
-    catch { throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker endpoint must be an HTTP URL"); }
+    catch { throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker endpoint must be an HTTP URL"); }
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password)
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker endpoint must be an HTTP URL without credentials");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker endpoint must be an HTTP URL without credentials");
     if (configuration.fetch !== undefined && typeof configuration.fetch !== "function")
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker fetch must be a function");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "Reranker fetch must be a function");
     this.#endpoint = configuration.endpoint;
     this.#apiKey = configuration.apiKey;
     this.#model = configuration.model;
@@ -54,23 +54,23 @@ export class OpenAIReranker {
 
   async rerank<T extends RerankDocument>(query: string, candidates: readonly T[], options: RerankOptions = {}): Promise<RerankResult<T>[]> {
     if (typeof query !== "string" || !Array.isArray(candidates))
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
+      throw new BeavoryError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
     if (!options || typeof options !== "object" || Array.isArray(options))
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Rerank options must be an object");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "Rerank options must be an object");
     const { topK = 5, scoreThreshold, signal } = options;
     if (signal !== undefined && !(signal instanceof AbortSignal))
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
     if (!Number.isSafeInteger(topK) || topK < 1)
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "topK must be a positive safe integer");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "topK must be a positive safe integer");
     if (scoreThreshold !== undefined && (typeof scoreThreshold !== "number" || !Number.isFinite(scoreThreshold)))
-      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "scoreThreshold must be finite");
+      throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, "scoreThreshold must be finite");
     const documents = Array.from(candidates);
     const texts = documents.map(document => {
       const text = typeof document === "string" ? document
         : document && typeof document === "object"
           ? "text" in document ? document.text : document.content?.text : undefined;
       if (typeof text !== "string")
-        throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank candidates must contain string text");
+        throw new BeavoryError(ERROR_CODE.INVALID_DATA, "Rerank candidates must contain string text");
       return text;
     });
     signal?.throwIfAborted();
@@ -87,7 +87,7 @@ export class OpenAIReranker {
     if (!response.ok) {
       if (response.body && !response.body.locked)
         await response.body.cancel().catch(() => { });
-      throw new TessarError("RerankFailed", "Rerank request failed with HTTP " + response.status, {
+      throw new BeavoryError("RerankFailed", "Rerank request failed with HTTP " + response.status, {
         source: "provider", details: { status: response.status },
         retryable: RETRYABLE_STATUS.includes(response.status) || response.status >= SERVER_ERROR_STATUS,
       });
@@ -114,5 +114,5 @@ export class OpenAIReranker {
 }
 
 function invalidResponse(): never {
-  throw new TessarError(ERROR_CODE.INVALID_DATA, "Invalid rerank results", { source: "provider" });
+  throw new BeavoryError(ERROR_CODE.INVALID_DATA, "Invalid rerank results", { source: "provider" });
 }

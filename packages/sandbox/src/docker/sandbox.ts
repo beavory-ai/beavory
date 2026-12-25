@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import { extname, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
+import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, BeavorySandboxError } from "../errors.js";
 import { checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, isInside, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
@@ -40,8 +40,8 @@ const DEFAULT_PIDS_LIMIT = 512;
 const DEFAULT_SOCKET = "/var/run/docker.sock";
 const WINDOWS_SOCKET = "//./pipe/docker_engine";
 const WINDOWS_ROOT = "/workspace";
-const LABEL = "tessar.sandbox";
-const NETWORK_PREFIX = "tessar-sandbox-";
+const LABEL = "beavory.sandbox";
+const NETWORK_PREFIX = "beavory-sandbox-";
 const PING_TIMEOUT_MS = 3_000;
 const PING_REPLY = "OK";
 const KEEP_ALIVE = ["sleep", "infinity"];
@@ -64,8 +64,8 @@ const PROXY_MODULE = new URL(`../proxy${extname(fileURLToPath(import.meta.url))}
 // Always this image, so the proxy has a Node that strips types whatever image commands use.
 const PROXY_IMAGE = DEFAULT_IMAGE;
 const PROXY_PORT = 3128;
-const PROXY_DOMAINS = "TESSAR_ALLOWED_DOMAINS";
-const PROXY_READY = "TESSAR_PROXY_READY";
+const PROXY_DOMAINS = "BEAVORY_ALLOWED_DOMAINS";
+const PROXY_READY = "BEAVORY_PROXY_READY";
 const PROXY_READY_TIMEOUT_MS = 10_000;
 const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
 // Lets allowedDomains name the host on Linux engines too; Docker Desktop defines it already.
@@ -78,7 +78,7 @@ const WRAPPER = 'echo $$ > "$1" && shift && exec "$@"';
 const REAL_DIRECTORY = 'cd -- "$1" && pwd -P';
 // Every process an exec starts inherits this variable; kill() also ends those that left the group (setsid, daemons).
 // shortcut: a process that leaves the group and scrubs its environment, or makes it unreadable (prctl PR_SET_DUMPABLE 0), escapes kill() until close().
-const EXEC_MARKER = "TESSAR_EXEC";
+const EXEC_MARKER = "BEAVORY_EXEC";
 const KILL_TRIES = 20;
 const KILL_RETRY_SECONDS = 0.1;
 // $1 is the marker, $2 the pid file (which the command may have deleted). Each pass retries the group too,
@@ -178,7 +178,7 @@ export class DockerSandbox implements Sandbox {
     const late = this.#hidden().find(({ path }) => this.#masked.get(path) !== identity(path));
     if (late) throw restartRequired(late.target);
     const marker = randomUUID();
-    const pidFile = posix.join(PID_DIRECTORY, `.tessar-${marker}.pid`);
+    const pidFile = posix.join(PID_DIRECTORY, `.beavory-${marker}.pid`);
     let handle: SandboxProcess;
     try {
       if (options.cwd !== undefined) await this.#checkDirectory(container, cwd, options.cwd);
@@ -316,7 +316,7 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
     });
     // shortcut: only the command container is started again; with allowedDomains the proxy stays stopped until the sandbox is restarted.
     const { Id } = await create().catch(async (error: unknown) => {
-      if (!(error instanceof TessarSandboxError) || error.details?.status !== CONFLICT) throw error;
+      if (!(error instanceof BeavorySandboxError) || error.details?.status !== CONFLICT) throw error;
       await this.#engine.call("POST", `/containers/${container}/start`).catch((cause: unknown) => {
         throw engineFailed(`The sandbox's container stopped and Docker could not start it again; restart the sandbox (close it and create a new one): ${cause instanceof Error ? cause.message : String(cause)}`, cause);
       });
@@ -371,7 +371,7 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
             socket.on("error", () => undefined).resume();
             await new Promise<void>((done) => socket.once("close", done));
             return (await this.#exitOf(killId, () => abandoned)).exitCode === 0 || this.#closed;
-          }, (error: unknown) => this.#closed || (error instanceof TessarSandboxError && error.details?.status === NOT_FOUND));
+          }, (error: unknown) => this.#closed || (error instanceof BeavorySandboxError && error.details?.status === NOT_FOUND));
           const gone = killed.then((ended) => ended && exited.then(() => true));
           if (await Promise.race([gone, sleep(KILL_TIMEOUT_MS, false, { ref: false })])) return;
           // A hung kill exec must not keep its engine connection.

@@ -1,12 +1,12 @@
 import type { GraphInterrupt, InterruptRecord, JsonObject, JsonValue } from "./wire.js";
 
 /**
- * Types the client from your server's Tessar, once per application:
- * `declare module "@tessar/client" { interface Register { tessar: typeof tessar } }`. Without it every type is JSON.
+ * Types the client from your server's Beavory, once per application:
+ * `declare module "@beavory/client" { interface Register { beavory: typeof beavory } }`. Without it every type is JSON.
  */
 export interface Register { }
 
-/** One Agent's types as `Tessar["~types"]` holds them: context input, interrupt views, answers and tools. */
+/** One Agent's types as `Beavory["~types"]` holds them: context input, interrupt views, answers and tools. */
 export interface AgentTypes {
   context: unknown;
   interrupt: unknown;
@@ -14,7 +14,7 @@ export interface AgentTypes {
   /** By tool name: `{ input, output, progress }`. */
   tools: object;
 }
-/** One graph's types as `Tessar["~types"]` holds them. */
+/** One graph's types as `Beavory["~types"]` holds them. */
 export interface GraphTypes {
   input: unknown;
   state: unknown;
@@ -35,10 +35,10 @@ export type UntypedGraph = {
   interrupt: GraphInterrupt;
   answer: { interrupt: { id: string }; value: JsonValue };
 };
-type Types = Register extends { tessar: { "~types": infer T } } ? T : {};
+type Types = Register extends { beavory: { "~types": infer T } } ? T : {};
 type Agents = Types extends { agents: infer M extends Record<string, AgentTypes> } ? M : {};
 type Graphs = Types extends { graphs: infer M extends Record<string, GraphTypes> } ? M : {};
-/** Nothing registered (no `Register`, or a Tessar without Agents and graphs): any id, with the JSON types. */
+/** Nothing registered (no `Register`, or a Beavory without Agents and graphs): any id, with the JSON types. */
 type Unregistered = [keyof Agents | keyof Graphs] extends [never] ? true : false;
 /** The registered Agents' types by id. */
 export type RegisteredAgents = Unregistered extends true ? Record<string, UntypedAgent> : Agents;

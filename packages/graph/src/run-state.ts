@@ -1,7 +1,7 @@
 import {
-  assertJson, assertStorableJson, DATA_TARGET, hasUnstorableText, immutable, normalizeScope, randomIds, requireId, systemClock, TessarError,
+  assertJson, assertStorableJson, DATA_TARGET, hasUnstorableText, immutable, normalizeScope, randomIds, requireId, systemClock, BeavoryError,
   type DataTarget, type JsonObject,
-} from "@tessar/core";
+} from "@beavory/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import type { StepEntry } from "./events.js";
 import {
@@ -119,11 +119,11 @@ function checkStorable(value: unknown, target: DataTarget, details?: Record<stri
     assertJson(value);
     if (hasUnstorableText(value)) issue = UNSTORABLE_ISSUE;
   } catch (error) {
-    if (!TessarError.isInstance(error) || error.code !== INVALID_DATA) throw error;
+    if (!BeavoryError.isInstance(error) || error.code !== INVALID_DATA) throw error;
     issue = NOT_JSON_ISSUE;
   }
   if (issue)
-    throw new TessarError(INVALID_DATA, `${target} does not match its schema: ${issue}`, { details: { target, issues: [issue], ...details } });
+    throw new BeavoryError(INVALID_DATA, `${target} does not match its schema: ${issue}`, { details: { target, issues: [issue], ...details } });
 }
 
 /** An immutable copy of JSON every store can keep, for fields without a target of their own: no U+0000 or lone surrogates. */

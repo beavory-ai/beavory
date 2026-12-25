@@ -1,6 +1,6 @@
 # Filesystem read benchmark
 
-> **Historical.** The results below were measured when `@tessar/workspace` ran
+> **Historical.** The results below were measured when `@beavory/workspace` ran
 > its file tools in a Rust addon. The package is now TypeScript on `node:fs`,
 > so running the benchmark today compares two TypeScript implementations.
 
@@ -12,7 +12,7 @@ line scanning, decoding and the Node-API call. Fixture creation and model
 execution are outside the timed interval.
 
 ```powershell
-pnpm --filter @tessar/workspace... build
+pnpm --filter @beavory/workspace... build
 pnpm exec tsc -p benchmark/fs-typescript/tsconfig.json
 node benchmark/fs-read.mjs
 ```

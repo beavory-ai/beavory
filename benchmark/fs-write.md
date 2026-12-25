@@ -1,11 +1,11 @@
 # Filesystem tool benchmark
 
-> **Historical.** The results below were measured when `@tessar/workspace` ran
+> **Historical.** The results below were measured when `@beavory/workspace` ran
 > its file tools in a Rust addon. The package is now TypeScript on `node:fs`,
 > so running the benchmark today compares two TypeScript implementations.
 
 The benchmark calls `Tool.execute` for `apply_patch` and `edit_file` on the
-original TypeScript implementation and on the Rust-backed `@tessar/workspace` package.
+original TypeScript implementation and on the Rust-backed `@beavory/workspace` package.
 The TypeScript reference lives in `benchmark/fs-typescript/`. Each pair receives
 the same input and workspace layout. Timing includes parsing or replacement
 matching, workspace checks, atomic file publication, the Node-API call and
@@ -14,7 +14,7 @@ the resulting bytes afterward. Addon loading and model time are outside the
 timed interval.
 
 ```powershell
-pnpm --filter @tessar/workspace... build
+pnpm --filter @beavory/workspace... build
 pnpm exec tsc -p benchmark/fs-typescript/tsconfig.json
 node benchmark/fs-write.mjs --parity-only
 node benchmark/fs-write.mjs

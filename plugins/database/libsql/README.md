@@ -1,23 +1,23 @@
-# @tessar/libsql
+# @beavory/libsql
 
 The root entry provides state/checkpoint storage and does not require or install
 RAG. Vector storage, vector search and BM25 are exported only from
-`@tessar/libsql/vector`. To use that entry, explicitly install its optional peer:
+`@beavory/libsql/vector`. To use that entry, explicitly install its optional peer:
 
 ```sh
-npm install @tessar/core @tessar/libsql @tessar/rag libsql@0.5.29
+npm install @beavory/core @beavory/libsql @beavory/rag libsql@0.5.29
 ```
 
-`@tessar/rag` supplies the vector contracts and TessarRagError. It is an optional
+`@beavory/rag` supplies the vector contracts and BeavoryRagError. It is an optional
 peer dependency, not an automatically installed dependency; importing `/vector`
-without it fails. State-only users install `@tessar/libsql` and `libsql@0.5.29` and import
+without it fails. State-only users install `@beavory/libsql` and `libsql@0.5.29` and import
 from its root. The driver is an optional peer installed explicitly by consumers
 and a development dependency for tests. Core is required at runtime through a
 compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@beavory/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -27,8 +27,8 @@ package uses the same synchronous `libsql` driver for state and vectors.
 
 ```ts
 import Database from "libsql";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { OpenAIEmbedding } from "@tessar/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { OpenAIEmbedding } from "@beavory/openai";
 
 const embedding = new OpenAIEmbedding({
   apiKey: process.env.OPENAI_API_KEY,
@@ -59,7 +59,7 @@ try {
 }
 ```
 
-`insert(contents)` accepts a readonly Content[] or Chunk[] from `@tessar/rag`.
+`insert(contents)` accepts a readonly Content[] or Chunk[] from `@beavory/rag`.
 The store validates/copies content, then calls the supplied model's
 `embedDocuments()` once and associates returned vectors by input order. It keeps
 text, format, source, metadata and chunk position; only the adapter decides what
@@ -122,7 +122,7 @@ Namespaces isolate tables, indexes and metadata. Existing collection model
 identity/dimensions cannot be silently changed. State and vectors may borrow
 the same database; closing either handle leaves the native database open.
 
-Constructor validation/model identity conflicts throw TessarRagError with code
+Constructor validation/model identity conflicts throw BeavoryRagError with code
 InvalidConfiguration. Invalid content, vectors, queries or selectors reject with
 InvalidData, including a provider returning incompatible dimensions or more than
 65536 dimensions, libSQL's maximum. Text, metadata keys and values, source values
@@ -130,9 +130,9 @@ and queries holding U+0000 or a lone surrogate reject with InvalidData before th
 model call, with `details: { target, issues }` naming no value (plus the content's `index` on insert). So does a
 source value or top-level scalar metadata value whose filter token,
 `canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes: libSQL could
-store it, but every Tessar vector store keeps MongoDB Search's term limit. After
+store it, but every Beavory vector store keeps MongoDB Search's term limit. After
 `close()` every other method rejects with Disposed; close is idempotent.
-Use `TessarRagError.isInstance(error)` from `@tessar/rag` or the parent TessarError
+Use `BeavoryRagError.isInstance(error)` from `@beavory/rag` or the parent BeavoryError
 guard. Native SQLite/I/O errors retain their identity; transaction failures roll
 back without replacing the original error. No automatic retries.
 
@@ -167,12 +167,12 @@ Pass question text; the store calls its configured model's `embedQuery()` once
 and searches the selected collection:
 
 ```ts
-const results = await store.search("How do I configure Tessar?", {
+const results = await store.search("How do I configure Beavory?", {
   topK: 5,
   scoreThreshold: 0.7, // Optional inclusive minimum cosine similarity.
   filter: { metadata: { project: "handbook" } }, // Optional source/metadata.
 });
-// Or await store.search("How do I configure Tessar?"); options are optional.
+// Or await store.search("How do I configure Beavory?"); options are optional.
 for (const result of results) {
   console.log(result.id, result.createdAt, result.score, result.content);
 }
@@ -209,11 +209,11 @@ the event loop longer. There is no implicit oversampling or new index tuning.
 Search the text of saved chunks without embedding the question:
 
 ```ts
-const results = await store.searchText("configuration Tessar", {
+const results = await store.searchText("configuration Beavory", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
-// Or await store.searchText("configuration Tessar");
+// Or await store.searchText("configuration Beavory");
 for (const result of results) console.log(result.score, result.content);
 ```
 
@@ -222,7 +222,7 @@ to 5 and must be a positive safe integer of at most 1000. `filter` supports the 
 source/metadata equality conditions as list/delete (AND), applied before topK.
 There is no `scoreThreshold`: BM25 is not on the cosine similarity scale.
 
-`searchText` uses native FTS5 `bm25()`, not a Tessar ranking algorithm. Returns
+`searchText` uses native FTS5 `bm25()`, not a Beavory ranking algorithm. Returns
 `{ id, createdAt, content, score }[]` with original provenance, without vectors;
 score is `-bm25()` so larger means better. It is not normalized to 0..1 or a
 percentage and cannot be compared directly with vector scores. Results are
@@ -253,16 +253,16 @@ those of libSQL (for example SQLITE_BUSY), not node:sqlite's ERR_SQLITE_ERROR.
 
 ## State and checkpoints
 
-Local libSQL persistence for Tessar's state and checkpoint contracts.
+Local libSQL persistence for Beavory's state and checkpoint contracts.
 Requires Node 24.22.1 or newer and a supported native `libsql` driver binary.
 
 ```sh
-npm install @tessar/core @tessar/libsql libsql@0.5.29
+npm install @beavory/core @beavory/libsql libsql@0.5.29
 ```
 
 ```ts
 import Database from "libsql";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
 
 const database = new Database("./state.db");
 const storage = new LibsqlStoragePlugin({ database, namespace: "app" });
@@ -279,26 +279,26 @@ operations and is a reference implementation, not a server throughput claim.
 
 Configure RAM (`new Database(":memory:")`), local files, remote authentication
 and embedded replicas on the native database. Call native `sync()` directly;
-Tessar provides no sync wrapper. Live remote deployments have not been verified.
+Beavory provides no sync wrapper. Live remote deployments have not been verified.
 The application owns and closes the database, including after initialization
 failure. Backend `close()` leaves your connection open; later calls reject `Disposed`.
 On Windows (x64), the native driver `libsql` 0.5.29 can end the whole process with an
 access violation when many databases are open and are closed together: in our
 runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close
 each when you no longer need it.
-Tessar does not override `journal_mode`, `synchronous` or `busy_timeout`; foreign keys
+Beavory does not override `journal_mode`, `synchronous` or `busy_timeout`; foreign keys
 are enabled for data integrity.
 
 ## Write-ahead logging (WAL)
 
-Tessar commits several times in a turn, and with SQLite's default journal each commit
+Beavory commits several times in a turn, and with SQLite's default journal each commit
 waits for the disk more than once. For a local file, WAL makes this cheaper.
-Tessar does not set it, because the database is yours; set it before you create the
+Beavory does not set it, because the database is yours; set it before you create the
 backend:
 
 ```ts
 import Database from "libsql";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { createLibsqlBackend } from "@beavory/libsql";
 
 const database = new Database("app.db");
 database.exec("PRAGMA journal_mode=WAL");
@@ -308,7 +308,7 @@ const backend = await createLibsqlBackend({ database });
 ```
 
 Median time per turn on one Windows laptop, with a model that answers at once
-([`benchmark/storage-writes.mjs`](https://github.com/tessar-ai/tessar/blob/main/benchmark/storage-writes.mjs)):
+([`benchmark/storage-writes.mjs`](https://github.com/beavory-ai/beavory/blob/main/benchmark/storage-writes.mjs)):
 
 | Setting | Plain turn | Turn with one tool |
 | --- | ---: | ---: |
@@ -341,7 +341,7 @@ that ran after that checkpoint can run again on `recover`. A crash of only your
 process loses nothing with either setting.
 
 This is an early 0.x release. See the
-[repository](https://github.com/tessar-ai/tessar) for usage and contracts.
+[repository](https://github.com/beavory-ai/beavory) for usage and contracts.
 
 ## Schema v1
 
@@ -351,10 +351,10 @@ creates all tables of state, graph or vector storage in one transaction; a later
 one keeps the data. There is no migration. Without `namespace` the names are plain:
 `threads`, `sessions`, `messages` and so on. `namespace: "app"` creates
 `app_threads`, for example, and prefixes all tables and indexes.
-If one of your own tables, views or indexes already has a name Tessar needs, opening
+If one of your own tables, views or indexes already has a name Beavory needs, opening
 state, graph or vector storage fails with `InvalidConfiguration`, names it and
 changes nothing; set `namespace` to resolve it. The tables of
-one storage count as Tessar's only when all of them exist with the columns Tessar
+one storage count as Beavory's only when all of them exist with the columns Beavory
 creates, so a database that lost one of them is refused too. Namespaces must match
 `[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected, and so are `sqlite`
 and names starting with `sqlite_`, which SQLite reserves.
@@ -385,7 +385,7 @@ See the [storage guide](../../../examples/guide/integrations/storage.md) for per
 and restoring a Session after restart.
 
 Independent JSON records are available through the typed `createRecords(backend.records)`
-facade or `tessar.storage.records` after Controller initialization, each namespace
+facade or `beavory.storage.records` after Controller initialization, each namespace
 typed by a `defineRecord` schema. They use one
 `records` table and do not require a Session/Thread or become checkpoint
 state. See [independent records](../../../examples/guide/integrations/storage.md)

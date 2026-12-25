@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { Sandbox } from "@tessar/sandbox";
+import type { Sandbox } from "@beavory/sandbox";
 import { invalidConfiguration } from "./errors.js";
 import type { WorkspaceRoot } from "./files/confine.js";
 import { runFileOperation, type Check } from "./files/failure.js";

@@ -1,5 +1,5 @@
 import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
-import { AssistantMessage, defineTool } from "@tessar/core";
+import { AssistantMessage, defineTool } from "@beavory/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,21 +11,21 @@ import {
   type CommitBatch,
   type SessionRecord,
   type StorageBackend,
-} from "@tessar/core";
+} from "@beavory/core";
 import { CommitCoordinator } from "../../../../packages/core/src/state/commit.js";
 import { ForkService } from "../../../../packages/core/src/state/fork.js";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import {
   initialBatch,
   storageConformance,
-} from "@tessar/core/testing/storage-conformance";
+} from "@beavory/core/testing/storage-conformance";
 import { createMongoDBBackend } from "../src/index.js";
 import { SERVER_SELECTION_TIMEOUT_MS, TEST_TIMEOUT_MS } from "./database-fixture.js";
 
-const uri = process.env.TESSAR_TEST_MONGODB_URL;
+const uri = process.env.BEAVORY_TEST_MONGODB_URL;
 const resources: { databaseName: string; backends: StorageBackend[]; clients: MongoClient[] }[] = [];
 async function fixture() {
-  const databaseName = "tessar_test_" + randomUUID().replaceAll("-", "");
+  const databaseName = "beavory_test_" + randomUUID().replaceAll("-", "");
   const resource = { databaseName, backends: [] as StorageBackend[], clients: [] as MongoClient[] };
   resources.push(resource);
   const open = async () => {
@@ -45,7 +45,7 @@ afterEach(async () => {
   try {
     for (const resource of pending) {
       for (const backend of resource.backends) await backend.close();
-      if (!/^tessar_test_[a-f0-9]{32}$/.test(resource.databaseName))
+      if (!/^beavory_test_[a-f0-9]{32}$/.test(resource.databaseName))
         throw Error("Unsafe cleanup database");
       await client.db(resource.databaseName).dropDatabase();
     }
@@ -56,7 +56,7 @@ afterEach(async () => {
   }
 }, TEST_TIMEOUT_MS);
 const suite = uri ? describe : describe.skip;
-suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", { timeout: TEST_TIMEOUT_MS }, () => {
+suite("MongoDB (BEAVORY_TEST_MONGODB_URL required)", { timeout: TEST_TIMEOUT_MS }, () => {
   beforeAll(async () => {
     const client = new MongoClient(uri!, { serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS });
     try {

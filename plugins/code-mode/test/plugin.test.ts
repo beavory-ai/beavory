@@ -1,6 +1,6 @@
-import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@tessar/core";
+import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import type { Sandbox } from "@tessar/sandbox";
+import type { Sandbox } from "@beavory/sandbox";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { CodeExecutor } from "../src/executor.js";
@@ -69,7 +69,7 @@ it("fails when another tool is already named codemode", async () => {
   const controller = new Controller({
     id: "clash",
     agent: new Agent({ id: "a", model }),
-    plugins: [{ id: "other", setup: (tessar) => tessar.tools.register(other) }, new CodeModePlugin({ tools: { mail: [double] } })],
+    plugins: [{ id: "other", setup: (beavory) => beavory.tools.register(other) }, new CodeModePlugin({ tools: { mail: [double] } })],
   });
   await expect(controller.initialize()).rejects.toMatchObject({ code: "RegistrationConflict" });
   await controller.dispose();
@@ -148,10 +148,10 @@ it("approves and replays with an in-process executor", async () => {
   // CodeModePlugin's setup, with the test's executor in place of the Node child.
   const plugin: Plugin = {
     id: "code-mode",
-    setup: (tessar) => {
+    setup: (beavory) => {
       const journal = createCallEffect();
-      tessar.effects.register(journal.effect);
-      tessar.tools.register(buildRunCode(options, journal, executor));
+      beavory.effects.register(journal.effect);
+      beavory.tools.register(buildRunCode(options, journal, executor));
     },
   };
   const data = await drive(plugin, "ignored", [{ approved: true }]);

@@ -1,9 +1,9 @@
 import type { ClientSession, Filter } from "mongodb";
-import { canonicalJson, limitOf, type Scope } from "@tessar/core";
+import { canonicalJson, limitOf, type Scope } from "@beavory/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
-} from "@tessar/graph";
+} from "@beavory/graph";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
 import { decode, scopeFilter, scopeTokens, type Row } from "./queries.js";
 import { initializeGraphSchema } from "./schema.js";

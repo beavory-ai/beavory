@@ -8,7 +8,7 @@ import {
   requireId,
   fail,
   errorInfo,
-  TessarError,
+  BeavoryError,
   type ErrorInfo,
 } from "./errors.js";
 import { immutable, randomIds } from "./helpers/json.js";
@@ -207,7 +207,7 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
   initialize(): Promise<void> {
     if (this.disposal)
       return Promise.reject(
-        new TessarError("Disposed", "Controller is disposed"),
+        new BeavoryError("Disposed", "Controller is disposed"),
       );
     if (this.initialization) return this.initialization;
     this.phase = "initializing";

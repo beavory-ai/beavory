@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { ModelRef } from "@tessar/core";
+import type { ModelRef } from "@beavory/core";
 import type { EmbeddingModel } from "../embedding/types.js";
-import { TessarRagError } from "../errors.js";
+import { BeavoryRagError } from "../errors.js";
 
 const MOCK_PROVIDER_ID = "mock";
 const DEFAULT_MODEL_ID = "test";
@@ -34,7 +34,7 @@ function vectorOf(text: string, dimensions: number): number[] {
 }
 
 function invalid(message: string): never {
-  throw new TessarRagError(INVALID_CONFIGURATION, message);
+  throw new BeavoryRagError(INVALID_CONFIGURATION, message);
 }
 
 /** An embedding model without a network: feature-hashed word counts, so texts that share words are near each other. */

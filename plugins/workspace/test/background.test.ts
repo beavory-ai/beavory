@@ -2,13 +2,13 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AssistantMessage, MessageCodec, type JsonObject, type MessageData, type SessionHookHandle } from "@tessar/core";
-import { type MockModelScript } from "@tessar/core/testing";
+import { AssistantMessage, MessageCodec, type JsonObject, type MessageData, type SessionHookHandle } from "@beavory/core";
+import { type MockModelScript } from "@beavory/core/testing";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { SandboxProcess } from "@tessar/sandbox";
+import type { SandboxProcess } from "@beavory/sandbox";
 import { BackgroundCommands } from "../src/background.js";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { createExecCommand, WorkspacePlugin } from "../src/index.js";
 
 // When on, the log file opens in a directory that does not exist, as if it were removed or the disk were full.
@@ -23,7 +23,7 @@ const WAIT = { timeout: 10_000 };
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(temporaryRoot, "tessar-background-"));
+  root = await mkdtemp(join(temporaryRoot, "beavory-background-"));
 });
 
 afterEach(async () => {
@@ -57,7 +57,7 @@ async function start(scripts: MockModelScript[], options: { maxBackgroundJobs?: 
 }
 
 const commandDirectories = async () =>
-  new Set((await readdir(temporaryRoot)).filter((name) => name.startsWith("tessar-commands-")));
+  new Set((await readdir(temporaryRoot)).filter((name) => name.startsWith("beavory-commands-")));
 const output = (message: MessageData) =>
   (message.content[0] as unknown as { data: { output: string; truncated: boolean; running: boolean; exitCode: number | null } }).data;
 const exists = (path: string) => stat(path).then(() => true, () => false);
@@ -114,7 +114,7 @@ it("runs a command in the background, reports its output through command_output 
     expect(notice).toContain("exited with code 0");
     expect(notice).toContain("command_output");
     expect(notice).not.toContain(temporaryRoot.replaceAll("\\", "\\\\"));
-    expect(notice).not.toContain("tessar-commands-");
+    expect(notice).not.toContain("beavory-commands-");
     await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
     await session.followUp("read it");
     await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(7), WAIT);

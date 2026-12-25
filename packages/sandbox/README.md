@@ -1,15 +1,15 @@
-# @tessar/sandbox
+# @beavory/sandbox
 
-Sandboxes for the commands Tessar agents run. The package defines the `Sandbox`
+Sandboxes for the commands Beavory agents run. The package defines the `Sandbox`
 interface, ships `LocalSandbox` and `DockerSandbox`, and provides a conformance
 suite for sandboxes you write yourself. Workspace and Code Mode run every
 process through whichever sandbox you give them, so switching level is one line.
 
-Install with `npm install @tessar/sandbox`. It needs Node.js 24.22.1 or newer
-and has no runtime dependencies besides `@tessar/core`.
+Install with `npm install @beavory/sandbox`. It needs Node.js 24.22.1 or newer
+and has no runtime dependencies besides `@beavory/core`.
 
 ```ts
-import { DockerSandbox } from "@tessar/sandbox";
+import { DockerSandbox } from "@beavory/sandbox";
 
 const sandbox = new DockerSandbox({ root: "/path/to/project", allowedDomains: ["registry.npmjs.org"] });
 await sandbox.start();
@@ -35,11 +35,11 @@ There is no sandbox class for "no isolation": leave the sandbox out instead.
 `LocalSandbox` has no Windows implementation; on Windows use `DockerSandbox`, or
 run your application inside WSL and use `LocalSandbox` there.
 
-## What Tessar provides and what you provide
+## What Beavory provides and what you provide
 
-| Tessar provides | You provide |
+| Beavory provides | You provide |
 | --- | --- |
-| The `Sandbox` interface and its contract | Sandboxes Tessar does not ship (other container engines, remote services, in-house runners) |
+| The `Sandbox` interface and its contract | Sandboxes Beavory does not ship (other container engines, remote services, in-house runners) |
 | `LocalSandbox` (process level) and `DockerSandbox` (container level) | Images with the tools your commands need |
 | The conformance suite, `sandboxConformance` | Creating, sharing and closing sandboxes; one per user or thread if you need it |
 | Workspace and Code Mode support for any conforming sandbox | Access control and policy (`tool.before`, approvals) |
@@ -62,10 +62,10 @@ and nothing private to the sandbox (container, temporary files, proxy)
 survives `close()`.
 
 ```ts
-import { Controller } from "@tessar/core";
-import { CodeModePlugin } from "@tessar/code-mode";
-import { DockerSandbox } from "@tessar/sandbox";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { Controller } from "@beavory/core";
+import { CodeModePlugin } from "@beavory/code-mode";
+import { DockerSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const sandbox = new DockerSandbox({ root: process.cwd() });
 const controller = new Controller({
@@ -304,12 +304,12 @@ directly; it needs neither the Docker CLI nor an SDK.
   they may still run, so restart the sandbox after a dockerd restart too.
 - **Leftovers after a crash.** `close()` removes everything; an application
   that crashes or is stopped (Ctrl+C) before `close()` leaves its containers
-  and network behind. Every one carries the `tessar.sandbox` label, so remove
+  and network behind. Every one carries the `beavory.sandbox` label, so remove
   them with:
 
   ```sh
-  docker rm -f $(docker ps -aq --filter label=tessar.sandbox)
-  docker network rm $(docker network ls -q --filter label=tessar.sandbox)
+  docker rm -f $(docker ps -aq --filter label=beavory.sandbox)
+  docker network rm $(docker network ls -q --filter label=beavory.sandbox)
   ```
 
   This removes the sandboxes of every running application too.
@@ -323,7 +323,7 @@ A failing engine call after start rejects with `SandboxEngineFailed`.
 
 ## Errors
 
-Errors are `TessarSandboxError` (a `TessarError`) with these codes:
+Errors are `BeavorySandboxError` (a `BeavoryError`) with these codes:
 
 | Code | When |
 | --- | --- |
@@ -335,7 +335,7 @@ Errors are `TessarSandboxError` (a `TessarError`) with these codes:
 
 ## Write your own sandbox
 
-Implement `Sandbox` for anything Tessar does not ship: another container engine,
+Implement `Sandbox` for anything Beavory does not ship: another container engine,
 a remote service, an in-house runner.
 
 ```ts
@@ -360,7 +360,7 @@ interface SandboxProcess {
 }
 ```
 
-The types are exported from `@tessar/sandbox`. Fail in the constructor with
+The types are exported from `@beavory/sandbox`. Fail in the constructor with
 `InvalidConfiguration` when the sandbox cannot keep the contract on this
 machine, instead of running in a weaker mode. Workspace accepts only
 `location: "local"` sandboxes; Code Mode needs only `spawn`, with `node` on the
@@ -370,7 +370,7 @@ Check your sandbox with the public conformance suite (Vitest is an optional peer
 dependency of this entry):
 
 ```ts
-import { sandboxConformance } from "@tessar/sandbox/testing";
+import { sandboxConformance } from "@beavory/sandbox/testing";
 
 sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
 ```

@@ -1,4 +1,4 @@
-# Tessar — Danh mục API public để nghiệm thu
+# Beavory — Danh mục API public để nghiệm thu
 
 Ngày đối chiếu: **2026-10-25**. Nguồn: code, `package.json#exports` và declaration sau build trong checkout hiện tại. Đây là **hành vi đang được triển khai**, không phải bản thiết kế đề xuất và không khẳng định bản trên npm đã có các thay đổi này.
 
@@ -41,20 +41,20 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 
 | Import | API |
 | --- | --- |
-| `@tessar/core` | Agent, Controller, Session, Thread, messages, instructions, tools, hooks, hợp đồng model/state/storage và các hàm nền tảng |
-| `@tessar/core/tool` | Tool, createTool, ToolSuspension và các type tool; cùng implementation với root |
-| `@tessar/core/testing` | MockModel, MockModelScript, MockToolCall |
-| `@tessar/core/testing/storage-conformance` | initialBatch, storageConformance |
-| `@tessar/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
-| `@tessar/core/plugin` | PluginManager, PluginManagerOptions |
-| `@tessar/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
-| `@tessar/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter, TRACE_ATTRIBUTE và các type cấu hình |
-| `@tessar/libsql` | LibsqlStoragePlugin, createLibsqlBackend, LibsqlStorageOptions |
-| `@tessar/libsql/vector` | LibsqlVectorStore, LibsqlVectorStoreOptions (requires optional RAG peer) |
-| `@tessar/postgresql` | PostgresqlStoragePlugin, createPostgresqlBackend, PostgresqlStorageOptions |
-| `@tessar/postgresql/vector` | PostgresqlVectorStore, PostgresqlVectorStoreOptions (requires optional RAG peer) |
-| `@tessar/mongodb` | MongoDBStoragePlugin, createMongoDBBackend, MongoDBStorageOptions |
-| `@tessar/mongodb/vector` | MongoDBVectorStore, MongoDBVectorStoreOptions (requires optional RAG peer) |
+| `@beavory/core` | Agent, Controller, Session, Thread, messages, instructions, tools, hooks, hợp đồng model/state/storage và các hàm nền tảng |
+| `@beavory/core/tool` | Tool, createTool, ToolSuspension và các type tool; cùng implementation với root |
+| `@beavory/core/testing` | MockModel, MockModelScript, MockToolCall |
+| `@beavory/core/testing/storage-conformance` | initialBatch, storageConformance |
+| `@beavory/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
+| `@beavory/core/plugin` | PluginManager, PluginManagerOptions |
+| `@beavory/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
+| `@beavory/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter, TRACE_ATTRIBUTE và các type cấu hình |
+| `@beavory/libsql` | LibsqlStoragePlugin, createLibsqlBackend, LibsqlStorageOptions |
+| `@beavory/libsql/vector` | LibsqlVectorStore, LibsqlVectorStoreOptions (requires optional RAG peer) |
+| `@beavory/postgresql` | PostgresqlStoragePlugin, createPostgresqlBackend, PostgresqlStorageOptions |
+| `@beavory/postgresql/vector` | PostgresqlVectorStore, PostgresqlVectorStoreOptions (requires optional RAG peer) |
+| `@beavory/mongodb` | MongoDBStoragePlugin, createMongoDBBackend, MongoDBStorageOptions |
+| `@beavory/mongodb/vector` | MongoDBVectorStore, MongoDBVectorStoreOptions (requires optional RAG peer) |
 
 ### Phạm vi đã đối chiếu
 
@@ -77,7 +77,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 ## 2. Provider OpenAI
 
 ```ts
-import { OpenAIChat } from "@tessar/openai";
+import { OpenAIChat } from "@beavory/openai";
 
 const model = new OpenAIChat({
   apiKey: process.env.OPENAI_API_KEY,
@@ -94,15 +94,15 @@ const model = new OpenAIChat({
 | Parameter | Kiểu | Mặc định / ý nghĩa |
 | --- | --- | --- |
 | `model` | `string` | Bắt buộc; native model ID |
-| `api?` | `"responses" \| "chat-completions"` | Tessar chọn `"responses"` khi bỏ trống |
+| `api?` | `"responses" \| "chat-completions"` | Beavory chọn `"responses"` khi bỏ trống |
 | `providerId?` | `string` | `"openai"`; có thể dùng ID khác cho gateway/kết nối khác |
-| `connectionId?` | `string` | Tessar sinh UUID nếu không khai báo; dùng ID ổn định khi cần khôi phục kết nối qua restart |
+| `connectionId?` | `string` | Beavory sinh UUID nếu không khai báo; dùng ID ổn định khi cần khôi phục kết nối qua restart |
 | Các field client | `OpenAIOptions` kế thừa SDK `ClientOptions` | Xem danh sách đầy đủ bên dưới |
 | Các field request | `OpenAIModelOptions` hoặc `OpenAIChatModelOptions` | Theo protocol đã chọn; xem danh sách đầy đủ bên dưới |
 
-Tessar tách field client khỏi body request, snapshot các field request đã khai báo và không tự thêm temperature/reasoning/max token. **OpenAI SDK vẫn có default riêng**, ví dụ retry; điều đó khác với việc Tessar tự thêm tham số vào body.
+Beavory tách field client khỏi body request, snapshot các field request đã khai báo và không tự thêm temperature/reasoning/max token. **OpenAI SDK vẫn có default riêng**, ví dụ retry; điều đó khác với việc Beavory tự thêm tham số vào body.
 
-Toàn bộ field client và body được chép từ declaration của **OpenAI SDK 7.34.0 đang cài trong repo** ở phần phụ lục provider. Type mang tên `OpenAI.*`, `Shared.*`, `ClientOptions.*` hoặc `SDK.*` là type của dependency, không phải thêm một lớp config của Tessar.
+Toàn bộ field client và body được chép từ declaration của **OpenAI SDK 7.34.0 đang cài trong repo** ở phần phụ lục provider. Type mang tên `OpenAI.*`, `Shared.*`, `ClientOptions.*` hoặc `SDK.*` là type của dependency, không phải thêm một lớp config của Beavory.
 
 ### Thành viên trên provider
 
@@ -125,7 +125,7 @@ Responses loại khỏi type cấu hình model: `model`, `input`, `instructions`
 
 Chat Completions loại khỏi type cấu hình model: `model`, `messages`, `tools`, `stream`, `functions`, `function_call`, `n`; thêm lại `n?: 1`. Runtime chỉ nhận một choice.
 
-Các codec vẫn kiểm tra loại content/tool/continuity được hỗ trợ. Có field trong SDK type không có nghĩa mọi combination hoặc output modality đều được Tessar loop hỗ trợ.
+Các codec vẫn kiểm tra loại content/tool/continuity được hỗ trợ. Có field trong SDK type không có nghĩa mọi combination hoặc output modality đều được Beavory loop hỗ trợ.
 
 ### OpenAIPlugin
 
@@ -133,7 +133,7 @@ Các codec vẫn kiểm tra loại content/tool/continuity được hỗ trợ. 
 new OpenAIPlugin(options: OpenAIPluginOptions)
 ```
 
-`options` bắt buộc là object, có thể dùng các field client ở phụ lục cùng `providerId?`. `.id` là `"provider." + providerId`; `.setup(tessar: PluginContext): void` đăng ký provider.
+`options` bắt buộc là object, có thể dùng các field client ở phụ lục cùng `providerId?`. `.id` là `"provider." + providerId`; `.setup(beavory: PluginContext): void` đăng ký provider.
 
 Plugin dùng chung OpenAIChat, nhận protocol, connection và native options tương ứng, bỏ field `model` vì factory chọn model theo request. Ví dụ `new OpenAIPlugin({ api: "chat-completions", connectionId: "gateway", temperature: 0.2 })`. Cùng provider ID chỉ đăng ký một lần; không gắn thêm plugin trùng provider của Agent.
 
@@ -220,7 +220,7 @@ await agent.generate(input, options?);
 
 | `options` field | Kiểu | Ý nghĩa |
 | --- | --- | --- |
-| `id?` | `string` | Chỉ `stream()`: dev đặt Stream ID; Tessar sinh khi bỏ qua |
+| `id?` | `string` | Chỉ `stream()`: dev đặt Stream ID; Beavory sinh khi bỏ qua |
 | `model?` | `ModelAdapter \| Model \| ModelRef \| string` | Override model cho execution. String đổi native model trên adapter/kết nối hiện tại; đổi provider/kết nối dùng đối tượng tương ứng |
 | `modelOptions?` | `ModelOptions<M>` | Shallow override defaults của model được chọn; object con được thay nguyên object |
 | `scope?` | `Scope` | Scope state của execution trực tiếp |
@@ -403,7 +403,7 @@ Thread không có constructor public; lấy handle qua `session.thread`. Các me
 | `new AssistantMessage(content, options?)` | Tương tự; role `assistant` |
 | `new ToolMessage(content, options?)` | Tương tự; `options` thêm `toolCallId?: string`; role `tool` |
 
-`MessageOptions = { id?: string; metadata?: JsonObject; providerState?: JsonValue }`. Bỏ ID thì Tessar sinh ID. `Message` là abstract base class để đọc/kế thừa, không tạo trực tiếp.
+`MessageOptions = { id?: string; metadata?: JsonObject; providerState?: JsonValue }`. Bỏ ID thì Beavory sinh ID. `Message` là abstract base class để đọc/kế thừa, không tạo trực tiếp.
 
 Các thuộc tính đọc: `schemaVersion: 1`, `id`, `role`, `content`, `metadata?`, `providerState?`, `toolCallId?`. Hiện role không có `developer`.
 
@@ -432,7 +432,7 @@ Order tăng dần, bỏ order so sánh như 0; bằng order thì so ID ordinal. 
 ## 11. Tool
 
 ```ts
-import { createTool, ToolMessage } from "@tessar/core/tool";
+import { createTool, ToolMessage } from "@beavory/core/tool";
 import { z } from "zod";
 
 const add = createTool({
@@ -458,7 +458,7 @@ const add = createTool({
 `ToolOutput = JsonValue | ToolMessage`, `ToolResult = ToolOutput | ToolSuspension`.
 `tool.execute()` trả Promise và normalize output thường thành ToolMessage; suspension giữ ToolSuspension. Không trả undefined. Chưa có `outputSchema`, `inputSchema`, `retry`, `enabled` hay `id` trong ToolDefinition.
 
-Thuộc tính Tool: `name`, `description`, `inputSchema`, `inputJsonSchema`, `execute`, `resumeSchema?`, `resumeJsonSchema`, `resume?`, `recovery?`, `configurationId`. `configurationId` là giá trị Tessar tạo từ schema để kiểm tra tương thích continuation.
+Thuộc tính Tool: `name`, `description`, `inputSchema`, `inputJsonSchema`, `execute`, `resumeSchema?`, `resumeJsonSchema`, `resume?`, `recovery?`, `configurationId`. `configurationId` là giá trị Beavory tạo từ schema để kiểm tra tương thích continuation.
 
 ### ToolExecutionContext
 
@@ -481,14 +481,14 @@ interface Plugin {
   readonly id: string;
   readonly version?: number;
   readonly configurationId?: string;
-  setup(tessar: PluginContext): void | Disposer | Promise<void | Disposer>;
+  setup(beavory: PluginContext): void | Disposer | Promise<void | Disposer>;
 }
 type Disposer = () => void | Promise<void>;
 ```
 
 Dev có thể viết class implements Plugin và dùng `new`. `version` bỏ qua được host xử lý như 1. Setup trả disposer hoặc đăng ký bằng defer.
 
-### API trên tham số `tessar`
+### API trên tham số `beavory`
 
 | API | Parameter | Trả về |
 | --- | --- | --- |
@@ -592,17 +592,17 @@ Không có protocol child reservation/admission trong core. Plugin tự kết h�
 ### LoggerPlugin
 
 `new LoggerPlugin(options?: LoggerOptions)` với `{ level?: LogLevel; transports?: readonly LogTransport[] }`.
-`.id = "logger"`, `.setup(tessar: PluginContext): void`.
+`.id = "logger"`, `.setup(beavory: PluginContext): void`.
 
 Mặc định level `info`, dùng ConsoleTransport ghi JSON qua stderr. LogLevel gồm `debug`, `info`, `warn`, `error`. `LoggerOptions` không có callback `write`; destination implement `LogTransport.write(entry)` và optional `close()`. `new FileTransport({ path, groupBy? })` ghi JSON Lines, `path` là filename; `logGroup.none` mặc định dùng một file, `thread`/`session`/`stream` nhóm theo identity, thiếu identity thì fallback về path. LogEntry dùng timestamp của event. Default export ở subpath là instance đã tạo; named class dùng với new.
 
 ### OpenTelemetryPlugin
 
-`new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(tessar): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
+`new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(beavory): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
 
 Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseURL?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
 
-Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Tessar Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
+Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Beavory Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
 
 ## 15. Storage
 
@@ -618,14 +618,14 @@ Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nh�
 | `createMongoDBBackend(options)` | Cùng options MongoDB | `Promise<StorageBackend>` |
 | `createMemoryBackend(options?)` | `{ clock?: Clock }` | `StorageBackend`, đồng bộ |
 
-Each plugin has `.setup(tessar: PluginContext): Promise<void>`. Applications
+Each plugin has `.setup(beavory: PluginContext): Promise<void>`. Applications
 install native drivers explicitly: `libsql@0.5.29`, `pg@^8.16.3` (plus
 `@types/pg` as a TypeScript development dependency), or `mongodb@^6.21.0`. Drivers
 are optional peers and test development dependencies; core is a runtime dependency.
 Applications configure, own and close native databases/pools/clients, including
 after initialization failure. Backend `close()` is a no-op for borrowed state
 connections; per-operation MongoDB sessions and PostgreSQL pool clients are still
-cleaned up. PostgreSQL defaults to schema `tessar`; `agent_state` produces
+cleaned up. PostgreSQL defaults to schema `beavory`; `agent_state` produces
 `agent_state.threads` using native quoted schema semantics. MongoDB
 namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`; libSQL requires lowercase
 ASCII `[a-z_][a-z0-9_]{0,62}` to prevent case-insensitive identifier aliases.
@@ -634,15 +634,15 @@ scopes every index and metadata object. libSQL records version 1 in namespaced
 `schema`, retains existing data, enables foreign
 keys, and does not override `journal_mode`, `busy_timeout` or global
 `PRAGMA user_version`. Configure remote/replica options and call `sync()` on the
-native database; no Tessar sync wrapper or live remote verification is claimed.
+native database; no Beavory sync wrapper or live remote verification is claimed.
 
 ### API cho tác giả backend
 
-`StorageBackend` là contract public để `tessar.storage.register(backend)`. Các namespace `records`, `sessions`, `ownedState`, `threads`, `executions`, `checkpoints`, `commits`, `ownership` và `close()` được chép đầy đủ ở phụ lục storage, gồm tất cả tham số và return type.
+`StorageBackend` là contract public để `beavory.storage.register(backend)`. Các namespace `records`, `sessions`, `ownedState`, `threads`, `executions`, `checkpoints`, `commits`, `ownership` và `close()` được chép đầy đủ ở phụ lục storage, gồm tất cả tham số và return type.
 
 ### Record độc lập — dùng trực tiếp hoặc từ plugin
 
-`backend.records` và `tessar.storage.records` dùng chung contract bên dưới. Backend
+`backend.records` và `beavory.storage.records` dùng chung contract bên dưới. Backend
 dùng độc lập không cần runtime; plugin truy cập sau Controller initialize.
 
 ```ts
@@ -676,7 +676,7 @@ xóa theo Thread. Xem [storage guide](../examples/guide/integrations/storage.md)
 
 Backend tự implement contract; ứng dụng thông thường dùng Session/Thread thay vì gọi trực tiếp các port. Cơ chế lưu records/checkpoint có thể được inspect qua các data type public trong phụ lục; không expose constructor coordinator/runtime nội bộ.
 
-### TypeSafe client độc lập — `@tessar/typesafe`
+### TypeSafe client độc lập — `@beavory/typesafe`
 
 `new TypeSafe({ apiKey?, baseURL?, model?, timeout?, maxRetries?, records?, headers? })`.
 Key lấy từ config hoặc `TYPESAFE_API_KEY`; baseURL từ config, `TYPESAFE_BASE_URL`,
@@ -727,7 +727,7 @@ Model mà registry lấy theo id dùng `profile()`, `refreshProfile()` và `mode
 | --- | --- |
 | JSON | `assertJson(value: unknown, parents?: Set<object>)`, `deepFreeze<T>(value: T)`, `immutable<T>(value: T)`, `snapshotModelOptions(value: object)` |
 | ID / clock | `randomIds.next(kind: string): string`, `systemClock.now(): string`; type `Clock`, `IdGenerator` |
-| Error | `new TessarError(code, message, options?)`, `.isInstance(value)` kế thừa theo class, `.toJSON()`, `fail(code, message)`, `requireId(id, name?)`, `errorInfo(error, origin?)`, `errorFromInfo(info)` |
+| Error | `new BeavoryError(code, message, options?)`, `.isInstance(value)` kế thừa theo class, `.toJSON()`, `fail(code, message)`, `requireId(id, name?)`, `errorInfo(error, origin?)`, `errorFromInfo(info)` |
 | Usage | `normalizeUsage(input: Partial<TokenCounts>, providerDetails?: JsonValue)`, `aggregateUsage(attempts: readonly { id: string; usage: ModelUsage }[])`, constant `tokenMetrics` |
 | Scope | `normalizeScope(value?: Scope)`, `matchesScope(state: Scope, filter?: Scope)` |
 | Storage validation | `buildThreadInfo(batch, head, stream)`, `canonicalJson(value: unknown)`, `commitFingerprint(batch: CommitBatch)`, `validateBatch(batch: CommitBatch)`, `validateSession(value, previous, expected, thread)` |
@@ -1037,7 +1037,7 @@ export type OpenAIPluginOptions = Omit<OpenAIChatOptions<"responses">, "model"> 
 export declare class OpenAIPlugin implements Plugin {
     readonly id: string;
     constructor(options: OpenAIPluginOptions);
-    setup(tessar: PluginContext): void;
+    setup(beavory: PluginContext): void;
 }
 ```
 
@@ -1064,7 +1064,7 @@ export declare class PluginManager {
 export declare class LoggerPlugin implements Plugin {
     readonly id = "logger";
     constructor(options?: LoggerOptions);
-    setup(tessar: PluginContext): void;
+    setup(beavory: PluginContext): void;
 }
 ```
 
@@ -1074,7 +1074,7 @@ export declare class LoggerPlugin implements Plugin {
 export declare class LibsqlStoragePlugin implements Plugin {
     readonly id = "storage.libsql";
     constructor(options: LibsqlStorageOptions);
-    setup(tessar: PluginContext): Promise<void>;
+    setup(beavory: PluginContext): Promise<void>;
 }
 ```
 
@@ -1084,7 +1084,7 @@ export declare class LibsqlStoragePlugin implements Plugin {
 export declare class PostgresqlStoragePlugin implements Plugin {
     readonly id = "storage.postgresql";
     constructor(options: PostgresqlStorageOptions);
-    setup(tessar: PluginContext): Promise<void>;
+    setup(beavory: PluginContext): Promise<void>;
 }
 ```
 
@@ -1094,7 +1094,7 @@ export declare class PostgresqlStoragePlugin implements Plugin {
 export declare class MongoDBStoragePlugin implements Plugin {
     readonly id = "storage.mongodb";
     constructor(options: MongoDBStorageOptions);
-    setup(tessar: PluginContext): Promise<void>;
+    setup(beavory: PluginContext): Promise<void>;
 }
 ```
 
@@ -1492,7 +1492,7 @@ export interface Plugin {
     readonly id: string;
     readonly version?: number;
     readonly configurationId?: string;
-    setup(tessar: PluginContext): void | Disposer | Promise<void | Disposer>;
+    setup(beavory: PluginContext): void | Disposer | Promise<void | Disposer>;
 }
 ```
 
@@ -2826,7 +2826,7 @@ Nguồn: [packages/core/src/errors.ts](packages/core/src/errors.ts).
 
 ```ts
 export interface ErrorOrigin {
-    source: "tessar" | "provider" | "plugin" | "tool" | "storage" | "application";
+    source: "beavory" | "provider" | "plugin" | "tool" | "storage" | "application";
     providerId?: string;
     modelId?: string;
     pluginId?: string;
@@ -2843,17 +2843,17 @@ export interface ErrorInfo extends ErrorOrigin {
     details?: Record<string, unknown>;
 }
 
-export interface TessarErrorOptions extends ErrorOptions {
+export interface BeavoryErrorOptions extends ErrorOptions {
     source?: ErrorOrigin["source"];
     details?: Record<string, unknown>;
 }
 
-export declare class TessarError extends Error {
+export declare class BeavoryError extends Error {
     readonly code: string;
     readonly source: ErrorOrigin["source"];
     readonly details?: Record<string, unknown> | undefined;
-    static isInstance<E extends TessarError>(this: abstract new (...args: any[]) => E, value: unknown): value is E;
-    constructor(code: string, message: string, options?: TessarErrorOptions);
+    static isInstance<E extends BeavoryError>(this: abstract new (...args: any[]) => E, value: unknown): value is E;
+    constructor(code: string, message: string, options?: BeavoryErrorOptions);
     toJSON(): ErrorInfo;
 }
 
@@ -2866,7 +2866,7 @@ export declare function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorIn
 export declare function errorFromInfo(info: ErrorInfo): unknown;
 ```
 
-`TessarError` là base cho các lỗi Tessar định nghĩa; `.source` phân biệt nguồn,
+`BeavoryError` là base cho các lỗi Beavory định nghĩa; `.source` phân biệt nguồn,
 không suy từ quan hệ kế thừa. TypeSafeAPIError/TypeSafeResponseError kế thừa
 `.isInstance()` và giữ source provider. Guard kiểm tra class thực tế, không so
 name/errorId và không nhận JSON ErrorInfo là instance. Native cause/stack có trên
@@ -3063,7 +3063,7 @@ export interface ClientOptions {
 }
 ```
 
-### Responses: toàn bộ field body Tessar nhận ở provider
+### Responses: toàn bộ field body Beavory nhận ở provider
 
 ```ts
 export interface ResponseCreateParamsBase {
@@ -3133,7 +3133,7 @@ export declare namespace ResponseCreateParams {
 }
 ```
 
-### Chat Completions: toàn bộ field body Tessar nhận ở provider
+### Chat Completions: toàn bộ field body Beavory nhận ở provider
 
 ```ts
 export interface ChatCompletionCreateParamsBase {
@@ -3355,7 +3355,7 @@ export interface RuntimeState {
 }
 ```
 
-## OpenTelemetry tracing (`@tessar/opentelemetry`)
+## OpenTelemetry tracing (`@beavory/opentelemetry`)
 
 ```ts
 interface TraceAdapter {
@@ -3371,7 +3371,7 @@ interface OpenTelemetryOptions {
 class OpenTelemetryPlugin implements Plugin {
   readonly id = "opentelemetry";
   constructor(options: OpenTelemetryOptions);
-  setup(tessar: PluginContext): Promise<void>;
+  setup(beavory: PluginContext): Promise<void>;
 }
 interface OTLPOptions {
   endpoint?: string; // Complete OTLP/HTTP trace URL, including /v1/traces.
@@ -3398,35 +3398,35 @@ interface LaminarOptions {
 class LaminarAdapter extends OTLPAdapter {
   constructor(options?: LaminarOptions);
 }
-// Keys of the tessar.* span attributes; payload values are JSON strings.
+// Keys of the beavory.* span attributes; payload values are JSON strings.
 const TRACE_ATTRIBUTE: {
-  readonly OBSERVATION_TYPE: "tessar.observation.type";
-  readonly INPUT: "tessar.input";
-  readonly OUTPUT: "tessar.output";
-  readonly USAGE: "tessar.usage";
-  readonly MODEL_PARAMETERS: "tessar.model.parameters";
-  readonly COMPLETION_START_TIME: "tessar.completion_start_time";
-  readonly LEVEL: "tessar.level";
-  readonly STATUS_MESSAGE: "tessar.status_message";
-  readonly INSTRUCTIONS: "tessar.instructions";
-  readonly TRACE_NAME: "tessar.trace.name";
-  readonly TRACE_TAGS: "tessar.trace.tags";
-  readonly METADATA_PREFIX: "tessar.metadata."; // One attribute per metadata key.
+  readonly OBSERVATION_TYPE: "beavory.observation.type";
+  readonly INPUT: "beavory.input";
+  readonly OUTPUT: "beavory.output";
+  readonly USAGE: "beavory.usage";
+  readonly MODEL_PARAMETERS: "beavory.model.parameters";
+  readonly COMPLETION_START_TIME: "beavory.completion_start_time";
+  readonly LEVEL: "beavory.level";
+  readonly STATUS_MESSAGE: "beavory.status_message";
+  readonly INSTRUCTIONS: "beavory.instructions";
+  readonly TRACE_NAME: "beavory.trace.name";
+  readonly TRACE_TAGS: "beavory.trace.tags";
+  readonly METADATA_PREFIX: "beavory.metadata."; // One attribute per metadata key.
 };
 ```
 
 `SpanExporter` and `ReadableSpan` above are external OTel SDK contracts, not
-Tessar root exports. Platform options use environment fallbacks as documented in
+Beavory root exports. Platform options use environment fallbacks as documented in
 the [package README](../packages/opentelemetry/README.md). Shared GenAI fields
 cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/integrations/opentelemetry.md)
-for Agent/Session flows, destination setup and migration from `@tessar/langfuse`.
+for Agent/Session flows, destination setup and migration from `@beavory/langfuse`.
 
-Each invocation has an Agent-rooted trace. Langfuse Sessions group traces by Tessar
-Thread ID; the Tessar Session ID stays in observation metadata. Turn counters
+Each invocation has an Agent-rooted trace. Langfuse Sessions group traces by Beavory
+Thread ID; the Beavory Session ID stays in observation metadata. Turn counters
 persist per Thread. Resume/recovery gets a fresh trace segment and observations,
 retaining logical Stream/Turn IDs rather than reusing ended parents.
 
-## Standalone content reader (`@tessar/rag`)
+## Standalone content reader (`@beavory/rag`)
 
 ```ts
 type ReadSource =
@@ -3456,8 +3456,8 @@ interface ReadTask {
 class DocumentReader {
   load(input: ReadInput, options?: ReadOptions): ReadTask;
 }
-class TessarRagError extends TessarError {
-  readonly name = "TessarRagError";
+class BeavoryRagError extends BeavoryError {
+  readonly name = "BeavoryRagError";
   // Inherits constructor(code, message, options?) and static isInstance().
 }
 ```
@@ -3476,7 +3476,7 @@ The [guide](../examples/guide/docs/rag.md) and [package README](../packages/rag/
 document format support, MIME selection and extraction limits. There is no OCR,
 model invocation, auto-persistence or retrieval workflow in this increment.
 
-## Standalone document splitter (`@tessar/rag`)
+## Standalone document splitter (`@beavory/rag`)
 
 ```ts
 type SplitStrategy = "character" | "recursive" | "sentence" | "markdown";
@@ -3518,9 +3518,9 @@ whole sentences, and Markdown splitting parses block structure. Oversized units
 are subdivided; table/code fragments may not be independently valid Markdown.
 Overlap respects boundaries and can be smaller to make room for new content.
 Invalid configuration/content/counts and an indivisible unit exceeding the
-token budget throw TessarRagError; native tokenizer exceptions are preserved.
+token budget throw BeavoryRagError; native tokenizer exceptions are preserved.
 
-## Embedding model contract (`@tessar/rag`)
+## Embedding model contract (`@beavory/rag`)
 
 Source: `packages/rag/src/embedding/types.ts`. Exported as a TypeScript type only.
 
@@ -3540,10 +3540,10 @@ accept any structurally compatible provider/application object, with no runtime
 base class, registration or forwarding wrapper. Model-specific task fields,
 instructions and optional overrides are adapter responsibilities. The contract
 itself performs no requests, input rewriting, batching or cancellation and has
-no native provider options argument. OpenAIEmbedding from @tessar/openai is a
+no native provider options argument. OpenAIEmbedding from @beavory/openai is a
 concrete structurally compatible implementation.
 
-## OpenAI embedding model (`@tessar/openai`)
+## OpenAI embedding model (`@beavory/openai`)
 
 ```ts
 type OpenAIEmbeddingOptions = ClientOptions & Omit<EmbeddingCreateParams, "input"> & {
@@ -3576,17 +3576,17 @@ batchSize means one request. Text and vector order are preserved. First failure
 stops new work; running requests settle before rethrowing that original error.
 No partial results, token budgeting, truncation or provider limit guessing.
 SDK exceptions propagate unchanged; malformed provider vectors/indices use
-TessarError with source provider. A frozen ref exposes providerId openai and the
+BeavoryError with source provider. A frozen ref exposes providerId openai and the
 configured modelId, without credentials. No Agent,
 Controller, Session or RAG runtime dependency are required.
 
-## libSQL vector storage (`@tessar/libsql/vector`)
+## libSQL vector storage (`@beavory/libsql/vector`)
 
-`LibsqlVectorStore` implements `VectorStore` from `@tessar/rag`. Shared types are
+`LibsqlVectorStore` implements `VectorStore` from `@beavory/rag`. Shared types are
 type-only exports: VectorCollectionInfo, VectorRecord, VectorFilter, VectorListOptions,
 VectorDelete, VectorSearchOptions, VectorSearchResult, TextSearchOptions,
 TextSearchResult and VectorStore. The vector entry requires RAG for these and
-TessarRagError. RAG is an optional peer dependency of libSQL, installed explicitly
+BeavoryRagError. RAG is an optional peer dependency of libSQL, installed explicitly
 by vector consumers, plus a dev dependency for build/test. The state/checkpoint
 root entry does not export vector classes and works without installing RAG.
 
@@ -3627,7 +3627,7 @@ Get returns null when absent; delete accepts exactly one nonempty IDs/filter
 selector and returns a count. All operations are collection-scoped. Retaining
 insert IDs or adding metadata ahead of time is not required for later discovery.
 
-Validation uses TessarRagError; native SQLite/I/O errors remain unchanged. Close
+Validation uses BeavoryRagError; native SQLite/I/O errors remain unchanged. Close
 is idempotent. A native cosine vector index is maintained transactionally per collection.
 Search accepts required text, calls embedQuery once and accepts optional `{ topK?, score_threshold?, filter? }`
 (topK defaults to 5) and returns up to topK
@@ -3648,10 +3648,10 @@ and maintained in insert/delete transactions without modifying saved records.
 No automatic re-embedding of saved data, reranking, retries or document lifecycle.
 SQLite methods return promises but perform synchronous work internally.
 
-## PostgreSQL vector storage (`@tessar/postgresql/vector`)
+## PostgreSQL vector storage (`@beavory/postgresql/vector`)
 
 `PostgresqlVectorStore` and `PostgresqlVectorStoreOptions` are separate from the
-root state-storage entry. Install `@tessar/postgresql`, `@tessar/rag` and `pg`
+root state-storage entry. Install `@beavory/postgresql`, `@beavory/rag` and `pg`
 explicitly, with `@types/pg` for TypeScript. RAG is an optional peer; state-only
 root imports do not require it.
 
@@ -3659,7 +3659,7 @@ root imports do not require it.
 interface PostgresqlVectorStoreOptions {
   pool: import("pg").Pool;
   embedding: EmbeddingModel;
-  schema?: string; // "tessar"
+  schema?: string; // "beavory"
   collection?: string; // "default"
 }
 ```
@@ -3674,7 +3674,7 @@ clients are released on success and failure. Configure native connection/TLS
 options on the pool and close it after all consumers finish.
 
 An administrator must install and enable pgvector with `CREATE EXTENSION vector;`.
-Tessar checks availability without installing it. Content/source/metadata/position
+Beavory checks availability without installing it. Content/source/metadata/position
 and original vectors are retained in JSONB, with generated UUIDs/UTC timestamps.
 Model identity is saved per collection. Dimensions are null until the first
 successful insert, inferred from actual output and retained after deletion.
@@ -3698,7 +3698,7 @@ No agent/context lifecycle or live remote verification is claimed. See
 
 `searchBM25(query, { topK?, filter? }?)` uses `pg_search` BM25. An administrator
 must separately install the server extension and enable it in the database with
-`CREATE EXTENSION pg_search;`, following its server setup requirements. Tessar
+`CREATE EXTENSION pg_search;`, following its server setup requirements. Beavory
 never installs extensions or changes server configuration. Missing pg_search
 rejects only BM25 calls, leaving CRUD/vector/native search available. Its native
 index is created/backfilled on the first BM25 call and maintains later writes.
@@ -3713,11 +3713,11 @@ contain id/createdAt/content/score without vectors. No matches return []. Native
 rank and BM25 scores use different scales, neither cosine nor percentages;
 neither keyword method accepts score_threshold. Hybrid fusion is application code.
 
-## MongoDB vector storage (`@tessar/mongodb/vector`)
+## MongoDB vector storage (`@beavory/mongodb/vector`)
 
 `MongoDBVectorStore` accepts `{ database: Db, embedding: EmbeddingModel,
 namespace?: string, collection?: string }`. Collection defaults to `"default"`;
-omitting namespace retains Tessar naming. Install `@tessar/mongodb`, `@tessar/rag`
+omitting namespace retains Beavory naming. Install `@beavory/mongodb`, `@beavory/rag`
 and `mongodb` explicitly. The root state-storage entry remains independent of
 the optional RAG peer. The application owns connecting/closing MongoClient and
 native driver options; store close only invalidates its facade, including after
@@ -3746,16 +3746,16 @@ from cosine and each other. Filters restrict records before topK; results retain
 id/createdAt/content and descending score, without vectors.
 
 Vector/BM25 require developer-provisioned Atlas or compatible self-managed
-Search/mongot; Tessar installs no services or server configuration. CRUD/native
-text need no mongot. Tessar creates only its own collections/indexes, each search
+Search/mongot; Beavory installs no services or server configuration. CRUD/native
+text need no mongot. Beavory creates only its own collections/indexes, each search
 index lazily on its corresponding first search. Vector/BM25 queryable state is
 checked on each call: building rejects InvalidState with no hidden polling;
 incompatible definitions reject InvalidConfiguration with no automatic update.
 Native service errors propagate. Index visibility is eventual: immediate get/list
 visibility does not guarantee search-after-insert visibility.
 
-Tests use TESSAR_TEST_MONGODB_URL for ordinary storage/native text and optional
-TESSAR_TEST_MONGODB_SEARCH_URL for Search. Skips do not verify a deployment;
+Tests use BEAVORY_TEST_MONGODB_URL for ordinary storage/native text and optional
+BEAVORY_TEST_MONGODB_SEARCH_URL for Search. Skips do not verify a deployment;
 no live verification claim is made here. See the
 [MongoDB adapter](../plugins/database/mongodb/README.md#independent-vector-storage).
 
@@ -3768,11 +3768,11 @@ into their respective request bodies. They cannot override input/model/client
 settings. No task or input_type is inferred; omitted objects preserve defaults.
 The Cohere-only package is superseded by configurable compatible endpoints.
 
-OpenAIReranker from @tessar/openai takes {endpoint, apiKey, model, fetch?}.
+OpenAIReranker from @beavory/openai takes {endpoint, apiKey, model, fetch?}.
 rerank(query, candidates, {topK = 5, score_threshold?}) accepts strings, Content,
 Chunk or results.content.text. Sends only text as model/query/documents/top_n,
 maps results[index,relevance_score] to {document: original, score}, sorts
 descending and applies the native-scale threshold. Empty arrays skip HTTP.
-HTTP failures use TessarError/RerankFailed with status details; invalid JSON
+HTTP failures use BeavoryError/RerankFailed with status details; invalid JSON
 or result shapes use InvalidData/source provider; transport errors propagate.
 No SDK dependency, automatic retries, protocol detection or RRF.

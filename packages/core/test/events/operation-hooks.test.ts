@@ -67,8 +67,8 @@ it.each(["fork", "rename", "delete"] as const)(
     const order: string[] = [];
     const policy: Plugin = {
       id: "policy",
-      setup(tessar) {
-        tessar.hook(before as any, async (event: any, context: any) => {
+      setup(beavory) {
+        beavory.hook(before as any, async (event: any, context: any) => {
           order.push("before");
           expect(context.thread.id).toBe(event.payload.threadId);
           expect(context.thread.scope()).toEqual({ user: "a" });
@@ -77,7 +77,7 @@ it.each(["fork", "rename", "delete"] as const)(
             ? { decision: "deny", reason: "policy denied" }
             : { decision: "allow" };
         });
-        tessar.hook(after as any, async (event: any) => {
+        beavory.hook(after as any, async (event: any) => {
           order.push("after");
           if (operation === "rename")
             expect(
@@ -149,8 +149,8 @@ it("rejects concurrent controls and close while an asynchronous selection policy
     [
       {
         id: "slow",
-        setup(tessar) {
-          tessar.hook(hooks.session.model.beforeChange, async () => {
+        setup(beavory) {
+          beavory.hook(hooks.session.model.beforeChange, async () => {
             entered();
             await gate;
           });
@@ -190,8 +190,8 @@ it("provides Session and Thread capabilities to the execution belonging to that 
     [
       {
         id: "context",
-        setup(tessar) {
-          tessar.hook(hooks.input.prepare, (event, context) => {
+        setup(beavory) {
+          beavory.hook(hooks.input.prepare, (event, context) => {
             seen.push({
               session: context.session,
               threadId: context.thread!.id,
@@ -246,8 +246,8 @@ it("refreshes target activity after an awaited thread-switch policy before admit
     [
       {
         id: "switch-policy",
-        setup(tessar) {
-          tessar.hook(hooks.session.thread.beforeSwitch, () => startTarget());
+        setup(beavory) {
+          beavory.hook(hooks.session.thread.beforeSwitch, () => startTarget());
         },
       },
     ],
@@ -297,12 +297,12 @@ it(
       [
         {
           id: "cancel-context",
-          setup(tessar) {
-            tessar.interruptions.register(pause);
-            tessar.hook(hooks.stream.before, (_, context) =>
+          setup(beavory) {
+            beavory.interruptions.register(pause);
+            beavory.hook(hooks.stream.before, (_, context) =>
               context.suspend(pause),
             );
-            tessar.hook(hooks.stream.cancel, (_, context) => {
+            beavory.hook(hooks.stream.cancel, (_, context) => {
               seen.push({
                 session: context.session,
                 threadId: context.thread?.id,
@@ -339,8 +339,8 @@ it("uses the fork options approved by policy even if the caller changes its orig
     [
       {
         id: "snapshot",
-        setup(tessar) {
-          tessar.hook(hooks.thread.beforeFork, (event) => {
+        setup(beavory) {
+          beavory.hook(hooks.thread.beforeFork, (event) => {
             expect(event.payload.options.metadata?.label).toBe("approved");
             options.metadata.label = "changed during policy";
           });
@@ -373,15 +373,15 @@ it.each(["fork", "rename", "delete"] as const)(
       [
         {
           id: "storage",
-          setup(tessar) {
-            tessar.storage.register(backend);
-            tessar.hook(hooks.thread.forked, (event) => {
+          setup(beavory) {
+            beavory.storage.register(backend);
+            beavory.hook(hooks.thread.forked, (event) => {
               seen.push(event.type);
             });
-            tessar.hook(hooks.thread.renamed, (event) => {
+            beavory.hook(hooks.thread.renamed, (event) => {
               seen.push(event.type);
             });
-            tessar.hook(hooks.thread.deleted, (event) => {
+            beavory.hook(hooks.thread.deleted, (event) => {
               seen.push(event.type);
             });
           },
@@ -416,8 +416,8 @@ it("awaits model policy, keeps selection on denial and exposes the correct Sessi
     [
       {
         id: "model-policy",
-        setup(tessar) {
-          tessar.hook(
+        setup(beavory) {
+          beavory.hook(
             hooks.session.model.beforeChange,
             async (event, context) => {
               expect(context.session).toBe(expectedSession);
@@ -430,7 +430,7 @@ it("awaits model policy, keeps selection on denial and exposes the correct Sessi
               return deny ? { decision: "deny" } : { decision: "allow" };
             },
           );
-          tessar.hook(hooks.session.model.changed, (event) => {
+          beavory.hook(hooks.session.model.changed, (event) => {
             seen.push(event.payload.model.modelId);
           });
         },
@@ -463,8 +463,8 @@ it("keeps thread selection on denied switch and rejects reentrant control withou
     [
       {
         id: "switch-policy",
-        setup(tessar) {
-          tessar.hook(
+        setup(beavory) {
+          beavory.hook(
             hooks.session.thread.beforeSwitch,
             async (event, context) => {
               expect(event.payload.previousThreadId).toBe(firstId);
@@ -474,7 +474,7 @@ it("keeps thread selection on denied switch and rejects reentrant control withou
               return deny ? { decision: "deny" } : { decision: "allow" };
             },
           );
-          tessar.hook(hooks.session.thread.switched, (event) => {
+          beavory.hook(hooks.session.thread.switched, (event) => {
             changed.push(event.payload.threadId);
           });
         },
@@ -506,11 +506,11 @@ it("rejects an unsupported operation decision before a later handler can hide it
     [
       {
         id: "invalid",
-        setup(tessar) {
-          tessar.hook(hooks.thread.beforeDelete, (() => ({
+        setup(beavory) {
+          beavory.hook(hooks.thread.beforeDelete, (() => ({
             decision: "suspend",
           })) as any);
-          tessar.hook(hooks.thread.beforeDelete, () => {
+          beavory.hook(hooks.thread.beforeDelete, () => {
             later = true;
             return { decision: "allow" };
           });

@@ -1,16 +1,16 @@
-// Compiled alone by tests/integration/public-imports.test.ts: a Tessar that registers Agents and no graphs.
+// Compiled alone by tests/integration/public-imports.test.ts: a Beavory that registers Agents and no graphs.
 import { expectTypeOf } from "vitest";
-import { Agent } from "@tessar/core";
-import { Tessar } from "@tessar/server";
-import { TessarClient, type GraphClient } from "@tessar/client";
+import { Agent } from "@beavory/core";
+import { Beavory } from "@beavory/server";
+import { BeavoryClient, type GraphClient } from "@beavory/client";
 
-const tessar = new Tessar({ agents: [new Agent({ id: "support", model: { providerId: "p", modelId: "m" } })] });
+const beavory = new Beavory({ agents: [new Agent({ id: "support", model: { providerId: "p", modelId: "m" } })] });
 
-declare module "@tessar/client" {
-  interface Register { tessar: typeof tessar }
+declare module "@beavory/client" {
+  interface Register { beavory: typeof beavory }
 }
 
-export function graphs(client: TessarClient, id: string): void {
+export function graphs(client: BeavoryClient, id: string): void {
   // @ts-expect-error no graph is registered as "nope"
   client.getGraph("nope");
   // As on the server, an id known only as a string gives the untyped handle.

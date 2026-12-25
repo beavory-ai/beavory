@@ -2,12 +2,12 @@ import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AssistantMessage, MessageCodec, tool, ToolDecision, type ToolMessage } from "@tessar/core";
+import { AssistantMessage, MessageCodec, tool, ToolDecision, type ToolMessage } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import type { ToolExecutionContext } from "@tessar/core/tool";
-import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
+import type { ToolExecutionContext } from "@beavory/core/tool";
+import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "@beavory/sandbox";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { createExecCommand, TessarWorkspaceError, WorkspacePlugin } from "../src/index.js";
+import { createExecCommand, BeavoryWorkspaceError, WorkspacePlugin } from "../src/index.js";
 
 const temporaryRoot = resolve(tmpdir());
 const message = (completion: unknown) => (completion as { message: ToolMessage }).message;
@@ -20,7 +20,7 @@ const SLOW_CONSUMER_MS = 2;
 let root: string;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(temporaryRoot, "tessar-workspace-exec-"));
+  root = await mkdtemp(join(temporaryRoot, "beavory-workspace-exec-"));
 });
 
 afterEach(async () => {
@@ -132,22 +132,22 @@ it("stops the running command and its child when aborted", async () => {
 });
 
 it("passes only basic host variables and the configured env to the command", async () => {
-  process.env.TESSAR_TEST_SECRET = "leaked";
+  process.env.BEAVORY_TEST_SECRET = "leaked";
   try {
     await writeFile(join(root, "command.mjs"),
-      "process.stdout.write(JSON.stringify([process.env.TESSAR_TEST_SECRET ?? null, process.env.EXTRA, !!process.env.PATH]));");
+      "process.stdout.write(JSON.stringify([process.env.BEAVORY_TEST_SECRET ?? null, process.env.EXTRA, !!process.env.PATH]));");
     const result = await createExecCommand({ root, env: { EXTRA: "given" } }).execute(input, context);
     expect(message(result).content).toEqual([
       { type: "data", data: { stdout: '[null,"given",true]', stderr: "", exitCode: 0, truncated: false } },
     ]);
   } finally {
-    delete process.env.TESSAR_TEST_SECRET;
+    delete process.env.BEAVORY_TEST_SECRET;
   }
 });
 
 it("rejects an invalid command or timeout configuration", async () => {
-  expect(() => createExecCommand({ root, timeoutMs: 0 })).toThrow(TessarWorkspaceError);
-  expect(() => createExecCommand({ root, env: { BAD: 1 as unknown as string } })).toThrow(TessarWorkspaceError);
+  expect(() => createExecCommand({ root, timeoutMs: 0 })).toThrow(BeavoryWorkspaceError);
+  expect(() => createExecCommand({ root, env: { BAD: 1 as unknown as string } })).toThrow(BeavoryWorkspaceError);
   const exec = createExecCommand({ root });
   expect(exec.inputSchema.safeParse({ command: input.command }).success).toBe(false);
   await expect(exec.execute({ ...input, command: "  " }, context))
@@ -161,8 +161,8 @@ it("exposes the model's reason to the policy hook before execution", async () =>
   const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } }), {
       id: "command-policy",
-      setup(tessar) {
-        tessar.hook(tool.before, ({ payload }) => {
+      setup(beavory) {
+        beavory.hook(tool.before, ({ payload }) => {
           expect(payload.arguments).toEqual(input);
           return ToolDecision.deny("Command declined");
         });
@@ -204,8 +204,8 @@ it("reports stdout and stderr as tool.progress events while the command runs and
   const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root }), {
       id: "progress",
-      setup(tessar) {
-        tessar.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
+      setup(beavory) {
+        beavory.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
       },
     }],
     modelScripts: [{
@@ -234,8 +234,8 @@ it("returns output that holds U+0000 with U+FFFD in its place instead of failing
   const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root }), {
       id: "progress",
-      setup(tessar) {
-        tessar.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
+      setup(beavory) {
+        beavory.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
       },
     }],
     modelScripts: [{

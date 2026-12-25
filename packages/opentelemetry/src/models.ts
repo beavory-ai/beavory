@@ -5,18 +5,18 @@ import {
   reasoning,
   type ModelUsage,
   type PluginContext,
-} from "@tessar/core";
+} from "@beavory/core";
 import { TRACE_ATTRIBUTE } from "./attributes.js";
 import { time, type TraceRuntime } from "./trace.js";
 
 /** Records model requests, retries, usage and time to first output. */
 export function registerModelHooks(
-  tessar: PluginContext,
+  beavory: PluginContext,
   tracing: TraceRuntime,
 ): void {
   const { content, current, update, parentTurn, start, end, failure } = tracing;
   const capturedInstructions = new WeakSet<Span>();
-  tessar.hook(model.start, (event) => {
+  beavory.hook(model.start, (event) => {
     const state = current(event);
     if (!state || state.models.has(event.payload.attemptId)) return;
     const { attemptId, request, purpose, parentToolExecutionId, turnId } =
@@ -74,7 +74,7 @@ export function registerModelHooks(
     state.models.set(attemptId, span);
   });
   for (const name of [text.delta, reasoning.delta] as const)
-    tessar.hook(name, (event) => {
+    beavory.hook(name, (event) => {
       if (!event.payload.delta) return;
       const state = current(event),
         span = state?.models.get(event.payload.attemptId);
@@ -89,11 +89,11 @@ export function registerModelHooks(
       usage,
       metadata: { usage },
     });
-  tessar.hook(model.usage, (event) => {
+  beavory.hook(model.usage, (event) => {
     const span = current(event)?.models.get(event.payload.attemptId);
     if (span) recordUsage(span, event.payload.usage);
   });
-  tessar.hook(model.end, (event) => {
+  beavory.hook(model.end, (event) => {
     const state = current(event),
       span = state?.models.get(event.payload.attemptId);
     if (!span) return;
@@ -117,7 +117,7 @@ export function registerModelHooks(
     state!.models.delete(event.payload.attemptId);
     state!.firstOutputs.delete(event.payload.attemptId);
   });
-  tessar.hook(model.error, (event) => {
+  beavory.hook(model.error, (event) => {
     const state = current(event),
       span = state?.models.get(event.payload.attemptId);
     if (!span) return;

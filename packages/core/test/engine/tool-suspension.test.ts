@@ -5,7 +5,7 @@ import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { stream as events } from "../../src/events/type.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 
 function calls(names: string[]) {
   return {
@@ -334,11 +334,11 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
     numeric: boolean,
   ): import("../../src/plugins/context.js").Plugin => ({
     id: "questions",
-    setup(tessar) {
+    setup(beavory) {
       const responseSchema: z.ZodType<string | number> = numeric
         ? z.number()
         : z.string();
-      tessar.tools.register(
+      beavory.tools.register(
         defineTool({
           payloadSchema: z.json(),
           name: "ask",
@@ -415,7 +415,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
     inputSchema: z.object({}),
     execute: () => {
       writes++;
-      throw new TessarError("RecoveryRequired", "Unknown write outcome");
+      throw new BeavoryError("RecoveryRequired", "Unknown write outcome");
     },
     recovery: {
       idempotencyKey: () => "write-once",

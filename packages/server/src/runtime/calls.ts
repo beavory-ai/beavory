@@ -1,5 +1,5 @@
-import { matchesScope, type Scope } from "@tessar/core";
-import { TessarServerError } from "../errors.js";
+import { matchesScope, type Scope } from "@beavory/core";
+import { BeavoryServerError } from "../errors.js";
 
 const CALL_ID_IN_USE = "RegistrationConflict";
 
@@ -21,7 +21,7 @@ export class HttpCalls {
     const control = new AbortController(), started = Promise.withResolvers<void>(), key = JSON.stringify([owner, callId]);
     if (atOnce) started.resolve();
     if (callId !== undefined) {
-      if (this.open.has(key)) throw new TessarServerError(CALL_ID_IN_USE, "A running call already has callId " + callId);
+      if (this.open.has(key)) throw new BeavoryServerError(CALL_ID_IN_USE, "A running call already has callId " + callId);
       this.open.set(key, { control, started, scope });
     }
     return {

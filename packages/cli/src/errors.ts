@@ -1,4 +1,4 @@
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 
 export const CLI_ERROR_CODE = {
   INVALID_ARGUMENTS: "InvalidArguments",
@@ -10,6 +10,6 @@ export const CLI_ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
 } as const;
 
-export class TessarCLIError extends TessarError {
-  readonly name = "TessarCLIError";
+export class BeavoryCLIError extends BeavoryError {
+  readonly name = "BeavoryCLIError";
 }

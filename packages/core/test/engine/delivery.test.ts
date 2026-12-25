@@ -47,10 +47,10 @@ it("retains a detached plugin until its asynchronous consumer-error hook settles
   const done = new Promise<void>((resolve) => { ended = resolve; });
   const h = await MockRuntime.create({
     plugins: [{
-      id: "watch", setup(tessar) {
-        tessar.hook("stream.error", async () => { await gate; });
-        tessar.hook("stream.end", () => ended());
-        tessar.defer(() => { disposed = true; });
+      id: "watch", setup(beavory) {
+        beavory.hook("stream.error", async () => { await gate; });
+        beavory.hook("stream.end", () => ended());
+        beavory.defer(() => { disposed = true; });
       }
     }]
   });
@@ -76,9 +76,9 @@ it("publishes consumer overflow to hooks without cancelling its execution", asyn
   const done = new Promise<void>((resolve) => { ended = resolve; });
   const h = await MockRuntime.create({
     modelScripts: [{ text: "x".repeat(600) }], plugins: [{
-      id: "watch", setup(tessar) {
-        tessar.hook("stream.error", (event) => { failures.push(event); });
-        tessar.hook("stream.end", () => ended());
+      id: "watch", setup(beavory) {
+        beavory.hook("stream.error", (event) => { failures.push(event); });
+        beavory.hook("stream.end", () => ended());
       }
     }]
   });
@@ -136,9 +136,9 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
     plugins: [
       {
         id: "pause",
-        setup(tessar) {
-          tessar.interruptions.register(Question);
-          tessar.hook(streamHooks.before, (_event, ctx) =>
+        setup(beavory) {
+          beavory.interruptions.register(Question);
+          beavory.hook(streamHooks.before, (_event, ctx) =>
             ctx.suspend(Question),
           );
         },
@@ -175,8 +175,8 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "write",
               description: "write",

@@ -2,27 +2,27 @@
 
 ## Product Direction
 
-Every design must help answer one question: "Another framework can already do this, so why would I use Tessar?" If Tessar only follows the others, it is a fork of them.
+Every design must help answer one question: "Another framework can already do this, so why would I use Beavory?" If Beavory only follows the others, it is a fork of them.
 
 - Start from a problem that developers have, not from another framework's feature list. Look first at the cases others handle badly, leave to the developer or cannot handle at all.
-- Solve it in Tessar's own way. Study other frameworks to learn the problem and the limits of their answers, not to copy their API or architecture. "X does it this way" is not a reason.
-- A spec for a new capability or a public API states which problem it solves and for whom, how others handle it today and where that falls short, and what Tessar does better. If the last answer is missing, rethink the design or leave it out.
-- Some basics must simply exist, such as streaming, tools and provider adapters. Keep them small and conventional, say that they are basics, and spend the effort where Tessar differs.
+- Solve it in Beavory's own way. Study other frameworks to learn the problem and the limits of their answers, not to copy their API or architecture. "X does it this way" is not a reason.
+- A spec for a new capability or a public API states which problem it solves and for whom, how others handle it today and where that falls short, and what Beavory does better. If the last answer is missing, rethink the design or leave it out.
+- Some basics must simply exist, such as streaming, tools and provider adapters. Keep them small and conventional, say that they are basics, and spend the effort where Beavory differs.
 - Do not be different for its own sake. A difference must make something possible, safer or simpler for the developer.
 - Claim an advantage in the docs only when a test, a benchmark or a checked comparison shows it.
 - This section guides decisions on work that is already wanted. It is not a request to look for new features.
 
 ## Project Structure & Module Organization
 
-Tessar is a TypeScript ESM monorepo for building CLI agents and application integrations. Keep its core minimal; additional capabilities belong in plugins.
+Beavory is a TypeScript ESM monorepo for building CLI agents and application integrations. Keep its core minimal; additional capabilities belong in plugins.
 
 - `packages/core/src/`: Agent, Controller, Session, loop, hooks, messages and state contracts.
-- `packages/core/src/plugins/node/`: the Node-only `@tessar/core/plugin` entry for plugin discovery, loading and npm management. Keep runtime imports from this entry out of the main Core SDK.
+- `packages/core/src/plugins/node/`: the Node-only `@beavory/core/plugin` entry for plugin discovery, loading and npm management. Keep runtime imports from this entry out of the main Core SDK.
 - `packages/{openai,opentelemetry}/src/`: provider adapters and tracing.
-- `plugins/<name>/`: standalone plugin packages such as `plugins/logger/`, published as `@tessar/<name>`.
-- `plugins/database/{libsql,postgresql,mongodb}/`: database backend plugins; npm package names remain `@tessar/<backend>`.
+- `plugins/<name>/`: standalone plugin packages such as `plugins/logger/`, published as `@beavory/<name>`.
+- `plugins/database/{libsql,postgresql,mongodb}/`: database backend plugins; npm package names remain `@beavory/<backend>`.
 - Tests live in each package's `test/` directory. `tests/integration/` contains cross-package and process tests.
-- `integrations/auth/<provider>/`: independent authentication packages published as `@tessar/auth-<provider>`; tests live in each package's `test/` directory.
+- `integrations/auth/<provider>/`: independent authentication packages published as `@beavory/auth-<provider>`; tests live in each package's `test/` directory.
 - `tests/fixtures/apps/{cli,headless}/`: private applications exercised by integration tests.
 - `examples/guide/`: public developer guides. Build output goes into ignored `dist/` directories.
 
@@ -50,8 +50,8 @@ Use strict TypeScript, explicit type imports and `.js` extensions in relative im
 - Native transaction lifecycle belongs in each backend's `transaction.ts` and is reused by state and vector storage. Keep state-specific error mapping separate from native transaction errors.
 - Use platform differences to justify different fields, operations or asynchronous I/O, not unrelated differences in organization. Do not force SQL and document databases into a shared abstraction.
 - When an existing pattern must change, check and update equivalent callers, tests and documentation together. Record any necessary backend exception and its reason.
-- Tessar ships only some implementations of each pluggable capability and cannot cover every need. Define a small public interface first and make the built-in implementations implement it, so developers can write their own (for example `LogTransport` in the logger and `AuthProvider` in the server). Where implementations must behave the same, ship a public conformance suite like core's `storageConformance`. Document which parts Tessar provides and which are left to the developer.
-- Preserve explicit runtime ownership: registering `agents` on Tessar must not create Controllers or Sessions. A Controller owns one Agent; delegation/subagents remain developer/plugin behavior. Server and client layers expose the registered runtime APIs without inventing orchestration.
+- Beavory ships only some implementations of each pluggable capability and cannot cover every need. Define a small public interface first and make the built-in implementations implement it, so developers can write their own (for example `LogTransport` in the logger and `AuthProvider` in the server). Where implementations must behave the same, ship a public conformance suite like core's `storageConformance`. Document which parts Beavory provides and which are left to the developer.
+- Preserve explicit runtime ownership: registering `agents` on Beavory must not create Controllers or Sessions. A Controller owns one Agent; delegation/subagents remain developer/plugin behavior. Server and client layers expose the registered runtime APIs without inventing orchestration.
 - Equivalent operations (Agent, Session and Graph; core, server and client) take the same inputs, return the same shapes and fail the same way. When one side changes, change the others in the same commit, and pin the pair with a type or parity test. Record a deliberate difference and its reason in the docs.
 
 ### Constants
@@ -72,7 +72,7 @@ Use strict TypeScript, explicit type imports and `.js` extensions in relative im
 - Ask what each commit protects. Keep it only if a crash without it loses data, repeats a paid model call or a tool's effect, or reports something as stored that is not. Otherwise its state goes with the next commit.
 - Cost must follow the change, not the length of the conversation. Pin it with tests that count commits, rows and bytes, not wall time.
 - Never trade a guarantee for speed: crash recovery, tools that do not run twice and atomic commits stay.
-- Measure other frameworks to find waste and to learn what users pay, not to copy their design. Tessar solves problems in its own way, above all the cases others cannot handle. When a number is worse than theirs, first say what Tessar guarantees for that cost, then remove the part that buys nothing.
+- Measure other frameworks to find waste and to learn what users pay, not to copy their design. Beavory solves problems in its own way, above all the cases others cannot handle. When a number is worse than theirs, first say what Beavory guarantees for that cost, then remove the part that buys nothing.
 
 ## Testing Guidelines
 
@@ -84,4 +84,4 @@ Follow existing Conventional Commit patterns: `feat(plugin): ...`, `fix(ci): ...
 
 ## Security & Configuration
 
-Keep credentials in ignored environment files. Storage tests read `TESSAR_TEST_POSTGRES_URL` and `TESSAR_TEST_MONGODB_URL`, optionally from `.env.storage`; MongoDB requires transaction support through a replica set or sharded deployment. Never commit credentials, database files or generated output. Public packages have independent versions and package-specific release tags; see `CONTRIBUTING.md` for publication steps.
+Keep credentials in ignored environment files. Storage tests read `BEAVORY_TEST_POSTGRES_URL` and `BEAVORY_TEST_MONGODB_URL`, optionally from `.env.storage`; MongoDB requires transaction support through a replica set or sharded deployment. Never commit credentials, database files or generated output. Public packages have independent versions and package-specific release tags; see `CONTRIBUTING.md` for publication steps.

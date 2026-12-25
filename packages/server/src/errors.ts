@@ -1,4 +1,4 @@
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 
 export const SERVER_ERROR_CODE = {
   DISPOSED: "Disposed",
@@ -14,6 +14,6 @@ export const SERVER_ERROR_CODE = {
   STREAM_NOT_FOUND: "StreamNotFound",
 } as const;
 
-export class TessarServerError extends TessarError {
-  readonly name = "TessarServerError";
+export class BeavoryServerError extends BeavoryError {
+  readonly name = "BeavoryServerError";
 }

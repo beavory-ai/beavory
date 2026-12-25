@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
+import { encodeCursor, type ErrorInfo, type JsonObject } from "@beavory/core";
 import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
 import { CHECKPOINT_VERSION } from "../engine.js";
 import { GRAPH_RUN_LEASE_MS } from "../run-state.js";

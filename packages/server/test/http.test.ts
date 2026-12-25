@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
-import { Tessar } from "../src/index.js";
-import { Agent, Controller, createMemoryBackend, defineRecord, defineTool, type PluginContext } from "@tessar/core";
+import { Beavory } from "../src/index.js";
+import { Agent, Controller, createMemoryBackend, defineRecord, defineTool, type PluginContext } from "@beavory/core";
 import { z } from "zod";
-import { MockModel } from "@tessar/core/testing";
-import { Graph, MemoryGraphStore, last } from "@tessar/graph";
+import { MockModel } from "@beavory/core/testing";
+import { Graph, MemoryGraphStore, last } from "@beavory/graph";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
 
@@ -22,9 +22,9 @@ test("HTTP creation and registration reject dot-segment resource IDs", async () 
   const invalidAgent = new Agent({ id: ".", model: new MockModel([]) });
   const invalidController = new Controller({ id: "invalid", agent: invalidAgent });
   try {
-    expect(() => new Tessar({ agents: [invalidAgent] })).toThrow(invalid);
-    expect(() => new Tessar({ controllers: [invalidController] })).toThrow(invalid);
-    expect(() => new Tessar({ graphs: [{ graph: new Graph({ id: "..", state: { value: last(z.number().optional()) } }), store: new MemoryGraphStore() }] }))
+    expect(() => new Beavory({ agents: [invalidAgent] })).toThrow(invalid);
+    expect(() => new Beavory({ controllers: [invalidController] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [{ graph: new Graph({ id: "..", state: { value: last(z.number().optional()) } }), store: new MemoryGraphStore() }] }))
       .toThrow(invalid);
   } finally { await invalidController.dispose(); }
 });
@@ -86,11 +86,11 @@ test("records append/get/list through registered definitions; unregistered names
 test("records stay served after a defining plugin detaches; drifted stored rows answer 500", async () => {
   const notes = defineRecord({ namespace: "notes", schema: z.object({ text: z.string() }) });
   const backend = createMemoryBackend();
-  const definer = (id: string) => ({ id, setup(tessar: PluginContext) { tessar.storage.records.define(notes); } });
+  const definer = (id: string) => ({ id, setup(beavory: PluginContext) { beavory.storage.records.define(notes); } });
   const agent = new Agent({ id: "drift-agent", model: new MockModel([]) });
   const controller = new Controller({
     id: "drift-controller", agent, plugins: [
-      { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }, definer("first"), definer("second"),
+      { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } }, definer("first"), definer("second"),
     ]
   });
   const host = await start({ controllers: [controller] }); server = host.server;

@@ -2,7 +2,7 @@ import { model as modelHooks, stream as streamHooks } from "../../src/events/typ
 import { z } from "zod";
 import { expect, it, vi } from "vitest";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool, type ToolExecutionContext } from "../../src/tools/tool.js";
@@ -22,7 +22,7 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
     const atDecision = cursor?.eventId === streamHooks.before && cursor.nextIndex > 0;
     if (failNext && (saved ? batch.checkpoint.cause === "Terminal" : atDecision)) {
       failNext = false;
-      throw new TessarError("StorageUnavailable", "interrupted stream admission");
+      throw new BeavoryError("StorageUnavailable", "interrupted stream admission");
     }
     return commit(batch, lease);
   };
@@ -30,8 +30,8 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
   const h = await MockRuntime.create({
     backend, modelScripts: [{ text: "unexpected" }], plugins: [{
       id: "stop-first",
-      setup(tessar) {
-        tessar.hook(streamHooks.before, (event) => {
+      setup(beavory) {
+        beavory.hook(streamHooks.before, (event) => {
           expect(event.payload.input.map((message) => message.id)).toEqual(["initial"]);
           decisions++;
           return { decision: "stop", reason: "initial policy" };
@@ -61,7 +61,7 @@ it.each([true, false])("recovers with a new context without asking a hook again 
   backend.commits.commit = async (batch, lease) => {
     // The tool is about to start: what tool.before returned was stored by the commit before, if it returned anything.
     if (batch.records.some((record) => record.kind === "tool_executions" && record.data.status === "running") && !recovering) lost = true;
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     return commit(batch, lease);
   };
   const asked: unknown[] = [], started: unknown[] = [], ran: string[] = [];
@@ -70,12 +70,12 @@ it.each([true, false])("recovers with a new context without asking a hook again 
     tools: { work: defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { ran.push("work"); return "ok"; } }) },
     plugins: [{
       id: "policy",
-      setup(tessar) {
-        tessar.hook("tool.before", (_event, context) => {
+      setup(beavory) {
+        beavory.hook("tool.before", (_event, context) => {
           asked.push(context.context);
           if (stored) return context.context?.role === "admin" ? ToolDecision.allow() : ToolDecision.deny("not an admin");
         });
-        tessar.hook("tool.start", (_event, context) => { started.push(context.context); });
+        beavory.hook("tool.start", (_event, context) => { started.push(context.context); });
       },
     }],
   });
@@ -101,7 +101,7 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, losses = 0, prepares = 0, commitsDone = 0;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     const receipt = await commit(batch, lease);
     commitsDone++;
     return receipt;
@@ -121,14 +121,14 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
     },
     plugins: [{
       id: "policy",
-      setup(tessar) {
-        tessar.effects.register(Audit);
-        const asked = tessar.state.define({ namespace: "asked", version: 1, schema: z.number(), initial: 0 });
-        tessar.hook("tool.prepare", ({ payload }) => {
+      setup(beavory) {
+        beavory.effects.register(Audit);
+        const asked = beavory.state.define({ namespace: "asked", version: 1, schema: z.number(), initial: 0 });
+        beavory.hook("tool.prepare", ({ payload }) => {
           prepares++;
           return { ...payload, arguments: { prepared: Number(payload.arguments.prepared) + 1 } };
         });
-        tessar.hook("tool.before", async (_event, context) => {
+        beavory.hook("tool.before", async (_event, context) => {
           if (commits === "plugin state") {
             context.state.update(asked, (count) => count + 1);
             await context.state.commit();
@@ -171,7 +171,7 @@ it.each(["a crash", "a failure"].flatMap((ended) => ["allows", "blocks", "select
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, prepared = 0;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     return commit(batch, lease);
   };
   const asked: string[] = [];
@@ -179,14 +179,14 @@ it.each(["a crash", "a failure"].flatMap((ended) => ["allows", "blocks", "select
     backend, modelScripts: [{ text: "done" }],
     plugins: [{
       id: "policy",
-      setup(tessar) {
-        const seen = tessar.state.define({ namespace: "seen", version: 1, schema: z.number(), initial: 0 });
-        tessar.hook("model.select", ({ payload: { model } }) => {
+      setup(beavory) {
+        const seen = beavory.state.define({ namespace: "seen", version: 1, schema: z.number(), initial: 0 });
+        beavory.hook("model.select", ({ payload: { model } }) => {
           asked.push(model.modelId);
           if (policy === "blocks" && model.modelId === "second") throw new Error("not this model");
           return policy === "selects" ? { decision: "select", model: { ...model, modelId: model.modelId + "-chosen" } } : { decision: "allow" };
         });
-        tessar.hook("context.prepare", async (_event, context) => {
+        beavory.hook("context.prepare", async (_event, context) => {
           if (prepared++) return;
           // Saved after the decision, so the decision is in the checkpoint a recovery starts from.
           context.state.update(seen, () => 1);
@@ -213,14 +213,14 @@ it("keeps a stored turn.decision answer when a recovery passes another model", a
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let asked = 0, lost = false;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     const receipt = await commit(batch, lease);
     lost = batch.checkpoint.execution?.handlerCursor?.eventId === "turn.decision";
     return receipt;
   };
   const h = await MockRuntime.create({
     backend, modelScripts: [{ text: "done" }],
-    plugins: [{ id: "policy", setup(tessar) { tessar.hook("turn.decision", () => { asked++; return { decision: "stop", reason: "enough" }; }); } }],
+    plugins: [{ id: "policy", setup(beavory) { beavory.hook("turn.decision", () => { asked++; return { decision: "stop", reason: "enough" }; }); } }],
   });
   try {
     const thread = await h.createThread();
@@ -237,7 +237,7 @@ it.each(["a crash", "a failure"])("ends failed when a tool.result hook throws wh
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, runs = 0, asked = 0;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     return commit(batch, lease);
   };
   const h = await MockRuntime.create({
@@ -245,8 +245,8 @@ it.each(["a crash", "a failure"])("ends failed when a tool.result hook throws wh
     tools: { work: defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { runs++; return "ok"; } }) },
     plugins: [{
       id: "results",
-      setup(tessar) {
-        tessar.hook("tool.result", () => {
+      setup(beavory) {
+        beavory.hook("tool.result", () => {
           lost = asked++ === 0 && ended === "a crash";
           throw new Error("bad result");
         });
@@ -273,7 +273,7 @@ it("counts a turn once in Session state when turn.decision runs again after a cr
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, asked = 0;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     return commit(batch, lease);
   };
   const counts: unknown[] = [];
@@ -281,12 +281,12 @@ it("counts a turn once in Session state when turn.decision runs again after a cr
     backend, modelScripts: [{ text: "done" }],
     plugins: [{
       id: "session-turns",
-      setup(tessar) {
-        const turns = tessar.state.define({
+      setup(beavory) {
+        const turns = beavory.state.define({
           namespace: "session-turns", version: 1,
           schema: z.object({ turns: z.number(), lastTurnId: z.string().nullable() }), initial: { turns: 0, lastTurnId: null },
         });
-        tessar.hook("turn.decision", async ({ payload: { turnId } }, context) => {
+        beavory.hook("turn.decision", async ({ payload: { turnId } }, context) => {
           const usage = context.state.owned({ type: "session", id: "s" });
           const current = await usage.read(turns);
           if (current.value.lastTurnId !== turnId)
@@ -313,7 +313,7 @@ it.each(["a hook", "a tool"])("ends an auxiliary model call that was running in 
   const backend = createMemoryBackend(), commit = backend.commits.commit;
   let lost = false, calls = 0;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "lost");
     const receipt = await commit(batch, lease);
     lost = batch.records.some((record) => record.kind === "model_attempts" && record.data.purpose === "auxiliary" && record.data.status === "running") && calls++ === 0;
     return receipt;
@@ -331,7 +331,7 @@ it.each(["a hook", "a tool"])("ends an auxiliary model call that was running in 
         execute: async (_input, context) => { if (caller === "a tool") await ask(context); return "ok"; },
       }),
     },
-    plugins: [{ id: "policy", setup(tessar) { tessar.hook("tool.before", async (_event, context) => { if (caller === "a hook") await ask(context); }); } }],
+    plugins: [{ id: "policy", setup(beavory) { beavory.hook("tool.before", async (_event, context) => { if (caller === "a hook") await ask(context); }); } }],
   });
   try {
     const thread = await h.createThread();
@@ -360,7 +360,7 @@ it.each(["every later write", "only the next write"])("reuses a committed model 
   backend.commits.commit = async (batch, lease) => {
     if (failNext) {
       failNext = failing === "every later write";
-      throw new TessarError("StorageUnavailable", "simulated crash");
+      throw new BeavoryError("StorageUnavailable", "simulated crash");
     }
     const receipt = await commit(batch, lease);
     if (
@@ -376,8 +376,8 @@ it.each(["every later write", "only the next write"])("reuses a committed model 
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "write",
               description: "write",
@@ -454,7 +454,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
   backend.commits.commit = async (batch, lease) => {
     if (failCleanup) {
       failCleanup = false;
-      throw new TessarError(
+      throw new BeavoryError(
         "StorageUnavailable",
         "crash before error checkpoint",
       );
@@ -478,16 +478,16 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
     plugins: [
       {
         id: "retry",
-        setup(tessar) {
-          tessar.hook(modelHooks.recover, () => ({
+        setup(beavory) {
+          beavory.hook(modelHooks.recover, () => ({
             decision: "retry" as const,
           }));
         },
       },
     ],
     modelScripts: [
-      { error: new TessarError("ProviderError", "failed") },
-      ...(interruptedIndex ? [{ error: new TessarError("ProviderError", "interrupted") }] : []),
+      { error: new BeavoryError("ProviderError", "failed") },
+      ...(interruptedIndex ? [{ error: new BeavoryError("ProviderError", "interrupted") }] : []),
       { text: "done" },
     ],
   });
@@ -531,15 +531,15 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
               execute: async () => {
                 effects++;
-                if (effects === 1) throw new TessarError("StorageUnavailable", "ack lost");
+                if (effects === 1) throw new BeavoryError("StorageUnavailable", "ack lost");
                 return "retried";
               },
               recovery: {
@@ -617,8 +617,8 @@ it("closes recovery with an unknown tool result and accepts another message in t
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(
+        setup(beavory) {
+          beavory.tools.register(
             defineTool({
               name: "write",
               description: "write",
@@ -632,14 +632,14 @@ it("closes recovery with an unknown tool result and accepts another message in t
               },
               execute: async () => {
                 effects++;
-                throw new TessarError(
+                throw new BeavoryError(
                   "StorageUnavailable",
                   "lost external acknowledgement",
                 );
               },
             }),
           );
-          tessar.hook(streamHooks.cancel, () => cancellation.promise);
+          beavory.hook(streamHooks.cancel, () => cancellation.promise);
         },
       },
     ],
@@ -706,7 +706,7 @@ function crashingModelCall() {
   backend.commits.commit = async (batch, lease) => {
     if (failCleanup) {
       failCleanup = false;
-      throw new TessarError("StorageUnavailable", "crash before error checkpoint");
+      throw new BeavoryError("StorageUnavailable", "crash before error checkpoint");
     }
     const receipt = await commit(batch, lease);
     if (!armed && batch.checkpoint.execution?.phase === "ModelPending" &&
@@ -729,12 +729,12 @@ it("a recover whose model.recover suspends ends suspended, without a stream.erro
     backend,
     plugins: [{
       id: "ask-before-retry",
-      setup(tessar) {
-        tessar.interruptions.register(RetryApproval);
-        tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+      setup(beavory) {
+        beavory.interruptions.register(RetryApproval);
+        beavory.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
       },
     }],
-    modelScripts: [{ error: new TessarError("ProviderError", "failed") }, { text: "done" }],
+    modelScripts: [{ error: new BeavoryError("ProviderError", "failed") }, { text: "done" }],
   });
   try {
     const thread = await harness.createThread();
@@ -752,18 +752,18 @@ it("a recover whose model.recover suspends ends suspended, without a stream.erro
 it("a Session recover whose model.recover suspends resolves, and its state reads suspended like storage", async () => {
   const backend = crashingModelCall();
   let recovering = false;
-  const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+  const provider = new MockModel([{ error: new BeavoryError("ProviderError", "failed") }, { text: "done" }]);
   const controller = new Controller({
     id: "session-recover-suspend",
     agent: new Agent({ id: "session-recover-suspend", model: { providerId: "mock", modelId: "test" } }),
     plugins: [
-      { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-      { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
+      { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
+      { id: "provider", setup(beavory) { beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
       {
         id: "ask-before-retry",
-        setup(tessar) {
-          tessar.interruptions.register(RetryApproval);
-          tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+        setup(beavory) {
+          beavory.interruptions.register(RetryApproval);
+          beavory.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
         },
       },
     ],
@@ -794,19 +794,19 @@ it("agent.abort cancels a recover that model.recover suspended, once the cancel 
   async () => {
     const backend = crashingModelCall();
     let recovering = false;
-    const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "unused" }]);
+    const provider = new MockModel([{ error: new BeavoryError("ProviderError", "failed") }, { text: "unused" }]);
     const agent = new Agent({ id: "abort-recover-suspend", model: { providerId: "mock", modelId: "test" } });
     const controller = new Controller({
       id: "abort-recover-suspend",
       agent,
       plugins: [
-        { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-        { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
+        { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
+        { id: "provider", setup(beavory) { beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
         {
           id: "ask-before-retry",
-          setup(tessar) {
-            tessar.interruptions.register(RetryApproval);
-            tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+          setup(beavory) {
+            beavory.interruptions.register(RetryApproval);
+            beavory.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
           },
         },
       ],
@@ -834,7 +834,7 @@ it.each(["Agent", "Session"] as const)(
     const backend = crashingModelCall();
     let recovering = false, streamId = "";
     let sent: Promise<string> | undefined;
-    const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+    const provider = new MockModel([{ error: new BeavoryError("ProviderError", "failed") }, { text: "done" }]);
     // Untyped, like the fixture's: the test's interruption is not in InterruptionMap.
     const agent: Agent = new Agent({ id: "recover-suspend-signal", model: { providerId: "mock", modelId: "test" } });
     let session: Awaited<ReturnType<Controller["createSession"]>> | undefined;
@@ -853,14 +853,14 @@ it.each(["Agent", "Session"] as const)(
       id: "recover-suspend-signal",
       agent,
       plugins: [
-        { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-        { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
+        { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
+        { id: "provider", setup(beavory) { beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
         {
           id: "ask-before-retry",
-          setup(tessar) {
-            tessar.interruptions.register(RetryApproval);
-            tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
-            tessar.hook(streamHooks.suspended, () => { if (recovering) sent ??= sendWhenOpen(); });
+          setup(beavory) {
+            beavory.interruptions.register(RetryApproval);
+            beavory.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+            beavory.hook(streamHooks.suspended, () => { if (recovering) sent ??= sendWhenOpen(); });
           },
         },
       ],
@@ -906,7 +906,7 @@ it.each((["model.error", "model.recover"] as const).flatMap((lostIn) => [true, f
   const backend = createMemoryBackend(), { commit } = backend.commits, asked: unknown[] = [];
   let lost = false, recovering = false;
   backend.commits.commit = async (batch, lease) => {
-    if (lost) throw new TessarError("StorageUnavailable", "process lost");
+    if (lost) throw new BeavoryError("StorageUnavailable", "process lost");
     return commit(batch, lease);
   };
   const lose = (name: string) => { if (!recovering && name === lostIn) lost = true; };
@@ -914,9 +914,9 @@ it.each((["model.error", "model.recover"] as const).flatMap((lostIn) => [true, f
     backend,
     plugins: [{
       id: "policy",
-      setup(tessar) {
-        tessar.hook(modelHooks.error, () => lose("model.error"));
-        tessar.hook(modelHooks.recover, ({ payload }) => {
+      setup(beavory) {
+        beavory.hook(modelHooks.error, () => lose("model.error"));
+        beavory.hook(modelHooks.recover, ({ payload }) => {
           lose("model.recover");
           if (!recovering) return;
           asked.push(payload);
@@ -924,7 +924,7 @@ it.each((["model.error", "model.recover"] as const).flatMap((lostIn) => [true, f
         });
       },
     }],
-    modelScripts: [{ error: new TessarError("InvalidKey", "invalid api key") }, { text: "done" }],
+    modelScripts: [{ error: new BeavoryError("InvalidKey", "invalid api key") }, { text: "done" }],
   });
   try {
     const thread = await harness.createThread();

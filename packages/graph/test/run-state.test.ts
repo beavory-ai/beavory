@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { JsonObject } from "@tessar/core";
+import type { JsonObject } from "@beavory/core";
 import type { GraphInterrupt, StepEntry } from "../src/events.js";
 import { finishGraphRun, prepareGraphRun, stepGraphRun } from "../src/run-state.js";
 

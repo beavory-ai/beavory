@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import OpenAI from "openai";
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 import * as sdk from "../src/index.js";
 
 interface Call {
@@ -57,14 +57,14 @@ it.each(["input", "model", "apiKey", "baseURL", "fetch", "documentOptions", "que
   "rejects overriding owned option %s", key => {
     expect(() => new sdk.OpenAIEmbedding({
       apiKey: "test", model: "fixture", documentOptions: { [key]: "bad" },
-    })).toThrow(TessarError);
+    })).toThrow(BeavoryError);
   },
 );
 
 it.each([null, [], { task: NaN }, { task: () => "query" }])("rejects invalid method options %#", options => {
   expect(() => new sdk.OpenAIEmbedding({
     apiKey: "test", model: "fixture", queryOptions: options as never,
-  })).toThrow(TessarError);
+  })).toThrow(BeavoryError);
 });
 
 function reply(data: unknown): Response {
@@ -113,7 +113,7 @@ it("exports a standalone OpenAIEmbedding and preserves native options, endpoint 
   expect(call.headers.get("x-custom")).toBe("value");
 });
 
-it("retains the installed SDK's default request behavior without adding Tessar defaults", async () => {
+it("retains the installed SDK's default request behavior without adding Beavory defaults", async () => {
   const adapterTransport = fixture();
   const directTransport = fixture();
   const model = new sdk.OpenAIEmbedding({ apiKey: "test", model: "fixture", fetch: adapterTransport.fetch });
@@ -143,9 +143,9 @@ it("returns [] for an empty document list and rejects wrong runtime inputs", asy
   const transport = fixture();
   const model = new sdk.OpenAIEmbedding({ apiKey: "test", model: "fixture", fetch: transport.fetch });
   expect(await model.embedDocuments([])).toEqual([]);
-  await expect(model.embedDocuments("text" as never)).rejects.toBeInstanceOf(TessarError);
-  await expect(model.embedDocuments([1] as never)).rejects.toBeInstanceOf(TessarError);
-  await expect(model.embedQuery(["query"] as never)).rejects.toBeInstanceOf(TessarError);
+  await expect(model.embedDocuments("text" as never)).rejects.toBeInstanceOf(BeavoryError);
+  await expect(model.embedDocuments([1] as never)).rejects.toBeInstanceOf(BeavoryError);
+  await expect(model.embedQuery(["query"] as never)).rejects.toBeInstanceOf(BeavoryError);
   expect(transport.calls).toHaveLength(0);
 });
 
@@ -173,7 +173,7 @@ it.each([[{}], [{ text: 1 }], [null], [undefined], new Array(1)].map(input => ({
   "rejects document objects without string text: %j", async ({ input }) => {
     const transport = fixture();
     const model = new sdk.OpenAIEmbedding({ apiKey: "test", model: "fixture", fetch: transport.fetch });
-    await expect(model.embedDocuments(input as never)).rejects.toBeInstanceOf(TessarError);
+    await expect(model.embedDocuments(input as never)).rejects.toBeInstanceOf(BeavoryError);
     expect(transport.calls).toHaveLength(0);
   },
 );
@@ -214,7 +214,7 @@ it.each([
     apiKey: "test", model: "fixture", encoding_format: "float", fetch: transport.fetch,
   });
   await expect(model.embedDocuments(["first", "second"])).rejects.toMatchObject({
-    name: "TessarError", code: "InvalidData", source: "provider",
+    name: "BeavoryError", code: "InvalidData", source: "provider",
   });
 });
 
@@ -234,7 +234,7 @@ it("propagates native OpenAI API errors without wrapping them", async () => {
   let caught: unknown;
   try { await model.embedQuery("query"); } catch (error) { caught = error; }
   expect(caught).toBeInstanceOf(OpenAI.AuthenticationError);
-  expect(caught).not.toBeInstanceOf(TessarError);
+  expect(caught).not.toBeInstanceOf(BeavoryError);
   expect(caught).toMatchObject({ status: 401, code: "invalid_api_key", requestID: "request-fixture" });
 });
 

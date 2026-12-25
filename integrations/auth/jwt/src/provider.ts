@@ -1,5 +1,5 @@
 import { jwtVerify, errors, type JWTPayload } from "jose";
-import { TessarServerError, type AuthProvider } from "@tessar/server";
+import { BeavoryServerError, type AuthProvider } from "@beavory/server";
 import type { z } from "zod";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
@@ -34,15 +34,15 @@ export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implem
   // the last member accepts the public options type from a generic caller.
   constructor(options: JwtAuthOptions<C> & { claimsSchema: C } | JwtAuthOptions | JwtAuthOptions<C>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const secret = options?.secret;
-    if (typeof secret !== "string") throw new TessarServerError(INVALID_CONFIGURATION, "JWT secret is required");
+    if (typeof secret !== "string") throw new BeavoryServerError(INVALID_CONFIGURATION, "JWT secret is required");
     const issuer = copyRestriction(options.issuer), audience = copyRestriction(options.audience);
     this.key = new TextEncoder().encode(secret);
     if (this.key.length < MIN_SECRET_BYTES || [issuer, audience].some(value => value !== undefined && !isRestriction(value)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and, when specified, an issuer/audience that is a nonempty trimmed string or a nonempty array of them");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and, when specified, an issuer/audience that is a nonempty trimmed string or a nonempty array of them");
     if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "JWT claimsSchema must be a Zod schema");
+      throw new BeavoryServerError(INVALID_CONFIGURATION, "JWT claimsSchema must be a Zod schema");
     this.options = Object.freeze({ issuer: issuer as string | string[] | undefined, audience: audience as string | string[] | undefined });
     this.claimsSchema = options.claimsSchema;
   }

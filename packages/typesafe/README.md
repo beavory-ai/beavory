@@ -1,8 +1,8 @@
-# @tessar/typesafe
+# @beavory/typesafe
 
 Call TypeSafe with typed questions and native answers, using one client for
 guardrails, routing, classification, scoring or other application decisions.
-Optional Tessar records persist calls for later inspection. No Agent, Controller,
+Optional Beavory records persist calls for later inspection. No Agent, Controller,
 Session or loop is required. Uses native `fetch`; no TypeSafe SDK dependency.
 
 ## Install
@@ -10,13 +10,13 @@ Session or loop is required. Uses native `fetch`; no TypeSafe SDK dependency.
 Node.js >=24.22.1:
 
 ```sh
-npm install @tessar/core @tessar/typesafe
+npm install @beavory/core @beavory/typesafe
 ```
 
 ## Generate
 
 ```ts
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({
   apiKey: process.env.TYPESAFE_API_KEY!,
@@ -46,7 +46,7 @@ console.log(guardrail.answers.allowed.noul); // probability of true, 0–1
 ```
 
 `state` and `questions` are required on every `generate()` call. State accepts
-text, JSON objects or arrays. Pass actual JavaScript values; Tessar does not
+text, JSON objects or arrays. Pass actual JavaScript values; Beavory does not
 interpret `"{message.user}"` as a variable. Instructions belong to individual
 questions. Constructor state/questions defaults and `generate("text")` are not
 supported. Set the model in the constructor or in the request; request overrides
@@ -67,7 +67,7 @@ belong to the application.
 | `model?: string` | Default model; each request may override it |
 | `timeout?: number` | Default 30000 ms per HTTP attempt, including reading the body |
 | `maxRetries?: number` | Default 3 additional attempts; 0 disables retry |
-| `records?: Records` | `createRecords(backend.records)` or a plugin's `tessar.storage.records`; the client registers its `typesafeCalls` record definition on it |
+| `records?: Records` | `createRecords(backend.records)` or a plugin's `beavory.storage.records`; the client registers its `typesafeCalls` record definition on it |
 | `headers?: Readonly<Record<string,string>>` | Additional provider headers; API key and JSON content type remain authoritative |
 | `metadataSchema?: z.ZodType` | Types `metadata` as the schema input and parses it before every HTTP call, even when left out; the record stores the output |
 
@@ -111,14 +111,14 @@ the provider's explicit `TypeSafe-Danger-Zone-Long-Context` header.
 
 ## Persist and inspect calls
 
-Install `@tessar/libsql` and `libsql@0.5.29`. The application owns and closes the
+Install `@beavory/libsql` and `libsql@0.5.29`. The application owns and closes the
 native database; backend cleanup leaves it open.
 
 ```ts
-import { createRecords } from "@tessar/core";
-import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
+import { createRecords } from "@beavory/core";
+import { TypeSafe, typesafeCalls } from "@beavory/typesafe";
 import Database from "libsql";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { createLibsqlBackend } from "@beavory/libsql";
 
 const database = new Database("./state.db");
 try {
@@ -127,7 +127,7 @@ try {
   const typesafe = new TypeSafe({ model: "jev-latest", records });
   try {
     const scope = { userId: "user-1" };
-    const id = crypto.randomUUID(); // optional: omit it to let Tessar generate one
+    const id = crypto.randomUUID(); // optional: omit it to let Beavory generate one
     await typesafe.generate({
       state: { userMessage: "I was charged twice." },
       questions: { billing: { type: "noul", instructions: "Is this about billing?" } },
@@ -157,7 +157,7 @@ schema input and parsed before every request, async schemas included. It is
 required unless the schema input accepts `undefined` (an object-level `.default()`
 or `.optional()`); a left-out value is still parsed, so defaults apply. The record
 stores the schema output, which must be a plain JSON object (an `undefined` output
-stores none). A mismatch throws `TessarError` `InvalidData` with
+stores none). A mismatch throws `BeavoryError` `InvalidData` with
 `details: { target: "metadata", issues }` (issue paths such as
 `ticket: expected string`), and nothing is sent or recorded. Read-back metadata is
 plain JSON; parse it with the same schema for the typed output.
@@ -190,12 +190,12 @@ its `retryable` is `true` for 408, 429 and 5xx, the statuses the client retries.
 caller abort reasons and storage errors retain their original exceptions (core
 `errorInfo` reports a network failure, such as `ECONNRESET`, and the per-attempt
 timeout's `TimeoutError` as `retryable`);
-configuration errors use `TessarError`. Unknown provider behavior is not converted
+configuration errors use `BeavoryError`. Unknown provider behavior is not converted
 to a fabricated answer. Inspect native responses and errors rather than assuming
 every call yields a usable decision.
 
-Both TypeSafe error classes extend `TessarError` with source `provider` and inherit
+Both TypeSafe error classes extend `BeavoryError` with source `provider` and inherit
 `.isInstance(value: unknown)`. `TypeSafeAPIError.isInstance(error)` narrows to its
-HTTP fields; `TessarError.isInstance(error)` recognizes either subclass. Checking
+HTTP fields; `BeavoryError.isInstance(error)` recognizes either subclass. Checking
 the shared base does not imply a core-origin failure. No errorId or name-based
 matching is involved. See the [error guide](../../examples/guide/reference/errors.md).

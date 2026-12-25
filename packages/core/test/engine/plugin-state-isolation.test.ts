@@ -4,7 +4,7 @@ import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import type { PluginStateDefinition } from "../../src/state/plugin-state.js";
-import type { TessarError } from "../../src/errors.js";
+import type { BeavoryError } from "../../src/errors.js";
 
 const model = { providerId: "mock", modelId: "test" };
 const counterSchema = z.object({ count: z.number() });
@@ -16,7 +16,7 @@ it("lets a plugin's hooks use only the state definitions that plugin registered"
     try {
       outcomes[name] = run();
     } catch (error) {
-      outcomes[name] = (error as TessarError).code;
+      outcomes[name] = (error as BeavoryError).code;
     }
   };
   const harness = await MockRuntime.create({
@@ -24,9 +24,9 @@ it("lets a plugin's hooks use only the state definitions that plugin registered"
     plugins: [
       {
         id: "owner",
-        setup(tessar) {
-          owned = tessar.state.define({ namespace: "counter", version: 1, schema: counterSchema, initial: { count: 0 } });
-          tessar.hook("context.prepare", (event, context) => {
+        setup(beavory) {
+          owned = beavory.state.define({ namespace: "counter", version: 1, schema: counterSchema, initial: { count: 0 } });
+          beavory.hook("context.prepare", (event, context) => {
             attempt("owner", () => context.state.get(owned));
             return event.payload;
           });
@@ -34,14 +34,14 @@ it("lets a plugin's hooks use only the state definitions that plugin registered"
       },
       {
         id: "intruder",
-        setup(tessar) {
-          tessar.hook("turn.start", (_event, context) => {
+        setup(beavory) {
+          beavory.hook("turn.start", (_event, context) => {
             attempt("turn.start", () => context.state.get(owned));
             attempt("withOwner", () =>
               context.state.withOwner({ type: "thread", id: "x" }).get(owned),
             );
           });
-          tessar.hook("context.prepare", (event, context) => {
+          beavory.hook("context.prepare", (event, context) => {
             attempt("update", () => context.state.update(owned, { count: 9 }));
             return event.payload;
           });

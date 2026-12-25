@@ -9,7 +9,7 @@ import {
   type Page,
   type PageOptions,
   type Scope,
-} from "@tessar/core";
+} from "@beavory/core";
 
 // JSON bodies preserve arbitrary JSON keys; indexed fields never interpolate user keys.
 export type Row = Document & { _id: string; body: string };

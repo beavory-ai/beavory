@@ -2,9 +2,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { defineTool } from "@tessar/core";
-import type { ToolExecutionContext } from "@tessar/core/tool";
-import { DockerSandbox } from "@tessar/sandbox";
+import { defineTool } from "@beavory/core";
+import type { ToolExecutionContext } from "@beavory/core/tool";
+import { DockerSandbox } from "@beavory/sandbox";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createRunCode } from "../src/index.js";
@@ -33,7 +33,7 @@ const double = defineTool({ name: "double", description: "Double", inputSchema: 
 
 describe.runIf(REACHABLE)("Code Mode in DockerSandbox", () => {
   it("runs scripts in the container and recovers from a child that exhausts its heap", async () => {
-    const root = await mkdtemp(join(homedir(), ".tessar-code-mode-test-"));
+    const root = await mkdtemp(join(homedir(), ".beavory-code-mode-test-"));
     const sandbox = new DockerSandbox({ root });
     const spawn = vi.spyOn(sandbox, "spawn");
     try {

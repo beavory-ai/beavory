@@ -1,5 +1,5 @@
 import type { ClientSession, Collection, Filter } from "mongodb";
-import { fail, immutable, type Lease, type OwnershipPort } from "@tessar/core";
+import { fail, immutable, type Lease, type OwnershipPort } from "@beavory/core";
 import type { Row } from "./queries.js";
 import { isDuplicateKey } from "./transaction.js";
 

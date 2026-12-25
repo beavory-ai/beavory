@@ -15,7 +15,7 @@ import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
 
 const response = (count: number) => ({
@@ -190,8 +190,8 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
     plugins: [
       {
         id: "extra",
-        setup(tessar) {
-          tessar.tools.register(pluginTool);
+        setup(beavory) {
+          beavory.tools.register(pluginTool);
         },
       },
     ],
@@ -308,9 +308,9 @@ it("suspends preparation before dispatch and resumes the right tool without repe
     plugins: [
       {
         id: "approval",
-        setup(tessar) {
-          tessar.interruptions.register(Approval);
-          tessar.hook(toolHooks.before, (event, context) => {
+        setup(beavory) {
+          beavory.interruptions.register(Approval);
+          beavory.hook(toolHooks.before, (event, context) => {
             seen.push(event.payload.toolCallId);
             return event.payload.toolCallId === "call-1"
               ? context.suspend(Approval)
@@ -354,7 +354,7 @@ it("recovers every dispatched tool and preserves completed siblings without redi
     execute: async ({ index }) => {
       executions.push(index);
       if (index !== 1)
-        throw new TessarError("StorageUnavailable", "lost acknowledgement");
+        throw new BeavoryError("StorageUnavailable", "lost acknowledgement");
       return "saved sibling";
     },
     recovery: {
@@ -439,8 +439,8 @@ it("rejects invalid concurrency and plugin registrations colliding with Agent to
     await expect(
       controller.plugins.attach({
         id: "duplicate",
-        setup(tessar) {
-          tessar.tools.register(work);
+        setup(beavory) {
+          beavory.tools.register(work);
         },
       }),
     ).rejects.toMatchObject({ code: "RegistrationConflict" });
@@ -550,13 +550,13 @@ it("keeps denied, invalid and missing results isolated to their own calls", asyn
     plugins: [
       {
         id: "policy",
-        setup(tessar) {
-          tessar.hook(toolHooks.prepare, (event) =>
+        setup(beavory) {
+          beavory.hook(toolHooks.prepare, (event) =>
             event.payload.arguments.index === 1
               ? { ...event.payload, arguments: { index: "invalid" } }
               : undefined,
           );
-          tessar.hook(toolHooks.before, (event) =>
+          beavory.hook(toolHooks.before, (event) =>
             event.payload.arguments.index === 0
               ? ToolDecision.deny("no permission")
               : ToolDecision.allow(),
@@ -638,8 +638,8 @@ it("accepts ToolMessage results from a plugin transform and binds their correlat
     plugins: [
       {
         id: "result",
-        setup(tessar) {
-          tessar.hook(
+        setup(beavory) {
+          beavory.hook(
             toolHooks.result,
             () =>
               new ToolMessage("transformed", {
@@ -722,8 +722,8 @@ it.each([1, 2])(
       plugins: [
         {
           id: "cancel",
-          setup(tessar) {
-            tessar.hook(toolHooks.start, (event) => {
+          setup(beavory) {
+            beavory.hook(toolHooks.start, (event) => {
               if (event.payload.toolCallId === "call-" + (count - 1))
                 cancellation.abort();
             });
@@ -801,8 +801,8 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
     },
     modelScripts: [response(1), { text: "ok" }],
     plugins: [{
-      id: "broken-progress", setup(tessar) {
-        tessar.hook(toolHooks.progress, () => { throw new TessarError("StorageUnavailable", "progress sink down"); });
+      id: "broken-progress", setup(beavory) {
+        beavory.hook(toolHooks.progress, () => { throw new BeavoryError("StorageUnavailable", "progress sink down"); });
       }
     }],
   });

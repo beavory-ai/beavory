@@ -1,7 +1,7 @@
 import { ClientSession, Collection, MongoServerError, type Db } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CommitBatch, MessageData, StorageBackend } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import type { CommitBatch, MessageData, StorageBackend } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import { createMongoDBBackend } from "../src/index.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
@@ -41,7 +41,7 @@ function hideFromTransactions(lost?: Error) {
   });
 }
 
-describe.skipIf(!uri)("MongoDB commits (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!uri)("MongoDB commits (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   /** Commits each batch at once, every one on a client of its own. */
   async function race(batches: CommitBatch[]) {
     const name = newName(), backends: StorageBackend[] = [];

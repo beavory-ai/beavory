@@ -1,21 +1,21 @@
 {
-  "name": "@tessar/mongodb",
+  "name": "@beavory/mongodb",
   "version": "0.1.8",
   "license": "Apache-2.0",
-  "description": "MongoDB persistence for Tessar state, checkpoints and indexed vector storage.",
-  "keywords": ["tessar","ai-agent","mongodb","storage","persistence","checkpoints","typescript"],
+  "description": "MongoDB persistence for Beavory state, checkpoints and indexed vector storage.",
+  "keywords": ["beavory","ai-agent","mongodb","storage","persistence","checkpoints","typescript"],
   "type": "module",
   "files": ["dist"],
   "engines": { "node": ">=24.22.1" },
-  "repository": { "type": "git", "url": "git+https://github.com/tessar-ai/tessar.git", "directory": "plugins/database/mongodb" },
+  "repository": { "type": "git", "url": "git+https://github.com/beavory-ai/beavory.git", "directory": "plugins/database/mongodb" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
     "./vector": { "types": "./dist/vector.d.ts", "import": "./dist/vector.js" },
     "./graph": { "types": "./dist/graph.d.ts", "import": "./dist/graph.js" }
   },
-  "peerDependencies": { "@tessar/core": "workspace:^", "mongodb": "^6.21.0", "@tessar/rag": "workspace:^", "@tessar/graph": "workspace:^", "zod": "^4.6.7" },
-  "peerDependenciesMeta": { "mongodb": { "optional": true }, "@tessar/rag": { "optional": true }, "@tessar/graph": { "optional": true } },
-  "devDependencies": { "@tessar/core": "workspace:*", "mongodb": "^6.21.0", "@tessar/rag": "workspace:*", "@tessar/graph": "workspace:*", "zod": "^4.6.7" },
+  "peerDependencies": { "@beavory/core": "workspace:^", "mongodb": "^6.21.0", "@beavory/rag": "workspace:^", "@beavory/graph": "workspace:^", "zod": "^4.6.7" },
+  "peerDependenciesMeta": { "mongodb": { "optional": true }, "@beavory/rag": { "optional": true }, "@beavory/graph": { "optional": true } },
+  "devDependencies": { "@beavory/core": "workspace:*", "mongodb": "^6.21.0", "@beavory/rag": "workspace:*", "@beavory/graph": "workspace:*", "zod": "^4.6.7" },
   "scripts": { "build": "tsc -p tsconfig.json", "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../../scripts/copy-license.mjs", "typecheck": "tsc --noEmit -p tsconfig.json" }
 }

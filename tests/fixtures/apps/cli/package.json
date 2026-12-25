@@ -1,5 +1,5 @@
 {
-  "name": "@tessar/example-cli",
+  "name": "@beavory/example-cli",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,12 +7,12 @@
     "start": "node dist/main.js"
   },
   "bin": {
-    "tessar-demo": "dist/main.js"
+    "beavory-demo": "dist/main.js"
   },
   "dependencies": {
-    "@tessar/core": "workspace:*",
-    "@tessar/openai": "workspace:*",
-    "@tessar/libsql": "workspace:*",
+    "@beavory/core": "workspace:*",
+    "@beavory/openai": "workspace:*",
+    "@beavory/libsql": "workspace:*",
     "zod": "^4.6.7",
     "libsql": "0.5.29"
   },

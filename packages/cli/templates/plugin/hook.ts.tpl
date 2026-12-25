@@ -1,11 +1,11 @@
-import type { Plugin, PluginContext } from "@tessar/core";
+import type { Plugin, PluginContext } from "@beavory/core";
 
 export class {{className}}Plugin implements Plugin {
   readonly id = "{{name}}";
 
-  setup(tessar: PluginContext): void {
-    // Use tessar.defer() for resources this plugin creates.
-    tessar.hook({{event}}, (event) => {
+  setup(beavory: PluginContext): void {
+    // Use beavory.defer() for resources this plugin creates.
+    beavory.hook({{event}}, (event) => {
       // TODO: Handle this lifecycle event.
     });
   }

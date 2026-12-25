@@ -1,6 +1,6 @@
-import { defineTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@beavory/core/tool";
 import { z } from "zod";
-import { TessarFsError, invalidConfiguration } from "./errors.js";
+import { BeavoryFsError, invalidConfiguration } from "./errors.js";
 import { UTF8_BOM, readTextFile } from "./text.js";
 import { Workspace, publishWrites, regularFileMode, resolveTarget } from "./workspace.js";
 
@@ -31,7 +31,7 @@ export interface EditFileOptions {
 }
 
 function invalidEdit(message: string): never {
-  throw new TessarFsError(INVALID_EDIT, message, { source: "tool" });
+  throw new BeavoryFsError(INVALID_EDIT, message, { source: "tool" });
 }
 
 function editResult(path: string): string {

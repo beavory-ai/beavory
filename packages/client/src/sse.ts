@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
+import { CLIENT_ERROR_CODE, BeavoryClientError } from "./errors.js";
 import { parseOutput } from "./output.js";
 import { ABORT_EVENT, MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
 import type { GraphStreamEvent, StateEvent } from "./types.js";
@@ -56,7 +56,7 @@ function idHeader(response: Response, name: string): string | null {
   const value = response.headers.get(name);
   if (value === null) return null;
   try { return decodeURIComponent(value); }
-  catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid " + name + " header", { cause }); }
+  catch (cause) { throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid " + name + " header", { cause }); }
 }
 
 /** Every SSE event of a graph stream is a graph event named by its own `type`; the run's id comes from a header. */
@@ -70,7 +70,7 @@ export async function graphEventStream<G extends GraphTypes = UntypedGraph>(resp
 function parseGraphEvent(event: string, data: string): GraphStreamEvent {
   const value = parseJson(data);
   if (!isObject(value) || value.type !== event || !validGraphEvent(value))
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
   return value as GraphStreamEvent;
 }
 
@@ -107,7 +107,7 @@ function strings(value: unknown): boolean {
 async function sseBody(response: Response): Promise<ReadableStream<Uint8Array>> {
   if (response.headers.get(HEADER.CONTENT_TYPE)?.split(";")[0]?.trim().toLowerCase() !== MIME.SSE || !response.body) {
     await response.body?.cancel();
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Expected an SSE response body");
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Expected an SSE response body");
   }
   return response.body;
 }
@@ -137,7 +137,7 @@ class StreamReader<T> implements AsyncIterable<T> {
     await this.iterator.return(undefined);
   }
   [Symbol.asyncIterator](): AsyncIterator<T> {
-    if (this.consumed) throw new TessarClientError(CLIENT_ERROR_CODE.CONSUMER_ALREADY_ATTACHED, "Stream already has a consumer");
+    if (this.consumed) throw new BeavoryClientError(CLIENT_ERROR_CODE.CONSUMER_ALREADY_ATTACHED, "Stream already has a consumer");
     this.consumed = true;
     return {
       next: async () => {
@@ -185,7 +185,7 @@ class StreamReader<T> implements AsyncIterable<T> {
         }
         buffer = buffer.slice(start);
         if (buffer.length + dataChars > MAX_SSE_EVENT_CHARS)
-          throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "SSE event exceeds the buffer limit");
+          throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "SSE event exceeds the buffer limit");
         if (done) return;
       }
     } finally { await this.stop(); }
@@ -213,7 +213,7 @@ class GraphReader extends StreamReader<GraphStreamEvent> {
 
 function parseJson(text: string): unknown {
   try { return JSON.parse(text); }
-  catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid SSE JSON", { cause }); }
+  catch (cause) { throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid SSE JSON", { cause }); }
 }
 
 function parseEvent(text: string, outputSchema: z.ZodType | undefined): StateEvent {
@@ -222,7 +222,7 @@ function parseEvent(text: string, outputSchema: z.ZodType | undefined): StateEve
     !isObject(value.payload) || !isObject(value.payload.state) ||
     typeof value.payload.state.status !== "string" || !Array.isArray(value.payload.state.messages) ||
     !Array.isArray(value.payload.state.tools) || typeof value.payload.state.queuedInputs !== "number")
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid state event envelope");
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid state event envelope");
   const event = value as StateEvent, { state } = event.payload;
   if (!outputSchema) return event;
   return { ...event, payload: { ...event.payload, state: { ...state, output: parseOutput(outputSchema, state.status, state.output) } } };

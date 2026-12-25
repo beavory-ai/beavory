@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, MessageCodec, type ToolMessage } from "@tessar/core";
+import { AssistantMessage, MessageCodec, type ToolMessage } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createApplyPatch, createEditFile, createReadFile, WorkspacePlugin } from "../src/index.js";
 
@@ -13,7 +13,7 @@ const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Pat
 let directory: string, root: string, outside: string;
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(resolve(tmpdir()), "tessar-confine-"));
+  directory = await mkdtemp(join(resolve(tmpdir()), "beavory-confine-"));
   root = join(directory, "root");
   outside = join(directory, "outside");
   await mkdir(join(root, "src"), { recursive: true });

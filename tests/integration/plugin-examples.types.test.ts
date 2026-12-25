@@ -1,5 +1,5 @@
 import { expectTypeOf, test } from "vitest";
-import { Agent, Controller, defineTool, type ModelRef } from "@tessar/core";
+import { Agent, Controller, defineTool, type ModelRef } from "@beavory/core";
 import { z } from "zod";
 import { ToolApprovalPlugin } from "../../examples/plugins/tool-approval.js";
 

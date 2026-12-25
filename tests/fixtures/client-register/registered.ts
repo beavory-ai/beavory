@@ -1,10 +1,10 @@
 // Compiled alone by tests/integration/public-imports.test.ts: the Register augmentation would type every client in a shared program.
 import { expectTypeOf } from "vitest";
 import { z } from "zod";
-import { Agent, defineTool, type AgentOutcome } from "@tessar/core";
-import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@tessar/graph";
-import { Tessar } from "@tessar/server";
-import { TessarClient, type JsonValue, type Serialized } from "@tessar/client";
+import { Agent, defineTool, type AgentOutcome } from "@beavory/core";
+import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
+import { Beavory } from "@beavory/server";
+import { BeavoryClient, type JsonValue, type Serialized } from "@beavory/client";
 
 const approve = defineTool({
   name: "approve",
@@ -43,16 +43,16 @@ const triage = new Graph({ id: "triage", state: { q: last(z.string()), approved:
 const billing = new Graph({ id: "billing", state: { total: last(z.number()) }, contextSchema: z.object({ currency: z.string() }) })
   .node("sum", () => ({})).edge("sum", END).start("sum");
 const open = new Graph({ id: "open", state: { q: last(z.string()) } }).node("n", () => ({})).edge("n", END).start("n");
-const tessar = new Tessar({
+const beavory = new Beavory({
   agents: [support, plain],
   graphs: [{ graph: triage, store: new MemoryGraphStore() }, { graph: billing, store: new MemoryGraphStore() }, { graph: open, store: new MemoryGraphStore() }],
 });
 
-declare module "@tessar/client" {
-  interface Register { tessar: typeof tessar }
+declare module "@beavory/client" {
+  interface Register { beavory: typeof beavory }
 }
 
-export async function agents(client: TessarClient): Promise<void> {
+export async function agents(client: BeavoryClient): Promise<void> {
   const agent = client.getAgent("support");
   // @ts-expect-error support's contextSchema requires tenantId
   await agent.generate("hi");
@@ -101,7 +101,7 @@ export async function agents(client: TessarClient): Promise<void> {
     expectTypeOf(event.payload.state.interrupt).toEqualTypeOf<typeof state.interrupt>();
 }
 
-export async function graphs(client: TessarClient): Promise<void> {
+export async function graphs(client: BeavoryClient): Promise<void> {
   const graph = client.getGraph("triage");
   const outcome = await graph.run({ q: "x" });
   // @ts-expect-error q is a string
@@ -131,7 +131,7 @@ export async function graphs(client: TessarClient): Promise<void> {
   await client.getGraph("open").run({ q: "x" }, { context: {} });
 }
 
-export async function anyId(client: TessarClient, id: string): Promise<void> {
+export async function anyId(client: BeavoryClient, id: string): Promise<void> {
   // An id known only as a string, from listAgents() say, may name any registered Agent or graph.
   const agents = await client.listAgents();
   const agent = client.getAgent(agents[0]!.id);

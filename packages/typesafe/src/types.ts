@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue, Records, Scope } from "@tessar/core";
+import type { JsonObject, JsonValue, Records, Scope } from "@beavory/core";
 import type { z } from "zod";
 
 export type TypeSafeState = string | JsonObject | readonly JsonValue[];

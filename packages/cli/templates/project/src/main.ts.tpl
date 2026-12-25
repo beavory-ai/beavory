@@ -1,4 +1,4 @@
-import { OpenAIChat } from "@tessar/openai";
+import { OpenAIChat } from "@beavory/openai";
 import { createAssistantAgent } from "./agents/assistant.js";
 
 const apiKey = process.env.OPENAI_API_KEY;

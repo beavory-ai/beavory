@@ -21,14 +21,14 @@ function run(file: string, args: string[], cwd: string, answers = "") {
 }
 
 async function linkSdk(project: string, backend: string) {
-  const dependencies = ["@tessar/core", "@tessar/openai", "zod", "@types/node"];
-  if (backend !== "memory") dependencies.push(`@tessar/${backend}`);
+  const dependencies = ["@beavory/core", "@beavory/openai", "zod", "@types/node"];
+  if (backend !== "memory") dependencies.push(`@beavory/${backend}`);
   if (backend === "libsql") dependencies.push("libsql");
   if (backend === "postgresql") dependencies.push("pg", "@types/pg");
   if (backend === "mongodb") dependencies.push("mongodb");
   for (const name of dependencies) {
-    const source = name.startsWith("@tessar/")
-      ? `${name === `@tessar/${backend}` && backend !== "memory" ? "plugins/database" : "packages"}/${name.slice(8)}`
+    const source = name.startsWith("@beavory/")
+      ? `${name === `@beavory/${backend}` && backend !== "memory" ? "plugins/database" : "packages"}/${name.slice(8)}`
       : `node_modules/${name}`;
     const target = join(project, "node_modules", name);
     await mkdir(dirname(target), { recursive: true });
@@ -37,7 +37,7 @@ async function linkSdk(project: string, backend: string) {
 }
 
 it.each(configurations)("compiles and wires wizard selection $controller/$session/$backend", async ({ controller, session, backend }) => {
-  const root = await mkdtemp(join(tmpdir(), "tessar wizard "));
+  const root = await mkdtemp(join(tmpdir(), "beavory wizard "));
   try {
     const answers = controller ? `yes\n${session ? "yes" : "no"}\n${backends.indexOf(backend as typeof backends[number]) + 1}\nyes\n` : "no\nyes\n";
     await run(cli, ["new", "sample-app"], root, answers);
@@ -47,7 +47,7 @@ it.each(configurations)("compiles and wires wizard selection $controller/$sessio
     expect(existsSync(join(project, "src/storage.ts"))).toBe(controller && backend !== "memory");
     const manifest = JSON.parse(await readFile(join(project, "package.json"), "utf8"));
     for (const optional of backends.filter(name => name !== "memory"))
-      expect(Boolean(manifest.dependencies[`@tessar/${optional}`])).toBe(controller && backend === optional);
+      expect(Boolean(manifest.dependencies[`@beavory/${optional}`])).toBe(controller && backend === optional);
     await linkSdk(project, backend);
     await run(resolve("node_modules/typescript/bin/tsc"), ["--project", "tsconfig.json"], project);
     if (backend !== "memory" && backend !== "libsql") return;
@@ -99,7 +99,7 @@ try {
 }, 60000);
 
 it("leaves no project after EOF or declined confirmation and rejects an existing target before prompting", async () => {
-  const root = await mkdtemp(join(tmpdir(), "tessar wizard cancellation "));
+  const root = await mkdtemp(join(tmpdir(), "beavory wizard cancellation "));
   try {
     for (const answers of ["", "yes\n", "yes\nyes\n", "yes\nyes\n1\n", "no\nno\n", "yes\nno\n2\nno\n"]) {
       await run(cli, ["new", "cancelled-app"], root, answers).catch(() => undefined);

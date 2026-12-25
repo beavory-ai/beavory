@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { Agent, AssistantMessage, Controller, MessageCodec, TessarError, defineTool, type AgentInput } from "@tessar/core";
-import { MockModel, type MockModelScript } from "@tessar/core/testing";
-import { TessarClient, type StateEvent, type StateStream } from "@tessar/client";
+import { Agent, AssistantMessage, Controller, MessageCodec, BeavoryError, defineTool, type AgentInput } from "@beavory/core";
+import { MockModel, type MockModelScript } from "@beavory/core/testing";
+import { BeavoryClient, type StateEvent, type StateStream } from "@beavory/client";
 import { z } from "zod";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@tessar/graph";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@beavory/graph";
 import { start } from "../../packages/server/test/helpers.js";
 
 /**
@@ -61,7 +61,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Which?" }) });
   // A plugin-class failure is not reported back to the model: it fails the execution.
-  const boom = defineTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new TessarError("PluginError", "tool exploded"); } });
+  const boom = defineTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new BeavoryError("PluginError", "tool exploded"); } });
   const call = (toolName: string, toolCallId = "call"): MockModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId, arguments: {} }])) } });
   const hold: MockModelScript = { text: "never", gate: new Promise<void>(() => { }) };
   const tools = { ask, boom };
@@ -79,7 +79,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     const served = new Agent({ id: `parity-served-${agents}`, model: servedModel, tools });
     const coreCalls = () => coreModel.calls.length, servedCalls = () => servedModel.calls.length;
     const host = await start({ agents: [served] }); server = host.server;
-    const client = new TessarClient({ baseURL: host.url }).getAgent(served.id);
+    const client = new BeavoryClient({ baseURL: host.url }).getAgent(served.id);
     try {
       const inCore = await scenario((input, signal) => core.generate(input as AgentInput<typeof core>, { outputSchema, ...(signal ? { signal } : {}) }), coreCalls);
       const generated = await scenario((input, signal) => client.generate(input, { outputSchema, ...(signal ? { signal } : {}) }), servedCalls);
@@ -146,7 +146,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     })).json() as Promise<Outcome>;
     const waiting = await post({ input: "count" });
     const route = [waiting, await post({ resume: { interrupt: { id: waiting.interrupt!.id, threadId: waiting.interrupt!.threadId }, value: "this one" } })];
-    const agent = new TessarClient({ baseURL: host.url }).getAgent(served.id);
+    const agent = new BeavoryClient({ baseURL: host.url }).getAgent(served.id);
     const suspended = await agent.generate("count", { outputSchema });
     const client = [suspended, await agent.generate({ resume: { interrupt: suspended.interrupt!, value: "this one" } }, { outputSchema })];
     // One label map per side across both calls, so ids relate across calls as well as within one value.
@@ -193,7 +193,7 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
     const core = review(`parity-core-${++graphs}`), coreStore = new MemoryGraphStore();
     const served = review(`parity-served-${graphs}`);
     const host = await start({ graphs: [{ graph: served, store: new MemoryGraphStore() }] }); server = host.server;
-    const client = new TessarClient({ baseURL: host.url }).getGraph(served.id);
+    const client = new BeavoryClient({ baseURL: host.url }).getGraph(served.id);
     const inCore = await scenario((input, options) => core.run(input, { store: coreStore, ...options }));
     const ran = await scenario((input, options) => client.run(input, options));
     const streamed = await scenario(async (input, options) => {
@@ -267,7 +267,7 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
     const waiting = await post({ input: { mode: "ask" } });
     // The route takes an answer's interrupt as exactly { id }.
     const route = [waiting, await post({ resume: { runId: waiting.runId, answers: [{ interrupt: { id: waiting.interrupts[0]!.id }, value: { ok: true } }] } }), await post({ input: { mode: "done" } })];
-    const graph = new TessarClient({ baseURL: host.url }).getGraph(served.id);
+    const graph = new BeavoryClient({ baseURL: host.url }).getGraph(served.id);
     const suspended = await graph.run({ mode: "ask" });
     const client = [suspended, await graph.run(answer(suspended)), await graph.run({ mode: "done" })];
     // One label map per side across all calls: the resume names the suspended run, the next run is another one.
@@ -285,7 +285,7 @@ test("a Session follow-up with outputSchema ends with the same output in its sta
   const outputSchema = z.object({ answer: z.string() });
   const agent = new Agent({ id: "parity-session", model: new MockModel([{ text: '{"answer":"yes"}' }]) });
   const host = await start({ controllers: [new Controller({ id: "parity-session", agent })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getAgent(agent.id).sessions.create();
+  const session = await new BeavoryClient({ baseURL: host.url }).getAgent(agent.id).sessions.create();
   const thread = await session.thread.create();
   const control = new AbortController();
   try {

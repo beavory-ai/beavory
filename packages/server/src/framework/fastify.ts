@@ -6,7 +6,7 @@ import { ServerAdapter } from "./adapter.js";
 
 const REQUEST_HOOK = "onRequest";
 
-export class TessarServer<App extends FastifyApp = FastifyInstance> extends ServerAdapter<App> {
+export class BeavoryServer<App extends FastifyApp = FastifyInstance> extends ServerAdapter<App> {
   private readonly transport = new SseTransport();
 
   protected mount(): void {
@@ -14,7 +14,7 @@ export class TessarServer<App extends FastifyApp = FastifyInstance> extends Serv
       scope.addHook(REQUEST_HOOK, async (request, reply) => {
         if (this.closed && !isAppPath(request)) return reply.code(HTTP_STATUS.SERVICE_UNAVAILABLE).send({ error: this.disposed().toJSON() });
       });
-      registerFastifyApi(scope, this.tessar, this.openapiPath, this.transport);
+      registerFastifyApi(scope, this.beavory, this.openapiPath, this.transport);
     }, { prefix: this.prefix });
     this.app.addHook(FASTIFY_PRE_CLOSE_HOOK, async () => { await this.shutdown(); });
   }

@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { MongoClient } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { JsonObject } from "@tessar/core";
-import { TessarRagError, type Chunk, type Content, type EmbeddingModel } from "@tessar/rag";
+import type { JsonObject } from "@beavory/core";
+import { BeavoryRagError, type Chunk, type Content, type EmbeddingModel } from "@beavory/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 import { SERVER_SELECTION_TIMEOUT_MS, TEST_TIMEOUT_MS, uri } from "./database-fixture.js";
 import { whenSearchReady } from "./search.js";
 
-const searchUri = process.env.TESSAR_TEST_MONGODB_SEARCH_URL;
+const searchUri = process.env.BEAVORY_TEST_MONGODB_SEARCH_URL;
 const resources: { client: MongoClient; databaseName: string; stores: MongoDBVectorStore[] }[] = [];
 const content = (text: string, metadata: Content["metadata"] = {}): Content => ({ text, format: "text", metadata });
 function model(vectors: number[][] = [[1, 0]], modelId = "test"): EmbeddingModel {
@@ -20,18 +20,18 @@ function model(vectors: number[][] = [[1, 0]], modelId = "test"): EmbeddingModel
 }
 async function fixture(embedding = model(), endpoint = uri!) {
   const client = new MongoClient(endpoint, { serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS });
-  const databaseName = "tessar_test_" + randomUUID().replaceAll("-", "");
+  const databaseName = "beavory_test_" + randomUUID().replaceAll("-", "");
   const stores: MongoDBVectorStore[] = [];
   resources.push({ client, databaseName, stores });
   await client.connect();
   const database = client.db(databaseName);
-  const connect = (collection = "default", nextModel = embedding, namespace = "tessar") => {
+  const connect = (collection = "default", nextModel = embedding, namespace = "beavory") => {
     const store = new MongoDBVectorStore({ database, embedding: nextModel, collection, namespace });
     stores.push(store);
     return store;
   };
   const storeWith = <M extends JsonObject, I extends JsonObject>(metadataSchema: z.ZodType<M, I>) => {
-    const store = new MongoDBVectorStore({ database, embedding, namespace: "tessar", metadataSchema });
+    const store = new MongoDBVectorStore({ database, embedding, namespace: "beavory", metadataSchema });
     stores.push(store as never);
     return store;
   };
@@ -41,7 +41,7 @@ afterEach(async () => {
   for (const { client, databaseName, stores } of resources.splice(0)) {
     try {
       await Promise.all(stores.map(store => store.close()));
-      if (!/^tessar_test_[a-f0-9]{32}$/.test(databaseName)) throw Error("Unsafe test database cleanup");
+      if (!/^beavory_test_[a-f0-9]{32}$/.test(databaseName)) throw Error("Unsafe test database cleanup");
       await client.db(databaseName).dropDatabase();
     } finally {
       await client.close();
@@ -50,7 +50,7 @@ afterEach(async () => {
 }, TEST_TIMEOUT_MS);
 
 
-describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!uri)("MongoDB vector (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   it("persists original content/chunks, exact vectors and insertion order while borrowing its client", async () => {
     const vectors = [[0.123456789123, 1], [1, 0]];
     const embedding = model(vectors);
@@ -175,7 +175,7 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", { tim
   });
 });
 
-describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB_SEARCH_URL with mongot)", { timeout: TEST_TIMEOUT_MS }, () => {
+describe.skipIf(!searchUri)("MongoDB Search vector (requires BEAVORY_TEST_MONGODB_SEARCH_URL with mongot)", { timeout: TEST_TIMEOUT_MS }, () => {
   it("ranks exact cosine and applies dynamic token-array filters before topK", async () => {
     const embedding = model([[1, 0], [0, 1], [-1, 0]]);
     const { store } = await fixture(embedding, searchUri!);
@@ -230,7 +230,7 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB
       content("good", { team: "core", year: 2026 }),
       content("bad", { team: 1, year: "x" }),
     ] as never).catch((error: unknown) => error);
-    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(BeavoryRagError.isInstance(error)).toBe(true);
     expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
     expect((await store.list()).items).toEqual([]);
     expect((await store.info()).dimensions).toBeNull();

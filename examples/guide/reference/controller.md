@@ -12,8 +12,8 @@ Creating or registering an Agent never creates a Controller. A Controller binds 
 ## Usage example
 
 ```ts
-import { Agent, Controller } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent, Controller } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 
 const agent = new Agent({
   id: "assistant",

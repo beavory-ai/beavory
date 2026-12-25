@@ -3,17 +3,17 @@ import { existsSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
-import type { Tessar } from "@tessar/server";
-import { TessarCLIError, CLI_ERROR_CODE } from "../errors.js";
+import type { Beavory } from "@beavory/server";
+import { BeavoryCLIError, CLI_ERROR_CODE } from "../errors.js";
 
 /** Modules resolved from the project, so the CLI uses the project's own installed versions. */
 export const PROJECT_MODULE = {
-  RUNTIME: "tessar:runtime",
-  GRAPH: "tessar:graph",
+  RUNTIME: "beavory:runtime",
+  GRAPH: "beavory:graph",
 } as const;
 const PROJECT_SPECIFIER: Record<string, string> = {
-  [PROJECT_MODULE.RUNTIME]: "@tessar/server",
-  [PROJECT_MODULE.GRAPH]: "@tessar/graph",
+  [PROJECT_MODULE.RUNTIME]: "@beavory/server",
+  [PROJECT_MODULE.GRAPH]: "@beavory/graph",
 };
 
 /** The package a CLI module name stands for; own keys only, so names like "constructor" pass through. */
@@ -22,7 +22,7 @@ export function projectSpecifier(specifier: string): string | undefined {
 }
 
 export interface Project {
-  tessar: Tessar;
+  beavory: Beavory;
   /** Removes the resolve hooks. */
   dispose(): void;
 }
@@ -47,22 +47,22 @@ export function registerSourceHooks(entry: URL): { deregister(): void } {
   });
 }
 
-/** Registers the resolve hooks, loads `.env`, then imports the default `Tessar` export of `src/index.ts`. */
+/** Registers the resolve hooks, loads `.env`, then imports the default `Beavory` export of `src/index.ts`. */
 export async function loadProject(): Promise<Project> {
   const entry = pathToFileURL(resolve("src/index.ts"));
   const hooks = registerSourceHooks(entry);
   try {
     if (existsSync(resolve(".env"))) loadEnvFile(resolve(".env"));
-    if (!existsSync(entry)) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Expected src/index.ts with a default Tessar export");
+    if (!existsSync(entry)) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Expected src/index.ts with a default Beavory export");
     const module = await import(entry.href);
-    const { Tessar } = await import(PROJECT_MODULE.RUNTIME);
-    if (!(module.default instanceof Tessar)) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "src/index.ts must default-export a Tessar instance");
-    return { tessar: module.default, dispose: () => hooks.deregister() };
+    const { Beavory } = await import(PROJECT_MODULE.RUNTIME);
+    if (!(module.default instanceof Beavory)) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "src/index.ts must default-export a Beavory instance");
+    return { beavory: module.default, dispose: () => hooks.deregister() };
   } catch (error) {
     hooks.deregister();
     const missing = error as NodeJS.ErrnoException;
-    if (missing.code === "ERR_MODULE_NOT_FOUND" && missing.message.includes("'@tessar/server'"))
-      throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Install @tessar/server: npm install @tessar/server", { cause: error });
+    if (missing.code === "ERR_MODULE_NOT_FOUND" && missing.message.includes("'@beavory/server'"))
+      throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Install @beavory/server: npm install @beavory/server", { cause: error });
     throw error;
   }
 }

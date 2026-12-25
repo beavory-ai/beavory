@@ -1,4 +1,4 @@
-import type { Plugin, PluginContext } from "@tessar/core";
+import type { Plugin, PluginContext } from "@beavory/core";
 import {
   createConnection,
   selectClientOptions,
@@ -21,12 +21,12 @@ export class OpenAIPlugin implements Plugin {
     this.id = "provider." + this.providerId;
   }
 
-  setup(tessar: PluginContext): void {
+  setup(beavory: PluginContext): void {
     const options = this.options,
       id = this.providerId;
     const connection = createConnection(selectClientOptions(options), options.connectionId);
     let first: OpenAIChat<OpenAIAPI> | undefined;
-    tessar.models.register({
+    beavory.models.register({
       id,
       create: (model) => {
         first ??= new OpenAIChat<OpenAIAPI>({ ...options, model }, connection);

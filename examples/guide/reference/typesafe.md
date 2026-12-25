@@ -5,12 +5,12 @@ description: The TypeSafe client, its constructor and generate() options, questi
 
 # TypeSafe
 
-`TypeSafe` from `@tessar/typesafe` calls the TypeSafe API with your application state and named questions, and returns a typed answer for each question. It is a standalone client: it is not a model for an Agent and needs no Controller or Session. It keeps no task state, so one client can serve every purpose. The [TypeSafe guide](../docs/typesafe.md) shows routing and a tool guardrail.
+`TypeSafe` from `@beavory/typesafe` calls the TypeSafe API with your application state and named questions, and returns a typed answer for each question. It is a standalone client: it is not a model for an Agent and needs no Controller or Session. It keeps no task state, so one client can serve every purpose. The [TypeSafe guide](../docs/typesafe.md) shows routing and a tool guardrail.
 
 ## Usage example
 
 ```ts
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe } from "@beavory/typesafe";
 
 const typesafe = new TypeSafe({ model: "jev-latest" }); // reads TYPESAFE_API_KEY
 
@@ -38,7 +38,7 @@ new TypeSafe<Metadata, MetadataInput>(options?: TypeSafeOptions<Metadata, Metada
 | `model` | `string` | | Default model. A request's `model` overrides it for that call. Without either, `generate()` throws. |
 | `timeout` | `number` | `30000` | Milliseconds per HTTP attempt, including reading the body. |
 | `maxRetries` | `number` | `3` | Additional attempts. `0` disables retry. |
-| `records` | `Records` | | Saves one record per call with the `typesafeCalls` definition, which the constructor registers on it. Pass a plugin's `tessar.storage.records` or `createRecords(backend.records)`. |
+| `records` | `Records` | | Saves one record per call with the `typesafeCalls` definition, which the constructor registers on it. Pass a plugin's `beavory.storage.records` or `createRecords(backend.records)`. |
 | `headers` | `Record<string, string>` | | Extra HTTP headers. The API key and JSON content type cannot be overridden. |
 | `metadataSchema` | `z.ZodType<Metadata, MetadataInput>` | | Types `generate()`'s `metadata` as `MetadataInput` and parses it before every request, also when it is left out (async schemas allowed). The record stores the output, which must be a plain JSON object; an `undefined` output stores no metadata. A value that is not a Zod schema is `InvalidConfiguration`. |
 
@@ -106,10 +106,10 @@ HTTP 408, 429 and 5xx responses, connection errors and timeouts are retried up t
 | --- | --- |
 | `TypeSafeAPIError` | A non-success HTTP status, after any retries. Has `status`, `body` and `requestId`. |
 | `TypeSafeResponseError` | A success status with a body that is not a valid answer. Has the raw `body`. |
-| `TessarError` with `InvalidConfiguration` | Invalid options, request or questions. |
-| `TessarError` with `InvalidData` | `metadata` that does not match `metadataSchema`; `details` is `{ target: "metadata", issues }`. Nothing is sent or recorded. |
+| `BeavoryError` with `InvalidConfiguration` | Invalid options, request or questions. |
+| `BeavoryError` with `InvalidData` | `metadata` that does not match `metadataSchema`; `details` is `{ target: "metadata", issues }`. Nothing is sent or recorded. |
 
-Both TypeSafe errors extend `TessarError` with `source: "provider"`; check them with `TypeSafeAPIError.isInstance(error)`. Network errors, timeouts, your abort reason and storage errors are thrown unchanged.
+Both TypeSafe errors extend `BeavoryError` with `source: "provider"`; check them with `TypeSafeAPIError.isInstance(error)`. Network errors, timeouts, your abort reason and storage errors are thrown unchanged.
 
 ## Related
 

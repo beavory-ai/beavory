@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { projectFiles, type ScaffoldMetadata } from "../scaffolding/templates.js";
 import type { ProjectOptions } from "../scaffolding/project-options.js";
 import { validateName, writeProjectFile } from "../scaffolding/files.js";
-import { CLI_ERROR_CODE, TessarCLIError } from "../errors.js";
+import { CLI_ERROR_CODE, BeavoryCLIError } from "../errors.js";
 
 export async function runNew(name: string | undefined, { cwd, metadata, print, chooseProject }: {
   cwd: string;
@@ -17,7 +17,7 @@ export async function runNew(name: string | undefined, { cwd, metadata, print, c
     if (error.code !== "ENOENT") throw error;
     return null;
   });
-  if (existing) throw new TessarCLIError(CLI_ERROR_CODE.TARGET_EXISTS, `Target already exists: ${name}`);
+  if (existing) throw new BeavoryCLIError(CLI_ERROR_CODE.TARGET_EXISTS, `Target already exists: ${name}`);
   const options = await chooseProject(name);
   if (!options) {
     print("Project creation cancelled.");

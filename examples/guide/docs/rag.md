@@ -1,11 +1,11 @@
 ---
 title: RAG
-description: Read documents, split them into chunks, embed and store them, search by meaning or keyword, rerank, and give the results to an Agent with @tessar/rag.
+description: Read documents, split them into chunks, embed and store them, search by meaning or keyword, rerank, and give the results to an Agent with @beavory/rag.
 ---
 
 # RAG
 
-Retrieval-augmented generation (RAG) means finding the passages of your own documents that match a question and giving them to the model, so it answers from them instead of from memory. Tessar splits the work into small parts you wire together: `@tessar/rag` reads documents and splits them into chunks; an embedding model turns text into vectors (lists of numbers whose distance reflects meaning); a vector store saves the chunks with their vectors and finds the closest ones for a question.
+Retrieval-augmented generation (RAG) means finding the passages of your own documents that match a question and giving them to the model, so it answers from them instead of from memory. Beavory splits the work into small parts you wire together: `@beavory/rag` reads documents and splits them into chunks; an embedding model turns text into vectors (lists of numbers whose distance reflects meaning); a vector store saves the chunks with their vectors and finds the closest ones for a question.
 
 Nothing is sent to a model automatically. You decide how the passages reach an Agent, usually through a [tool](tools.md) the model calls or a plugin hook. None of it needs a Controller or Session.
 
@@ -14,16 +14,16 @@ Nothing is sent to a model automatically. You decide how the passages reach an A
 Install the packages:
 
 ```sh
-npm install @tessar/core @tessar/rag @tessar/openai @tessar/libsql libsql@0.5.29
+npm install @beavory/core @beavory/rag @beavory/openai @beavory/libsql libsql@0.5.29
 ```
 
 Save this as `ingest.ts`:
 
 ```ts
 // ingest.ts
-import { DocumentReader, DocumentSplitter } from "@tessar/rag";
-import { OpenAIEmbedding } from "@tessar/openai";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { DocumentReader, DocumentSplitter } from "@beavory/rag";
+import { OpenAIEmbedding } from "@beavory/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
 import Database from "libsql";
 
 const HANDBOOK = `# Setup
@@ -90,23 +90,23 @@ RAG keeps prompts small, because only the matching passages go to the model, and
 
 RAG has two halves. Ingestion runs when documents change; retrieval runs for every question.
 
-| Stage | Tessar part | Package |
+| Stage | Beavory part | Package |
 | --- | --- | --- |
-| Read a file, URL or bytes into text | `DocumentReader` | `@tessar/rag` |
-| Split text into chunks | `DocumentSplitter` | `@tessar/rag` |
-| Turn text into vectors | An `EmbeddingModel`, such as `OpenAIEmbedding` | `@tessar/openai`, or your own |
-| Save chunks with their vectors, search them | A `VectorStore`: `LibsqlVectorStore`, `PostgresqlVectorStore` or `MongoDBVectorStore` | `@tessar/libsql/vector`, `@tessar/postgresql/vector`, `@tessar/mongodb/vector` |
-| Reorder candidates with a stronger model | A `Reranker`, such as `OpenAIReranker` | `@tessar/openai`, or your own |
-| Give passages to the model | A tool or a `context.prepare` hook | `@tessar/core` |
+| Read a file, URL or bytes into text | `DocumentReader` | `@beavory/rag` |
+| Split text into chunks | `DocumentSplitter` | `@beavory/rag` |
+| Turn text into vectors | An `EmbeddingModel`, such as `OpenAIEmbedding` | `@beavory/openai`, or your own |
+| Save chunks with their vectors, search them | A `VectorStore`: `LibsqlVectorStore`, `PostgresqlVectorStore` or `MongoDBVectorStore` | `@beavory/libsql/vector`, `@beavory/postgresql/vector`, `@beavory/mongodb/vector` |
+| Reorder candidates with a stronger model | A `Reranker`, such as `OpenAIReranker` | `@beavory/openai`, or your own |
+| Give passages to the model | A tool or a `context.prepare` hook | `@beavory/core` |
 
-`EmbeddingModel`, `VectorStore` and `Reranker` are interfaces exported by `@tessar/rag`. Write your code against them, and you can switch databases, embedding providers or rerankers without changing it. Tessar provides `OpenAIEmbedding` and `OpenAIReranker` for OpenAI-compatible endpoints and a vector store for each of libSQL, PostgreSQL and MongoDB. For anything else, implement the interface yourself: see [Use your own embedding model](#use-your-own-embedding-model) and [Write your own reranker](#write-your-own-reranker).
+`EmbeddingModel`, `VectorStore` and `Reranker` are interfaces exported by `@beavory/rag`. Write your code against them, and you can switch databases, embedding providers or rerankers without changing it. Beavory provides `OpenAIEmbedding` and `OpenAIReranker` for OpenAI-compatible endpoints and a vector store for each of libSQL, PostgreSQL and MongoDB. For anything else, implement the interface yourself: see [Use your own embedding model](#use-your-own-embedding-model) and [Write your own reranker](#write-your-own-reranker).
 
 ## Read documents
 
 `DocumentReader` loads one source and extracts its text. `load()` starts the read and returns a task at once; `result()` waits for it and returns an array of `Content`, even for one document.
 
 ```ts
-import { DocumentReader } from "@tessar/rag";
+import { DocumentReader } from "@beavory/rag";
 
 const reader = new DocumentReader();
 
@@ -145,7 +145,7 @@ const upload = await reader
 Embeddings work best on passages about one thing, and a model's context is limited, so split each document into chunks before you store it:
 
 ```ts
-import { DocumentSplitter, type Content } from "@tessar/rag";
+import { DocumentSplitter, type Content } from "@beavory/rag";
 
 const contents: Content[] = [
   {
@@ -184,15 +184,15 @@ Each chunk is a `Content` with a `position`: `contents[contentIndex].text.slice(
 - `maxSize` is required. It counts characters (Unicode code points) by default. To count tokens, set `unit: "tokens"` and pass `tokenizer: { count: (text) => … }` that uses the tokenizer of the model the chunks go to, usually the embedding model.
 - `overlap` repeats up to that much text from the end of the previous chunk, so a sentence cut at a boundary still appears whole somewhere. It defaults to `0`, must be less than `maxSize`, and may be smaller to keep a boundary.
 - Headings are not repeated in later chunks. A chunk from the middle of a long section does not say which section it is from, so put the document title or section in metadata if the model needs it.
-- `chunk()` is synchronous and makes no model calls. Invalid options throw `TessarRagError`.
+- `chunk()` is synchronous and makes no model calls. Invalid options throw `BeavoryRagError`.
 
 ## Store chunks
 
 A vector store embeds chunks when you insert them and saves each one with its vector. `LibsqlVectorStore` keeps them in a libSQL (SQLite) file you open:
 
 ```ts
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { OpenAIEmbedding } from "@tessar/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { OpenAIEmbedding } from "@beavory/openai";
 import Database from "libsql";
 
 const embedding = new OpenAIEmbedding({ apiKey: process.env.OPENAI_API_KEY, model: "text-embedding-3-small" });
@@ -216,8 +216,8 @@ console.log(await store.info());
 Pass a zod schema as `metadataSchema` to type a store's metadata and check it on every insert:
 
 ```ts
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { OpenAIEmbedding } from "@tessar/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { OpenAIEmbedding } from "@beavory/openai";
 import Database from "libsql";
 import { z } from "zod";
 
@@ -244,7 +244,7 @@ const year: number = page.items[0]!.content.metadata.year;
 Records are never updated in place. To replace a document's chunks, delete them by a metadata value you set when you read it, then insert the new ones:
 
 ```ts
-import type { Chunk, VectorStore } from "@tessar/rag";
+import type { Chunk, VectorStore } from "@beavory/rag";
 
 export async function replaceDocument(store: VectorStore, documentId: string, chunks: Chunk[]): Promise<void> {
   await store.delete({ filter: { metadata: { documentId } } });
@@ -259,7 +259,7 @@ export async function replaceDocument(store: VectorStore, documentId: string, ch
 `list()` returns one page of records with their vectors, oldest first, as `{ items, nextCursor }`. Pass `nextCursor` back as `cursor` to get the next page; it is `null` on the last page:
 
 ```ts
-import type { VectorRecord, VectorStore } from "@tessar/rag";
+import type { VectorRecord, VectorStore } from "@beavory/rag";
 
 const PAGE_SIZE = 100;
 
@@ -325,7 +325,7 @@ const matches = await store.searchText("E1042 refund", { topK: 5 });
 To use both kinds of search, merge the two lists by rank, not by score. Reciprocal rank fusion gives each result a score from its position in each list:
 
 ```ts
-import type { Chunk, Content, VectorStore } from "@tessar/rag";
+import type { Chunk, Content, VectorStore } from "@beavory/rag";
 
 const RRF_K = 60;
 const CANDIDATES = 20;
@@ -353,9 +353,9 @@ export async function hybridSearch(store: VectorStore, query: string, topK = 5) 
 Wrap the search in a tool. The model decides when to search and what to search for, and can search again with other words if the first results do not help:
 
 ```ts
-import { Agent } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const PASSAGES_PER_SEARCH = 5;
@@ -391,8 +391,8 @@ const agent = new Agent({
 To add passages to every model call without waiting for the model to ask, a plugin can search in a `context.prepare` hook. The hook receives the model request and returns a changed copy. This one searches for the latest user message and adds the passages as an instruction section:
 
 ```ts
-import { buildInstruction, context, type Plugin, type PluginContext } from "@tessar/core";
-import type { VectorStore } from "@tessar/rag";
+import { buildInstruction, context, type Plugin, type PluginContext } from "@beavory/core";
+import type { VectorStore } from "@beavory/rag";
 
 const PASSAGES = 3;
 
@@ -401,8 +401,8 @@ export class HandbookContextPlugin implements Plugin {
 
   constructor(private readonly store: VectorStore) {}
 
-  setup(tessar: PluginContext): void {
-    tessar.hook(context.prepare, async (event) => {
+  setup(beavory: PluginContext): void {
+    beavory.hook(context.prepare, async (event) => {
       const question = event.payload.messages.findLast((message) => message.role === "user");
       const query = question?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
       if (!query) return event.payload;
@@ -438,7 +438,7 @@ The hook changes only what is sent to the model. The passages are not saved in t
 A reranker reads the question and each passage together, which ranks better than comparing vectors but is too slow to run over a whole collection. Fetch more candidates than you need, then keep the best:
 
 ```ts
-import { OpenAIReranker } from "@tessar/openai";
+import { OpenAIReranker } from "@beavory/openai";
 
 const CANDIDATES = 20;
 const KEEP = 5;
@@ -462,10 +462,10 @@ const ranked = await reranker.rerank(question, candidates, { topK: KEEP });
 
 ### Write your own reranker
 
-`OpenAIReranker` implements the `Reranker` interface from `@tessar/rag`. To use a reranker with another protocol, such as a local cross-encoder, implement the interface. No base class is needed:
+`OpenAIReranker` implements the `Reranker` interface from `@beavory/rag`. To use a reranker with another protocol, such as a local cross-encoder, implement the interface. No base class is needed:
 
 ```ts
-import type { RerankDocument, RerankOptions, RerankResult, Reranker } from "@tessar/rag";
+import type { RerankDocument, RerankOptions, RerankResult, Reranker } from "@beavory/rag";
 
 const RERANK_URL = "http://localhost:8080/rerank";
 const DEFAULT_TOP_K = 5;
@@ -504,8 +504,8 @@ PostgreSQL needs the pgvector extension, which an administrator installs. Keywor
 
 ```ts
 import pg from "pg";
-import { OpenAIEmbedding } from "@tessar/openai";
-import { PostgresqlVectorStore } from "@tessar/postgresql/vector";
+import { OpenAIEmbedding } from "@beavory/openai";
+import { PostgresqlVectorStore } from "@beavory/postgresql/vector";
 
 const embedding = new OpenAIEmbedding({ apiKey: process.env.OPENAI_API_KEY, model: "text-embedding-3-small" });
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -516,8 +516,8 @@ MongoDB needs a replica set or a sharded deployment, and its vector and keyword 
 
 ```ts
 import { MongoClient } from "mongodb";
-import { OpenAIEmbedding } from "@tessar/openai";
-import { MongoDBVectorStore } from "@tessar/mongodb/vector";
+import { OpenAIEmbedding } from "@beavory/openai";
+import { MongoDBVectorStore } from "@beavory/mongodb/vector";
 
 const embedding = new OpenAIEmbedding({ apiKey: process.env.OPENAI_API_KEY, model: "text-embedding-3-small" });
 const client = await new MongoClient(process.env.MONGODB_URL!).connect();
@@ -530,15 +530,15 @@ const store = new MongoDBVectorStore({ database: client.db("app"), embedding, co
 | `PostgresqlVectorStore` | You already run PostgreSQL | `searchNative()`: keyword search with PostgreSQL's own `ts_rank`, no extension. Vector indexes hold up to 2000 dimensions. |
 | `MongoDBVectorStore` | You already run MongoDB with Search | `searchNative()`: keyword search with `$text`, no Search deployment. Search indexes update shortly after a write, not at once. |
 
-Tessar never installs database extensions or services. See the [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
+Beavory never installs database extensions or services. See the [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 
 ### Write your own vector store
 
-For another database, implement the `VectorStore` interface from `@tessar/rag`; the [RAG reference](../reference/rag.md#vectorstore) lists its methods and the limits every store applies. Then check it with `vectorStoreConformance` from `@tessar/rag/testing/vector-store-conformance` in a Vitest file. The suite gives your factory an embedding model, and each call must return a fresh, empty collection isolated from the others, here through a distinct collection name:
+For another database, implement the `VectorStore` interface from `@beavory/rag`; the [RAG reference](../reference/rag.md#vectorstore) lists its methods and the limits every store applies. Then check it with `vectorStoreConformance` from `@beavory/rag/testing/vector-store-conformance` in a Vitest file. The suite gives your factory an embedding model, and each call must return a fresh, empty collection isolated from the others, here through a distinct collection name:
 
 ```ts
 import { randomUUID } from "node:crypto";
-import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
+import { vectorStoreConformance } from "@beavory/rag/testing/vector-store-conformance";
 import { MyVectorStore } from "./my-vector-store.js";
 
 vectorStoreConformance("my vector store", async ({ embedding }) => new MyVectorStore({ embedding, collection: randomUUID() }), {
@@ -554,7 +554,7 @@ vectorStoreConformance("my vector store", async ({ embedding }) => new MyVectorS
 To use another embedding API, implement `EmbeddingModel`. No base class is needed:
 
 ```ts
-import type { EmbeddingModel } from "@tessar/rag";
+import type { EmbeddingModel } from "@beavory/rag";
 
 const EMBED_URL = "http://localhost:8080/embed";
 
@@ -592,11 +592,11 @@ export class LocalEmbedding implements EmbeddingModel {
 
 ## Test without a network
 
-`MockEmbedding` from `@tessar/rag/testing` turns text into vectors without a network, so a test can run the real store on an in-memory database. Texts that share words get near vectors, and the same text always gets the same vector:
+`MockEmbedding` from `@beavory/rag/testing` turns text into vectors without a network, so a test can run the real store on an in-memory database. Texts that share words get near vectors, and the same text always gets the same vector:
 
 ```ts
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { MockEmbedding } from "@tessar/rag/testing";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { MockEmbedding } from "@beavory/rag/testing";
 import Database from "libsql";
 
 const database = new Database(":memory:");
@@ -618,15 +618,15 @@ try {
 
 ## Handle errors
 
-Errors that Tessar raises are `TessarRagError`, with a `code`:
+Errors that Beavory raises are `BeavoryRagError`, with a `code`:
 
 ```ts
-import { DocumentReader, TessarRagError } from "@tessar/rag";
+import { DocumentReader, BeavoryRagError } from "@beavory/rag";
 
 try {
   await new DocumentReader().load({ source: { path: "./scan.pdf" } }).result();
 } catch (error) {
-  if (TessarRagError.isInstance(error) && error.code === "ExtractionUnavailable") {
+  if (BeavoryRagError.isInstance(error) && error.code === "ExtractionUnavailable") {
     console.error("This PDF has no text layer. Run OCR on it first.");
   } else throw error;
 }
@@ -654,6 +654,6 @@ Errors from the file system, the network, a parser or your embedding model are t
 | Add passages with a plugin | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
 | Keep conversations in the same database | [Storage](../integrations/storage.md) |
 | Run ingestion as steps you can resume | [Graphs](graph.md) |
-| Configure the OpenAI embedding and reranker | [`@tessar/openai` README](../../../packages/openai/README.md#embeddings) |
+| Configure the OpenAI embedding and reranker | [`@beavory/openai` README](../../../packages/openai/README.md#embeddings) |
 
 For every option, format, default and error, see the [RAG reference](../reference/rag.md).

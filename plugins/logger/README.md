@@ -1,14 +1,14 @@
-# @tessar/logger
+# @beavory/logger
 
-Standalone structured logging plugin for Tessar. Requires Node 24.22.1 or newer.
+Standalone structured logging plugin for Beavory. Requires Node 24.22.1 or newer.
 
 ```sh
-npm install @tessar/core @tessar/logger
+npm install @beavory/core @beavory/logger
 ```
 
 ```ts
-import { Controller } from "@tessar/core";
-import { LoggerPlugin } from "@tessar/logger";
+import { Controller } from "@beavory/core";
+import { LoggerPlugin } from "@beavory/logger";
 
 const controller = new Controller({
   id: "app",
@@ -17,8 +17,8 @@ const controller = new Controller({
 });
 ```
 
-For a managed installation, call `manager.install("@tessar/logger")` with the
-`PluginManager` from `@tessar/core/plugin`. The default export is a configured
+For a managed installation, call `manager.install("@beavory/logger")` with the
+`PluginManager` from `@beavory/core/plugin`. The default export is a configured
 logger instance that loads by package name. See
 [Package and load plugins](../../examples/guide/plugins/authoring.md).
 
@@ -30,7 +30,7 @@ minimum level and destinations through `transports`:
 ```ts
 import {
   LoggerPlugin, ConsoleTransport, FileTransport, logGroup,
-} from "@tessar/logger";
+} from "@beavory/logger";
 
 const logger = new LoggerPlugin({
   level: "debug",
@@ -83,7 +83,7 @@ list, which is exactly what the logger subscribes to. Checking `entry.type`
 narrows `entry.payload` to that event's payload:
 
 ```ts
-import type { LogEntry, LogTransport } from "@tessar/logger";
+import type { LogEntry, LogTransport } from "@beavory/logger";
 
 const errors: LogTransport = {
   write(entry: LogEntry) {
@@ -99,4 +99,4 @@ their authentication, payload format and destination. See the
 [custom transport example](../../examples/guide/plugins/logger.md#send-logs-somewhere-else).
 
 This is an early 0.x release. See the
-[repository](https://github.com/tessar-ai/tessar) for usage and contracts.
+[repository](https://github.com/beavory-ai/beavory) for usage and contracts.

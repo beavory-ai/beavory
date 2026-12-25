@@ -220,7 +220,7 @@ includes storage conformance, durable Agent/tool traces across reopening,
 concurrent retries, Session CAS, ownership/fencing and expired-lease rollback.
 
 The database did not exist and was created for this run. Per the user's request,
-31 generated `tessar_test_<uuid>` schemas and their final data were retained.
+31 generated `beavory_test_<uuid>` schemas and their final data were retained.
 An ignored copy of the existing backend test file omitted only its teardown
 `DROP SCHEMA`; connection shutdown and test assertions remained in place.
 The original test source and database adapter were unchanged. Runner/config and

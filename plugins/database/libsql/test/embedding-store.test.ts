@@ -1,7 +1,7 @@
 import { createTestDatabase } from "./database-fixture.js";
 import { expect, it, vi } from "vitest";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { OpenAIEmbedding } from "@tessar/openai";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { OpenAIEmbedding } from "@beavory/openai";
 import Database from "libsql";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,7 +48,7 @@ it.each(["https://api.openai.com/v1", "https://custom.test/v1"])(
 );
 
 async function filename() {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-embedding-store-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-embedding-store-"));
   onTestFinished(() => removeSqliteTestDirectory(directory));
   return join(directory, "vectors.db");
 }

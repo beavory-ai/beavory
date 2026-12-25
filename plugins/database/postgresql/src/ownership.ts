@@ -1,6 +1,6 @@
 import { storageTransaction } from "./transaction.js";
 import type { PoolClient } from "pg";
-import { fail, immutable, type Lease, type OwnershipPort } from "@tessar/core";
+import { fail, immutable, type Lease, type OwnershipPort } from "@beavory/core";
 import type { Database } from "./database.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";

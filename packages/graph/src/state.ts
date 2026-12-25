@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assertJson, DATA_TARGET, fail, parseData, requireSchema } from "@tessar/core";
+import { assertJson, DATA_TARGET, fail, parseData, requireSchema } from "@beavory/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
 
 /** One state field: its run-input schema, its update schema (parsing to what `merge` takes), its start value and its merge. */

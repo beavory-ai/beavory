@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { TessarError } from "@tessar/core";
-import { append, END, Graph, initialState, last, mergeStep, reduce, TessarGraphError } from "../src/index.js";
+import { BeavoryError } from "@beavory/core";
+import { append, END, Graph, initialState, last, mergeStep, reduce, BeavoryGraphError } from "../src/index.js";
 
 const sum = (a: number, b: number) => a + b;
 const shape = () => ({ q: last(z.string()), notes: append(z.string()), n: reduce(z.number(), sum, 0) });
@@ -77,8 +77,8 @@ describe("state reducers", () => {
     expect(() => initialState({ log: append(z.string()) }, { log: 5 } as never)).toThrow(invalidData("input", /^log:/));
   });
 
-  it("TessarGraphError is a TessarError", () => {
-    expect(new TessarGraphError("GraphInvalid", "x")).toBeInstanceOf(TessarError);
+  it("BeavoryGraphError is a BeavoryError", () => {
+    expect(new BeavoryGraphError("GraphInvalid", "x")).toBeInstanceOf(BeavoryError);
   });
 });
 

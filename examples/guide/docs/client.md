@@ -1,26 +1,26 @@
 ---
 title: Client
-description: Call a Tessar server from a browser or Node.js with @tessar/client — run and stream Agents, hold conversations in Sessions, reconnect streams, answer interruptions, run graphs, handle errors and set up authentication and CORS.
+description: Call a Beavory server from a browser or Node.js with @beavory/client — run and stream Agents, hold conversations in Sessions, reconnect streams, answer interruptions, run graphs, handle errors and set up authentication and CORS.
 ---
 
 # Client
 
-`@tessar/client` calls the routes of a [Tessar server](server/index.md) from a browser or Node.js. It gives you typed methods for Agents, Sessions, Threads, records and graphs, reads server-sent events (SSE) as `for await` loops, and returns plain JSON. Its only peer dependency is `zod`, for `outputSchema`, and it imports nothing from zod at run time, so it adds little to a web bundle and never pulls in the runtime, the server or zod. It does not run Agents itself: every method is one HTTP request to a server you run.
+`@beavory/client` calls the routes of a [Beavory server](server/index.md) from a browser or Node.js. It gives you typed methods for Agents, Sessions, Threads, records and graphs, reads server-sent events (SSE) as `for await` loops, and returns plain JSON. Its only peer dependency is `zod`, for `outputSchema`, and it imports nothing from zod at run time, so it adds little to a web bundle and never pulls in the runtime, the server or zod. It does not run Agents itself: every method is one HTTP request to a server you run.
 
 ## Quickstart
 
 Start a server first, for example the [standalone host](server/standalone.md) on its default address with the `assistant` Agent from [Serve agents over HTTP](server/index.md#quickstart). Then install the client:
 
 ```sh
-npm install @tessar/client zod
+npm install @beavory/client zod
 ```
 
 `src/client.ts` lists the Agents and asks one a question:
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({ baseURL: "http://127.0.0.1:4117" });
+const client = new BeavoryClient({ baseURL: "http://127.0.0.1:4117" });
 
 const agents = await client.listAgents();
 console.log(agents.map((agent) => agent.id));
@@ -41,7 +41,7 @@ completed Order 42 has shipped and should arrive on Friday.
 
 Here is what happened:
 
-1. `new TessarClient()` checked `baseURL` and made no request.
+1. `new BeavoryClient()` checked `baseURL` and made no request.
 2. `listAgents()` sent `GET /api/agents` and returned the descriptors: `id`, model, instructions, limits and `links`.
 3. `getAgent("assistant")` built a handle without a request. Its `generate()` sent `POST /api/agents/assistant/generate` and waited for the whole run, tool calls included.
 4. `result` is the run's outcome as JSON: `status`, `threadId`, `streamId`, `usage` and every message of the run in `messages`. The answer is the text of the last message.
@@ -50,32 +50,32 @@ Here is what happened:
 
 | You are | Use |
 | --- | --- |
-| Writing a web app, another service or a script that talks to a Tessar server | `@tessar/client` |
+| Writing a web app, another service or a script that talks to a Beavory server | `@beavory/client` |
 | Calling the server from a language other than TypeScript | The [HTTP API](../reference/http-api.md) and its OpenAPI document |
 | Running the Agent in the same process | The [Agent](agents.md) or a [Session](sessions-and-threads.md) directly, no server |
 
 ## Connect to a server
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({ baseURL: "https://example.com/tessar" });
+const client = new BeavoryClient({ baseURL: "https://example.com/beavory" });
 ```
 
-- **`baseURL` is the server origin plus any prefix** the server uses, without `/api`: the client adds `/api` itself. With the server mounted at `prefix: "/tessar"`, as above, `listAgents()` calls `https://example.com/tessar/api/agents`.
-- **It must be an `http` or `https` URL** without a query, a fragment or credentials. Anything else throws `TessarClientError` with code `InvalidConfiguration` from the constructor.
+- **`baseURL` is the server origin plus any prefix** the server uses, without `/api`: the client adds `/api` itself. With the server mounted at `prefix: "/beavory"`, as above, `listAgents()` calls `https://example.com/beavory/api/agents`.
+- **It must be an `http` or `https` URL** without a query, a fragment or credentials. Anything else throws `BeavoryClientError` with code `InvalidConfiguration` from the constructor.
 - **Handles are free.** `getAgent(id)`, `getGraph(id)`, `sessions.get(id)` and `thread.get(id)` make no request; they build the URL for later calls. An ID that is empty, `.` or `..` throws `InvalidConfiguration` at once, and an ID the server does not know fails on the first request with 404.
 - **One client per server** is enough. It holds no connection or state besides its options.
 
 ## Types from your server
 
-When the client project can import the server's types, as in a monorepo or through a shared types package, register the server's `Tessar` once, for example in `src/tessar-client.d.ts`:
+When the client project can import the server's types, as in a monorepo or through a shared types package, register the server's `Beavory` once, for example in `src/beavory-client.d.ts`:
 
 ```ts
-import type tessar from "../../server/src/index.js";
+import type beavory from "../../server/src/index.js";
 
-declare module "@tessar/client" {
-  interface Register { tessar: typeof tessar }
+declare module "@beavory/client" {
+  interface Register { beavory: typeof beavory }
 }
 ```
 
@@ -87,29 +87,29 @@ The import is type-only, so nothing from the server, core or zod reaches the cli
 - **State and outcomes carry the server's types as JSON.** `state.tools` narrows `progress` and `output` by `toolName`, a graph run's input and outcome `state` follow its state schema, and its `interrupts` narrow by `definitionId`. Dates are ISO strings, as they arrive over HTTP.
 - **`output` follows the call's `outputSchema`,** as in core: a completed call's `output` is the schema's output, `JsonValue | null` without one.
 
-Without a `Register`, or with a `Tessar` that registers no Agents and no graphs, every type is plain JSON and any id compiles. A `Tessar` with Agents but no graphs (or the reverse) rejects every literal graph (or Agent) id, as the server does. An Agent whose id is only typed as a `string`, such as one made from a generated id, accepts every id. A client in a project that cannot import the server's types stays untyped.
+Without a `Register`, or with a `Beavory` that registers no Agents and no graphs, every type is plain JSON and any id compiles. A `Beavory` with Agents but no graphs (or the reverse) rejects every literal graph (or Agent) id, as the server does. An Agent whose id is only typed as a `string`, such as one made from a generated id, accepts every id. A client in a project that cannot import the server's types stays untyped.
 
 ## Authenticate requests
 
 The client sends whatever credentials you give it; the server checks them. See [Authentication](server/auth.md) for the server side.
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({
-  baseURL: "https://example.com/tessar",
-  headers: { Authorization: `Bearer ${process.env.TESSAR_TOKEN}` },
+const client = new BeavoryClient({
+  baseURL: "https://example.com/beavory",
+  headers: { Authorization: `Bearer ${process.env.BEAVORY_TOKEN}` },
 });
 ```
 
 The `headers` are copied when the client is created, so they suit a token that does not change, such as a service's API key. For tokens that expire, pass a `fetch` function that sets the current token on each request:
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 import { getAccessToken } from "./auth.js";
 
-const client = new TessarClient({
-  baseURL: "https://example.com/tessar",
+const client = new BeavoryClient({
+  baseURL: "https://example.com/beavory",
   fetch: async (input, init) => {
     const headers = new Headers(init?.headers);
     headers.set("authorization", `Bearer ${await getAccessToken()}`);
@@ -124,7 +124,7 @@ For cookie-based sessions, such as [Better Auth](server/auth.md#choose-a-provide
 
 ## Allow browser origins (CORS)
 
-A browser app served from one origin, such as `https://app.example.com`, may call a server on another, such as `https://api.example.com`, only if the server allows it through CORS. Tessar has no CORS option; you add it with the host's usual tools:
+A browser app served from one origin, such as `https://app.example.com`, may call a server on another, such as `https://api.example.com`, only if the server allows it through CORS. Beavory has no CORS option; you add it with the host's usual tools:
 
 - **Standalone host:** register `@fastify/cors` in `server.configure`; see [Extend the server with Fastify](server/extend-with-fastify.md#allow-browsers-on-other-origins-cors).
 - **Adapters:** add the framework's CORS middleware before `init()`; see [Fastify](server/fastify.md#allow-browsers-on-other-origins), [Express](server/express.md#allow-browsers-on-other-origins) and [Hono](server/hono.md#allow-browsers-on-other-origins).
@@ -133,8 +133,8 @@ Whatever the host, the server must:
 
 - **allow your app's origin**, by name when the browser sends cookies (`credentials: "include"`), because browsers refuse `*` with credentials;
 - **allow the `content-type` and `authorization` headers.** The client sends `content-type: application/json` on every write, which the server requires, so every write makes the browser send a preflight `OPTIONS` request first;
-- **answer that preflight.** Tessar has no route for `OPTIONS`, so the CORS middleware must answer it.
-- **expose the `tessar-stream-id` and `tessar-thread-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser. A graph stream does not need `tessar-run-id` exposed: the client sends the run's id itself.
+- **answer that preflight.** Beavory has no route for `OPTIONS`, so the CORS middleware must answer it.
+- **expose the `beavory-stream-id` and `beavory-thread-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser. A graph stream does not need `beavory-run-id` exposed: the client sends the run's id itself.
 
 Streams use `fetch`, not `EventSource`, so the same rules and headers apply to them.
 
@@ -161,7 +161,7 @@ console.log(result.status, result.threadId);
 - **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it. With [types from your server](#types-from-your-server), it takes the Agent's `contextSchema` input and is required when that schema has a required key.
 - **`scope`** files the run's Thread under extra scope fields. With [`server.auth`](server/auth.md#keep-each-users-data-apart), the server adds the user's own scope.
 
-The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.source`, `error.code` and `error.details` (the server replaces `error.message` with a generic one). `generate()` throws a [`TessarClientError`](#handle-errors) only when nothing ran, such as an invalid request or unavailable storage.
+The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.source`, `error.code` and `error.details` (the server replaces `error.message` with a generic one). `generate()` throws a [`BeavoryClientError`](#handle-errors) only when nothing ran, such as an invalid request or unavailable storage.
 
 `agent.info()` returns the Agent's descriptor, with `contextJsonSchema`, the JSON Schema of the `context` it takes (`null` without a `contextSchema`). `agent.listTools()` returns its tools with their JSON Schemas, for example to show them in a UI: `inputJsonSchema` and `responseJsonSchema` always, and `outputJsonSchema`, `progressJsonSchema`, `contextJsonSchema` and `payloadJsonSchema` when the tool declares them.
 
@@ -186,7 +186,7 @@ await agent.abort("summary-1", { reason: "User stopped" });
 ```
 
 - **Each event holds the full state** in `event.payload.state`: `status`, the committed `messages`, the `currentMessage` being written, `tools` with their progress, the pending `interrupt` and the `error`. Render it as it is; there are no deltas to merge. If your code reads slowly, the server skips snapshots in between and sends the latest, so you never fall behind.
-- **The stream knows its ids at once.** `events.id` and `events.threadId` come from the response's `tessar-stream-id` and `tessar-thread-id` headers, sent before the first event. Each event also carries them as `event.streamId` and `event.threadId`. You need `threadId` to resume a paused direct run.
+- **The stream knows its ids at once.** `events.id` and `events.threadId` come from the response's `beavory-stream-id` and `beavory-thread-id` headers, sent before the first event. Each event also carries them as `event.streamId` and `event.threadId`. You need `threadId` to resume a paused direct run.
 - **The stream ends after the run's last snapshot**, with `status` `completed`, `stopped`, `cancelled`, `suspended`, `failed` or `interrupted`. A failed run's last snapshot carries `error`.
 - **Leaving the loop only stops viewing.** The run goes on until it ends or you abort it. **Aborting a `signal` you passed aborts the run**, as in core: see [Cancel runs](#cancel-runs).
 - **One loop per stream.** Iterating the same stream twice throws `ConsumerAlreadyAttached`.
@@ -242,7 +242,7 @@ Connections drop: a laptop sleeps, a phone changes networks, a proxy closes a st
 **A Session's state stream** is the one built for reconnecting. Each new stream starts with the current state, and every snapshot is complete, so opening it again is all you need:
 
 ```ts
-import { TessarClientError, type SessionClient, type State } from "@tessar/client";
+import { BeavoryClientError, type SessionClient, type State } from "@beavory/client";
 
 const RECONNECT_DELAY_MS = 1000;
 const SERVER_ERROR = 500;
@@ -254,7 +254,7 @@ async function watch(session: SessionClient, render: (state: State) => void, sig
     } catch (error) {
       if (signal.aborted) return;
       // 401, 403 or 404 will fail again: let the caller handle them.
-      if (TessarClientError.isInstance(error) && error.status !== undefined && error.status < SERVER_ERROR) throw error;
+      if (BeavoryClientError.isInstance(error) && error.status !== undefined && error.status < SERVER_ERROR) throw error;
     }
     await new Promise((resolve) => setTimeout(resolve, RECONNECT_DELAY_MS));
   }
@@ -334,15 +334,15 @@ if (outcome.status === "suspended" && outcome.interrupt) {
 
 ## Handle errors
 
-A request that the server answers with a non-2xx status throws `TessarClientError`:
+A request that the server answers with a non-2xx status throws `BeavoryClientError`:
 
 ```ts
-import { TessarClientError } from "@tessar/client";
+import { BeavoryClientError } from "@beavory/client";
 
 try {
   await session.followUp("Continue.");
 } catch (error) {
-  if (TessarClientError.isInstance(error)) {
+  if (BeavoryClientError.isInstance(error)) {
     console.error(error.status, error.remote?.code ?? error.code, error.message);
   } else {
     throw error; // a network failure or an abort
@@ -441,7 +441,7 @@ for (const waiting of runs.items) {
 - **The same two methods as `Graph`.** `run()` and `stream()` take the run's input, `{ resume: { runId, answers } }` to continue a suspended run, or `{ recover: { runId } }` to retry a failed run, as an Agent recover retries a failed execution, or continue a run whose process crashed once its lease expired (409 `GraphRunConflict` while the lease is live, or for a run that completed, stopped or was cancelled). As in core, a recover with any other key beside it rejects with `InvalidConfiguration` before any request. Each answer is `{ interrupt, value }`: pass the run's interrupt as is; only its `id` is sent. Answering a run that is not suspended fails with 409 `GraphRunConflict`.
 - **`run()`** waits until the run completes, stops, fails, suspends or is cancelled, and resolves with its outcome (`graphId`, `runId`, `status`, `reason`, `state`, `interrupts`, `error`, `startedAt`, `endedAt`), whose `status` and `reason` mean what they mean on an Agent outcome. A stopped, failed or cancelled run resolves; it does not throw.
 - **Options are the graph's call options.** `{ runId }` names a new run, so it is retried safely: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit, `{ context }` the context the graph's `contextSchema` parses, and `{ scope }` the run's scope. A resume or recover names its run in `resume.runId` or `recover.runId` and takes no `runId` option.
-- **`stream()`** yields every event in order: `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, then `graph.suspended` or `graph.end`. Both carry the run's `outcome`; `graph.end` covers completed, stopped, failed and cancelled runs. No event is skipped. The stream's `runId` comes from the response's `tessar-run-id` header, before the first event.
+- **`stream()`** yields every event in order: `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, then `graph.suspended` or `graph.end`. Both carry the run's `outcome`; `graph.end` covers completed, stopped, failed and cancelled runs. No event is skipped. The stream's `runId` comes from the response's `beavory-run-id` header, before the first event.
 - **Aborting `signal` cancels what the call runs**, as for an Agent ([Cancel runs](#cancel-runs)): `run()` resolves with the `cancelled` outcome and a stream ends with its cancelled `graph.end`. A run that suspended keeps its questions, and a `resume` or `recover` aborted before it starts rejects with the signal's reason and leaves the run as it was. Cancel a suspended run with `runs.get(runId).abort()`.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.
 - **`runs.get(runId).abort({ reason })`** stops a running run: its nodes see `ctx.signal` abort, and the call resolves once the run is stored as `cancelled`. It cancels a suspended run too, and one whose process crashed once its lease expired, as an Agent abort cancels a stored execution. A run that already ended fails with 409 `GraphRunConflict`, as an ended Agent execution answers 409.

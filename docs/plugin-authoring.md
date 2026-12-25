@@ -1,27 +1,27 @@
-# Writing a Tessar plugin
+# Writing a Beavory plugin
 
 For the complete current event catalog, payloads, return types and plugin
 capabilities, see [Event hooks and Plugin API](plugin-api-and-events.md).
 
-Use public exports from `@tessar/core`. Built-in and custom plugins are classes
+Use public exports from `@beavory/core`. Built-in and custom plugins are classes
 instantiated with `new`. Implement `Plugin` to describe the instance's ID and setup
-method; no base class or apiVersion is required. Setup receives `tessar: PluginContext`.
+method; no base class or apiVersion is required. Setup receives `beavory: PluginContext`.
 
 ```ts
-import { model, tool, thread, diagnostic, type Plugin, type PluginContext } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { model, tool, thread, diagnostic, type Plugin, type PluginContext } from "@beavory/core";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 export class GreetingPlugin implements Plugin {
   readonly id = "greeting";
-  setup(tessar: PluginContext): void {
-    tessar.tools.register(createTool({
+  setup(beavory: PluginContext): void {
+    beavory.tools.register(createTool({
       name: "greet",
       description: "Greet one person",
       inputSchema: z.object({ name: z.string() }),
       execute: ({ name }) => `Hello, ${name}`,
     }));
-    tessar.hook(model.usage, event => {
+    beavory.hook(model.usage, event => {
       console.log(event.payload.usage);
     });
   }
@@ -31,7 +31,7 @@ export default new GreetingPlugin();
 ```
 
 The Zod schema validates untrusted arguments and infers the executor's input.
-Tessar uses Zod 4's native input JSON Schema conversion for model descriptions.
+Beavory uses Zod 4's native input JSON Schema conversion for model descriptions.
 Return text or JSON, or `new ToolMessage(content, options)` for content parts and
 metadata. ToolMessage is always the normalized execution result; runtime binds
 the provider's toolCallId. Metadata stays in local state unless a plugin explicitly
@@ -46,7 +46,7 @@ alone between the calls before and after it. Policy preparation and approvals ha
 before dispatch; executions can complete out of order, and results are published
 in call order before the next model call. Completed results are checkpointed
 individually and reused during recovery. If a dispatched tool's recovery outcome
-is unknown, Tessar cancels the stream and records the uncertain result in the
+is unknown, Beavory cancels the stream and records the uncertain result in the
 Thread history. A verified result or an explicitly safe retry can continue the
 original stream.
 
@@ -58,7 +58,7 @@ or plugins.
 
 ## Hooks and lifecycle
 
-`tessar.hook(tool.before, handler)` registers a typed hook. Import lowercase
+`beavory.hook(tool.before, handler)` registers a typed hook. Import lowercase
 groups directly, without an `events` prefix. Hyphenated string segments have
 camelCase map keys: `thread.beforeDelete` is `"thread.before-delete"`, and
 `session.model.beforeChange` is `"session.model.before-change"`.
@@ -70,11 +70,11 @@ errors go to Controller diagnostics. Notifications do not expose mutable executi
 services. Session.subscribe is observation and is not awaited as a policy hook.
 
 `diagnostic` exposes Controller diagnostics through the same hook API.
-Error records carry an explicit source (`tessar`, `provider`, `plugin`, `tool`,
+Error records carry an explicit source (`beavory`, `provider`, `plugin`, `tool`,
 `storage`, `application`) and available component identity. Provider/plugin
 exceptions retain their original objects in-process; JSON snapshots belong to
 trace/state. A diagnostic handler failure is isolated without emitting another
-diagnostic. `@tessar/logger` subscribes to lifecycle notifications and diagnostics;
+diagnostic. `@beavory/logger` subscribes to lifecycle notifications and diagnostics;
 its default ConsoleTransport emits JSON to stderr. Configure `transports` with
 FileTransport or a custom LogTransport implementing `write(entry)` and optional `close()`.
 
@@ -90,7 +90,7 @@ Undefined allows; a denial rejects with `OperationDenied`. Invalid decisions
 reject with `InvalidHookResult`. They do not suspend an execution.
 
 ```ts
-tessar.hook(thread.beforeDelete, async (event, context) => {
+beavory.hook(thread.beforeDelete, async (event, context) => {
   const history = await context.thread.getHistory();
   if (history.items.length > 0)
     return { decision: "deny", reason: "Keep conversations with history" };
@@ -114,7 +114,7 @@ capabilities for trusted plugins, not a sandbox.
 Concurrent or reentrant Session control mutations reject with `SessionBusy`.
 Queued input retains the model/thread snapshot taken when it was accepted.
 
-Setup may return a disposer or register cleanup with tessar.defer. Setup failure
+Setup may return a disposer or register cleanup with beavory.defer. Setup failure
 rolls back its registrations. Captured executions keep detached plugin resources
 alive until release; new executions see the updated registry. Storage is fixed
 after initialization. Importing the core starts no runtime and performs no requests.
@@ -125,12 +125,12 @@ Instruction sections have optional numeric `order`. Add sections through a
 request transformation without depending on which plugin registered first:
 
 ```ts
-import { buildInstruction, context, type Plugin, type PluginContext } from "@tessar/core";
+import { buildInstruction, context, type Plugin, type PluginContext } from "@beavory/core";
 
 export class SkillsPlugin implements Plugin {
   readonly id = "skills";
-  setup(tessar: PluginContext): void {
-    tessar.hook(context.prepare, event => ({
+  setup(beavory: PluginContext): void {
+    beavory.hook(context.prepare, event => ({
       ...event.payload,
       instructions: buildInstruction([
         ...event.payload.instructions.sections,
@@ -150,12 +150,12 @@ hook invocation order; transform hooks themselves still execute in registration
 order. Section IDs/orders do not become provider message metadata. Serialization
 and cache behavior remain provider concerns; there is no explicit breakpoint API.
 
-Use tessar.state.define for plugin namespaces, then state access at supported
+Use beavory.state.define for plugin namespaces, then state access at supported
 transform/decision boundaries. Thread/stream/turn state participates in Thread
 checkpoints. Explicit agent/session-owned CAS transactions have separate lifetimes;
 they are not atomic with a Thread checkpoint or rewound by a Thread fork.
 
-Register typed interruption contracts with tessar.interruptions.register.
+Register typed interruption contracts with beavory.interruptions.register.
 Decision context.suspend persists a request and cursor; response resolution must
 be deterministic. The host handles the UI and calls Session.resume later. Schema
 and interruption versions protect actual persisted data, independently of plugin
@@ -164,7 +164,7 @@ the host needs to detect changed code or configuration after restart.
 
 Tool context models.stream tracks auxiliary usage. effects.execute checkpoints
 intent/outcome for a registered effect; unknown outcomes need reconcile evidence.
-Plugins can register independent Agents with tessar.agent.register and call their
+Plugins can register independent Agents with beavory.agent.register and call their
 public stream/generate APIs. Plugins own dispatch, process boundaries, relationships
 and aggregation of results or usage; core does not prescribe a child-execution protocol.
 
@@ -179,13 +179,13 @@ During development, instantiate the plugin class with `new` and pass the instanc
 in Controller options. For external loading, default-export an instance, for example
 `export default new GreetingPlugin()`. The loader passes that instance to core;
 it does not instantiate classes or require a different plugin API.
-Node hosts can also import `PluginManager` from `@tessar/core/plugin`.
+Node hosts can also import `PluginManager` from `@beavory/core/plugin`.
 The host chooses its directory, calls load before constructing Controller and keeps
 the manager alive through Controller disposal. Use a finally block even if loading
 or initialization fails. The loader does not call setup or install missing packages.
 
 ```ts
-const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
+const manager = new PluginManager({ directory: resolve(".beavory"), hostUrl: import.meta.url });
 let controller: Controller | undefined;
 try {
   const agent = new Agent({ id: "host", model });
@@ -217,11 +217,11 @@ resolve from `<directory>/npm/`.
 Custom files in `plugins/` do not need entries in this configuration. The npm
 manifest and lockfile live at `npm/package.json` and `npm/package-lock.json`,
 with installed packages in `npm/node_modules/`. The host chooses the root directory
-name; `.tessar` is only the demo's default. Constructors and loading do not
+name; `.beavory` is only the demo's default. Constructors and loading do not
 create this layout; `install()` creates the npm environment when needed. Custom
 plugin directories are created by the host or user.
 
-Local plugins may import the host's public `@tessar/core` exports, including
+Local plugins may import the host's public `@beavory/core` exports, including
 event groups, createTool and message classes, without installing another SDK copy.
 Scoped Node hooks map SDK imports in the plugin graph to the host, including lazy
 imports. Other imports resolve normally relative to the importing file; missing
@@ -231,7 +231,7 @@ the manager after runtime shutdown to deregister those hooks.
 
 Node 24.22.1+ directly executes local erasable TypeScript. It does not process
 tsconfig aliases, TSX, enums or parameter-property transforms. npm packages must
-publish JavaScript and declare a compatible `@tessar/core` peer dependency.
+publish JavaScript and declare a compatible `@beavory/core` peer dependency.
 Mark that peer optional to avoid npm installing a separate SDK copy; use a
 development dependency to build and typecheck the plugin.
 The loader supplies the host SDK; it does not adapt incompatible APIs or invent a
@@ -259,7 +259,7 @@ Node caches modules, so restart the host after changing/updating a module on dis
 Runtime attach/detach still works with loaded plugin objects. This is verified for
 Node/npm hosts; Bun-compiled binaries and Node SEA require separate packaging tests.
 
-The earlier flat layout (`package.json` with `tessar.plugins` at the manager
+The earlier flat layout (`package.json` with `beavory.plugins` at the manager
 root) is replaced. For an existing environment, put the chosen package names in
 `plugins.json` and reinstall those packages through the manager into `npm/`.
 Existing files are not moved or deleted automatically.

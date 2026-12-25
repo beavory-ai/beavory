@@ -3,8 +3,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { type Content, type Chunk, TessarRagError } from "@tessar/rag";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { type Content, type Chunk, BeavoryRagError } from "@beavory/rag";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 
 const content = (text: string): Content => ({ text, format: "text", metadata: {} });
@@ -20,12 +20,12 @@ function insert(store: LibsqlVectorStore, contents: readonly Content[]) {
 it("ranks by native BM25 and preserves chunk provenance without vector payload", async () => {
   const store = open();
   const chunk: Chunk = {
-    text: "tessar tessar", format: "markdown",
+    text: "beavory beavory", format: "markdown",
     source: { uri: "file:///manual.pdf", page: 2 }, metadata: { project: "handbook" },
-    position: { contentIndex: 0, start: 0, end: 13 }
+    position: { contentIndex: 0, start: 0, end: 15 }
   };
-  const ids = await insert(store, [content("tessar configuration in a longer document"), chunk, content("unrelated")]);
-  const results = await store.searchText("tessar");
+  const ids = await insert(store, [content("beavory configuration in a longer document"), chunk, content("unrelated")]);
+  const results = await store.searchText("beavory");
   expect(results.map(r => r.id)).toEqual([ids[1], ids[0]]);
   expect(results[0]!.score).toBeGreaterThan(results[1]!.score);
   expect(results[1]!.score).toBeGreaterThan(0);
@@ -33,7 +33,7 @@ it("ranks by native BM25 and preserves chunk provenance without vector payload",
     id: ids[1], createdAt: (await store.get(ids[1]!))!.createdAt,
     content: chunk, score: results[0]!.score
   });
-  expect(await store.searchText("tessar", { topK: 1 })).toEqual([results[0]]);
+  expect(await store.searchText("beavory", { topK: 1 })).toEqual([results[0]]);
 });
 
 it("defaults to five matches and returns [] for empty, missing or tokenless queries", async () => {
@@ -49,12 +49,12 @@ it("defaults to five matches and returns [] for empty, missing or tokenless quer
 
 it("accepts ordinary text with OR matching and escapes FTS syntax and quotes", async () => {
   const store = open();
-  const ids = await insert(store, [content("alpha"), content("beta"), content("cấu hình Tessar"), content("unrelated")]);
+  const ids = await insert(store, [content("alpha"), content("beta"), content("cấu hình Beavory"), content("unrelated")]);
   expect(new Set((await store.searchText("alpha beta")).map(r => r.id))).toEqual(new Set(ids.slice(0, 2)));
   expect(new Set((await store.searchText("alpha NOT beta")).map(r => r.id))).toEqual(new Set(ids.slice(0, 2)));
   expect((await store.searchText('"alpha"')).map(r => r.id)).toEqual([ids[0]]);
   expect(await store.searchText("text:alpha")).toEqual([]);
-  expect((await store.searchText("TESSAR")).map(r => r.id)).toEqual([ids[2]]);
+  expect((await store.searchText("BEAVORY")).map(r => r.id)).toEqual([ids[2]]);
 });
 
 it("filters source and typed metadata before topK, using bound literals", async () => {
@@ -75,7 +75,7 @@ it("filters source and typed metadata before topK, using bound literals", async 
 });
 
 it("isolates collection matches and BM25 statistics, persists and mirrors both delete selectors", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-bm25-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-bm25-"));
   onTestFinished(() => removeSqliteTestDirectory(directory));
   const filename = join(directory, "vectors.db");
   const a = open(filename, "a';--"), b = open(filename, "b");
@@ -107,5 +107,5 @@ it("rejects invalid queries/options and closed handles", async () => {
     await expect(store.searchText("manual", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
   await store.close();
   await expect(store.searchText("manual")).rejects.toSatisfy(error =>
-    TessarRagError.isInstance(error) && error.code === "Disposed");
+    BeavoryRagError.isInstance(error) && error.code === "Disposed");
 });

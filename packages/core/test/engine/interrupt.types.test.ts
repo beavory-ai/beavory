@@ -5,7 +5,7 @@ import { expectTypeOf, it } from "vitest";
 import type { PluginContext } from "../../src/plugins/context.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 it("types an interruption's response and payload from its schemas", () => {
-  const check = (tessar: PluginContext) => {
+  const check = (beavory: PluginContext) => {
     const approval = defineInterruption({
       id: "approval",
       version: 1,
@@ -20,7 +20,7 @@ it("types an interruption's response and payload from its schemas", () => {
         return { decision: "allow" as const };
       },
     });
-    tessar.hook("tool.before", (_event, context) => {
+    beavory.hook("tool.before", (_event, context) => {
       if (false) {
         // @ts-expect-error The payload must satisfy payloadSchema
         context.suspend(approval, { question: 1 });
@@ -31,17 +31,17 @@ it("types an interruption's response and payload from its schemas", () => {
   void check;
 });
 it("does not offer suspend on notification hooks", () => {
-  const check = (tessar: PluginContext) => {
+  const check = (beavory: PluginContext) => {
     const retry = defineInterruption({ id: "retry", version: 1, responseSchema: z.unknown(), resolve: () => ({ decision: "retry" as const }) });
     if (false) {
       // @ts-expect-error Tool policy cannot select a model
-      tessar.hook("tool.before", () => ({ decision: "select", model: { providerId: "p", modelId: "m" } }));
+      beavory.hook("tool.before", () => ({ decision: "select", model: { providerId: "p", modelId: "m" } }));
       // @ts-expect-error Model selection cannot request a retry
-      tessar.hook("model.select", () => ({ decision: "retry" }));
+      beavory.hook("model.select", () => ({ decision: "retry" }));
       // @ts-expect-error Turn decisions cannot fail an unrelated operation
-      tessar.hook("turn.decision", () => ({ decision: "fail" }));
+      beavory.hook("turn.decision", () => ({ decision: "fail" }));
     }
-    tessar.hook("tool.before", (_event, context) => {
+    beavory.hook("tool.before", (_event, context) => {
       if (false) {
         // @ts-expect-error A tool approval cannot resolve to a model retry
         context.suspend(retry, {});
@@ -51,8 +51,8 @@ it("does not offer suspend on notification hooks", () => {
         context.state.withOwner({ type: "turn", id: "turn" }).snapshots();
       }
     });
-    tessar.hook("model.recover", (_event, context) => context.suspend(retry));
-    tessar.hook(text.delta, (_event, context) => {
+    beavory.hook("model.recover", (_event, context) => context.suspend(retry));
+    beavory.hook(text.delta, (_event, context) => {
       // @ts-expect-error notifications cannot suspend the engine
       context.suspend({}, {});
     });

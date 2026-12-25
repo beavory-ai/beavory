@@ -38,8 +38,8 @@ it.each(["stop", "throw"] as const)(
       plugins: [
         {
           id: "policy",
-          setup(tessar) {
-            tessar.tools.register(
+          setup(beavory) {
+            beavory.tools.register(
               defineTool({
                 name: "write",
                 description: "write",
@@ -50,7 +50,7 @@ it.each(["stop", "throw"] as const)(
                 },
               }),
             );
-            tessar.hook(toolHooks.before, () => {
+            beavory.hook(toolHooks.before, () => {
               if (mode === "throw") throw Error("policy unavailable");
               return { decision: "stop", reason: "policy stopped" };
             });
@@ -139,8 +139,8 @@ it("keeps checkpoint observers free of mutable execution services", async () => 
     plugins: [
       {
         id: "observer",
-        setup(tessar) {
-          tessar.hook(checkpointHooks.committed, (_e, context) => {
+        setup(beavory) {
+          beavory.hook(checkpointHooks.committed, (_e, context) => {
             observed = context;
           });
         },
@@ -181,8 +181,8 @@ it("runs model tools model with committed trace and one terminal event", async (
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(tool);
+        setup(beavory) {
+          beavory.tools.register(tool);
         },
       },
     ],
@@ -236,8 +236,8 @@ it("handles input in a plugin without a model attempt", async () => {
     plugins: [
       {
         id: "commands",
-        setup(tessar) {
-          tessar.hook(inputHooks.prepare, (e) => ({
+        setup(beavory) {
+          beavory.hook(inputHooks.prepare, (e) => ({
             ...e.payload,
             handled: {
               output: [MessageCodec.encode(new AssistantMessage("help"))],
@@ -281,8 +281,8 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
     plugins: [
       {
         id: "tools",
-        setup(tessar) {
-          tessar.tools.register(tool);
+        setup(beavory) {
+          beavory.tools.register(tool);
         },
       },
     ],
@@ -333,8 +333,8 @@ it("keeps completed outcomes and usage when an end observer fails", async () => 
     plugins: [
       {
         id: "finalizer",
-        setup(tessar) {
-          tessar.hook(streamHooks.end, () => {
+        setup(beavory) {
+          beavory.hook(streamHooks.end, () => {
             throw Error("flush failed");
           });
         },

@@ -17,7 +17,7 @@ const call = {
 };
 const input = [MessageCodec.encode(new HumanMessage("go"))];
 const base = { name: "t", description: "T", inputSchema: z.object({}) };
-const toolPlugin = (tool: Tool): Plugin => ({ id: "tools", setup: (tessar) => tessar.tools.register(tool) });
+const toolPlugin = (tool: Tool): Plugin => ({ id: "tools", setup: (beavory) => beavory.tools.register(tool) });
 
 async function start(tool: Tool) {
   const h = await MockRuntime.create({ plugins: [toolPlugin(tool)], modelScripts: [call, { text: "done" }] });
@@ -53,9 +53,9 @@ it("drops progress after the tool settled", async () => {
   let late: { threw: boolean } | undefined;
   const watcher: Plugin = {
     id: "watcher",
-    setup: (tessar) => {
-      tessar.hook("tool.progress", () => { order.push("progress"); });
-      tessar.hook("tool.end", () => { order.push("end"); });
+    setup: (beavory) => {
+      beavory.hook("tool.progress", () => { order.push("progress"); });
+      beavory.hook("tool.end", () => { order.push("end"); });
     },
   };
   const tool = defineTool({
@@ -98,7 +98,7 @@ it("does not wait for a slow progress handler when an abort lands after execute 
   const reached = Promise.withResolvers<void>();
   const watcher: Plugin = {
     id: "slow",
-    setup: (tessar) => tessar.hook("tool.progress", () => { reached.resolve(); return gate.promise; }),
+    setup: (beavory) => beavory.hook("tool.progress", () => { reached.resolve(); return gate.promise; }),
   };
   const tool = defineTool({
     ...base,
@@ -164,7 +164,7 @@ it("blocks resume after payloadSchema changed", async () => {
   const make = (payloadSchema: z.ZodType) => defineTool({
     ...base, payloadSchema, responseSchema: z.string(), execute: (_i, ctx) => ctx.suspend({ a: 1 } as never),
   });
-  const plugin = (schema: z.ZodType): Plugin => ({ id: "tools", setup: (tessar) => tessar.tools.register(make(schema)) });
+  const plugin = (schema: z.ZodType): Plugin => ({ id: "tools", setup: (beavory) => beavory.tools.register(make(schema)) });
   const h = await MockRuntime.create({ plugins: [plugin(z.object({ a: z.number() }))], modelScripts: [call, { text: "done" }] });
   try {
     const thread = await h.createThread();
@@ -200,9 +200,9 @@ it("decision interruptions without payloadSchema store null", async () => {
   });
   const plugin: Plugin = {
     id: "pauser",
-    setup: (tessar) => {
-      tessar.interruptions.register(pause);
-      tessar.hook("stream.before", (_event, context) => context.suspend(pause));
+    setup: (beavory) => {
+      beavory.interruptions.register(pause);
+      beavory.hook("stream.before", (_event, context) => context.suspend(pause));
     },
   };
   const h = await MockRuntime.create({ plugins: [plugin], modelScripts: [{ text: "x" }] });

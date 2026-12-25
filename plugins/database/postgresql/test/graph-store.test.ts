@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
-import type { GraphStore } from "@tessar/graph";
-import { graphStoreConformance } from "@tessar/graph/testing";
+import type { GraphStore } from "@beavory/graph";
+import { graphStoreConformance } from "@beavory/graph/testing";
 import { createPostgresqlGraphStore } from "../src/graph.js";
 
-const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
+const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 const schemas: string[] = [];
 const pools: Pool[] = [];
 const stores: GraphStore[] = [];
 
-async function open(schema = "tessar_test_" + randomUUID().replaceAll("-", ""), options?: string) {
+async function open(schema = "beavory_test_" + randomUUID().replaceAll("-", ""), options?: string) {
   if (!schemas.includes(schema)) schemas.push(schema);
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000, ...(options ? { options } : {}) });
   pools.push(pool);
@@ -24,7 +24,7 @@ afterEach(async () => {
   const admin = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
   try {
     for (const schema of schemas.splice(0)) {
-      if (!/^tessar_test_[0-9a-f]{32}$/.test(schema)) throw Error("Unsafe test schema cleanup");
+      if (!/^beavory_test_[0-9a-f]{32}$/.test(schema)) throw Error("Unsafe test schema cleanup");
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     }
   } finally {
@@ -32,7 +32,7 @@ afterEach(async () => {
   }
 });
 
-describe.skipIf(!connectionString)("PostgreSQL graph store (requires TESSAR_TEST_POSTGRES_URL)", () => {
+describe.skipIf(!connectionString)("PostgreSQL graph store (requires BEAVORY_TEST_POSTGRES_URL)", () => {
   graphStoreConformance("postgresql graph store", () => open());
 
   it("schemas isolate graph stores", async () => {
@@ -58,7 +58,7 @@ describe.skipIf(!connectionString)("PostgreSQL graph store (requires TESSAR_TEST
   });
 
   it("listing runs by status has an index", async () => {
-    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
     await open(schema);
     const admin = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
     pools.push(admin);
@@ -67,7 +67,7 @@ describe.skipIf(!connectionString)("PostgreSQL graph store (requires TESSAR_TEST
   });
 
   it("a reopened store sees earlier runs", async () => {
-    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
     const run = await (await open(schema)).create({ graphId: "g", input: { a: 1 } });
     expect(await (await open(schema)).get("g", run.runId)).toMatchObject({ status: "running", input: { a: 1 } });
   });

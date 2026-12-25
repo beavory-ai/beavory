@@ -5,12 +5,12 @@ description: Message classes, content parts and MessageCodec, the JSON form used
 
 # Messages
 
-Tessar messages are immutable objects with a role, content parts and optional metadata. `HumanMessage`, `SystemMessage`, `AssistantMessage` and `ToolMessage` extend the abstract `Message` class. Every `Message` also satisfies `MessageData`, the plain JSON form used for input, history and storage.
+Beavory messages are immutable objects with a role, content parts and optional metadata. `HumanMessage`, `SystemMessage`, `AssistantMessage` and `ToolMessage` extend the abstract `Message` class. Every `Message` also satisfies `MessageData`, the plain JSON form used for input, history and storage.
 
 ## Usage example
 
 ```ts
-import { AssistantMessage, HumanMessage, MessageCodec } from "@tessar/core";
+import { AssistantMessage, HumanMessage, MessageCodec } from "@beavory/core";
 
 const question = new HumanMessage([
   { type: "text", text: "What is in this image?" },
@@ -48,7 +48,7 @@ A string becomes one `text` part. Content is validated and frozen; an invalid pa
 
 ### ToolMessage
 
-A tool result. `toolCallId` links it to the `tool-call` part it answers. A tool's `execute` leaves it unset; Tessar binds it. A `ToolMessage` in agent input or history needs a `toolCallId`.
+A tool result. `toolCallId` links it to the `tool-call` part it answers. A tool's `execute` leaves it unset; Beavory binds it. A `ToolMessage` in agent input or history needs a `toolCallId`.
 
 ## Message properties
 

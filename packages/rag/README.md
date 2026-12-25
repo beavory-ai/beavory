@@ -1,4 +1,4 @@
-# @tessar/rag
+# @beavory/rag
 
 Load sources and split extracted content for an application-managed retrieval
 pipeline. `DocumentReader` and `DocumentSplitter` run independently of Agent,
@@ -11,13 +11,13 @@ on that backend's machine.
 Requires Node.js >=24.22.1:
 
 ```sh
-npm install @tessar/core @tessar/rag
+npm install @beavory/core @beavory/rag
 ```
 
 ## Read content
 
 ```ts
-import { DocumentReader } from "@tessar/rag";
+import { DocumentReader } from "@beavory/rag";
 
 const reader = new DocumentReader();
 const reading = reader.load(
@@ -71,7 +71,7 @@ interface Content {
 }
 ```
 
-`JsonObject` is the JSON-compatible object type from `@tessar/core`. Metadata
+`JsonObject` is the JSON-compatible object type from `@beavory/core`. Metadata
 defaults to `{}` and contains only caller-supplied values. Source provenance is
 separate: local paths become absolute file URLs and HTTP sources use the final
 response origin and path. Credentials, query parameters and fragments are
@@ -108,7 +108,7 @@ units; they are not embedding chunks.
 ## Split content
 
 ```ts
-import { DocumentReader, DocumentSplitter } from "@tessar/rag";
+import { DocumentReader, DocumentSplitter } from "@beavory/rag";
 
 const contents = await new DocumentReader().load(
   { source: { path: "./manual.pdf" } },
@@ -166,7 +166,7 @@ Markdown have no invented pages. Chunks independently copy source and caller
 metadata; framework position data stays outside metadata. No chunk ID is generated.
 
 Empty inputs/text return no chunks. Invalid configuration/content or tokenizer
-counts throw `TessarRagError`. A single code point exceeding a token budget also
+counts throw `BeavoryRagError`. A single code point exceeding a token budget also
 throws; tokenizer exceptions retain their original identity.
 
 ### Token measurement
@@ -189,7 +189,7 @@ const tokenSplitter = new DocumentSplitter({
 const tokenChunks = tokenSplitter.chunk(contents);
 ```
 
-Counts must be deterministic nonnegative safe integers. Tessar measures complete
+Counts must be deterministic nonnegative safe integers. Beavory measures complete
 assembled chunks; it does not assume token counts of separate pieces add up.
 No tokenizer or model is selected automatically, and chunking makes no model calls.
 
@@ -199,7 +199,7 @@ No tokenizer or model is selected automatically, and chunking makes no model cal
 retrieval. It has no runtime constructor or built-in model implementation:
 
 ```ts
-import type { EmbeddingModel, Chunk } from "@tessar/rag";
+import type { EmbeddingModel, Chunk } from "@beavory/rag";
 
 async function prepareVectors(
   model: EmbeddingModel,
@@ -236,7 +236,7 @@ instructions and optional overrides belong to the adapter's configuration.
 The interface does not infer settings from model names or claim automatic support
 for every model. This contract alone makes no network calls, changes no input
 text and adds no batching or retry behavior. For the OpenAI
-embeddings protocol, install `@tessar/openai` and supply its `OpenAIEmbedding`
+embeddings protocol, install `@beavory/openai` and supply its `OpenAIEmbedding`
 class. Connection and native request options are documented in that package.
 
 ## Vector storage contract
@@ -245,13 +245,13 @@ The `VectorStore`, `VectorCollectionInfo`, `VectorRecord`, `VectorFilter`,
 `VectorListOptions` and `VectorDelete` exports are TypeScript contracts, generic
 over the metadata type (`VectorStore<Metadata, MetadataInput>`, default
 `JsonObject`). Metadata filters accept only the scalar keys of that type. There is
-no vector store runtime class in this package. `@tessar/libsql/vector` implements them as
+no vector store runtime class in this package. `@beavory/libsql/vector` implements them as
 `LibsqlVectorStore`, independently of agent state or a Controller. Install
-`@tessar/libsql` and `libsql@0.5.29`; the application owns the native database:
+`@beavory/libsql` and `libsql@0.5.29`; the application owns the native database:
 
 ```ts
 import Database from "libsql";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
 
 const database = new Database("./vectors.db");
 try {
@@ -320,7 +320,7 @@ every method after `close()`. See the
 For keyword retrieval over the same saved chunks in libSQL, use its native BM25:
 
 ```ts
-const matches = await store.searchText("configuration Tessar", {
+const matches = await store.searchText("configuration Beavory", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
@@ -337,11 +337,11 @@ FTS indexes are collection-specific and kept atomic with insert/delete. See the
 
 ### PostgreSQL vector storage
 
-`PostgresqlVectorStore` from `@tessar/postgresql/vector` provides the same
+`PostgresqlVectorStore` from `@beavory/postgresql/vector` provides the same
 insert/info/get/list/delete/vector-search operations with a borrowed native
-`pg.Pool`. Install `@tessar/postgresql`, `@tessar/rag` and `pg` explicitly (plus
+`pg.Pool`. Install `@beavory/postgresql`, `@beavory/rag` and `pg` explicitly (plus
 `@types/pg` for TypeScript). Its constructor accepts `{ pool, embedding, schema?,
-collection? }`; defaults are schema `"tessar"` and collection `"default"`.
+collection? }`; defaults are schema `"beavory"` and collection `"default"`.
 The root PostgreSQL entry remains independent of the optional RAG peer.
 
 An administrator must enable pgvector first. Configuration validation is
@@ -362,7 +362,7 @@ PostgreSQL implements it with administrator-installed/enabled `pg_search`;
 libSQL uses FTS5 BM25. PostgreSQL creates/backfills its native BM25 index on
 the first BM25 call, then native indexing maintains subsequent writes. Missing
 `pg_search` rejects only PostgreSQL BM25 calls, leaving CRUD/vector operations
-available. Tessar never installs extensions or changes server configuration.
+available. Beavory never installs extensions or changes server configuration.
 
 PostgreSQL additionally offers `searchNative(query, { topK?, filter? }?)`, using
 built-in `ts_rank` with explicit `simple` configuration and no BM25 extension.
@@ -375,9 +375,9 @@ no cosine threshold. See the [keyword API](../../plugins/database/postgresql/REA
 
 ### MongoDB vector storage
 
-`MongoDBVectorStore` from `@tessar/mongodb/vector` accepts `{ database: Db,
+`MongoDBVectorStore` from `@beavory/mongodb/vector` accepts `{ database: Db,
 embedding, namespace?, collection? }`, with collection default `"default"`.
-Install `@tessar/mongodb`, `@tessar/rag` and `mongodb` explicitly; the RAG peer is
+Install `@beavory/mongodb`, `@beavory/rag` and `mongodb` explicitly; the RAG peer is
 optional for root state-storage consumers. The application owns connecting and
 closing MongoClient; store close only invalidates its facade. A replica set or
 sharded deployment is required for atomic bulk insertion.
@@ -391,7 +391,7 @@ Both keyword methods accept plain literal OR terms and call no embedding model.
 Their scores are different from cosine and from each other.
 
 Vector/BM25 require developer-provisioned Atlas or self-managed Search/mongot.
-Tessar installs no services or server configuration. It automatically creates
+Beavory installs no services or server configuration. It automatically creates
 its own collections/indexes, with dynamic source/scalar metadata filtering and
 no filter-field, index-name or dimension options. Filter scalar types are exact;
 null differs from missing. Internal tokens over 32766 bytes reject before model
@@ -420,11 +420,11 @@ try {
 
 An omitted ID generates a UUID. Supplied IDs must be nonempty; concurrent active
 reads on the same reader cannot share an ID. Invalid input throws synchronously;
-a duplicate active ID throws a `TessarRagError` with code `RegistrationConflict`.
+a duplicate active ID throws a `BeavoryRagError` with code `RegistrationConflict`.
 IDs identify executions, not documents or output items.
 
 Repeated `result()` calls return the same promise. `cancel(reason?)` affects only
-that task and rejects its pending result with a `TessarRagError` whose code is
+that task and rejects its pending result with a `BeavoryRagError` whose code is
 `Cancelled`. It has no effect after completion. Cancellation propagates to
 supported I/O and is checked around extraction; synchronous parser work cannot
 be forcibly interrupted. A cancelled ID remains active until underlying cleanup
@@ -432,7 +432,7 @@ settles. There is no public signal option or retained task registry.
 
 Unsupported formats and read/extraction failures reject `result()`. Native
 filesystem, network and parser exceptions retain their original classes;
-reader-owned cancellation uses the Tessar cancellation error. Failures are not
+reader-owned cancellation uses the Beavory cancellation error. Failures are not
 returned as empty content or error items.
 Non-success HTTP responses reject with `SourceReadFailed`, with the HTTP status
 and response URL in the error's `details`; `retryable` is `true` for 408, 429 and 5xx.
@@ -441,21 +441,21 @@ reports as `retryable` for a network failure such as `ECONNREFUSED`.
 
 ## Rerank candidates
 
-Install `@tessar/openai` and use its `OpenAIReranker` with search results,
+Install `@beavory/openai` and use its `OpenAIReranker` with search results,
 Content/Chunk objects or strings. The model adapter owns the HTTP request;
 RAG does not import it or install it automatically. See the
 [reranker API](../openai/README.md#rerank-candidates) for configuration and results.
 
 ## Test without a network
 
-`@tessar/rag/testing` holds `MockEmbedding` and `MockReranker`, which need no
+`@beavory/rag/testing` holds `MockEmbedding` and `MockReranker`, which need no
 network or API key and give the same results on every run. `MockEmbedding`
 hashes word counts into `dimensions` slots (default 64), so texts that share
 words are near each other. `MockReranker` scores a candidate by the share of
 the query's words it contains.
 
 ```ts
-import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
+import { MockEmbedding, MockReranker } from "@beavory/rag/testing";
 
 const embedding = new MockEmbedding({ dimensions: 8 });
 const [vector] = await embedding.embedDocuments(["red apple pie"]);
@@ -466,7 +466,7 @@ console.log(ranked[0]); // { document: "red apple pie", score: 1 }
 ```
 
 The mocks work with any test runner. Check your own `VectorStore` with
-`vectorStoreConformance` from `@tessar/rag/testing/vector-store-conformance`,
+`vectorStoreConformance` from `@beavory/rag/testing/vector-store-conformance`,
 which needs `vitest` (an optional peer dependency). Each factory call receives
 the embedding model to use and must return a fresh, empty collection isolated
 from every other call's, so give each a distinct collection name. Pass `settle`
@@ -477,8 +477,8 @@ store has a largest vector length:
 import { randomUUID } from "node:crypto";
 import Database from "libsql";
 import { afterEach } from "vitest";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
+import { vectorStoreConformance } from "@beavory/rag/testing/vector-store-conformance";
 
 const databases: Database.Database[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });
@@ -495,19 +495,19 @@ See [Testing](../../examples/guide/reference/rag.md#testing) in the RAG referenc
 
 ## Identify RAG errors
 
-`TessarRagError` extends the shared `TessarError` and inherits its constructor
+`BeavoryRagError` extends the shared `BeavoryError` and inherits its constructor
 `(code, message, options?)` and `isInstance(error: unknown)` guard. The guard
 recognizes RAG-owned failures; the parent guard recognizes them as well.
 
 ```ts
-import { DocumentReader, TessarRagError } from "@tessar/rag";
+import { DocumentReader, BeavoryRagError } from "@beavory/rag";
 
 try {
   const reading = new DocumentReader().load({ source: { path: "./manual.pdf" } });
   const contents = await reading.result();
   console.log(contents);
 } catch (error) {
-  if (TessarRagError.isInstance(error)) {
+  if (BeavoryRagError.isInstance(error)) {
     console.error(error.code, error.message, error.source, error.details);
   } else {
     throw error; // Native filesystem, network or parser exception.

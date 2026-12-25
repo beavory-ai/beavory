@@ -178,7 +178,7 @@ export type GraphInput<G extends GraphTypes = UntypedGraph> =
   | Serialized<G["input"]> | { resume: { runId: string; answers: readonly GraphAnswerInput<G>[] } } | { recover: { runId: string } };
 type GraphContinuation = { resume: unknown } | { recover: unknown };
 /**
- * `GraphCallOptions` of `@tessar/graph` over HTTP; the server passes the store. `runId` names a new run: retrying with the
+ * `GraphCallOptions` of `@beavory/graph` over HTTP; the server passes the store. `runId` names a new run: retrying with the
  * same id answers 409 `GraphRunConflict` instead of starting it twice. A resume or recover names its run in its target.
  */
 export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }

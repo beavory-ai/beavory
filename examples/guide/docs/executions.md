@@ -15,8 +15,8 @@ This script reviews a pull request with a tighter limit than the Agent's default
 
 ```ts
 // review.ts
-import { Agent, stream, text } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent, stream, text } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 
 const REVIEW_TIMEOUT_MS = 120_000;
 
@@ -70,7 +70,7 @@ Run it with `node --env-file=.env review.ts` in a project set up as in [Installa
 For a short prompt, pass a string as `instructions`. When different parts of your code, or plugins, add instructions, build named sections instead:
 
 ```ts
-import { Agent, buildInstruction } from "@tessar/core";
+import { Agent, buildInstruction } from "@beavory/core";
 
 const agent = new Agent({
   id: "support",
@@ -85,7 +85,7 @@ const agent = new Agent({
 
 - Sections are sorted by `order`, lowest first; an omitted `order` counts as 0, and section IDs break ties. The array order doesn't matter.
 - Section IDs must be unique, `content` must be a string and `order` a finite number; otherwise `buildInstruction()` throws `InvalidConfiguration`.
-- The provider receives one text. `@tessar/openai` joins the sections with a blank line between them, as the Responses API `instructions` or one leading system message for Chat Completions. IDs and orders are never sent.
+- The provider receives one text. `@beavory/openai` joins the sections with a blank line between them, as the Responses API `instructions` or one leading system message for Chat Completions. IDs and orders are never sent.
 - A plugin adds its own section from a `context.prepare` hook, at any position, without editing yours; see [Plugins and hooks](../plugins/plugins-and-hooks.md). A string `instructions` becomes one section with the ID `default` and order 0, so plugins can still place theirs before or after it.
 - A Session's Thread can carry its own instructions too. They are merged with the Agent's sections by the same `order` rule; at equal order the Agent's come first.
 
@@ -96,7 +96,7 @@ Put sections that rarely change first and sections that change per request, such
 Every `generate()` and `stream()` call starts a new conversation with no memory of earlier calls. To continue, pass the earlier messages with the new one:
 
 ```ts
-import { HumanMessage } from "@tessar/core";
+import { HumanMessage } from "@beavory/core";
 
 const question = new HumanMessage("Name one planet.");
 const first = await agent.generate(question);
@@ -185,7 +185,7 @@ How you learn about a failure depends on what failed:
 | Something else inside the execution, such as a plugin error or an invalid model response | `stream.end` with status `"failed"` and `error` set | Returns `status: "failed"` with `result.error` set; it does not throw |
 | A tool was running when the execution stopped, and its outcome is unknown | `stream.end` with status `"interrupted"`, `endedAt: null` and `error` set | Returns `status: "interrupted"`; it does not throw |
 | The final answer did not match the call's `outputSchema`, and no `outputRetries`, turn or model attempt is left for a repair turn | `stream.end` with status `"failed"` and `error` set (`InvalidData`, `details.target` `"output"`) | Returns `status: "failed"`; it does not throw. `recover` cannot retry it (`AlreadyTerminal`): send new input |
-| Tessar could not start or record the execution, such as `StorageUnavailable` or a lost ownership lease | `stream.error` with `target: "execution"`; no `stream.end` | Throws that error |
+| Beavory could not start or record the execution, such as `StorageUnavailable` or a lost ownership lease | `stream.error` with `target: "execution"`; no `stream.end` | Throws that error |
 | A `signal` that was already aborted, so nothing ran | `stream.error` with `Cancelled`; no `stream.end` | Throws `Cancelled` |
 | An invalid option, such as `limits: { maxTurns: 0 }` | Nothing: `stream()` throws before returning | Throws |
 
@@ -202,17 +202,17 @@ try {
 }
 ```
 
-`result.error` and the event's `error` are an `ErrorInfo`: plain data with `code`, `message`, `source` (`"provider"`, `"plugin"`, `"storage"` and so on) and, for provider errors, provider details such as the HTTP `status`. The codes are in the [Errors reference](../reference/errors.md). An error thrown from a hook that only watches, such as `turn.start` or `tool.end`, is reported as a `diagnostic` event but doesn't fail the execution. Tessar doesn't retry a failed model request by itself; a plugin can retry from a `model.recover` hook, and each attempt counts toward `maxModelAttempts`. To let a person retry, see [Retry a failed execution](#retry-a-failed-execution).
+`result.error` and the event's `error` are an `ErrorInfo`: plain data with `code`, `message`, `source` (`"provider"`, `"plugin"`, `"storage"` and so on) and, for provider errors, provider details such as the HTTP `status`. The codes are in the [Errors reference](../reference/errors.md). An error thrown from a hook that only watches, such as `turn.start` or `tool.end`, is reported as a `diagnostic` event but doesn't fail the execution. Beavory doesn't retry a failed model request by itself; a plugin can retry from a `model.recover` hook, and each attempt counts toward `maxModelAttempts`. To let a person retry, see [Retry a failed execution](#retry-a-failed-execution).
 
 ## Retry a failed execution
 
 A failed execution can run again from where it failed, with the same `recover` call that continues an execution after a crash. Its input is not sent again: the Thread already holds it, so a retry adds no second copy of the message. Use it for a "Retry" button after a rate limit (`429`) or a provider outage:
 
 ```ts
-import { TessarClient, TessarClientError } from "@tessar/client";
+import { BeavoryClient, BeavoryClientError } from "@beavory/client";
 
 const HTTP_CONFLICT = 409;
-const session = new TessarClient({ baseURL: "https://agents.example.com" })
+const session = new BeavoryClient({ baseURL: "https://agents.example.com" })
   .getAgent("support")
   .sessions.get(sessionId);
 let failedStreamId: string | null = null;
@@ -223,7 +223,7 @@ retryButton.onclick = async () => {
     await session.recover({ streamId: failedStreamId });
   } catch (error) {
     // The Thread moved on (InvalidTransition) or the execution already ended (AlreadyTerminal): nothing to retry.
-    if (!TessarClientError.isInstance(error) || error.status !== HTTP_CONFLICT) throw error;
+    if (!BeavoryClientError.isInstance(error) || error.status !== HTTP_CONFLICT) throw error;
     retryButton.hidden = true;
     errorText.textContent = error.message;
   }
@@ -271,7 +271,7 @@ if (summary.status === "failed") console.error(summary.error?.message); // for e
 
 - **A string `model`** is `"modelId"`, on the same connection: the same endpoint, API key and headers, or `"providerId/modelId"`, which names a provider. The first segment is the provider id; a model id that itself contains `/` is written after it, e.g. `openai/vendor/model`. `OpenAIChat` supports a model ID on its connection; an adapter without `withModel()` throws `UnsupportedModelSelection`. Another provider needs a [Controller](controller.md) that registers it; a standalone Agent throws `InvalidConfiguration`, naming the provider it read.
 - **A model instance**, such as another `OpenAIChat`, uses its own connection, so it can point at a different endpoint or account.
-- **`modelOptions`** are provider options, typed by the selected model: an adapter's own options, or for a `"providerId/modelId"` string the provider's [`ModelOptionsMap`](../reference/model-provider.md#modeloptionsmap) entry (`@tessar/openai` declares `openai`); a bare model ID or an undeclared provider takes any JSON. For example `max_output_tokens` or `reasoning` for the OpenAI Responses API, `max_completion_tokens` for Chat Completions. They are merged over the options you gave the model's constructor, top-level key by key. A nested object such as `reasoning` replaces the constructor's value whole; nothing is deep-merged. A key set to `undefined` is ignored, so it can't remove a constructor option.
+- **`modelOptions`** are provider options, typed by the selected model: an adapter's own options, or for a `"providerId/modelId"` string the provider's [`ModelOptionsMap`](../reference/model-provider.md#modeloptionsmap) entry (`@beavory/openai` declares `openai`); a bare model ID or an undeclared provider takes any JSON. For example `max_output_tokens` or `reasoning` for the OpenAI Responses API, `max_completion_tokens` for Chat Completions. They are merged over the options you gave the model's constructor, top-level key by key. A nested object such as `reasoning` replaces the constructor's value whole; nothing is deep-merged. A key set to `undefined` is ignored, so it can't remove a constructor option.
 
 `agent.getModel()` keeps returning the Agent's default. In a [Controller](controller.md), a `model` can also be a reference such as `{ providerId: "openai", modelId: "..." }` that the Controller's providers resolve.
 
@@ -284,7 +284,7 @@ const run = agent.stream("Review this repository.", { id: "review-42" });
 console.log(run.id); // "review-42"
 ```
 
-Without `id`, Tessar generates one, available as `run.id` as soon as `stream()` returns and as `result.streamId` from `generate()`. An ID must not be in use by another execution of the same Agent, or the call throws `RegistrationConflict`; use something unique per request, such as your own job ID. `run.threadId` and `result.threadId` identify the conversation the execution belongs to.
+Without `id`, Beavory generates one, available as `run.id` as soon as `stream()` returns and as `result.streamId` from `generate()`. An ID must not be in use by another execution of the same Agent, or the call throws `RegistrationConflict`; use something unique per request, such as your own job ID. `run.threadId` and `result.threadId` identify the conversation the execution belongs to.
 
 ## Cancel an execution
 
@@ -315,7 +315,7 @@ Leaving a `for await` loop early does not cancel anything: it only stops your re
 
 ### What happens to a running tool
 
-When you cancel while a tool is running, the tool's `context.signal` fires with your reason. When the Controller is disposed or the Agent shuts down instead, `context.signal.reason` is a `TessarError` with the code `Cancelled`. Tessar stops waiting for the tool at once, but it can't stop your code: a tool that ignores the signal keeps running in the background and its side effects still happen. Pass the signal to every request your tools make.
+When you cancel while a tool is running, the tool's `context.signal` fires with your reason. When the Controller is disposed or the Agent shuts down instead, `context.signal.reason` is a `BeavoryError` with the code `Cancelled`. Beavory stops waiting for the tool at once, but it can't stop your code: a tool that ignores the signal keeps running in the background and its side effects still happen. Pass the signal to every request your tools make.
 
 The call is then recorded as `"interrupted"`, and its result in the history is `Tool execution was interrupted. Its effects may already have been applied.` A later turn, or a continued conversation, then knows the outcome is uncertain. Calls in the same turn that hadn't started get `Execution cancelled`.
 
@@ -342,7 +342,7 @@ The CI checks have passed.
 </notification>
 ```
 
-- The `await` confirms Tessar accepted the message, not that the model has read or answered it.
+- The `await` confirms Beavory accepted the message, not that the model has read or answered it.
 - A signal accepted before the execution finishes is never dropped. If the model has already given its final answer, the execution takes another turn so the model can respond to the signal.
 - After the execution has ended, `sendSignal()` throws `StreamNotFound`. Start a new execution, or use a Session, which queues new messages for you.
 - Signals become part of the conversation that the model sees, but not of `result.messages`. With `persist: false`, the model still sees the message for the rest of the execution, but it is not saved in the Thread's history.

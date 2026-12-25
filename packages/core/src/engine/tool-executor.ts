@@ -19,7 +19,7 @@ import {
   STREAM_STATUS,
   type ToolExecutionRecord,
 } from "../trace/records.js";
-import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
+import { BeavoryError, errorInfo, type ErrorInfo } from "../errors.js";
 import { isTransportFailure } from "../helpers/transport-failure.js";
 import { abortable, checkCancelled } from "./abort.js";
 import { isSuspension } from "./interrupt.js";
@@ -33,8 +33,8 @@ const ERROR_CODE = {
   RECOVERY_REQUIRED: "RecoveryRequired",
 } as const;
 
-function interruptedTool(): TessarError {
-  return new TessarError(
+function interruptedTool(): BeavoryError {
+  return new BeavoryError(
     ERROR_CODE.RECOVERY_REQUIRED,
     "In-flight tool cancellation has unknown external outcome",
   );
@@ -75,7 +75,7 @@ export async function executeTool(
   response?: { value: JsonValue },
 ): Promise<ToolCompletion> {
   if (context.signal.aborted)
-    throw new TessarError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
+    throw new BeavoryError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
   const retry = response ? undefined : tool.retry;
   for (let retries = 0; ; retries++) {
     try {
@@ -174,7 +174,7 @@ async function publishResults(
           : MessageCodec.decode(transformed),
       );
       if (message.role !== "tool" || message.toolCallId !== record.toolCallId)
-        throw new TessarError(
+        throw new BeavoryError(
           "InvalidMessage",
           "Tool result transform changed role/correlation",
         );
@@ -182,7 +182,7 @@ async function publishResults(
       record.resultMessageId = message.id;
     }
     if (frame.cp.state.messages.some((existing) => existing.id === message.id))
-      throw new TessarError(
+      throw new BeavoryError(
         "InvalidMessage",
         "Tool result ID already belongs to another message",
       );
@@ -233,7 +233,7 @@ export async function callTools(
     const tool = frame.registry.find<Tool>("tool", record.toolName);
     try {
       if (!tool)
-        throw new TessarError("UnknownTool", "No registered tool executor");
+        throw new BeavoryError("UnknownTool", "No registered tool executor");
       const saved =
         position.handlerCursor?.eventId === toolHooks.before &&
           (position.handlerCursor.payload as unknown as ToolPreparation)
@@ -361,7 +361,7 @@ export async function callTools(
           record.id,
         );
         if (frame.sink.controller.signal.aborted)
-          throw new TessarError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
+          throw new BeavoryError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
         let result: ToolMessage | ToolSuspension;
         let output: JsonValue | null = null;
         // Progress events go out in call order and all before tool.end; a call after the tool settled is dropped.

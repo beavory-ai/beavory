@@ -1,6 +1,6 @@
 import type { Attributes } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import type { ModelRequest, ModelUsage } from "@tessar/core";
+import type { ModelRequest, ModelUsage } from "@beavory/core";
 import { TRACE_ATTRIBUTE, mappedSpan, readJson } from "../attributes.js";
 import { OTLPAdapter } from "./otlp.js";
 import { inputMessages } from "../messages.js";
@@ -70,8 +70,8 @@ export class LangfuseAdapter extends OTLPAdapter {
   }
   protected override mapSpan(span: ReadableSpan): ReadableSpan {
     const attributes: Attributes = { ...span.attributes };
-    // A Langfuse Session groups invocation traces for one Tessar Thread.
-    // The original Tessar Session ID remains in observation metadata.
+    // A Langfuse Session groups invocation traces for one Beavory Thread.
+    // The original Beavory Session ID remains in observation metadata.
     if (
       span.attributes[TRACE_ATTRIBUTE.METADATA_PREFIX + "sessionId"] &&
       typeof span.attributes["gen_ai.conversation.id"] === "string"

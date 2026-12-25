@@ -3,7 +3,7 @@ import { stateStream, type StateStream } from "../sse.js";
 import { SessionClient } from "./session.js";
 import { RESOURCE } from "./paths.js";
 import { RemoteCall } from "./call-signal.js";
-import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
+import { BeavoryClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import { parseOutput, wireOptions } from "../output.js";
 import type { z } from "zod";
 import type { Scope } from "../wire.js";
@@ -39,7 +39,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       return await stateStream<A, CallOutput<S>>(response, call.request, {
         id: streamId, closed: () => call.end(), outputSchema: execution.outputSchema,
         abort: (target, reason) => {
-          if (target === null) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "The server named no stream id to abort");
+          if (target === null) throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_STATE, "The server named no stream id to abort");
           return this.abort(target, { reason, scope: execution.scope });
         },
       });
@@ -97,17 +97,17 @@ function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "sig
 function executionInput(input: AgentInput): { input: AgentInput } | { resume: object } | { recover: object } {
   if (typeof input !== "object" || !("resume" in input || "recover" in input)) return { input };
   if ((input.resume === undefined) === (input.recover === undefined))
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
   if (input.resume !== undefined) {
     const resume: unknown = input.resume;
     if (!isObject(resume) || !isObject(resume.interrupt))
-      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id, threadId }, value }");
+      throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id, threadId }, value }");
     const { interrupt: { id, threadId }, value } = input.resume;
     return { resume: { interrupt: { id, threadId }, value } };
   }
   const recover: unknown = input.recover;
   if (!isObject(recover) || Object.keys(recover).some(key => key !== "threadId" && key !== "streamId"))
-    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
+    throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
   const { threadId, streamId } = input.recover!;
   return { recover: { threadId, streamId } };
 }

@@ -1,12 +1,12 @@
 import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@tessar/core";
-import { ApiKeyAuth } from "@tessar/auth-api-key";
-import { ClerkAuth, type ClerkAuthOptions, type ClerkUser } from "@tessar/auth-clerk";
-import { GoogleAuth, type GoogleAuthOptions, type GoogleUser } from "@tessar/auth-google";
-import { JwtAuth, type JwtAuthOptions, type JwtUser } from "@tessar/auth-jwt";
-import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@tessar/graph";
-import { Tessar, type AuthProvider, type ServerGraph, type ServerGraphStore } from "../src/index.js";
+import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@beavory/core";
+import { ApiKeyAuth } from "@beavory/auth-api-key";
+import { ClerkAuth, type ClerkAuthOptions, type ClerkUser } from "@beavory/auth-clerk";
+import { GoogleAuth, type GoogleAuthOptions, type GoogleUser } from "@beavory/auth-google";
+import { JwtAuth, type JwtAuthOptions, type JwtUser } from "@beavory/auth-jwt";
+import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@beavory/graph";
+import { Beavory, type AuthProvider, type ServerGraph, type ServerGraphStore } from "../src/index.js";
 
 // Nothing here runs: each check builds its values inside a function that is never called.
 const model: ModelRef = { providerId: "p", modelId: "m" };
@@ -33,37 +33,37 @@ const triage = () => new Graph({ id: "triage", state: { q: last(z.string()), app
 const registered = () => {
   const support = new Agent({ id: "support", model, contextSchema, tools: { lookup } });
   const chat = new Controller({ id: "chat", agent: new Agent({ id: "assistant", model }) });
-  const tessar = new Tessar({ agents: [support], controllers: [chat], graphs: [{ graph: triage(), store: new MemoryGraphStore() }] });
-  return { support, chat, tessar };
+  const beavory = new Beavory({ agents: [support], controllers: [chat], graphs: [{ graph: triage(), store: new MemoryGraphStore() }] });
+  return { support, chat, beavory };
 };
 
 test("getAgent and getGraph are typed by registered id", () => {
   if (false) {
-    const { support, tessar } = registered();
-    expectTypeOf(tessar.getAgent("support")).toEqualTypeOf<typeof support>();
-    void tessar.getAgent("support").generate("hi", { context: { tenantId: "t" } });
+    const { support, beavory } = registered();
+    expectTypeOf(beavory.getAgent("support")).toEqualTypeOf<typeof support>();
+    void beavory.getAgent("support").generate("hi", { context: { tenantId: "t" } });
     // @ts-expect-error support's contextSchema requires tenantId
-    void tessar.getAgent("support").generate("hi");
-    expectTypeOf(tessar.getAgent("assistant").id).toEqualTypeOf<"assistant">();
+    void beavory.getAgent("support").generate("hi");
+    expectTypeOf(beavory.getAgent("assistant").id).toEqualTypeOf<"assistant">();
     // @ts-expect-error no Agent is registered as "nope"
-    tessar.getAgent("nope");
-    void tessar.getGraph("triage").graph.run({ q: "x" }, { context: { region: "eu" } });
+    beavory.getAgent("nope");
+    void beavory.getGraph("triage").graph.run({ q: "x" }, { context: { region: "eu" } });
     // @ts-expect-error q is a string
-    void tessar.getGraph("triage").graph.run({ q: 1 }, { context: { region: "eu" } });
+    void beavory.getGraph("triage").graph.run({ q: 1 }, { context: { region: "eu" } });
     // @ts-expect-error no graph is registered as "nope"
-    tessar.getGraph("nope");
-    expectTypeOf(tessar.listAgents()).toEqualTypeOf<readonly Agent[]>();
+    beavory.getGraph("nope");
+    expectTypeOf(beavory.listAgents()).toEqualTypeOf<readonly Agent[]>();
   }
 });
 
 test("a string id looks up any registered Agent or graph", () => {
   if (false) {
-    const { support, chat, tessar } = registered();
+    const { support, chat, beavory } = registered();
     const id = String(Math.random());
-    expectTypeOf(tessar.getAgent(id)).toEqualTypeOf<typeof support | typeof chat.agent>();
-    expectTypeOf(tessar.getGraph(id).graph.id).toEqualTypeOf<"triage">();
+    expectTypeOf(beavory.getAgent(id)).toEqualTypeOf<typeof support | typeof chat.agent>();
+    expectTypeOf(beavory.getGraph(id).graph.id).toEqualTypeOf<"triage">();
     const generated = new Agent({ id: crypto.randomUUID(), model });
-    const runtime = new Tessar({ agents: [generated] });
+    const runtime = new Beavory({ agents: [generated] });
     expectTypeOf(runtime.getAgent(id)).toEqualTypeOf<typeof generated>();
     expectTypeOf(runtime.getAgent(generated.id)).toEqualTypeOf<typeof generated>();
     // @ts-expect-error a literal that is no registered id stays a compile error
@@ -71,12 +71,12 @@ test("a string id looks up any registered Agent or graph", () => {
   }
 });
 
-test("a bare Tessar annotation takes every instance", () => {
+test("a bare Beavory annotation takes every instance", () => {
   if (false) {
-    const { tessar } = registered();
+    const { beavory } = registered();
     const agent = new Agent({ id: "a", model });
-    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }) } } });
-    const instances: Tessar[] = [tessar, authed, new Tessar({ agents: [agent] })];
+    const authed = new Beavory({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }) } } });
+    const instances: Beavory[] = [beavory, authed, new Beavory({ agents: [agent] })];
     void instances;
   }
 });
@@ -84,11 +84,11 @@ test("a bare Tessar annotation takes every instance", () => {
 test("infers the user from the auth provider", () => {
   if (false) {
     const agent = new Agent({ id: "a", model });
-    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }), scope: user => ({ tenantId: user.id }) } } });
+    const authed = new Beavory({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }), scope: user => ({ tenantId: user.id }) } } });
     expectTypeOf(authed.server.auth!.provider).toEqualTypeOf<AuthProvider<{ id: string }>>();
-    const open = new Tessar({ agents: [agent] });
+    const open = new Beavory({ agents: [agent] });
     expectTypeOf<NonNullable<typeof open.server.auth>["provider"]>().toEqualTypeOf<AuthProvider<any>>();
-    new Tessar({
+    new Beavory({
       agents: [agent], server: {
         auth: {
           // @ts-expect-error the provider's user has no role
@@ -97,7 +97,7 @@ test("infers the user from the auth provider", () => {
         },
       },
     });
-    new Tessar({
+    new Beavory({
       agents: [agent], server: {
         auth: {
           // @ts-expect-error the provider's user has no role
@@ -123,17 +123,17 @@ test("infers the user from a token provider's claimsSchema, or its base claims w
       new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema }),
       new GoogleAuth({ clientId: "c", claimsSchema }),
     ]) {
-      const tessar = new Tessar({ agents: [agent], server: { auth: { provider, authorize: ({ user }) => user.admin, scope: user => ({ userId: user.id }) } } });
-      expectTypeOf(tessar.server.auth!.provider).toEqualTypeOf<AuthProvider<Claims>>();
+      const beavory = new Beavory({ agents: [agent], server: { auth: { provider, authorize: ({ user }) => user.admin, scope: user => ({ userId: user.id }) } } });
+      expectTypeOf(beavory.server.auth!.provider).toEqualTypeOf<AuthProvider<Claims>>();
     }
-    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<JwtUser>>();
-    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<ClerkUser>>();
-    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<GoogleUser>>();
+    expectTypeOf(new Beavory({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<JwtUser>>();
+    expectTypeOf(new Beavory({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<ClerkUser>>();
+    expectTypeOf(new Beavory({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<GoogleUser>>();
     // A schema that may be absent types the user as either shape.
     const maybe = Math.random() > 0.5 ? claimsSchema : undefined;
-    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | JwtUser>>();
-    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | ClerkUser>>();
-    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | GoogleUser>>();
+    expectTypeOf(new Beavory({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | JwtUser>>();
+    expectTypeOf(new Beavory({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | ClerkUser>>();
+    expectTypeOf(new Beavory({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | GoogleUser>>();
     expectTypeOf(new JwtAuth({ secret: "s", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | JwtUser | null>();
     expectTypeOf(new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | ClerkUser | null>();
     expectTypeOf(new GoogleAuth({ clientId: "c", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | GoogleUser | null>();
@@ -147,7 +147,7 @@ test("infers the user from a token provider's claimsSchema, or its base claims w
     expectTypeOf(clerk({ issuer: "https://clerk.example.com", claimsSchema })).toEqualTypeOf<ClerkAuth<typeof claimsSchema>>();
     expectTypeOf(google({ clientId: "c", claimsSchema })).toEqualTypeOf<GoogleAuth<typeof claimsSchema>>();
     expectTypeOf(jwt({ secret: "s" })).toEqualTypeOf<JwtAuth>();
-    new Tessar({
+    new Beavory({
       agents: [agent], server: {
         auth: {
           // @ts-expect-error the schema's output has no role
@@ -163,8 +163,8 @@ test("infers the user from a token provider's claimsSchema, or its base claims w
 
 test("\"~types\" holds plain resolved types per registered agent and graph", () => {
   if (false) {
-    const { support, tessar } = registered();
-    type Types = typeof tessar["~types"];
+    const { support, beavory } = registered();
+    type Types = typeof beavory["~types"];
     expectTypeOf<keyof Types>().toEqualTypeOf<"agents" | "graphs">();
     type Support = Types["agents"]["support"];
     expectTypeOf<Support["context"]>().toEqualTypeOf<{ tenantId: string; plan?: "free" | "pro" | undefined }>();
@@ -188,8 +188,8 @@ test("\"~types\" holds plain resolved types per registered agent and graph", () 
 test("a graph without \"~types\" has JSON types, and its interrupts carry the id an answer passes back", () => {
   if (false) {
     const raw = {} as ServerGraph & { readonly id: "raw" };
-    const tessar = new Tessar({ graphs: [{ graph: raw, store: {} as ServerGraphStore }] });
-    type Raw = typeof tessar["~types"]["graphs"]["raw"];
+    const beavory = new Beavory({ graphs: [{ graph: raw, store: {} as ServerGraphStore }] });
+    type Raw = typeof beavory["~types"]["graphs"]["raw"];
     expectTypeOf<Raw["interrupt"]["id"]>().toEqualTypeOf<string>();
     expectTypeOf<Raw["interrupt"]>().toExtend<Raw["answer"]["interrupt"]>();
   }

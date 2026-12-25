@@ -1,5 +1,5 @@
 import { MIME_TYPE } from "./source.js";
-import { TessarRagError } from "../errors.js";
+import { BeavoryRagError } from "../errors.js";
 
 export type ExtractedContent = {
   text: string;
@@ -50,7 +50,7 @@ export async function extractBinary(
         ...(source ? { source } : {}),
       }));
     }
-    throw new TessarRagError(
+    throw new BeavoryRagError(
       "ExtractionUnavailable",
       `Unsupported binary content type: ${mimeType}`,
     );
@@ -110,7 +110,7 @@ async function extractPdf(
       }
     }
     if (!result.some(({ text }) => text.trim()))
-      throw new TessarRagError(
+      throw new BeavoryRagError(
         "ExtractionUnavailable",
         "PDF contains no extractable text layer; OCR is not supported.",
       );

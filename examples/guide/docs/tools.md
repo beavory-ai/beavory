@@ -5,9 +5,9 @@ description: Give an Agent typed functions to call. Define input and output sche
 
 # Tools
 
-A tool is a function the model can ask to call. Models can only write text; tools are how an agent reads your data and takes action. You describe the tool and its arguments, and Tessar shows that description to the model, checks the arguments it sends, runs your function and gives the result back to the model.
+A tool is a function the model can ask to call. Models can only write text; tools are how an agent reads your data and takes action. You describe the tool and its arguments, and Beavory shows that description to the model, checks the arguments it sends, runs your function and gives the result back to the model.
 
-You create a tool with `defineTool()` from `@tessar/core/tool` and give it to an [Agent](agents.md) in its `tools` option. The same tool object works in any Agent, in a [plugin](../plugins/plugins-and-hooks.md), and in [Code Mode](../plugins/code-mode.md).
+You create a tool with `defineTool()` from `@beavory/core/tool` and give it to an [Agent](agents.md) in its `tools` option. The same tool object works in any Agent, in a [plugin](../plugins/plugins-and-hooks.md), and in [Code Mode](../plugins/code-mode.md).
 
 ## Quickstart
 
@@ -15,9 +15,9 @@ This agent answers customers with a tool that checks a store's inventory:
 
 ```ts
 // tools.ts
-import { Agent } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const inventory = new Map([
@@ -53,10 +53,10 @@ Run it with `node --env-file=.env tools.ts` in a project set up as in [Installat
 
 Here is what happens when it runs:
 
-1. Tessar sends the model your instructions, the question and a description of `check_stock`: its name, its `description` and its `inputSchema` converted to JSON Schema.
+1. Beavory sends the model your instructions, the question and a description of `check_stock`: its name, its `description` and its `inputSchema` converted to JSON Schema.
 2. The model answers with a tool call instead of text: `check_stock` with the arguments `{ "sku": "RJ-10" }`.
-3. Tessar parses the arguments with `inputSchema` and calls `execute` with the parsed value. `execute` returns `{ name: "Rain jacket", inStock: 0 }`.
-4. Tessar adds the call and its result to the conversation and asks the model again. This time the model writes text, so the execution ends with status `"completed"`.
+3. Beavory parses the arguments with `inputSchema` and calls `execute` with the parsed value. `execute` returns `{ name: "Rain jacket", inStock: 0 }`.
+4. Beavory adds the call and its result to the conversation and asks the model again. This time the model writes text, so the execution ends with status `"completed"`.
 
 `result.messages` holds every message the execution produced, in order:
 
@@ -72,7 +72,7 @@ The loop in the quickstart skips the first two messages and prints only the assi
 
 ## When to use a tool
 
-Use a tool when the model should decide whether and when to call your function. A tool costs a model round trip: the model asks, Tessar runs your code, and the model reads the result before it continues.
+Use a tool when the model should decide whether and when to call your function. A tool costs a model round trip: the model asks, Beavory runs your code, and the model reads the result before it continues.
 
 | You need | Use |
 | --- | --- |
@@ -99,7 +99,7 @@ const searchProducts = defineTool({
 });
 ```
 
-Tessar converts `inputSchema` to JSON Schema once, when you create the tool, and sends that JSON Schema with every model request. The model sees this for `search_products`:
+Beavory converts `inputSchema` to JSON Schema once, when you create the tool, and sends that JSON Schema with every model request. The model sees this for `search_products`:
 
 ```ts
 // {
@@ -118,7 +118,7 @@ Tessar converts `inputSchema` to JSON Schema once, when you create the tool, and
 
 ### When the arguments are wrong
 
-Models sometimes send arguments that don't match the schema: a string where you asked for a number, or a missing field. Tessar checks every call before `execute` runs. When the check fails, `execute` doesn't run, and the model receives `Tool failed:` followed by Zod's list of problems:
+Models sometimes send arguments that don't match the schema: a string where you asked for a number, or a missing field. Beavory checks every call before `execute` runs. When the check fails, `execute` doesn't run, and the model receives `Tool failed:` followed by Zod's list of problems:
 
 ```text
 Tool failed: [
@@ -147,7 +147,7 @@ Accept a date as a string and convert it inside `execute`, for example `z.string
 
 ## Return a result
 
-Whatever `execute` returns becomes the tool result: a message with the role `"tool"` that Tessar links to the call and sends to the model in the next request.
+Whatever `execute` returns becomes the tool result: a message with the role `"tool"` that Beavory links to the call and sends to the model in the next request.
 
 | `execute` returns | The tool result holds | The model receives |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ Whatever `execute` returns becomes the tool result: a message with the role `"to
 | `undefined` | An error | `Tool failed: Tool execute must return a result` |
 | `context.suspend(payload)` (or `context.suspend()` without `payloadSchema`) | Nothing yet; the execution pauses | See [Ask the user before continuing](#ask-the-user-before-continuing) |
 
-You never set a tool call ID: Tessar binds the result to the call that asked for it. The value must be plain JSON data. A `Date`, a class instance or a function inside it fails the call.
+You never set a tool call ID: Beavory binds the result to the call that asked for it. The value must be plain JSON data. A `Date`, a class instance or a function inside it fails the call.
 
 Every tool result stays in the conversation and is sent again with each later model request in the same execution, and in later executions when you continue the conversation. Return what the model needs to decide its next step, not everything your API gave you: a large result costs tokens on every following turn. If your application needs the full data, keep it yourself, keyed by `context.toolExecutionId`, and return a summary.
 
@@ -179,7 +179,7 @@ const getPrice = defineTool({
 });
 ```
 
-TypeScript now requires `execute` to return the schema's input type, so `currency` may be left out. At runtime Tessar parses the result with the schema and sends the parsed value, so defaults and transforms apply: the model receives `{ sku, price, currency: "USD" }`.
+TypeScript now requires `execute` to return the schema's input type, so `currency` may be left out. At runtime Beavory parses the result with the schema and sends the parsed value, so defaults and transforms apply: the model receives `{ sku, price, currency: "USD" }`.
 
 When a result doesn't match, the call fails with `InvalidData` (`details.target` is `"toolOutput"`) and isn't retried. The model sees a message that names the fields and the expected types, never the values your tool returned, so a mismatch can't leak data into the conversation:
 
@@ -235,11 +235,11 @@ Every failure below goes back to the model, and the execution continues:
 | The result is `undefined` or holds U+0000 | `Tool failed: <InvalidToolResult message>` |
 | A `tool.before` hook denies the call | The hook's reason, or `Tool denied` |
 
-A few failures are not the tool's problem, so they don't go to the model: a `TessarError` whose `source` is `"provider"`, `"plugin"` or `"storage"`, storage and ownership errors such as `StorageUnavailable`, and an effect whose outcome is unknown (`RecoveryRequired`). These end the whole execution. See [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) for how `generate()` and `stream()` report it.
+A few failures are not the tool's problem, so they don't go to the model: a `BeavoryError` whose `source` is `"provider"`, `"plugin"` or `"storage"`, storage and ownership errors such as `StorageUnavailable`, and an effect whose outcome is unknown (`RecoveryRequired`). These end the whole execution. See [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) for how `generate()` and `stream()` report it.
 
 ### Retry connection failures
 
-A dropped connection or a timeout often succeeds on a second try. Add `retry` and Tessar calls `execute` again before the model ever sees the failure:
+A dropped connection or a timeout often succeeds on a second try. Add `retry` and Beavory calls `execute` again before the model ever sees the failure:
 
 ```ts
 const fetchPrice = defineTool({
@@ -271,7 +271,7 @@ const shop = new Agent({
 });
 ```
 
-The `name` you gave `defineTool()` is used only when the key is the same. Under another key Tessar makes a copy of the tool with the key as its name, and that name appears in error messages such as `Tool search returned a result...`. Names must be unique across the Agent and the [plugins](../plugins/plugins-and-hooks.md) of its Controller.
+The `name` you gave `defineTool()` is used only when the key is the same. Under another key Beavory makes a copy of the tool with the key as its name, and that name appears in error messages such as `Tool search returned a result...`. Names must be unique across the Agent and the [plugins](../plugins/plugins-and-hooks.md) of its Controller.
 
 Every tool's name, description and JSON Schema goes into every model request. A handful of tools costs little. With dozens, the definitions take a large part of the context and the model picks the wrong tool more often; that is when to move to [Code Mode](#when-to-move-to-code-mode).
 
@@ -288,11 +288,11 @@ const sales = new Agent({ id: "sales", model, tools: { ...catalogTools, create_q
 const support = new Agent({ id: "support", model, tools: { ...catalogTools, get_order: getOrder } });
 ```
 
-When a tool needs per-Agent settings, such as an API client with different credentials, write a function that takes the settings and returns `defineTool({ ... })`. To add the same tools to every Agent of an application without listing them, register them from a plugin with `tessar.tools.register(tool)`; see [Plugins and hooks](../plugins/plugins-and-hooks.md).
+When a tool needs per-Agent settings, such as an API client with different credentials, write a function that takes the settings and returns `defineTool({ ... })`. To add the same tools to every Agent of an application without listing them, register them from a plugin with `beavory.tools.register(tool)`; see [Plugins and hooks](../plugins/plugins-and-hooks.md).
 
 ### Call another Agent from a tool
 
-A tool can run a second Agent, for example a specialist with its own instructions and tools. Tessar has no special API for this; you call the other Agent inside `execute`:
+A tool can run a second Agent, for example a specialist with its own instructions and tools. Beavory has no special API for this; you call the other Agent inside `execute`:
 
 ```ts
 const summarizer = new Agent({
@@ -317,13 +317,13 @@ const summarizeReviews = defineTool({
 });
 ```
 
-- Return the inner Agent's text. If you declare an `outputSchema`, parse the inner answer and retry inside `execute`; Tessar's check is the final guard, not a retry loop.
+- Return the inner Agent's text. If you declare an `outputSchema`, parse the inner answer and retry inside `execute`; Beavory's check is the final guard, not a retry loop.
 - Pass `signal` so cancelling the outer execution also cancels the inner one.
 - The inner execution is separate: its events don't appear in the outer stream, and its token usage is not part of the outer `result.usage`. Read the inner `result.usage` if you need it.
 
 ## Run tools at the same time, or one at a time
 
-When the model asks for several tools in one response, Tessar runs up to three at the same time. Change the limit for the whole Agent with `toolConcurrency`:
+When the model asks for several tools in one response, Beavory runs up to three at the same time. Change the limit for the whole Agent with `toolConcurrency`:
 
 ```ts
 const agent = new Agent({ id: "researcher", model, toolConcurrency: 5, tools: { search: searchProducts, get_price: getPrice } });
@@ -354,7 +354,7 @@ The `maxToolCalls` limit (128 by default) counts calls across the execution. Whe
 
 ### Side effects and restarts
 
-Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops, or the execution is cancelled, while a tool is writing to another system, nobody knows whether the write happened. Make such tools idempotent, for example by sending an idempotency key to the other system, and add `recovery` so Tessar can find out after a restart what happened; see the [defineTool reference: recovery](../reference/define-tool.md#recovery) and [State and checkpoints](state-and-checkpoints.md).
+Beavory saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops, or the execution is cancelled, while a tool is writing to another system, nobody knows whether the write happened. Make such tools idempotent, for example by sending an idempotency key to the other system, and add `recovery` so Beavory can find out after a restart what happened; see the [defineTool reference: recovery](../reference/define-tool.md#recovery) and [State and checkpoints](state-and-checkpoints.md).
 
 ## Read request data in a tool
 
@@ -388,7 +388,7 @@ const fetchReviews = defineTool({
 });
 ```
 
-When the execution is cancelled while your tool runs, Tessar stops waiting for it at once and records the call as `"interrupted"`. It can't stop your code: a function that ignores the signal keeps running in the background, and its writes still happen even though the execution has already ended. After `agent.abort()`, the model's history gets the result `Tool execution was interrupted. Its effects may already have been applied.`, so a later turn doesn't assume the call succeeded. For a long loop, call `signal.throwIfAborted()` between steps. [Control executions: cancel an execution](executions.md#cancel-an-execution) explains the ways to cancel and what each one returns.
+When the execution is cancelled while your tool runs, Beavory stops waiting for it at once and records the call as `"interrupted"`. It can't stop your code: a function that ignores the signal keeps running in the background, and its writes still happen even though the execution has already ended. After `agent.abort()`, the model's history gets the result `Tool execution was interrupted. Its effects may already have been applied.`, so a later turn doesn't assume the call succeeded. For a long loop, call `signal.throwIfAborted()` between steps. [Control executions: cancel an execution](executions.md#cancel-an-execution) explains the ways to cancel and what each one returns.
 
 ## Ask the user before continuing
 
@@ -413,7 +413,7 @@ const cancelOrder = defineTool({
 Add it to the Agent's `tools` as usual, here `{ check_stock: checkStock, cancel_order: cancelOrder }`. The execution then ends its current step with status `"suspended"`, and your application shows the question and sends the answer back:
 
 ```ts
-import { stream } from "@tessar/core";
+import { stream } from "@beavory/core";
 
 const result = await shop.generate("Please cancel order 42.");
 
@@ -429,7 +429,7 @@ if (result.status === "suspended" && result.interrupt?.definitionId === "cancel_
 
 What happens:
 
-1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. Its `definitionId` is the tool's alias in `tools` and narrows the interrupt: `payload` becomes the `payloadSchema` output and `resume`'s `value` must be the `responseSchema` input ([Types from your Agent](../reference/agent.md#types-from-your-agent)). `generate()` returns with `status: "suspended"`, `interrupt` set and `messages` holding what the execution produced so far: here only the assistant's tool call.
+1. `execute` returns the suspension. Beavory saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. Its `definitionId` is the tool's alias in `tools` and narrows the interrupt: `payload` becomes the `payloadSchema` output and `resume`'s `value` must be the `responseSchema` input ([Types from your Agent](../reference/agent.md#types-from-your-agent)). `generate()` returns with `status: "suspended"`, `interrupt` set and `messages` holding what the execution produced so far: here only the assistant's tool call.
 2. `shop.stream({ resume })` checks the answer with `responseSchema` and returns a new stream for the same execution. `shop.generate({ resume })` does the same and returns the outcome. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
 3. `resume(answer, input, context)` turns the answer into the tool result. It receives the original parsed input, so you don't have to put it in the payload. `execute` never runs a second time.
 
@@ -447,19 +447,19 @@ To require approval for tools you did not write, such as [workspace tools](../pl
 Hooks let a [plugin](../plugins/plugins-and-hooks.md) watch, change or block every tool call, including calls to tools you did not write. Hooks need a [Controller](controller.md): an Agent without one runs no plugins.
 
 ```ts
-import { Agent, Controller, tool, ToolDecision, type Plugin, type PluginContext } from "@tessar/core";
+import { Agent, Controller, tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";
 
 class OrderPolicyPlugin implements Plugin {
   readonly id = "order-policy";
 
-  setup(tessar: PluginContext): void {
-    tessar.hook(tool.before, (event) => {
+  setup(beavory: PluginContext): void {
+    beavory.hook(tool.before, (event) => {
       const { tool: called, arguments: args } = event.payload;
       if (called.name === "cancel_order" && String(args.orderId).startsWith("B2B-"))
         return ToolDecision.deny("Business orders are cancelled by the account team. Tell the customer.");
     });
 
-    tessar.hook(tool.end, (event) => {
+    beavory.hook(tool.end, (event) => {
       const { toolExecutionId, status, error } = event.payload;
       console.log(`tool ${toolExecutionId}: ${status}${error ? ` (${error.message})` : ""}`);
     });
@@ -472,7 +472,7 @@ await controller.initialize();
 
 After `controller.initialize()`, every execution of `shop`, through `shop.generate()` or a Session, runs these hooks. A denied call doesn't run: the model receives the reason as the tool result, the call has status `"denied"`, and the execution continues.
 
-Tessar calls the tool hooks in this order for each call:
+Beavory calls the tool hooks in this order for each call:
 
 | Hook | Kind | Use it to |
 | --- | --- | --- |
@@ -517,7 +517,7 @@ const importCatalog = defineTool({
 When you stream the execution, each call produces these events:
 
 ```ts
-import { tool } from "@tessar/core";
+import { tool } from "@beavory/core";
 
 for await (const event of shop.stream("Import the new supplier feed.")) {
   if (event.type === tool.call.end && event.payload.status === "completed")

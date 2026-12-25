@@ -24,7 +24,7 @@ const REMOVED_APIS = [
   { pattern: /\bgetInstruction\(|\.limits\(\)/, reason: "renamed getInstructions and getLimits" },
   { pattern: /\bresumeSchema\b|\bresumeJsonSchema\b/, reason: "renamed responseSchema/responseJsonSchema" },
   { pattern: /\b(?:agent|graph)\.resume\(/, reason: "Agent and Graph take { resume } as the input of generate/run and stream" },
-  { pattern: /\bnew Tessar</, reason: "Tessar infers its user type from the auth provider" },
+  { pattern: /\bnew Beavory</, reason: "Beavory infers its user type from the auth provider" },
   { pattern: /\boutputJsonSchema\b/, reason: "client calls take a zod outputSchema" },
   { pattern: /\blist\(\{\s*offset\b/, reason: "vector stores page with a cursor" },
   { pattern: /\b(?:ctx|context)\.emit\(/, reason: "renamed ctx.progress" },
@@ -60,17 +60,17 @@ describe("scaffold templates", () => {
     expect(Object.hasOwn(files, "src/sessions/chat.ts")).toBe(options.session);
     expect(Object.hasOwn(files, "src/storage.ts")).toBe(options.backend !== "memory");
     const expectedDependencies: Record<string, string> = {
-      "@tessar/core": "^0.1.5", "@tessar/openai": `^${metadata.openaiVersion}`, zod: metadata.zodVersion,
+      "@beavory/core": "^0.1.5", "@beavory/openai": `^${metadata.openaiVersion}`, zod: metadata.zodVersion,
     };
     if (options.backend !== "memory") {
-      expectedDependencies[`@tessar/${options.backend}`] = `^${metadata.backendVersions[options.backend]}`;
+      expectedDependencies[`@beavory/${options.backend}`] = `^${metadata.backendVersions[options.backend]}`;
       const driver = options.backend === "postgresql" ? "pg" : options.backend;
       expectedDependencies[driver] = metadata.driverVersions[driver];
       expect(files["src/main.ts"]).toContain("await storage.close()");
     }
     expect(manifest.dependencies).toEqual(expectedDependencies);
     for (const [name, range] of Object.entries(manifest.dependencies as Record<string, string>))
-      if (name.startsWith("@tessar/")) expect(range).toMatch(/^\^/);
+      if (name.startsWith("@beavory/")) expect(range).toMatch(/^\^/);
     expect(manifest.devDependencies["@types/pg"]).toBe(options.backend === "postgresql" ? metadata.driverVersions.pgTypes : undefined);
     expect(files[".env.example"]!.includes("LIBSQL_PATH")).toBe(options.backend === "libsql");
     expect(files[".env.example"]!.includes("POSTGRES_URL")).toBe(options.backend === "postgresql");
@@ -109,7 +109,7 @@ describe("scaffold templates", () => {
     expect(Object.keys(hookKinds).sort()).toEqual(expected);
     for (const event of expected) {
       const file = componentFile("plugin", "event-check", { type: "hook", event }, { ...metadata, hooks: hookKinds });
-      expect(file.content).toContain(`tessar.hook("${event}"`);
+      expect(file.content).toContain(`beavory.hook("${event}"`);
       expect(file.content.includes("return event.payload")).toBe(hookKinds[event] === "transformation");
     }
   });
@@ -117,7 +117,7 @@ describe("scaffold templates", () => {
     const files = projectFiles("my-app", metadata);
     expect(Object.keys(files).sort()).toEqual([".env.example", ".gitignore", "README.md", "package.json", "src/agents/assistant.ts", "src/main.ts", "tsconfig.json"]);
     const manifest = JSON.parse(files["package.json"]!);
-    expect(manifest.dependencies).toEqual({ "@tessar/core": "^0.1.5", "@tessar/openai": "^0.1.4", zod: "^4.6.7" });
+    expect(manifest.dependencies).toEqual({ "@beavory/core": "^0.1.5", "@beavory/openai": "^0.1.4", zod: "^4.6.7" });
     expect(manifest.scripts.start).toContain("dist/main.js");
     expect(files["src/main.ts"]).toContain('"./agents/assistant.js"');
     expect(files["src/main.ts"]).toContain("if (!apiKey || !model)");
@@ -129,8 +129,8 @@ describe("scaffold templates", () => {
   it("adds no CLI script or package to a new project", () => {
     const manifest = JSON.parse(projectFiles("my-app", metadata)["package.json"]!);
     expect(manifest.scripts).not.toHaveProperty("dev");
-    expect(manifest.dependencies).toEqual({ "@tessar/core": "^0.1.5", "@tessar/openai": "^0.1.4", zod: "^4.6.7" });
-    expect(manifest.devDependencies).not.toHaveProperty("@tessar/cli");
+    expect(manifest.dependencies).toEqual({ "@beavory/core": "^0.1.5", "@beavory/openai": "^0.1.4", zod: "^4.6.7" });
+    expect(manifest.devDependencies).not.toHaveProperty("@beavory/cli");
   });
 
   it("creates a graph module with the name as its id", () => {
@@ -138,7 +138,7 @@ describe("scaffold templates", () => {
     expect(file.path).toBe("src/graphs/my-example.ts");
     expect(file.content).toContain("export const myExampleGraph = new Graph(");
     expect(file.content).toContain('id: "my-example"');
-    expect(file.content).toContain('from "@tessar/graph"');
+    expect(file.content).toContain('from "@beavory/graph"');
   });
 
   it("emits no removed or renamed API", () => {
@@ -180,21 +180,21 @@ describe("scaffold templates", () => {
   });
 
   it.each([
-    ["basic", "TODO: Register"], ["tool", "tessar.tools.register(this.tool)"],
-    ["provider", "tessar.models.register(this.provider)"], ["storage", "tessar.storage.register(this.backend)"],
-    ["capability", "tessar.registry.register(this.kind, this.id, this.value)"],
+    ["basic", "TODO: Register"], ["tool", "beavory.tools.register(this.tool)"],
+    ["provider", "beavory.models.register(this.provider)"], ["storage", "beavory.storage.register(this.backend)"],
+    ["capability", "beavory.registry.register(this.kind, this.id, this.value)"],
   ])("creates the %s plugin with caller-owned registration values", (type, registration) => {
     const file = componentFile("plugin", "my-plugin", { type }, metadata);
     expect(file.path).toBe("src/plugins/my-plugin.ts");
     expect(file.content).toContain("class MyPluginPlugin implements Plugin");
     expect(file.content).toContain(registration);
-    expect(file.content).toContain("tessar.defer()");
+    expect(file.content).toContain("beavory.defer()");
   });
 
   it("returns transformation payloads and leaves other hook kinds as no-op placeholders", () => {
     for (const [event, kind] of Object.entries(metadata.hooks)) {
       const { content } = componentFile("plugin", "observer", { type: "hook", event }, metadata);
-      expect(content).toContain(`tessar.hook("${event}"`);
+      expect(content).toContain(`beavory.hook("${event}"`);
       expect(content.includes("return event.payload")).toBe(kind === "transformation");
     }
   });

@@ -2,7 +2,7 @@ import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from ".
 import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
 import { RemoteCall } from "./call-signal.js";
-import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
+import { BeavoryClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
 import type { GraphTypes, UntypedGraph } from "../register.js";
 import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInputFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
@@ -80,7 +80,7 @@ export class GraphRunClient {
 
 /**
  * The request body and the run id, known before the response: a new run without `options.runId` gets one, so the call
- * does not depend on the `tessar-run-id` header; a resume or recover names
+ * does not depend on the `beavory-run-id` header; a resume or recover names
  * its run. Answers are sent as `{ interrupt: { id }, value }`, so a run's whole interrupt can be passed back. A recover
  * is sent unchanged; as in core, it is exactly `{ runId }` with nothing beside it.
  */
@@ -88,7 +88,7 @@ function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): {
   if (input && typeof input === "object" && Object.hasOwn(input, RECOVER_KEY)) {
     const { recover } = input as Extract<GraphInput, { recover: unknown }>;
     if (Object.keys(input).length !== 1 || !recover || typeof recover !== "object" || Object.keys(recover).join() !== "runId" || typeof recover.runId !== "string")
-      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
+      throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
     return { body: { recover, options: call }, runId: recover.runId };
   }
   if (Object.hasOwn(input, RESUME_KEY)) {

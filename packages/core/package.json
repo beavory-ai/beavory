@@ -1,14 +1,14 @@
 {
-  "name": "@tessar/core",
+  "name": "@beavory/core",
   "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Minimal agent execution, sessions, hooks, state and checkpoints.",
-  "keywords": ["tessar","ai","ai-agent","agent-framework","agent-sdk","llm","typescript","cli","tool-calling","plugins"],
+  "keywords": ["beavory","ai","ai-agent","agent-framework","agent-sdk","llm","typescript","cli","tool-calling","plugins"],
   "type": "module",
   "engines": { "node": ">=24.22.1" },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "packages/core"
   },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },

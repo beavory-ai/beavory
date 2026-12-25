@@ -13,10 +13,10 @@ it("timestamps a notification once before delivering it to multiple hooks", asyn
   const seen: string[] = [];
   const h = await MockRuntime.create({
     plugins: [{
-      id: "clock", setup(tessar) {
-        tessar.hook("ready", async (event) => { seen.push(event.timestamp!); await delay(10); });
-        tessar.hook("ready", (event) => { seen.push(event.timestamp!); });
-        tessar.hook("thread.started", (event) => { seen.push(event.timestamp!); });
+      id: "clock", setup(beavory) {
+        beavory.hook("ready", async (event) => { seen.push(event.timestamp!); await delay(10); });
+        beavory.hook("ready", (event) => { seen.push(event.timestamp!); });
+        beavory.hook("thread.started", (event) => { seen.push(event.timestamp!); });
       }
     }]
   });
@@ -31,8 +31,8 @@ it("delivers an admission error with matching identity and timestamp to hooks an
   const errors: { timestamp?: string; streamId?: string | null; code: string }[] = [];
   const h = await MockRuntime.create({
     modelScripts: [{ text: "ok" }], plugins: [{
-      id: "errors", setup(tessar) {
-        tessar.hook("stream.error", (event) => { errors.push({ timestamp: event.timestamp, streamId: event.streamId, code: event.payload.error.code }); });
+      id: "errors", setup(beavory) {
+        beavory.hook("stream.error", (event) => { errors.push({ timestamp: event.timestamp, streamId: event.streamId, code: event.payload.error.code }); });
       }
     }]
   });
@@ -46,13 +46,13 @@ it("delivers an admission error with matching identity and timestamp to hooks an
     expect(errors[0]).toEqual({ timestamp: seen[0]!.timestamp, streamId: "fixed", code: "RegistrationConflict" });
   } finally { await h.dispose(); }
 });
-it("uses string constants and a version-free plugin with tessar.hook", async () => {
+it("uses string constants and a version-free plugin with beavory.hook", async () => {
   expect(toolHooks.before).toBe("tool.before");
   const seen: string[] = [];
   const plugin: Plugin = {
     id: "plain",
-    setup(tessar) {
-      tessar.hook(streamHooks.started, (event) => {
+    setup(beavory) {
+      beavory.hook(streamHooks.started, (event) => {
         seen.push(event.type);
       });
     },

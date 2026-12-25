@@ -9,7 +9,7 @@ or formatting command output.
 ## Run
 
 ```powershell
-pnpm --filter @tessar/workspace build
+pnpm --filter @beavory/workspace build
 node benchmark/workspace-exec.mjs
 ```
 

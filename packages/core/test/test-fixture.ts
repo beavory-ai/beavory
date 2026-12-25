@@ -1,5 +1,5 @@
 import { Agent, Controller, type Plugin } from "../src/index.js";
-import { MockModel, type MockModelScript } from "@tessar/core/testing";
+import { MockModel, type MockModelScript } from "@beavory/core/testing";
 export const fixtureRef = { providerId: "mock", modelId: "test" };
 export async function fixture(
   scripts: readonly MockModelScript[] = [{ text: "answer" }],
@@ -15,8 +15,8 @@ export async function fixture(
     plugins: [
       {
         id: "provider",
-        setup(tessar) {
-          tessar.models.register({
+        setup(beavory) {
+          beavory.models.register({
             id: "mock",
             create: (id) => provider.withModel(id),
           });

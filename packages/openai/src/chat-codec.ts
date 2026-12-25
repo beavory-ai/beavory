@@ -7,7 +7,7 @@ import {
   type ModelRef,
   type ModelRequest,
   type ModelConnectionDescriptor,
-} from "@tessar/core";
+} from "@beavory/core";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions/completions";
 import {
   responseError,

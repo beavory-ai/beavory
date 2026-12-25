@@ -239,7 +239,7 @@ export class Tool<
 }
 /**
  * Plugin packages declare the tools they register here, by name, so typed Agents list them in state, events and
- * interrupts: `declare module "@tessar/core" { interface ToolMap { search: typeof search } }`.
+ * interrupts: `declare module "@beavory/core" { interface ToolMap { search: typeof search } }`.
  */
 export interface ToolMap { }
 export function defineTool<

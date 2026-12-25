@@ -1,4 +1,4 @@
-import { defineTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPatch } from "./errors.js";
 import { applyPatch, findPatchTargets } from "./files/patch.js";

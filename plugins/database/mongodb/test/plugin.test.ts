@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Db } from "mongodb";
-import type { StorageBackend } from "@tessar/core";
+import type { StorageBackend } from "@beavory/core";
 import { PluginHost } from "../../../../packages/core/src/plugins/host.js";
 const { open } = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("../src/backend.js", () => ({ createMongoDBBackend: open }));
@@ -40,8 +40,8 @@ it.each([false, true])(
       await host.initialize([
         {
           id: "existing",
-          setup(tessar) {
-            tessar.storage.register({
+          setup(beavory) {
+            beavory.storage.register({
               close: existingClose,
             } as unknown as StorageBackend);
           },

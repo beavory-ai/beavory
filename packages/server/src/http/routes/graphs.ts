@@ -1,12 +1,12 @@
-import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, TessarError, type JsonObject, type Scope } from "@tessar/core";
-import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus, GraphStore } from "@tessar/graph";
+import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, BeavoryError, type JsonObject, type Scope } from "@beavory/core";
+import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus, GraphStore } from "@beavory/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
   bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
   GRAPH_ERROR_CODE, ROUTE_PARAM, HTTP_ERROR_MESSAGE, SCOPED_PAGE_QUERY_FIELDS,
 } from "../protocol.js";
 import { readScope, scoped } from "../access.js";
-import { TessarServerError } from "../../errors.js";
+import { BeavoryServerError } from "../../errors.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
 import { HttpCalls, type HttpCall } from "../../runtime/calls.js";
@@ -38,11 +38,11 @@ const DELETED_RUN_REASON = "Graph run deleted";
 
 /** A run this runtime is not executing: ended, or running in another process. */
 function notRunningHere(run: GraphRun): never {
-  throw new TessarServerError(GRAPH_ERROR_CODE.RUN_CONFLICT, run.status === RUN_STATUS.RUNNING
+  throw new BeavoryServerError(GRAPH_ERROR_CODE.RUN_CONFLICT, run.status === RUN_STATUS.RUNNING
     ? `Run ${run.runId} is not running on this server` : `Run ${run.runId} is ${run.status}, not running`);
 }
 function isConflict(error: unknown): boolean {
-  return TessarError.isInstance(error) && error.code === GRAPH_ERROR_CODE.RUN_CONFLICT;
+  return BeavoryError.isInstance(error) && error.code === GRAPH_ERROR_CODE.RUN_CONFLICT;
 }
 /** Its writer was lost: the run is stored as running, but its lease expired. */
 const isCrashed = ({ status, leaseExpiresAt }: GraphRun): boolean =>

@@ -1,4 +1,4 @@
-import { canonicalJson, decodeCursor, encodeCursor, fail, type Page, type PageOptions, type Scope } from "@tessar/core";
+import { canonicalJson, decodeCursor, encodeCursor, fail, type Page, type PageOptions, type Scope } from "@beavory/core";
 import type { GraphRunsQuery } from "./store.js";
 
 const CURSOR_VERSION = 1;

@@ -11,7 +11,7 @@ import { AssistantMessage } from "../messages/message.js";
 import { MessageCodec } from "../messages/codec.js";
 import { assertJson, immutable, type JsonObject } from "../helpers/json.js";
 import { normalizeUsage, tokenMetrics, type TokenCounts } from "../trace/usage.js";
-import { TessarError } from "../errors.js";
+import { BeavoryError } from "../errors.js";
 
 const MOCK_PROVIDER_ID = "mock";
 const MOCK_MODEL_ID = "test";
@@ -69,7 +69,7 @@ export interface MockModelScript {
 }
 
 function invalid(message: string): never {
-  throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, message);
+  throw new BeavoryError(ERROR_CODE.INVALID_CONFIGURATION, message);
 }
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -156,7 +156,7 @@ export class MockModel implements ModelAdapter {
   }
   validate(request: ModelRequest): void {
     if (request.model.providerId !== this.ref.providerId)
-      throw new TessarError(ERROR_CODE.MODEL_CONTEXT_INCOMPATIBLE, "Wrong provider");
+      throw new BeavoryError(ERROR_CODE.MODEL_CONTEXT_INCOMPATIBLE, "Wrong provider");
   }
   async *stream(
     request: ModelRequest,
@@ -166,11 +166,11 @@ export class MockModel implements ModelAdapter {
     const index = this.calls.length;
     this.calls.push(immutable(request));
     const script = this.scripts[index];
-    if (!script) throw new TessarError(ERROR_CODE.PROVIDER_ERROR, "No scripted response");
+    if (!script) throw new BeavoryError(ERROR_CODE.PROVIDER_ERROR, "No scripted response");
     if (script.gate && !context.signal.aborted) {
       let onAbort = (): void => { };
       const aborted = new Promise<never>((_, reject) => {
-        onAbort = () => reject(new TessarError(ERROR_CODE.CANCELLED, "Cancelled"));
+        onAbort = () => reject(new BeavoryError(ERROR_CODE.CANCELLED, "Cancelled"));
       });
       context.signal.addEventListener("abort", onAbort, { once: true });
       try {
@@ -179,7 +179,7 @@ export class MockModel implements ModelAdapter {
         context.signal.removeEventListener("abort", onAbort);
       }
     }
-    if (context.signal.aborted) throw new TessarError(ERROR_CODE.CANCELLED, "Cancelled");
+    if (context.signal.aborted) throw new BeavoryError(ERROR_CODE.CANCELLED, "Cancelled");
     if (script.chunks) for (const chunk of script.chunks) yield chunk;
     // With `error`, the generated parts stream unfinished and the call throws instead of answering.
     const partial = script.error !== undefined;

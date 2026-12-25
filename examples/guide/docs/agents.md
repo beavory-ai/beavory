@@ -15,9 +15,9 @@ A tool is a typed function the model can call. This agent answers with a tool th
 
 ```ts
 // agent.ts
-import { Agent } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const getOrder = defineTool({
@@ -43,7 +43,7 @@ for (const message of result.messages)
 
 Run it with `node --env-file=.env agent.ts` in a project set up as in [Installation](installation.md).
 
-When `generate()` runs, Tessar sends the model your instructions, the question and a description of `get_order`. The model can't look the order up itself, so it answers with a request to call `get_order` with `{ "orderId": "42" }`. Tessar checks those arguments against `inputSchema`, runs `execute`, and sends the model the result. Now the model has what it needs and answers in text. A response without tool calls ends the execution, and `generate()` returns.
+When `generate()` runs, Beavory sends the model your instructions, the question and a description of `get_order`. The model can't look the order up itself, so it answers with a request to call `get_order` with `{ "orderId": "42" }`. Beavory checks those arguments against `inputSchema`, runs `execute`, and sends the model the result. Now the model has what it needs and answers in text. A response without tool calls ends the execution, and `generate()` returns.
 
 - `result.messages` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
 - `result.status` says how the execution ended: `"completed"` here. See [How an execution runs](#how-an-execution-runs) for the others.
@@ -62,7 +62,7 @@ Use an Agent when the steps aren't known in advance: the model decides what to c
 
 ## How an execution runs
 
-An execution is a loop of **turns**. In each turn, Tessar sends the model a request with the instructions, the conversation so far and the descriptions of all tools, and the model responds. If the response asks for tools, Tessar runs them, adds their results to the conversation and starts the next turn. If it asks for none, the execution is complete.
+An execution is a loop of **turns**. In each turn, Beavory sends the model a request with the instructions, the conversation so far and the descriptions of all tools, and the model responds. If the response asks for tools, Beavory runs them, adds their results to the conversation and starts the next turn. If it asks for none, the execution is complete.
 
 ```text
 input -> turn 1: model asks for get_order -> run get_order
@@ -80,7 +80,7 @@ The model decides how many turns it needs. A simple question takes one turn; a r
 | `"failed"` | The model provider failed (for example a rate limit), a plugin failed, or the model sent an invalid response | `result.error` describes it |
 | `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](state-and-checkpoints.md#recover-after-a-crash) the execution |
 
-`generate()` returns in all of these cases, including provider failures, so always check `result.status` before you use the answer. It throws only when nothing ran or the outcome couldn't be recorded: an invalid option, a `signal` that was already aborted, or Tessar unable to start or record the execution (for example `StorageUnavailable`). [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
+`generate()` returns in all of these cases, including provider failures, so always check `result.status` before you use the answer. It throws only when nothing ran or the outcome couldn't be recorded: an invalid option, a `signal` that was already aborted, or Beavory unable to start or record the execution (for example `StorageUnavailable`). [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
 
 A tool that throws does not fail the execution. The model receives the error message as the tool's result and can try something else or explain the problem to the user; see [Tools: handle errors](tools.md#handle-errors).
 
@@ -114,7 +114,7 @@ When several parts of your code, or plugins, contribute to the prompt, build it 
 `generate()` waits for the execution to end and returns the result. `stream()` runs the same execution and gives you its events while it happens:
 
 ```ts
-import { text } from "@tessar/core";
+import { text } from "@beavory/core";
 
 // Wait for the result:
 const result = await support.generate("Where is order 42?");
@@ -132,7 +132,7 @@ for await (const event of support.stream("Where is order 42?")) {
 | You see | The end result: `status`, `messages`, `usage` | Text as it is written, tool calls and progress, then `stream.end` with the same result |
 | Use it for | Scripts, jobs, API handlers that answer once | Terminals and UIs where a person watches, or code that reacts to a step |
 
-Both start the execution immediately and accept the same options. `generate()` is a stream that Tessar reads for you. See [Streaming](streaming.md) for the events and their order.
+Both start the execution immediately and accept the same options. `generate()` is a stream that Beavory reads for you. See [Streaming](streaming.md) for the events and their order.
 
 ## Read the output
 
@@ -149,7 +149,7 @@ Both start the execution immediately and accept the same options. `generate()` i
 There is no single `text` field, because an execution can produce text in several messages: a short note before a tool call, then the answer. To get the answer, read the text parts of the last assistant message:
 
 ```ts
-import type { StreamOutcome } from "@tessar/core";
+import type { StreamOutcome } from "@beavory/core";
 
 function answerText(result: StreamOutcome): string {
   const last = result.messages.at(-1);
@@ -178,8 +178,8 @@ Create an Agent once, when your module loads, and reuse it for every call. Calls
 
 ```ts
 // ask-handler.ts
-import { Agent } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 
 const HTTP_BAD_GATEWAY = 502;
 
@@ -216,10 +216,10 @@ To serve the Agent over HTTP without writing handlers, with streaming, Sessions 
 
 ## Choose a model
 
-`model` is an instance of a model adapter. `@tessar/openai` provides `OpenAIChat`, which uses the OpenAI Responses API by default:
+`model` is an instance of a model adapter. `@beavory/openai` provides `OpenAIChat`, which uses the OpenAI Responses API by default:
 
 ```ts
-import { OpenAIChat } from "@tessar/openai";
+import { OpenAIChat } from "@beavory/openai";
 
 const model = new OpenAIChat({
   apiKey: process.env.OPENAI_API_KEY!,
@@ -228,10 +228,10 @@ const model = new OpenAIChat({
 });
 ```
 
-- **Other providers with an OpenAI-compatible API**, such as gateways or local servers, use `api: "chat-completions"` with their `baseURL`. Provider options such as `max_output_tokens` or `reasoning` go in the constructor; Tessar adds none of its own. See the [OpenAI integration](../integrations/openai.md).
+- **Other providers with an OpenAI-compatible API**, such as gateways or local servers, use `api: "chat-completions"` with their `baseURL`. Provider options such as `max_output_tokens` or `reasoning` go in the constructor; Beavory adds none of its own. See the [OpenAI integration](../integrations/openai.md).
 - **A different model for one call**, such as a cheaper one for short questions, is an option of `generate()` and `stream()`; see [Change the model for one call](executions.md#change-the-model-for-one-call).
 - **Model references.** In a [Controller](controller.md), `model` can also be a reference such as `{ providerId: "openai", modelId: "..." }`, resolved by a provider plugin. A standalone Agent needs an instance; a reference without a Controller fails with `MissingProvider`.
-- **Tests.** Pass a `MockModel` from `@tessar/core/testing` as your Agent's model; it plays the text and tool calls you script, so tests need no API key; see [Reference: Testing](../reference/testing.md).
+- **Tests.** Pass a `MockModel` from `@beavory/core/testing` as your Agent's model; it plays the text and tool calls you script, so tests need no API key; see [Reference: Testing](../reference/testing.md).
 
 Choose a model that is good at tool calling. A model that writes poor tool arguments wastes turns on validation errors.
 

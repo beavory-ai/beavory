@@ -123,12 +123,12 @@ it("lets plugins define records and use Controller-registered ones after readine
     records: [audit],
     plugins: [{
       id: "records-consumer",
-      setup(tessar) {
-        storage = tessar.storage;
+      setup(beavory) {
+        storage = beavory.storage;
         storage.records.define(notes);
         expect(() => storage.records.define(defineRecord({ namespace: "audit", schema: z.number() })))
           .toThrow(expect.objectContaining({ code: "RegistrationConflict" }));
-        tessar.hook(ready, async () => {
+        beavory.hook(ready, async () => {
           await storage.records.append(notes, { id: "n", data: { text: "hi" } });
         });
       },
@@ -150,9 +150,9 @@ it("keeps a namespace registered for every plugin that defined it when another p
   const storages: PluginContext["storage"][] = [];
   const definer = (id: string) => ({
     id,
-    setup(tessar: PluginContext) {
-      tessar.storage.records.define(audit);
-      storages.push(tessar.storage);
+    setup(beavory: PluginContext) {
+      beavory.storage.records.define(audit);
+      storages.push(beavory.storage);
     },
   });
   const controller = controllerWith({ plugins: [definer("first"), definer("second")] });
@@ -173,7 +173,7 @@ it("does not make a record definition a continuation requirement", async () => {
   const memory = createMemoryBackend();
   // Both Controllers share the backend; each one closes the backend it registered when it is disposed.
   const backend = { ...memory, close: async () => { } };
-  const storage = { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } };
+  const storage = { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } };
   const ask = defineTool({
     name: "ask", description: "Ask", inputSchema: z.object({}),
     payloadSchema: z.json(), responseSchema: z.json(),

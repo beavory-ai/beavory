@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
@@ -85,7 +85,7 @@ it("maps sequential tool calls, structured results and definitions without movin
     }
   }
   const generations = (spans: ReadableSpan[]) => spans.filter((span) =>
-    span.attributes["tessar.observation.type"] === "generation");
+    span.attributes["beavory.observation.type"] === "generation");
   const first = generations(generic!)[0]!;
   const final = generations(generic!).at(-1)!;
   const definitions = harness.provider.calls[0]!.tools;
@@ -104,14 +104,14 @@ it("maps sequential tool calls, structured results and definitions without movin
   expect(lmInput[4].parts[0]).toEqual({ type: "tool_call_response", id: "weather-call", result: { date: "2026-10-23", temperature: 30 } });
   const lmTool = laminar!.find(span => span.name === "get_weather")!;
   expect(lmTool.attributes["gen_ai.tool.description"]).toBe(weather.description);
-  expect(decode(lmTool, "tessar.metadata.toolParameters")).toEqual(weather.inputJsonSchema);
+  expect(decode(lmTool, "beavory.metadata.toolParameters")).toEqual(weather.inputJsonSchema);
   expect(decode(lmTool, "lmnr.span.output")).toEqual({ date: "2026-10-23", temperature: 30 });
 
   const lfTool = langfuse!.find(span => span.name === "get_weather")!;
   expect(decode(lfTool, "langfuse.observation.metadata.toolDescription")).toBe(weather.description);
   expect(decode(lfTool, "langfuse.observation.metadata.toolParameters")).toEqual(weather.inputJsonSchema);
   // Display mappings must never mutate the requests seen by the provider.
-  expect(decode(final, "tessar.input")).toEqual(harness.provider.calls.at(-1));
+  expect(decode(final, "beavory.input")).toEqual(harness.provider.calls.at(-1));
 });
 
 it("exports no prompt, response or tool content when content is false", async () => {

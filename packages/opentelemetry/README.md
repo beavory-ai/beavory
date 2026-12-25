@@ -1,15 +1,15 @@
-# @tessar/opentelemetry
+# @beavory/opentelemetry
 
-Optional tracing for Tessar through the official OpenTelemetry SDK and OTLP/HTTP
+Optional tracing for Beavory through the official OpenTelemetry SDK and OTLP/HTTP
 JSON exporter. Requires Node.js >=24.22.1. One plugin records executions; adapters
 configure destinations and platform fields without duplicating hooks.
 
 ```sh
-npm install @tessar/core @tessar/opentelemetry
+npm install @beavory/core @beavory/opentelemetry
 ```
 
 ```ts
-import { OpenTelemetryPlugin, LangfuseAdapter } from "@tessar/opentelemetry";
+import { OpenTelemetryPlugin, LangfuseAdapter } from "@beavory/opentelemetry";
 
 const tracing = new OpenTelemetryPlugin({
   serviceName: "my-app",
@@ -45,7 +45,7 @@ the default `BatchSpanProcessor` and its SDK batching configuration.
 
 ## Adapters
 
-All classes are named exports from `@tessar/opentelemetry`. Configuration options
+All classes are named exports from `@beavory/opentelemetry`. Configuration options
 are optional unless a requirement is stated below. Explicit values override
 environment variables. `endpoint` always means a complete HTTP(S) trace URL,
 including `/v1/traces`; `baseURL` means a platform base URL.
@@ -59,8 +59,8 @@ including `/v1/traces`; `baseURL` means a platform base URL.
 Langfuse maps ingestion-v4 observation attributes and exclusive token buckets.
 Its optional prompt reference links primary generations to an existing Langfuse
 prompt; it does not upload instructions. Laminar maps native span types, I/O and
-trace-wide association metadata. Its Session ID is the Tessar Thread ID; the
-original Tessar Session ID remains in metadata. A project API key selects the
+trace-wide association metadata. Its Session ID is the Beavory Thread ID; the
+original Beavory Session ID remains in metadata. A project API key selects the
 destination project; no separate space/project-name configuration is needed.
 No platform SDK is required.
 
@@ -80,28 +80,28 @@ adapters' spans. Implement `TraceAdapter.createExporter()` to supply another
 OpenTelemetry `SpanExporter`, or extend `OTLPAdapter` and override its protected
 `mapSpan()` for a receiver-specific mapping.
 
-Custom mappings read the Tessar-specific keys through the exported
+Custom mappings read the Beavory-specific keys through the exported
 `TRACE_ATTRIBUTE` constant instead of retyping them:
 
 ```ts
-import { TRACE_ATTRIBUTE } from "@tessar/opentelemetry";
+import { TRACE_ATTRIBUTE } from "@beavory/opentelemetry";
 
 // Inside SpanExporter.export(spans, done):
 // span.attributes[TRACE_ATTRIBUTE.OBSERVATION_TYPE] === "generation"
-console.log(TRACE_ATTRIBUTE.INPUT); // "tessar.input"
+console.log(TRACE_ATTRIBUTE.INPUT); // "beavory.input"
 ```
 
 | Key | Attribute | Value |
 | --- | --- | --- |
-| `OBSERVATION_TYPE` | `tessar.observation.type` | `agent`, `span`, `generation` or `tool` |
-| `INPUT` / `OUTPUT` | `tessar.input` / `tessar.output` | JSON; omitted with `content: false` |
-| `USAGE` | `tessar.usage` | JSON `ModelUsage` |
-| `MODEL_PARAMETERS` | `tessar.model.parameters` | JSON request options |
-| `COMPLETION_START_TIME` | `tessar.completion_start_time` | ISO time of the first output |
-| `LEVEL` / `STATUS_MESSAGE` | `tessar.level` / `tessar.status_message` | `ERROR` or `WARNING`, and its message |
-| `INSTRUCTIONS` | `tessar.instructions` | JSON instructions, on the Agent root |
-| `TRACE_NAME` / `TRACE_TAGS` | `tessar.trace.name` / `tessar.trace.tags` | trace name and tag array |
-| `METADATA_PREFIX` | `tessar.metadata.` | one JSON attribute per metadata key |
+| `OBSERVATION_TYPE` | `beavory.observation.type` | `agent`, `span`, `generation` or `tool` |
+| `INPUT` / `OUTPUT` | `beavory.input` / `beavory.output` | JSON; omitted with `content: false` |
+| `USAGE` | `beavory.usage` | JSON `ModelUsage` |
+| `MODEL_PARAMETERS` | `beavory.model.parameters` | JSON request options |
+| `COMPLETION_START_TIME` | `beavory.completion_start_time` | ISO time of the first output |
+| `LEVEL` / `STATUS_MESSAGE` | `beavory.level` / `beavory.status_message` | `ERROR` or `WARNING`, and its message |
+| `INSTRUCTIONS` | `beavory.instructions` | JSON instructions, on the Agent root |
+| `TRACE_NAME` / `TRACE_TAGS` | `beavory.trace.name` / `beavory.trace.tags` | trace name and tag array |
+| `METADATA_PREFIX` | `beavory.metadata.` | one JSON attribute per metadata key |
 
 The `gen_ai.*` attributes follow the OpenTelemetry GenAI conventions and are not
 re-exported.
@@ -109,8 +109,8 @@ re-exported.
 ## Trace contents and conventions
 
 Each Agent invocation or Session follow-up creates its own trace with an Agent
-root. Langfuse groups these traces into a Session identified by the Tessar Thread
-ID; the original Tessar Session ID remains in observation metadata. Direct Agent
+root. Langfuse groups these traces into a Session identified by the Beavory Thread
+ID; the original Beavory Session ID remains in observation metadata. Direct Agent
 calls do not create a Langfuse Session. The hierarchy is Agent -> numbered Turns
 -> model attempts and tools. Auxiliary model calls keep their own input/output and originating tool
 parent. Effective requests include instructions, history, tools and configured
@@ -126,7 +126,7 @@ Agent/conversation IDs and known input/output, cache and reasoning token counts.
 GenAI system instructions and input/output message parts preserve text, reasoning
 and tool calls/results separately. Media/custom parts retain their original types
 as generic parts. This remains a subset of GenAI conventions, not complete
-conformance. Original requests, responses and usage stay lossless in `tessar.*`.
+conformance. Original requests, responses and usage stay lossless in `beavory.*`.
 Adapter display mappings include ordered instructions as a System message.
 Langfuse omits the duplicate instructions field from Additional Input.
 Laminar uses EXECUTOR for Agent roots, DEFAULT for Turns, LLM for model attempts
@@ -137,9 +137,9 @@ Later Turns and auxiliary calls do not overwrite the root instruction snapshot.
 Laminar model I/O uses GenAI `{ role, parts }` arrays with its parser's `thinking`
 and tool-result `result` fields. This receiver mapping keeps visible reasoning
 separate from answer text and preserves tool-call order/correlation. Original
-Tessar requests, parts and results remain under `tessar.*`.
+Beavory requests, parts and results remain under `beavory.*`.
 Available tool definitions use `gen_ai.tool.definitions`; executed tool spans keep
-description/schema under GenAI/Tessar attributes. Langfuse also exposes
+description/schema under GenAI/Beavory attributes. Langfuse also exposes
 `toolDescription` / `toolParameters` in observation metadata.
 Tool inputs are arguments and outputs are their values, not a message record.
 Laminar trace-wide association metadata is emitted on roots, so per-attempt and
@@ -148,7 +148,7 @@ per-tool identity is not propagated across the entire trace.
 The request's `tools` list shows tools available to the model, not tools executed
 in that Turn. Only executed tools get child tool spans under their calling Turn.
 Unknown token counts are omitted. Costs and scores
-are calculated or submitted through the destination's own features; Tessar does
+are calculated or submitted through the destination's own features; Beavory does
 not infer a routed model's price or generate evaluation scores.
 
 Turn counters are checkpointed under plugin ID `opentelemetry`, namespace `trace`,
@@ -163,7 +163,7 @@ gets a fresh observation under that segment's root. Trace IDs include the Stream
 and resumed checkpoint identity; ended parents are never reused or exported again.
 Resumed observations never start before their new segment root; cached results
 predating that segment are published without negative durations. Original record
-times remain in `tessar.metadata.recordStartedAt` / `recordEndedAt`.
+times remain in `beavory.metadata.recordStartedAt` / `recordEndedAt`.
 Older `opentelemetry` counter snapshots remain readable; obsolete parent flags
 are ignored. Effective conversation history is recorded on each model attempt.
 

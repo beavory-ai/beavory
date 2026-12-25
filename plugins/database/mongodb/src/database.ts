@@ -1,5 +1,5 @@
 import type { Db } from "mongodb";
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 

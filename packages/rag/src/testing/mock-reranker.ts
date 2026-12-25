@@ -1,5 +1,5 @@
 import type { Reranker, RerankDocument, RerankOptions, RerankResult } from "../rerank/types.js";
-import { TessarRagError } from "../errors.js";
+import { BeavoryRagError } from "../errors.js";
 import { wordsOf } from "./mock-embedding.js";
 
 const ERROR_CODE = {
@@ -11,7 +11,7 @@ function textOf(document: unknown): string {
   const text = typeof document === "string" ? document
     : document && typeof document === "object"
       ? "text" in document ? document.text : (document as { content?: { text?: unknown } }).content?.text : undefined;
-  if (typeof text !== "string") throw new TessarRagError(ERROR_CODE.INVALID_DATA, "Rerank candidates must contain string text");
+  if (typeof text !== "string") throw new BeavoryRagError(ERROR_CODE.INVALID_DATA, "Rerank candidates must contain string text");
   return text;
 }
 
@@ -20,16 +20,16 @@ export class MockReranker implements Reranker {
   /** Validates like `OpenAIReranker`: bad query or candidates are InvalidData, bad options InvalidConfiguration. */
   async rerank<T extends RerankDocument>(query: string, documents: readonly T[], options: RerankOptions = {}): Promise<RerankResult<T>[]> {
     if (typeof query !== "string" || !Array.isArray(documents))
-      throw new TessarRagError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
+      throw new BeavoryRagError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
     if (!options || typeof options !== "object" || Array.isArray(options))
-      throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "Rerank options must be an object");
+      throw new BeavoryRagError(ERROR_CODE.INVALID_CONFIGURATION, "Rerank options must be an object");
     const { topK, scoreThreshold, signal } = options;
     if (signal !== undefined && !(signal instanceof AbortSignal))
-      throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
+      throw new BeavoryRagError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
     if (topK !== undefined && (!Number.isSafeInteger(topK) || topK < 1))
-      throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "topK must be a positive safe integer");
+      throw new BeavoryRagError(ERROR_CODE.INVALID_CONFIGURATION, "topK must be a positive safe integer");
     if (scoreThreshold !== undefined && (typeof scoreThreshold !== "number" || !Number.isFinite(scoreThreshold)))
-      throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "scoreThreshold must be finite");
+      throw new BeavoryRagError(ERROR_CODE.INVALID_CONFIGURATION, "scoreThreshold must be finite");
     const texts = documents.map(textOf);
     signal?.throwIfAborted();
     const queryWords = new Set(wordsOf(query));

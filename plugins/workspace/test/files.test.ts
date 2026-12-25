@@ -12,7 +12,7 @@ const never = () => { };
 let directory: string;
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(resolve(tmpdir()), "tessar-files-"));
+  directory = await mkdtemp(join(resolve(tmpdir()), "beavory-files-"));
 });
 
 afterEach(async () => {

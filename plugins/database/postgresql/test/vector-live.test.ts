@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { JsonObject } from "@tessar/core";
+import type { JsonObject } from "@beavory/core";
 import { z } from "zod";
-import { TessarRagError, type Content, type EmbeddingModel } from "@tessar/rag";
-import { MockEmbedding } from "@tessar/rag/testing";
+import { BeavoryRagError, type Content, type EmbeddingModel } from "@beavory/rag";
+import { MockEmbedding } from "@beavory/rag/testing";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
-const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
+const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 let hasBM25 = false;
 const resources: { schema: string; pool: Pool; stores: PostgresqlVectorStore[] }[] = [];
 const content = (text: string, metadata: Content["metadata"] = {}): Content => ({
@@ -21,7 +21,7 @@ function model(vectors: number[][] = [[1, 0]], modelId = "test"): EmbeddingModel
   };
 }
 function fixture(embedding = model()) {
-  const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+  const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
   const stores: PostgresqlVectorStore[] = [];
   resources.push({ schema, pool, stores });
@@ -41,7 +41,7 @@ afterEach(async () => {
   for (const { schema, pool, stores } of resources.splice(0)) {
     try {
       await Promise.all(stores.map((store) => store.close()));
-      if (!/^tessar_test_[a-f0-9]{32}$/.test(schema)) throw Error("Unsafe test schema cleanup");
+      if (!/^beavory_test_[a-f0-9]{32}$/.test(schema)) throw Error("Unsafe test schema cleanup");
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     } finally {
       await pool.end();
@@ -49,14 +49,14 @@ afterEach(async () => {
   }
 });
 
-describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POSTGRES_URL)", () => {
+describe.skipIf(!connectionString)("PostgreSQL vector (requires BEAVORY_TEST_POSTGRES_URL)", () => {
   beforeAll(async () => {
     const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
     try {
       const result = await pool.query("SELECT 1 FROM pg_extension WHERE extname = 'vector'");
-      if (!result.rowCount) throw Error("TESSAR_TEST_POSTGRES_URL requires pgvector: enable CREATE EXTENSION vector in the test database");
+      if (!result.rowCount) throw Error("BEAVORY_TEST_POSTGRES_URL requires pgvector: enable CREATE EXTENSION vector in the test database");
       hasBM25 = !!(await pool.query("SELECT 1 FROM pg_extension WHERE extname='pg_search'")).rowCount;
-      if (process.env.TESSAR_TEST_POSTGRES_BM25 === "1" && !hasBM25)
+      if (process.env.BEAVORY_TEST_POSTGRES_BM25 === "1" && !hasBM25)
         throw Error("BM25 test database requires the pg_search extension to be enabled");
     } finally {
       await pool.end();
@@ -93,7 +93,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
   });
 
   it("returns topK results from unfiltered HNSW search and leaves ef_search at the server default", async () => {
-    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
     // One connection, so a session-level change would still show on the next checkout. Without seqscan
     // the planner must use the HNSW index even for 60 rows, where ef_search caps the result count.
     const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000, max: 1, options: "-c enable_seqscan=off" });
@@ -243,7 +243,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
       content("good", { team: "core", year: 2026 }),
       content("bad", { team: 1, year: "x" }),
     ] as never).catch((error: unknown) => error);
-    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(BeavoryRagError.isInstance(error)).toBe(true);
     expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
     expect((await store.list()).items).toEqual([]);
     expect((await store.info()).dimensions).toBeNull();

@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
-import type { CommitBatch, MessageData } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import type { CommitBatch, MessageData } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { createPostgresqlBackend } from "../src/index.js";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 
@@ -32,7 +32,7 @@ function racing(count: number, { locks }: { locks: boolean }): { pools: Pool[]; 
   return { pools, start: () => { started = true; }, violations: () => violations };
 }
 
-describe.skipIf(!connectionString)("PostgreSQL commits (requires TESSAR_TEST_POSTGRES_URL)", () => {
+describe.skipIf(!connectionString)("PostgreSQL commits (requires BEAVORY_TEST_POSTGRES_URL)", () => {
   async function race(batches: CommitBatch[], locks: boolean) {
     const schema = newSchema(), { pools, start, violations } = racing(batches.length, { locks });
     const backends = await Promise.all(pools.map((pool) => createPostgresqlBackend({ pool, schema })));

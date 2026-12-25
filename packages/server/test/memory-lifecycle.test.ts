@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { expect, test, vi } from "vitest";
-import { Agent, Controller, defineInterruption, ToolDecision, stream, type Plugin, type Session } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar } from "../src/index.js";
+import { Agent, Controller, defineInterruption, ToolDecision, stream, type Plugin, type Session } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { ServerApplication } from "../src/http/application.js";
 
@@ -13,22 +13,22 @@ async function host(model = new MockModel([]), plugins: Plugin[] = []) {
   vi.spyOn(controller, "createSession").mockImplementation(async options => {
     const session = await create(options); handles.set(session.id, session); return session;
   });
-  const tessar = new Tessar({ controllers: [controller] });
-  await runtimeFor(tessar).ready();
-  const application = new ServerApplication(runtimeFor(tessar));
+  const beavory = new Beavory({ controllers: [controller] });
+  await runtimeFor(beavory).ready();
+  const application = new ServerApplication(runtimeFor(beavory));
   const request = (path: string, init?: RequestInit) => application.fetch(new Request("http://test" + path, init));
   const base = "/api/agents/" + controller.agent.id + "/sessions";
   return {
-    tessar, controller, handles, request, base,
+    beavory, controller, handles, request, base,
     /** Waits for eviction that runs after responses. */
-    flush: () => runtimeFor(tessar).sessions.prune(),
+    flush: () => runtimeFor(beavory).sessions.prune(),
     async create(options: Record<string, unknown> = {}) {
       const response = await request(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId: crypto.randomUUID(), ...options }) });
       expect(response.status).toBe(201);
       const data = await response.json() as { id: string };
       return handles.get(data.id)!;
     },
-    async close() { application.shutdown(); await tessar.shutdown(); },
+    async close() { application.shutdown(); await beavory.shutdown(); },
   };
 }
 
@@ -147,26 +147,26 @@ test("evicts a completed Session only after its active work ends", async () => {
   } finally { gate.resolve(); await h.close(); }
 });
 
-test("shutdown releases cached handles even when Tessar remains referenced", async () => {
+test("shutdown releases cached handles even when Beavory remains referenced", async () => {
   const h = await host();
   const session = await h.create();
-  const runtime = runtimeFor(h.tessar);
+  const runtime = runtimeFor(h.beavory);
   const caches = [Reflect.get(runtime.sessions, "sessions"), Reflect.get(runtime.hub, "sessions")];
   for (const cache of caches) expect(cache.size).toBe(1);
   await h.close();
   expect(session.isDisposed()).toBe(true);
   for (const cache of caches) expect(cache.size).toBe(0);
-  expect(h.tessar.getController(h.controller.id)).toBe(h.controller);
+  expect(h.beavory.getController(h.controller.id)).toBe(h.controller);
 });
 
-test("Tessar shutdown ends Session viewers before the HTTP adapter shuts down", async () => {
+test("Beavory shutdown ends Session viewers before the HTTP adapter shuts down", async () => {
   const h = await host();
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     const session = await h.create();
     const response = await h.request(h.base + "/" + session.id + "/state/stream");
     reader = response.body!.getReader(); await reader.read();
-    await h.tessar.shutdown();
+    await h.beavory.shutdown();
     let ended = false;
     const done = reader.read().then(result => { ended = result.done; });
     try { await vi.waitFor(() => expect(ended).toBe(true)); }

@@ -17,7 +17,7 @@ export interface SandboxConformanceOptions {
 }
 
 // Outside the temporary directory, which a local sandbox may write to.
-const DIRECTORY_PREFIX = ".tessar-sandbox-conformance-";
+const DIRECTORY_PREFIX = ".beavory-sandbox-conformance-";
 const DENIED_DIRECTORY = "secret";
 const SECRET = "private";
 const HOST_REPLY = "hello from host";
@@ -31,7 +31,7 @@ const INNER_LINK = "inner";
 const ESCAPING_LINK = "escape";
 // A shell's exec would read it as an option.
 const DASH_PROGRAM = "-l";
-const MISSING_PROGRAM_PREFIX = "tessar-missing-";
+const MISSING_PROGRAM_PREFIX = "beavory-missing-";
 const LOOPBACK = "127.0.0.1";
 const ANY_ADDRESS = "0.0.0.0";
 // Generous so container sandboxes can pull an image in start().
@@ -42,10 +42,10 @@ const MARKER_WAIT_MS = 2_500;
 // Long enough that the command has exited and kill() returned before the background process writes.
 const BACKGROUND_DELAY_SECONDS = 3;
 const PROBE_TIMEOUT_SECONDS = 3;
-const PROBE_SOCKET_PREFIX = "tessar-conformance-socket-";
+const PROBE_SOCKET_PREFIX = "beavory-conformance-socket-";
 const PROBE_SOCKET = "probe.sock";
 // Printed by a probe script when the sandbox has none of the tools it tries.
-const NO_PROBE_TOOL = "TESSAR_NO_PROBE_TOOL";
+const NO_PROBE_TOOL = "BEAVORY_NO_PROBE_TOOL";
 const COMMAND_NOT_FOUND_EXIT = 127;
 const SIGKILL_EXIT = 137;
 const SIGTERM_EXIT = 143;
@@ -138,7 +138,7 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
 
     it("adds env to a base environment that keeps PATH", async () => {
       const current = await open();
-      const { stdout, exit } = await output(await shell(current, 'printenv PATH >/dev/null && echo "$TESSAR_X" && command -v sh', { TESSAR_X: "1" }));
+      const { stdout, exit } = await output(await shell(current, 'printenv PATH >/dev/null && echo "$BEAVORY_X" && command -v sh', { BEAVORY_X: "1" }));
       expect(exit.exitCode).toBe(0);
       expect(stdout.split("\n")[0]).toBe("1");
     }, CASE_TIMEOUT_MS);
@@ -173,7 +173,7 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
 
     it("writes nothing to the host outside root", async () => {
       const current = await open();
-      const probeName = `tessar-probe-${randomUUID()}`;
+      const probeName = `beavory-probe-${randomUUID()}`;
       try {
         await output(await shell(current, `echo out > ../outside.txt; echo out > "$HOME/${probeName}"`));
         if (current.location === "local") {
@@ -190,7 +190,7 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
     it("keeps files in the temporary directory between commands", async () => {
       const current = await open();
       // TMPDIR, because a macOS sandbox cannot give each sandbox its own /tmp.
-      const path = `"\${TMPDIR:-/tmp}/tessar-kept-${randomUUID()}"`;
+      const path = `"\${TMPDIR:-/tmp}/beavory-kept-${randomUUID()}"`;
       expect((await output(await shell(current, `echo kept > ${path}`))).exit.exitCode).toBe(0);
       expect((await output(await shell(current, `cat ${path}`))).stdout).toBe("kept\n");
     }, CASE_TIMEOUT_MS);

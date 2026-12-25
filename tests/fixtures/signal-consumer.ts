@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {
   Agent, AssistantMessage, Controller, MessageCodec,
   type ModelAdapter, type ModelRequest, type ModelChunk, type SendSignalOptions,
-} from "@tessar/core";
+} from "@beavory/core";
 
 // A consumer of built package exports, without internal admission/test helpers.
 const calls: ModelRequest[] = [];

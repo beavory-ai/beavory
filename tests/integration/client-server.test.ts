@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "vitest";
-import { Agent, Controller, defineRecord, defineTool, AssistantMessage, MessageCodec, TessarError, type ModelAdapter } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { TessarClient, TessarClientError, type StateEvent, type StateStream } from "@tessar/client";
+import { Agent, Controller, defineRecord, defineTool, AssistantMessage, MessageCodec, BeavoryError, type ModelAdapter } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { BeavoryClient, BeavoryClientError, type StateEvent, type StateStream } from "@beavory/client";
 import { z } from "zod";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@tessar/graph";
-import { Tessar } from "@tessar/server";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@beavory/graph";
+import { Beavory } from "@beavory/server";
 import { start, startServer } from "../../packages/server/test/helpers.js";
 
 /** How long the early-abort test waits for an expected abort answer before failing. */
@@ -29,7 +29,7 @@ test("client supports direct Agents without inventing Controllers and preserves 
   const model = new MockModel([{ text: "generated" }, { text: "streamed" }, { error: new Error("provider failed") }, { error: new Error("provider failed") }]);
   const agent = new Agent({ id: "direct", model });
   const host = await start({ agents: [agent] }); server = host.server;
-  const client = new TessarClient({ baseURL: host.url });
+  const client = new BeavoryClient({ baseURL: host.url });
   expect((await client.listAgents())[0]).toMatchObject({ id: "direct", links: {} });
   await expect(client.getAgent("direct").sessions.create()).rejects.toMatchObject({ status: 404, remote: { code: "SessionsNotSupported" } });
   expect((await client.getAgent("direct").generate("one")).status).toBe("completed");
@@ -46,7 +46,7 @@ test("client supports direct Agents without inventing Controllers and preserves 
 test("client asks for structured output with a zod schema, as core does", async () => {
   const model = new MockModel([{ text: '{"n":3}' }, { text: '{"n":4}' }]);
   const host = await start({ agents: [new Agent({ id: "structured", model })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("structured");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("structured");
   const outputSchema = z.object({ n: z.number() });
   expect(await agent.generate("count", { outputSchema })).toMatchObject({ status: "completed", output: { n: 3 } });
   expect((await last(await agent.stream("count", { outputSchema }))).payload.state.output).toEqual({ n: 4 });
@@ -66,7 +66,7 @@ test("common zod output shapes pass the server's limits and come back parsed", a
   };
   const model = new MockModel([{ text: JSON.stringify(answer) }]);
   const host = await start({ agents: [new Agent({ id: "shapes", model })] }); server = host.server;
-  const result = await new TessarClient({ baseURL: host.url }).getAgent("shapes").generate("go", { outputSchema });
+  const result = await new BeavoryClient({ baseURL: host.url }).getAgent("shapes").generate("go", { outputSchema });
   expect(result).toMatchObject({ status: "completed", output: answer });
   expect(result.output!.owner.team.id).toBe(1);
 });
@@ -76,7 +76,7 @@ test("zod string formats pass and come back parsed by the full schema", async ()
   const answer = { email: "ann@example.com", id: "4c5c1d0e-2b4f-4a8e-9a3c-0f6f4e1b2c3d", at: "2026-12-21T10:00:00Z" };
   const model = new MockModel([{ text: JSON.stringify(answer) }, { text: JSON.stringify({ ...answer, email: "not an email" }) }, { text: JSON.stringify({ ...answer, email: "still not" }) }]);
   const host = await start({ agents: [new Agent({ id: "formats", model })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("formats");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("formats");
   expect(await agent.generate("go", { outputSchema })).toMatchObject({ status: "completed", output: answer });
   // The server checks each field with Zod's format: a wrong email is repaired, then fails, never reaching the client's parse.
   expect(await agent.generate("go", { outputSchema })).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
@@ -90,7 +90,7 @@ test.each([
 ])("a zod schema with %s is refused with a 400 naming the keyword, before any model call", async (_, outputSchema, keyword) => {
   const model = new MockModel([]);
   const host = await start({ agents: [new Agent({ id: "refused", model })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("refused");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("refused");
   for (const call of [() => agent.generate("go", { outputSchema }), () => agent.stream("go", { outputSchema })])
     await expect(call()).rejects.toMatchObject({ status: 400, remote: { code: "InvalidRequest", message: expect.stringContaining(keyword) } });
   expect(model.calls).toHaveLength(0);
@@ -99,7 +99,7 @@ test.each([
 test("client receives a complete large answer without a false slow-consumer failure", async () => {
   const agent = new Agent({ id: "large-answer", model: new MockModel([{ text: "x".repeat(4 * 1024 * 1024 + 1024) }]) });
   const host = await start({ agents: [agent] }); server = host.server;
-  const client = new TessarClient({ baseURL: host.url });
+  const client = new BeavoryClient({ baseURL: host.url });
   const result = await last(await client.getAgent(agent.id).stream("question"));
   expect(result.payload.state).toMatchObject({ status: "completed", error: null });
   const answer = result.payload.state.messages.at(-1)?.content.find(part => part.type === "text");
@@ -107,15 +107,15 @@ test("client receives a complete large answer without a false slow-consumer fail
 });
 
 test("prefixed server enforces headers on JSON and SSE", async () => {
-  const host = await start({ server: { prefix: "/tessar" } }, tessar => startServer(tessar, app => {
-    app.use("/tessar/*", async (c, next) => {
+  const host = await start({ server: { prefix: "/beavory" } }, beavory => startServer(beavory, app => {
+    app.use("/beavory/*", async (c, next) => {
       if (c.req.header("authorization") !== "Bearer test") return c.json({ denied: true }, 401);
       await next();
     });
   })); server = host.server;
-  const baseURL = host.url + "/tessar";
-  await expect(new TessarClient({ baseURL }).listAgents()).rejects.toMatchObject({ status: 401 });
-  const client = new TessarClient({ baseURL, headers: { authorization: "Bearer test" } });
+  const baseURL = host.url + "/beavory";
+  await expect(new BeavoryClient({ baseURL }).listAgents()).rejects.toMatchObject({ status: 401 });
+  const client = new BeavoryClient({ baseURL, headers: { authorization: "Bearer test" } });
   const [info] = await client.listAgents();
   expect((await last(await client.getAgent(info!.id).stream("hi"))).payload.state.status).toBe("completed");
 });
@@ -126,7 +126,7 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   const direct = new Agent({ id: "independent", model: new MockModel([]) });
   const notes = defineRecord({ namespace: "notes", schema: z.object({ saved: z.boolean() }) });
   const host = await start({ agents: [direct], controllers: [new Controller({ id: "main", agent: owned, records: [notes] })] }); server = host.server;
-  const client = new TessarClient({ baseURL: host.url });
+  const client = new BeavoryClient({ baseURL: host.url });
   expect((await client.getAgent("owned").info()).links).toEqual({ sessions: "/api/agents/owned/sessions" });
   const agent = client.getAgent("owned");
   const session = await agent.sessions.create({ metadata: { purpose: "test" } });
@@ -163,7 +163,7 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   const record = await agent.records.append({ namespace: "notes", data: { saved: true } });
   expect((await agent.records.get("notes", record.id)).data).toEqual({ saved: true });
   expect((await agent.records.list({ namespace: "notes" })).items).toHaveLength(1);
-  const fresh = new TessarClient({ baseURL: host.url }).getAgent("owned").sessions.get(session.id);
+  const fresh = new BeavoryClient({ baseURL: host.url }).getAgent("owned").sessions.get(session.id);
   expect((await fresh.info()).selectedThreadId).toBe(thread.id);
   expect(JSON.stringify(await completed(await fresh.state.stream({ signal: watch().signal })))).toContain("second");
   expect(model.calls).toHaveLength(2);
@@ -173,7 +173,7 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
 test("client retries a failed Session execution with recover over HTTP", async () => {
   const model = new MockModel([{ error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) }, { text: "answer" }]);
   const host = await start({ controllers: [new Controller({ id: "retry", agent: new Agent({ id: "retrying", model }) })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getAgent("retrying").sessions.create();
+  const session = await new BeavoryClient({ baseURL: host.url }).getAgent("retrying").sessions.create();
   const thread = await session.thread.create();
   const failed = await session.state.stream({ signal: watch().signal });
   const first = await session.followUp("Hello");
@@ -188,7 +188,7 @@ test("client retries a failed Session execution with recover over HTTP", async (
 
 test("client Session and Thread reads take a scope: a Session outside it is 404, as core getSession({ scope }) finds none", async () => {
   const host = await start({ controllers: [new Controller({ id: "scoped", agent: new Agent({ id: "scoped-agent", model: new MockModel([]) }) })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getAgent("scoped-agent").sessions.create({ scope: { team: "a" } });
+  const session = await new BeavoryClient({ baseURL: host.url }).getAgent("scoped-agent").sessions.create({ scope: { team: "a" } });
   const thread = await session.thread.create();
   const [mine, other] = [{ scope: { team: "a" } }, { scope: { team: "b" } }];
   expect(await session.info(mine)).toMatchObject({ id: session.id, scope: { team: "a" } });
@@ -207,7 +207,7 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
   const model = new MockModel([{ text: "finished despite disconnect", gate }]);
   const agent = new Agent({ id: "worker", model });
   const host = await start({ controllers: [new Controller({ id: "main", agent })] }); server = host.server;
-  const sessions = new TessarClient({ baseURL: host.url }).getAgent("worker").sessions;
+  const sessions = new BeavoryClient({ baseURL: host.url }).getAgent("worker").sessions;
   const a = await sessions.create(), b = await sessions.create();
   const thread = await a.thread.create();
   await b.thread.switch(thread.id);
@@ -231,7 +231,7 @@ test("independent Agent resumes through generate and stream with core's resume i
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new MockModel([call, { text: "resumed" }, call, { text: "resumed again" }]);
   const host = await start({ agents: [new Agent({ id: "ask", model, tools: { ask } })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("ask");
   const suspended = await last(await agent.stream("ask"));
   expect(suspended.payload.state.status).toBe("suspended");
   const interrupt = { id: suspended.payload.state.interrupt!.id, threadId: suspended.threadId! };
@@ -250,7 +250,7 @@ test("client recovers a failed Agent execution through generate and stream", asy
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
   const model = new MockModel([failure, { text: "answer" }, failure, { text: "streamed answer" }]);
   const host = await start({ controllers: [new Controller({ id: "recovering", agent: new Agent({ id: "recoverable", model }) })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("recoverable");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("recoverable");
   const failed = await agent.generate("Hello");
   expect(failed.status).toBe("failed");
   const recover = { recover: { threadId: failed.threadId, streamId: failed.streamId } };
@@ -268,7 +268,7 @@ test("Session follow-up, resume and recover send call options and signals reach 
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new MockModel([call, { text: "resumed" }, { text: "noted" }]);
   const host = await start({ controllers: [new Controller({ id: "options", agent: new Agent({ id: "options-agent", model, tools: { ask } }) })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getAgent("options-agent").sessions.create();
+  const session = await new BeavoryClient({ baseURL: host.url }).getAgent("options-agent").sessions.create();
   await session.thread.create();
   const receipt = await session.followUp("ask", { modelOptions: { temperature: 0.1 }, context: { tenant: "a" }, limits: { maxTurns: 4 } });
   await expect.poll(async () => (await session.state.get()).status).toBe("suspended");
@@ -288,7 +288,7 @@ test("Session follow-up, resume and recover send call options and signals reach 
 test("a Session call's signal discards its queued input or cancels its running execution and keeps the rest of the queue, as in core", async () => {
   const model = new MockModel([{ gate: new Promise<void>(() => { }), text: "never" }, { text: "C done" }]);
   const host = await start({ controllers: [new Controller({ id: "signals", agent: new Agent({ id: "signalled", model }) })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getAgent("signalled").sessions.create();
+  const session = await new BeavoryClient({ baseURL: host.url }).getAgent("signalled").sessions.create();
   const thread = await session.thread.create();
   const [stopA, stopB] = [new AbortController(), new AbortController()];
   const a = await session.followUp("A", { signal: stopA.signal });
@@ -306,7 +306,7 @@ test("a Session call's signal discards its queued input or cancels its running e
 test("explicit Session abort is separate from disconnect", async () => {
   const model = new MockModel([{ gate: new Promise<void>(() => { }), text: "never" }]);
   const host = await start({ controllers: [new Controller({ id: "main", agent: new Agent({ id: "worker", model }) })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getAgent("worker").sessions.create();
+  const session = await new BeavoryClient({ baseURL: host.url }).getAgent("worker").sessions.create();
   await session.thread.create();
   await session.followUp("work");
   await expect.poll(() => model.calls.length).toBe(1);
@@ -315,14 +315,14 @@ test("explicit Session abort is separate from disconnect", async () => {
   await expect.poll(async () => (await session.state.get()).status).not.toBe("running");
   expect(await session.state.get()).toMatchObject({ status: "cancelled", reason: "Cancelled" });
   expect([await session.queue.count(), await session.queue.isEmpty()]).toEqual([0, true]);
-  await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(TessarClientError);
+  await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(BeavoryClientError);
 });
 
 test("an Agent abort or a signal with an empty reason records the default reason, as in core", async () => {
   const hold = new Promise<void>(() => { });
   const model = new MockModel([{ text: "never", gate: hold }, { text: "never", gate: hold }]);
   const host = await start({ controllers: [new Controller({ id: "empty", agent: new Agent({ id: "empty-reason", model }) })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("empty-reason");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("empty-reason");
   const stream = await agent.stream("one");
   const iterator = stream[Symbol.asyncIterator]();
   await iterator.next();
@@ -345,7 +345,7 @@ test("aborting a call's signal cancels the server execution and the call ends wi
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
   const model = new MockModel([{ text: "never", gate: hold }, { text: "never", gate: hold }, { text: "kept", gate }, failure, { text: "never", gate: hold }, { text: "never", gate: hold }]);
   const host = await start({ controllers: [new Controller({ id: "cancelling", agent: new Agent({ id: "cancel", model }) })] }); server = host.server;
-  const client = new TessarClient({ baseURL: host.url });
+  const client = new BeavoryClient({ baseURL: host.url });
   const agent = client.getAgent("cancel");
 
   const streaming = new AbortController();
@@ -406,7 +406,7 @@ test("aborting a generate resume's signal cancels the execution on the interrupt
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new MockModel([call, { text: "never", gate: new Promise<void>(() => { }) }]);
   const host = await start({ controllers: [new Controller({ id: "resuming", agent: new Agent({ id: "ask", model, tools: { ask } }) })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
+  const agent = new BeavoryClient({ baseURL: host.url }).getAgent("ask");
   const outcome = await agent.generate("ask");
   expect(outcome.status).toBe("suspended");
   const control = new AbortController();
@@ -427,9 +427,9 @@ test("a graph run is aborted from the client on the standalone host, and its nod
       reject(ctx.signal.reason);
     })))
     .edge("a", END).start("a");
-  const host = await new Tessar({ graphs: [{ graph, store }] }).listen(0, "127.0.0.1");
+  const host = await new Beavory({ graphs: [{ graph, store }] }).listen(0, "127.0.0.1");
   server = host;
-  const client = new TessarClient({ baseURL: host.url }).getGraph("waits");
+  const client = new BeavoryClient({ baseURL: host.url }).getGraph("waits");
   const events = await client.stream({});
   const iterator = events[Symbol.asyncIterator]();
   const first = (await iterator.next()).value;
@@ -456,7 +456,7 @@ test("a graph runs, suspends and resumes through run and stream with options, an
     })
     .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
   const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }] }); server = host.server;
-  const review = new TessarClient({ baseURL: host.url }).getGraph("review");
+  const review = new BeavoryClient({ baseURL: host.url }).getGraph("review");
 
   const waiting = await review.run({}, { runId: "order-1", context: { tenant: "acme" } });
   expect(waiting).toMatchObject({ runId: "order-1", status: "suspended", interrupts: [{ id: expect.any(String) }] });
@@ -530,7 +530,7 @@ test("a graph call's signal cancels the run even when it aborts before the serve
     answer.catch(() => undefined);
     return answer;
   };
-  const client = new TessarClient({ baseURL: host.url, fetch: fetcher }).getGraph("held");
+  const client = new BeavoryClient({ baseURL: host.url, fetch: fetcher }).getGraph("held");
   const hold = () => {
     const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     held = { arrived: arrived.resolve, release: release.promise };
@@ -554,10 +554,10 @@ test("a graph call's signal cancels the run even when it aborts before the serve
   expect(await client.runs.get(cancelled.runId).info()).toMatchObject({ status: "cancelled" });
 });
 
-test("generate resolves a run that fails with a Tessar error as failed data", async () => {
+test("generate resolves a run that fails with a Beavory error as failed data", async () => {
   // The provider failure case is in the first test; both resolve as failed outcomes.
-  const model = { ref: { providerId: "test", modelId: "fixture" }, validate() { }, async *stream() { throw new TessarError("InvalidUsage", "bad usage"); } } as unknown as ModelAdapter;
+  const model = { ref: { providerId: "test", modelId: "fixture" }, validate() { }, async *stream() { throw new BeavoryError("InvalidUsage", "bad usage"); } } as unknown as ModelAdapter;
   const host = await start({ agents: [new Agent({ id: "fails", model })] }); server = host.server;
-  const result = await new TessarClient({ baseURL: host.url }).getAgent("fails").generate("hi");
-  expect(result).toMatchObject({ status: "failed", error: { source: "tessar", code: "InvalidUsage" } });
+  const result = await new BeavoryClient({ baseURL: host.url }).getAgent("fails").generate("hi");
+  expect(result).toMatchObject({ status: "failed", error: { source: "beavory", code: "InvalidUsage" } });
 });

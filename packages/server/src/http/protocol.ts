@@ -1,6 +1,6 @@
-import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type AgentCallOptions, type ErrorInfo, type RuntimeState, type SessionCallOptions } from "@tessar/core";
+import { BeavoryError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type AgentCallOptions, type ErrorInfo, type RuntimeState, type SessionCallOptions } from "@beavory/core";
 import type { EndpointRequest } from "./endpoint.js";
-import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
+import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
 import { outputSchemaFromJson } from "./output-schema.js";
 import { echo } from "./echo.js";
@@ -44,8 +44,8 @@ export const HTTP_ERROR_MESSAGE = {
   REASON_MUST_BE_STRING: "reason must be a string",
 } as const;
 
-export function payloadTooLarge(limit: number): TessarServerError {
-  return new TessarServerError(HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE, `Request body exceeds ${limit} bytes`);
+export function payloadTooLarge(limit: number): BeavoryServerError {
+  return new BeavoryServerError(HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE, `Request body exceeds ${limit} bytes`);
 }
 
 export const ROUTE_PARAM = {
@@ -62,7 +62,7 @@ export const ROUTE_PARAM = {
   CALL_ID: "callId",
 } as const;
 
-/** `@tessar/graph` error codes the server maps to HTTP statuses; owned here so the server needs no graph import. */
+/** `@beavory/graph` error codes the server maps to HTTP statuses; owned here so the server needs no graph import. */
 export const GRAPH_ERROR_CODE = {
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
@@ -78,7 +78,7 @@ export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
 const CONTENT_LENGTH_HEADER = "content-length";
 export const CONTENT_TYPE_HEADER = "content-type";
 /** Stream responses name their ids before the first event. */
-export const ID_HEADER = { STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id", RUN_ID: "tessar-run-id" } as const;
+export const ID_HEADER = { STREAM_ID: "beavory-stream-id", THREAD_ID: "beavory-thread-id", RUN_ID: "beavory-run-id" } as const;
 /** Percent-encoded, so an id outside ISO-8859-1 still fits in a header; absent ids are left out. */
 export function idHeaders(ids: { streamId?: string | null; threadId?: string | null; runId?: string }): Record<string, string> {
   const headers: Record<string, string> = {};
@@ -87,7 +87,7 @@ export function idHeaders(ids: { streamId?: string | null; threadId?: string | n
   if (ids.runId) headers[ID_HEADER.RUN_ID] = encodeURIComponent(ids.runId);
   return headers;
 }
-/** The only request body media type Tessar routes accept, besides `application/*+json`. */
+/** The only request body media type Beavory routes accept, besides `application/*+json`. */
 export const JSON_MEDIA_TYPE = "application/json";
 const JSON_MEDIA_TYPE_PREFIX = "application/";
 const JSON_MEDIA_TYPE_SUFFIX = "+json";
@@ -126,14 +126,14 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
   ].map(code => [code, HTTP_STATUS.SERVICE_UNAVAILABLE] as const),
 ]);
 
-export function bad(message: string): never { throw new TessarServerError(HTTP_ERROR_CODE.INVALID_REQUEST, message); }
+export function bad(message: string): never { throw new BeavoryServerError(HTTP_ERROR_CODE.INVALID_REQUEST, message); }
 /** Decodes a path parameter taken from a raw URL. */
 export function routeParam(value: string | undefined): string | undefined {
   if (value === undefined) return;
   try { return decodeURIComponent(value); } catch { return bad("Invalid route parameter"); }
 }
 export function required<T>(value: T | null | undefined): T {
-  if (value == null) throw new TessarServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
+  if (value == null) throw new BeavoryServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
   return value;
 }
 /**
@@ -144,7 +144,7 @@ export function requireJsonContent(method: string, contentType: string | null | 
   if (!BODY_METHODS.has(method)) return;
   const type = contentType?.split(";")[0]!.trim().toLowerCase() ?? "";
   if (type === JSON_MEDIA_TYPE || (type.startsWith(JSON_MEDIA_TYPE_PREFIX) && type.endsWith(JSON_MEDIA_TYPE_SUFFIX))) return;
-  throw new TessarServerError(HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, `Expected ${JSON_MEDIA_TYPE} request body`);
+  throw new BeavoryServerError(HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, `Expected ${JSON_MEDIA_TYPE} request body`);
 }
 export function limitBody(request: Request): Request {
   const overflow = () => payloadTooLarge(MAX_REQUEST_BODY_BYTES);
@@ -171,7 +171,7 @@ export async function body(request: Pick<EndpointRequest, "readJson">, allowed: 
   let value: unknown;
   try { value = await request.readJson(); }
   catch (error) {
-    if (TessarServerError.isInstance(error) && error.code === HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE) throw error;
+    if (BeavoryServerError.isInstance(error) && error.code === HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE) throw error;
     return bad("Expected JSON object");
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) bad("Expected JSON object");
@@ -254,7 +254,7 @@ export function describeHttpError(error: unknown) {
   let status: number = HTTP_STATUS.INTERNAL_SERVER_ERROR;
   if (info.source === "provider") status = HTTP_STATUS.BAD_GATEWAY;
   else if (info.source === "storage") status = HTTP_STATUS.SERVICE_UNAVAILABLE;
-  else if (info.source === "tessar" && TessarError.isInstance(error)) {
+  else if (info.source === "beavory" && BeavoryError.isInstance(error)) {
     status = ERROR_STATUS_BY_CODE.get(info.code) ?? HTTP_STATUS.INTERNAL_SERVER_ERROR;
   }
   if (status >= HTTP_STATUS.INTERNAL_SERVER_ERROR) console.error(error);

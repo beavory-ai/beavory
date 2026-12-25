@@ -115,7 +115,7 @@ export function storageConformance(
         { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
       ]));
       const harness = await MockRuntime.create({
-        backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
+        backend, plugins: [{ id: "lookup", setup: (beavory) => beavory.tools.register(lookup) }], modelScripts: [
           { response: { message: call } }, { error: new Error("429 Provider returned error") }, { text: "answer" },
         ]
       });

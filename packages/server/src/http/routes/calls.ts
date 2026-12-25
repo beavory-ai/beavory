@@ -1,4 +1,4 @@
-import { assertStorableJson } from "@tessar/core";
+import { assertStorableJson } from "@beavory/core";
 import { noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { bad, body, required, HTTP_ERROR_MESSAGE, ROUTE_PARAM } from "../protocol.js";
 import { scoped } from "../access.js";

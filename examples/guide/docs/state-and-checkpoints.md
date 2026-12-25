@@ -1,11 +1,11 @@
 ---
 title: State and checkpoints
-description: What Tessar saves while an agent runs, how checkpoints let an answer pause, survive a restart and recover from a crash, how leases keep one writer per Thread, how plugins keep state, and what each storage backend guarantees.
+description: What Beavory saves while an agent runs, how checkpoints let an answer pause, survive a restart and recover from a crash, how leases keep one writer per Thread, how plugins keep state, and what each storage backend guarantees.
 ---
 
 # State and checkpoints
 
-Tessar saves a conversation's progress while it runs. Each save is a **checkpoint**: a snapshot of the Thread's messages, plugin state and, while an answer is running, exactly where that answer stands. Checkpoints are written at the points a recovery needs, such as before each model call and after a tool returns, and each one replaces the previous one as the Thread's current state in a single atomic step.
+Beavory saves a conversation's progress while it runs. Each save is a **checkpoint**: a snapshot of the Thread's messages, plugin state and, while an answer is running, exactly where that answer stands. Checkpoints are written at the points a recovery needs, such as before each model call and after a tool returns, and each one replaces the previous one as the Thread's current state in a single atomic step.
 
 Because of checkpoints, an answer can wait days for a person's approval, continue after your process restarts, be recovered after a crash, or be forked to try another direction. By default checkpoints live in memory and disappear with the process; add a storage plugin to the [Controller](controller.md) and they survive restarts. This page explains what is saved, how to continue unfinished work, and the guarantees and limits you need to know before you rely on it.
 
@@ -14,10 +14,10 @@ Because of checkpoints, an answer can wait days for a person's approval, continu
 This script asks for approval before it publishes a report, then exits. A second run, in a new process, answers the question and the same answer continues. Save it as `approve.ts`:
 
 ```ts
-import { Agent, Controller, stream, text } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { LibsqlStoragePlugin } from "@tessar/libsql";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent, Controller, stream, text } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { OpenAIChat } from "@beavory/openai";
 import Database from "libsql";
 import { z } from "zod";
 
@@ -87,7 +87,7 @@ node --env-file=.env approve.ts SESSION_ID yes
 
 Here is what happens across the two processes:
 
-1. **First run.** The model calls `publish_report`. The tool's `execute()` returns `context.suspend(...)` instead of a result. Tessar writes a checkpoint with cause `Suspended` that records the pending tool call and the question, emits `stream.suspended`, and the script prints the Session ID and exits. `dispose()` leaves the paused answer in the database.
+1. **First run.** The model calls `publish_report`. The tool's `execute()` returns `context.suspend(...)` instead of a result. Beavory writes a checkpoint with cause `Suspended` that records the pending tool call and the question, emits `stream.suspended`, and the script prints the Session ID and exits. `dispose()` leaves the paused answer in the database.
 2. **Second run.** `getSession(id)` restores the Session with its selected Thread. Its snapshot is rebuilt from the database, so `session.state.get().interrupt` holds the question, `{ question: "Publish r-1?" }`.
 3. `resume({ interrupt, value: true })` checks `true` against `responseSchema`, marks the question answered and writes a `Resumed` checkpoint. The tool's `resume()` runs with the answer and the original input; `execute()` does not run again.
 4. The model receives `Published r-1.` as the tool result and writes its final reply, which streams to the terminal and ends with `stream.end`.
@@ -100,7 +100,7 @@ The second run works because three things are the same as in the first: the data
 
 Most of the time checkpoints work without your involvement. These are the situations where you decide what happens:
 
-| Situation | What Tessar does | What you do |
+| Situation | What Beavory does | What you do |
 | --- | --- | --- |
 | A tool or hook asks a person for input | Saves the question and pauses | Call `session.resume()` with the answer, now or after a restart |
 | Your process restarts between conversations | Nothing; the conversations are in storage | Restore Sessions with `controller.getSession()` |
@@ -162,11 +162,11 @@ A Thread's checkpoints form a chain. Each one has a `revision` one higher than i
 | `Suspended`, `Resumed` | An answer pauses for input, or continues after it |
 | `Terminal` | An answer ends: completed, stopped, failed or cancelled |
 
-Plugins can observe every checkpoint with the `checkpoint.committed` event. A plain question and answer writes four: `InputCommitted`, one `ExecutionTransition` before the model call, `MessageCommitted` for the reply and `Terminal`. A turn that calls a tool adds five: before the tool runs, its result, its message, the next model call and its reply. What changes in between, such as a turn that starts or ends, is saved with the next checkpoint. A pause, `context.state.commit()`, an accepted signal and each decision a hook returns write a checkpoint at once. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
+Plugins can observe every checkpoint with the `checkpoint.committed` event. A plain question and answer writes four: `InputCommitted`, one `ExecutionTransition` before the model call, `MessageCommitted` for the reply and `Terminal`. A turn that calls a tool adds five: before the tool runs, its result, its message, the next model call and its reply. What changes in between, such as a turn that starts or ends, is saved with the next checkpoint. A pause, `context.state.commit()`, an accepted signal and each decision a hook returns write a checkpoint at once. You rarely read them one by one; they exist so that Beavory always has a recent, consistent position to continue from.
 
 This is how an Agent in a [Controller](controller.md) works, with or without a Session. A standalone Agent has no storage to recover from, so it does not write its steps. It writes a checkpoint when it pauses, which holds everything up to that point, and then one for each answer, for a signal sent while it waits, and for the end. An execution that never pauses writes none and sends no `checkpoint.committed`.
 
-Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit is refused with `CommitConflict` or `OwnershipLost` instead of overwriting the first.
+Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Beavory sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit is refused with `CommitConflict` or `OwnershipLost` instead of overwriting the first.
 
 Old checkpoints stay readable. `thread.listCheckpoints()` lists them oldest first, and you can read the history as it was at any of them:
 
@@ -185,7 +185,7 @@ To restore a Session in a new process, three things must match the process that 
 
 - **The same storage.** Build the Controller with the same storage plugin and database. With the default in-memory backend, nothing survives.
 - **The same Agent `id`.** A stored Session belongs to one Agent. Restoring it with an Agent that has another `id` throws `SessionAgentMismatch`.
-- **The same model connection.** Tessar stores which connection a Session's model uses, so a restored conversation does not move to other credentials or another endpoint by accident. `OpenAIChat` generates a random `connectionId` per instance unless you set one, so set a fixed, non-secret `connectionId`, as the quickstart does. Otherwise `getSession()` throws `ModelContextIncompatible`.
+- **The same model connection.** Beavory stores which connection a Session's model uses, so a restored conversation does not move to other credentials or another endpoint by accident. `OpenAIChat` generates a random `connectionId` per instance unless you set one, so set a fixed, non-secret `connectionId`, as the quickstart does. Otherwise `getSession()` throws `ModelContextIncompatible`.
 
 `controller.getSession(id, { scope })` then returns the Session with its selected Thread and model. Unfinished work does not continue by itself. Check what is waiting and decide:
 
@@ -200,7 +200,7 @@ Until you resume, recover or abort, new `followUp()` input on that Thread is acc
 
 ## Resume a paused answer
 
-A tool pauses by returning `context.suspend(payload)`. A plugin hook pauses by returning a `suspend` decision built with `context.suspend(interruption, payload)`. Either way Tessar records the question as an **interrupt**, writes a `Suspended` checkpoint, emits `stream.suspended` with the interrupt, and releases the Thread. Nothing runs while it waits, and nothing holds the Thread, so the answer can come from any process at any time.
+A tool pauses by returning `context.suspend(payload)`. A plugin hook pauses by returning a `suspend` decision built with `context.suspend(interruption, payload)`. Either way Beavory records the question as an **interrupt**, writes a `Suspended` checkpoint, emits `stream.suspended` with the interrupt, and releases the Thread. Nothing runs while it waits, and nothing holds the Thread, so the answer can come from any process at any time.
 
 Answer it with:
 
@@ -268,17 +268,17 @@ A graceful shutdown is different from a crash. `controller.dispose()` cancels ru
 
 ### Model calls: RecoveryRequired and model.recover
 
-When the crash happened while Tessar waited for the model, it cannot know whether the provider finished the request: you may already have been billed, and the model may have run server-side tools. So Tessar does not call the model again unless you say so. Without a policy, `recover()` rejects with `RecoveryRequired`, the Thread stays active, and you choose: add a policy and recover again, or `abort()` to drop the answer.
+When the crash happened while Beavory waited for the model, it cannot know whether the provider finished the request: you may already have been billed, and the model may have run server-side tools. So Beavory does not call the model again unless you say so. Without a policy, `recover()` rejects with `RecoveryRequired`, the Thread stays active, and you choose: add a policy and recover again, or `abort()` to drop the answer.
 
 A `model.recover` hook is that policy. It runs whenever a model call fails, and after a crash: with the error code `InterruptedModelCall`, or with the real error when the call had failed and that was saved before the crash:
 
 ```ts
-import { model, type Plugin } from "@tessar/core";
+import { model, type Plugin } from "@beavory/core";
 
 export const retryInterruptedCalls: Plugin = {
   id: "retry-interrupted-calls",
-  setup(tessar) {
-    tessar.hook(model.recover, event => {
+  setup(beavory) {
+    beavory.hook(model.recover, event => {
       if (event.payload.error.code === "InterruptedModelCall") return { decision: "retry" };
     });
   },
@@ -289,7 +289,7 @@ The hook must be attached when the answer **starts**, not only when you recover 
 
 ### Tool calls: recovery and ToolOutcomeUnknown
 
-When the crash happened while a tool was running, its action may or may not have happened: the payment may have gone through, the email may have been sent. Tessar never guesses. Without help, recovery ends the answer as `cancelled` with reason `ToolOutcomeUnknown`, and the model's history gets this tool result in place of the missing one:
+When the crash happened while a tool was running, its action may or may not have happened: the payment may have gone through, the email may have been sent. Beavory never guesses. Without help, recovery ends the answer as `cancelled` with reason `ToolOutcomeUnknown`, and the model's history gets this tool result in place of the missing one:
 
 ```
 Tool execution was interrupted. Its effects may already have been applied.
@@ -297,10 +297,10 @@ Tool execution was interrupted. Its effects may already have been applied.
 
 The tool does not run again. Input queued behind the answer is kept, so the next message can ask the model what to do, or a person can check the external system.
 
-To let recovery find out what happened, give the tool a `recovery`. Tessar saves the tool's **idempotency key**, an ID for this one call, before the tool runs. After a crash, it passes the key to `reconcile()`, which checks the outside system:
+To let recovery find out what happened, give the tool a `recovery`. Beavory saves the tool's **idempotency key**, an ID for this one call, before the tool runs. After a crash, it passes the key to `reconcile()`, which checks the outside system:
 
 ```ts
-import { defineTool } from "@tessar/core/tool";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 interface Charge { id: string; amountCents: number }
@@ -335,7 +335,7 @@ const chargeOrder = defineTool({
 - `{ status: "safeToRetry" }`: the action did not happen. The tool runs again in the original call's slot, so it does not count as an extra tool call.
 - `{ status: "unknown" }`: you cannot tell either. The answer ends with `ToolOutcomeUnknown`, as without `recovery`.
 
-Checkpoints do not make outside actions happen exactly once; your idempotency key and `reconcile()` do. For work that a plugin runs, such as a deploy started from a hook, use an **effect** instead: a registered action that Tessar runs at most once per key within a Thread and reconciles the same way. See [Reference: effects](../reference/plugin.md#effects).
+Checkpoints do not make outside actions happen exactly once; your idempotency key and `reconcile()` do. For work that a plugin runs, such as a deploy started from a hook, use an **effect** instead: a registered action that Beavory runs at most once per key within a Thread and reconciles the same way. See [Reference: effects](../reference/plugin.md#effects).
 
 ## Ownership and leases
 
@@ -345,14 +345,14 @@ This has consequences you will see:
 
 - **`OwnerActive`.** Another process holds a live lease on the Thread. After a crash, the dead process's lease lives up to 30 seconds, so a `recover()` right after a restart can reject with `OwnerActive`. Wait and try again. Two processes that start answers on the same Thread at the same moment get the same error, and only one answer runs.
 - **`ThreadBusy`.** A new answer on a Thread that already has an active answer (running, paused or unfinished) fails with `ThreadBusy`, from any process. A Session's queue prevents this for its own input; it happens when two Sessions, or a Session and another caller, write one Thread.
-- **A renewal that fails.** When a renewal fails because the lease expired or another process took the Thread, the answer stops at once with `OwnershipLost`. Any other failure, such as a storage timeout or a database failover, does not stop it: Tessar retries the renewal every 2 seconds, one at a time, and stops the answer with `OwnershipLost` only when no renewal succeeded by 5 seconds before its lease expires, counted from when the lease was taken or last renewed, so another process that takes the Thread over never runs beside it.
+- **A renewal that fails.** When a renewal fails because the lease expired or another process took the Thread, the answer stops at once with `OwnershipLost`. Any other failure, such as a storage timeout or a database failover, does not stop it: Beavory retries the renewal every 2 seconds, one at a time, and stops the answer with `OwnershipLost` only when no renewal succeeded by 5 seconds before its lease expires, counted from when the lease was taken or last renewed, so another process that takes the Thread over never runs beside it.
 - **`OwnershipLost`.** A process that stalls longer than the lease, for example during a long garbage collection pause, can lose its lease to another process. Its next checkpoint is then refused, and its answer fails with `OwnershipLost` instead of overwriting the other process's work. Each new lease gets a higher **fencing token**, and backends check it on every commit, so a stale owner can never write again, even if it reuses its old owner name.
 
 Paused answers hold no lease, so a person's answer can be handled by whichever process receives it. With several processes, keep one live Session handle per conversation, and route requests for that conversation to the process that holds it when you can; the lease protects your data when you cannot.
 
 ## What must match to continue
 
-When an answer starts, Tessar records in its checkpoint which capabilities it runs with: the tools, the model provider and its connection, and every plugin hook except plain notifications, which only observe. A resume or recover checks that list against what the current Controller has registered. If a required tool, provider or hook is missing, or registered with another version or configuration, the call rejects with `ResumeIncompatible`.
+When an answer starts, Beavory records in its checkpoint which capabilities it runs with: the tools, the model provider and its connection, and every plugin hook except plain notifications, which only observe. A resume or recover checks that list against what the current Controller has registered. If a required tool, provider or hook is missing, or registered with another version or configuration, the call rejects with `ResumeIncompatible`.
 
 This protects a paused answer from continuing under different rules than it started with. In practice:
 
@@ -389,17 +389,17 @@ A forked Thread keeps a reference to its parent, so you cannot purge a Thread wh
 
 ## Plugin state
 
-A plugin often needs memory of its own that belongs to the conversation: how many turns ran, a running summary, which documents were already shown. Keep it in the Thread's checkpoints with `tessar.state.define()`. It then rewinds and forks together with the messages. A Zod `schema` describes the value, and the value's type comes from it:
+A plugin often needs memory of its own that belongs to the conversation: how many turns ran, a running summary, which documents were already shown. Keep it in the Thread's checkpoints with `beavory.state.define()`. It then rewinds and forks together with the messages. A Zod `schema` describes the value, and the value's type comes from it:
 
 ```ts
-import { turn, type Plugin, type PluginContext } from "@tessar/core";
+import { turn, type Plugin, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 
 class TurnCounterPlugin implements Plugin {
   readonly id = "turn-counter";
 
-  setup(tessar: PluginContext): void {
-    const counter = tessar.state.define({
+  setup(beavory: PluginContext): void {
+    const counter = beavory.state.define({
       namespace: "turns",
       version: 1,
       schema: z.object({ turns: z.number().int() }),
@@ -407,7 +407,7 @@ class TurnCounterPlugin implements Plugin {
       fork: "reset", // a fork starts counting from zero
     });
 
-    tessar.hook(turn.start, (_event, context) => {
+    beavory.hook(turn.start, (_event, context) => {
       context.state.update(counter, previous => ({ turns: previous.turns + 1 }));
     });
   }
@@ -430,20 +430,20 @@ Not every value belongs to the whole conversation:
 - **A Session or an Agent.** `context.state.owned({ type: "session", id })` (or `"agent"`) stores state outside checkpoints, for example a user's preference that should not rewind when they fork a conversation. It uses explicit compare-and-set:
 
 ```ts
-import { turn, type Plugin } from "@tessar/core";
+import { turn, type Plugin } from "@beavory/core";
 import { z } from "zod";
 
 export const sessionTurnsPlugin: Plugin = {
   id: "session-turns",
-  setup(tessar) {
-    const sessionTurns = tessar.state.define({
+  setup(beavory) {
+    const sessionTurns = beavory.state.define({
       namespace: "session-turns",
       version: 1,
       schema: z.object({ turns: z.number().int(), lastTurnId: z.string().nullable() }),
       initial: { turns: 0, lastTurnId: null },
     });
 
-    tessar.hook(turn.decision, async (event, context) => {
+    beavory.hook(turn.decision, async (event, context) => {
       const { turnId } = event.payload;
       if (!context.sessionId) return; // direct agent.generate() calls have no Session
       const usage = context.state.owned({ type: "session", id: context.sessionId });
@@ -462,11 +462,11 @@ If another writer changed the value since your `read()`, `update()` throws `Comm
 
 Some data has nothing to do with a conversation's position: an audit log entry, a classifier's input and decision, a usage report. Store it as an **independent record**: an append-only JSON document in a namespace, tagged with a scope, in the same database. Records are not part of checkpoints, so they do not rewind, fork or disappear with a Thread.
 
-Each namespace is described by a definition with a Zod schema. Register it with the Controller, or from a plugin with `tessar.storage.records.define()`, then pass the definition to every call:
+Each namespace is described by a definition with a Zod schema. Register it with the Controller, or from a plugin with `beavory.storage.records.define()`, then pass the definition to every call:
 
 ```ts
 import { z } from "zod";
-import { Controller, defineRecord, stream, type Plugin, type Scope } from "@tessar/core";
+import { Controller, defineRecord, stream, type Plugin, type Scope } from "@beavory/core";
 
 export const answerAudit = defineRecord({
   namespace: "answer-audit",
@@ -479,10 +479,10 @@ export const answerAudit = defineRecord({
 
 export const answerAuditPlugin: Plugin = {
   id: "answer-audit",
-  setup(tessar) {
-    tessar.storage.records.define(answerAudit); // or new Controller({ ..., records: [answerAudit] })
-    tessar.hook(stream.end, async event => {
-      await tessar.storage.records.append(answerAudit, {
+  setup(beavory) {
+    beavory.storage.records.define(answerAudit); // or new Controller({ ..., records: [answerAudit] })
+    beavory.hook(stream.end, async event => {
+      await beavory.storage.records.append(answerAudit, {
         scope: (event.scope ?? {}) as Scope, // the Thread's scope, such as { userId: "u1" }
         data: { threadId: event.threadId ?? null, status: event.payload.status, reason: event.payload.reason },
       });
@@ -491,7 +491,7 @@ export const answerAuditPlugin: Plugin = {
 };
 
 // Later, for one user, from a plugin:
-// await tessar.storage.records.list(answerAudit, { scope: { userId: "u1" } })
+// await beavory.storage.records.list(answerAudit, { scope: { userId: "u1" } })
 // → items like { id, namespace: "answer-audit", scope: { userId: "u1" }, data: { threadId: "t", status: "completed", reason: null }, createdAt }
 ```
 
@@ -526,7 +526,7 @@ To use another database, implement `StorageBackend` and run `storageConformance`
 | Data | Keep it in | Rewinds and forks with the conversation | Notes |
 | --- | --- | --- | --- |
 | Messages and tool results | The Thread, automatically | Yes | Read with `getHistory()` |
-| Plugin data about one conversation: counters, summaries, flags | Thread plugin state, `tessar.state.define()` | Yes, per the `fork` rule | Saved with checkpoints |
+| Plugin data about one conversation: counters, summaries, flags | Thread plugin state, `beavory.state.define()` | Yes, per the `fork` rule | Saved with checkpoints |
 | Scratch data for one answer or turn | `context.state.withOwner({ type: "stream", id })` | Dropped when the answer ends | |
 | Settings for a user's Session or for the Agent | `context.state.owned({ type: "session", id })` | No | Compare-and-set; not atomic with checkpoints |
 | Logs, audits, classifier results | Independent records, `defineRecord` and `storage.records` | No | Append-only, typed by a schema, listed by namespace and scope |

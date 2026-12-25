@@ -36,7 +36,7 @@ import {
   errorInfo,
   fail,
   requireId,
-  TessarError,
+  BeavoryError,
 } from "./errors.js";
 import {
   immutable,
@@ -1061,7 +1061,7 @@ export class Agent<
     this.closed = true;
     // Also those not active yet: an answer on its way must not run its tool first.
     // An error with a code: where the engine or a provider throws the reason, the run records that code.
-    const disposed = new TessarError(ERROR_CODE.CANCELLED, "Controller disposed");
+    const disposed = new BeavoryError(ERROR_CODE.CANCELLED, "Controller disposed");
     for (const controller of this.jobs.values()) controller.abort(disposed);
     await Promise.allSettled([...this.jobs.keys()]);
     // Also those the executions above started as they ended suspended.

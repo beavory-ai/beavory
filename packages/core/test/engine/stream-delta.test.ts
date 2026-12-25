@@ -23,7 +23,7 @@ async function read(stream: Stream, onEvent: (event: StreamEvent) => unknown = (
 }
 const answering = (text: readonly string[] = DELTAS): AgentType =>
   new Agent({ id: randomUUID(), model: new MockModel([{ text }]) });
-async function withPlugin<T>(setup: (tessar: PluginContext) => void, run: (agent: AgentType) => Promise<T>): Promise<T> {
+async function withPlugin<T>(setup: (beavory: PluginContext) => void, run: (agent: AgentType) => Promise<T>): Promise<T> {
   const agent = answering();
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "watch", setup }] });
   await controller.initialize();
@@ -149,8 +149,8 @@ it("keeps state independent of a chunk the adapter reuses", async () => {
 
 it("gives a state.changed handler the execution's context after an event nobody handles", async () => {
   const contexts: Record<string, any>[] = [];
-  await withPlugin((tessar) => {
-    tessar.hook("state.changed", (event, context) => {
+  await withPlugin((beavory) => {
+    beavory.hook("state.changed", (event, context) => {
       if (textOf(event as StreamEvent) === "ab") contexts.push(context);
     });
   }, async (agent) => {
@@ -172,15 +172,15 @@ it("gives a state.changed handler the execution's context after an event nobody 
 });
 
 it("keeps an execution's text.delta handlers but looks state.changed up for each change", async () => {
-  let tessar!: PluginContext;
+  let beavory!: PluginContext;
   const seen: string[] = [], off: (() => void)[] = [];
-  const record = (name: "text.delta" | "state.changed", label: string) => tessar.hook(name, (value) => {
+  const record = (name: "text.delta" | "state.changed", label: string) => beavory.hook(name, (value) => {
     const event = value as StreamEvent;
     const text = event.type === "text.delta" ? event.payload.delta : textOf(event);
     if (text === "b" || text === "ab" || text === "h" || text === DELTAS.join("")) seen.push(label + ":" + text);
   });
   await withPlugin((context) => {
-    tessar = context;
+    beavory = context;
     off.push(record("text.delta", "delta"), record("state.changed", "state"));
   }, (agent) => read(agent.stream("go"), (event) => {
     if (event.type !== "text.delta" || event.payload.delta !== "d") return;
@@ -194,8 +194,8 @@ it("keeps an execution's text.delta handlers but looks state.changed up for each
 
 it("still validates what a text.delta handler left in the payload", async () => {
   for (const change of [{ partIndex: Number.NaN }, { text: { bad: () => { } } }]) {
-    const events = await withPlugin((tessar) => {
-      tessar.hook("text.delta", (event) => { Object.assign(event.payload, change); });
+    const events = await withPlugin((beavory) => {
+      beavory.hook("text.delta", (event) => { Object.assign(event.payload, change); });
     }, (agent) => read(agent.stream("go")));
     expect(events.find((event) => event.type === "model.error")!.payload.error.code).toBe("InvalidData");
     expect(events.at(-1)).toMatchObject({ type: "state.changed", payload: { state: { status: "failed" } } });

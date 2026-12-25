@@ -1,5 +1,5 @@
-import { immutable } from "@tessar/core";
-import { asRagError, TessarRagError } from "../errors.js";
+import { immutable } from "@beavory/core";
+import { asRagError, BeavoryRagError } from "../errors.js";
 import { chunkSpans } from "./chunking.js";
 import type { Chunk, Content, SplitOptions, SplitStrategy } from "./types.js";
 import { keys, object } from "./validation.js";
@@ -24,7 +24,7 @@ export class DocumentSplitter {
           options.strategy,
         )
       )
-        throw new TessarRagError(
+        throw new BeavoryRagError(
           ERROR_CODE.INVALID_CONFIGURATION,
           "Unknown split strategy",
         );
@@ -36,15 +36,15 @@ export class DocumentSplitter {
         overlap < 0 ||
         overlap >= options.maxSize
       )
-        throw new TessarRagError(
+        throw new BeavoryRagError(
           ERROR_CODE.INVALID_CONFIGURATION,
           "Require positive integer maxSize and 0 <= overlap < maxSize",
         );
       const unit = options.unit === undefined ? "characters" : options.unit;
       if (unit !== "characters" && unit !== "tokens")
-        throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "Unknown split unit");
+        throw new BeavoryRagError(ERROR_CODE.INVALID_CONFIGURATION, "Unknown split unit");
       if (unit === "tokens" && typeof options.tokenizer?.count !== "function")
-        throw new TessarRagError(
+        throw new BeavoryRagError(
           ERROR_CODE.INVALID_CONFIGURATION,
           "Token units require tokenizer.count(text)",
         );
@@ -69,7 +69,7 @@ export class DocumentSplitter {
         ? (start: number, end: number) => {
           const count = this.#count!(text.slice(start, end));
           if (!Number.isSafeInteger(count) || count < 0)
-            throw new TessarRagError(
+            throw new BeavoryRagError(
               ERROR_CODE.INVALID_DATA,
               "Tokenizer count must be a nonnegative safe integer",
             );
@@ -103,7 +103,7 @@ function snapshot(value: unknown): Content {
       typeof content.text !== "string" ||
       !["text", "markdown"].includes(content.format as string)
     )
-      throw new TessarRagError(
+      throw new BeavoryRagError(
         ERROR_CODE.INVALID_DATA,
         "Content requires text and format text/markdown",
       );
@@ -115,7 +115,7 @@ function snapshot(value: unknown): Content {
         content.source.uri !== undefined &&
         typeof content.source.uri !== "string"
       )
-        throw new TessarRagError(
+        throw new BeavoryRagError(
           ERROR_CODE.INVALID_DATA,
           "Content source URI must be a string",
         );
@@ -124,7 +124,7 @@ function snapshot(value: unknown): Content {
         (!Number.isSafeInteger(content.source.page) ||
           (content.source.page as number) < 1)
       )
-        throw new TessarRagError(
+        throw new BeavoryRagError(
           ERROR_CODE.INVALID_DATA,
           "Content source page must be a positive integer",
         );

@@ -1,4 +1,4 @@
-import { resolveModelSelection, type Agent, type Session, type Thread, type Tool } from "@tessar/core";
+import { resolveModelSelection, type Agent, type Session, type Thread, type Tool } from "@beavory/core";
 
 /** `sessionsPath` is present only for an Agent registered through a Controller. */
 export function agentDescriptor(agent: Agent, sessionsPath?: string) {

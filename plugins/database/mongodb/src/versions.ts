@@ -7,7 +7,7 @@ import {
   type CommitBatch,
   type MessageData,
   type RecordKind,
-} from "@tessar/core";
+} from "@beavory/core";
 import { decode, type Row } from "./queries.js";
 
 const COMMIT_CONFLICT = "CommitConflict";

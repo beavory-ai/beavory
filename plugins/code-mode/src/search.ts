@@ -1,4 +1,4 @@
-import type { JsonObject } from "@tessar/core";
+import type { JsonObject } from "@beavory/core";
 
 /** Ranks tool entries for a query. Implementations should return the same matches for the same query and entries. */
 export interface ToolSearch {

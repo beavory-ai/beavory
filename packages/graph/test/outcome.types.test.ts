@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import type { ErrorInfo, JsonValue, StreamOutcome } from "@tessar/core";
+import type { ErrorInfo, JsonValue, StreamOutcome } from "@beavory/core";
 import {
   defineNodeInterruption, END, Graph, last, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type GraphInterruptOf, type GraphOutcome, type GraphState,
 } from "../src/index.js";

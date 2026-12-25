@@ -3,8 +3,8 @@ import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
-import { Agent, Controller, stream } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
+import { Agent, Controller, stream } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
 import Database from "libsql";
 import { ANSWER, INPUT, INSTRUCTIONS, addTool, fixedModel, median } from "./fixed-model.mjs";
 

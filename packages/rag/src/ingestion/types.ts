@@ -1,4 +1,4 @@
-import type { JsonObject } from "@tessar/core";
+import type { JsonObject } from "@beavory/core";
 
 export type ReadSource =
   | { path: string; url?: never; text?: never; data?: never }

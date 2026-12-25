@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
-import { HumanMessage, MessageCodec, type CommitBatch } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec, type CommitBatch } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { createPostgresqlBackend } from "../src/index.js";
 import { createPostgresqlGraphStore } from "../src/graph.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
@@ -59,7 +59,7 @@ function interrupted(pool: Pool, matches: RegExp, before: (send: () => Promise<u
   });
 }
 
-describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_TEST_POSTGRES_URL)", () => {
+describe.skipIf(!connectionString)("opening PostgreSQL storage (requires BEAVORY_TEST_POSTGRES_URL)", () => {
   it.each(["state", "graph", "vector"] as const)("sends no DDL and takes no lock when %s storage opens on its own tables", async (kind) => {
     const pool = newPool(), schema = newSchema(), log: string[] = [];
     await open[kind](pool, schema);
@@ -137,7 +137,7 @@ describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_
   });
 
   it("opens existing tables for a role that may use them but not create or own any", async ({ skip }) => {
-    const pool = newPool(), schema = newSchema(), role = "tessar_test_role_" + randomUUID().replaceAll("-", "");
+    const pool = newPool(), schema = newSchema(), role = "beavory_test_role_" + randomUUID().replaceAll("-", "");
     const { rows: [user] } = await pool.query("SELECT rolsuper FROM pg_roles WHERE rolname=current_user");
     if (!user.rolsuper) skip("the test user may not create and take on a role");
     for (const kind of ["state", "graph", "vector"] as const) await open[kind](pool, schema);
@@ -160,7 +160,7 @@ describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_
 
   describe.each<[Kind]>([["state"], ["graph"], ["vector"]])("%s storage whose names are checked while others create them", (kind) => {
     const refused = {
-      name: kind === "vector" ? "TessarRagError" : "TessarError", code: "InvalidConfiguration",
+      name: kind === "vector" ? "BeavoryRagError" : "BeavoryError", code: "InvalidConfiguration",
       message: expect.stringMatching(new RegExp(`"${TABLE[kind]}".*schema option`)),
     };
 
@@ -224,7 +224,7 @@ describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_
       return send();
     }), schema);
     const error = await store.insert([content]).then(() => null, (error) => error);
-    expect(error).toMatchObject({ name: "TessarRagError", code: "InvalidConfiguration", message: expect.stringContaining(`"${taken}"`) });
+    expect(error).toMatchObject({ name: "BeavoryRagError", code: "InvalidConfiguration", message: expect.stringContaining(`"${taken}"`) });
     expect((await store.list()).items).toEqual([]);
   });
 });

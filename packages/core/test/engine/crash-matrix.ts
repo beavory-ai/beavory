@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { Agent, type ExecutionRequest } from "../../src/agent.js";
 import { Controller } from "../../src/controller.js";
-import { errorFromInfo, TessarError } from "../../src/errors.js";
+import { errorFromInfo, BeavoryError } from "../../src/errors.js";
 import type { ToolDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { outputSpec } from "../../src/engine/output.js";
@@ -188,7 +188,7 @@ function startProcess(store: StorageBackend, scenario: Scenario, shared: Shared,
     if (last && crash?.at === "next-write") return process.lose();
     if (last && crash?.at === "failing-writes") {
       process.failing = true;
-      throw new TessarError("StorageUnavailable", "write lost");
+      throw new BeavoryError("StorageUnavailable", "write lost");
     }
     const receipt = await store.commits.commit(batch, lease);
     process.commits++;
@@ -242,16 +242,16 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
   const secondRan = Promise.withResolvers<void>();
   const plugin: Plugin = {
     id: "observer",
-    setup(tessar) {
-      tessar.interruptions.register(Approval);
-      const saves = tessar.state.define({ namespace: "saves", version: 1, schema: z.number(), initial: 0 });
+    setup(beavory) {
+      beavory.interruptions.register(Approval);
+      const saves = beavory.state.define({ namespace: "saves", version: 1, schema: z.number(), initial: 0 });
       const save = async (hook: HookName, { state, turnId }: { state: PluginStateContext; turnId?: unknown }) => {
         // Before the input is stored there is no execution to save.
         if (!scenario.saves?.includes(hook) || !turnId) return;
         state.update(saves, (count) => count + 1);
         await state.commit();
       };
-      const decide = (event: "stream.before" | "model.select" | "turn.decision") => tessar.hook(event, (_event, context) => inside(event, async () => {
+      const decide = (event: "stream.before" | "model.select" | "turn.decision") => beavory.hook(event, (_event, context) => inside(event, async () => {
         const key = event + " " + (context.turnId ?? null);
         if (shared.decided.has(key)) shared.repeated.push(key);
         await save(event, context);
@@ -260,30 +260,30 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
       decide("stream.before");
       decide("model.select");
       decide("turn.decision");
-      tessar.hook("turn.start", (_event, context) => inside("turn.start", async () => {
+      beavory.hook("turn.start", (_event, context) => inside("turn.start", async () => {
         await save("turn.start", context);
         await signal("turn.start", context);
       }));
-      tessar.hook("context.prepare", (_event, context) => inside("context.prepare", async () => { await save("context.prepare", context); }));
-      tessar.hook("message.prepare", (_event, context) => inside("message.prepare", async () => { await save("message.prepare", context); }));
-      tessar.hook("turn.end", (_event, context) => inside("turn.end", () => signal("turn.end", context)));
-      tessar.hook("tool.prepare", ({ payload }, context) => inside("tool.prepare", async () => {
+      beavory.hook("context.prepare", (_event, context) => inside("context.prepare", async () => { await save("context.prepare", context); }));
+      beavory.hook("message.prepare", (_event, context) => inside("message.prepare", async () => { await save("message.prepare", context); }));
+      beavory.hook("turn.end", (_event, context) => inside("turn.end", () => signal("turn.end", context)));
+      beavory.hook("tool.prepare", ({ payload }, context) => inside("tool.prepare", async () => {
         await save("tool.prepare", context);
         return { ...payload, arguments: { ...payload.arguments, prepared: Number(payload.arguments.prepared) + 1 } };
       }));
-      tessar.hook("tool.before", ({ payload }, context) => inside("tool.before", async () => {
+      beavory.hook("tool.before", ({ payload }, context) => inside("tool.before", async () => {
         const key = "tool.before " + payload.toolExecutionId, index = Number(payload.arguments.index);
         if (shared.decided.has(key)) shared.repeated.push(key);
         await save("tool.before", context);
         return scenario.suspendIn === "tool.before" && index === 1 ? context.suspend(Approval) : scenario.decide?.(index);
       }));
-      tessar.hook("tool.result", ({ payload }, context) => inside("tool.result", async () => {
+      beavory.hook("tool.result", ({ payload }, context) => inside("tool.result", async () => {
         await save("tool.result", context);
         return { ...payload, content: [{ type: "text" as const, text: line(payload).slice("tool:".length) + "!" }] };
       }));
-      tessar.hook("model.recover", () => ({ decision: "retry" as const }));
-      tessar.hook("message.committed", ({ payload }) => { if (!process.lost) process.claimed.messages.push(payload.message.id); });
-      tessar.hook("checkpoint.committed", ({ payload }) => { if (!process.lost) process.claimed.checkpoints.push(payload.checkpointId); });
+      beavory.hook("model.recover", () => ({ decision: "retry" as const }));
+      beavory.hook("message.committed", ({ payload }) => { if (!process.lost) process.claimed.messages.push(payload.message.id); });
+      beavory.hook("checkpoint.committed", ({ payload }) => { if (!process.lost) process.claimed.checkpoints.push(payload.checkpointId); });
     },
   };
   const tool = defineTool({
@@ -314,8 +314,8 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
   const agent = new Agent({ id: agentId, model: provider.ref, tools: { work: tool } });
   const controller = new Controller({
     id: randomUUID(), agent, plugins: [
-      { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-      { id: "provider", setup(tessar) { tessar.models.register({ id: provider.ref.providerId, create: (id) => provider.withModel(id) }); } },
+      { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
+      { id: "provider", setup(beavory) { beavory.models.register({ id: provider.ref.providerId, create: (id) => provider.withModel(id) }); } },
       plugin,
     ],
   });

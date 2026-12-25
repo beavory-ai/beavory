@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs\assets\tessar.png" alt="Tessar" width="150" />
+<img src="docs\assets\beavory.png" alt="Beavory" width="150" />
 
-<h1>Tessar</h1>
+<h1>Beavory</h1>
 
 <h3>Anything can be a plugin.</h3>
 
@@ -26,7 +26,7 @@ Start with an Agent, a model and your own tools. Add a Controller when you need 
 Requires Node.js **24.22.1 or newer**. Examples use TypeScript and ES modules.
 
 ```sh
-npm install @tessar/core @tessar/openai zod
+npm install @beavory/core @beavory/openai zod
 ```
 
 ## Your first agent
@@ -41,8 +41,8 @@ OPENAI_MODEL = <your-model-id>
 Save this as `agent.ts` in a project with `"type": "module"` in `package.json`:
 
 ```ts
-import { Agent } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 
 const agent = new Agent({
   id: "assistant",
@@ -70,7 +70,7 @@ the outcome when execution ends or suspends, including a failed run, so check
 `result.status`; it can include multiple model requests and tool calls. Use `stream()` to consume events as they arrive:
 
 ```ts
-import { text, stream } from "@tessar/core";
+import { text, stream } from "@beavory/core";
 
 for await (const event of agent.stream("Explain agent tools briefly.")) {
   if (event.type === text.delta) {
@@ -89,7 +89,7 @@ conversation, or pass the messages you want each call to receive.
 ## Add your own tools
 
 ```ts
-import { defineTool } from "@tessar/core/tool";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 const add = defineTool({
@@ -108,7 +108,7 @@ const calculator = new Agent({
 await calculator.generate("Use add to calculate 27 + 15.");
 ```
 
-Return text, JSON or a `ToolMessage`. Tessar binds the result to the model's tool
+Return text, JSON or a `ToolMessage`. Beavory binds the result to the model's tool
 call automatically. Tools can also be registered by plugins.
 
 ## Build up as you need
@@ -148,24 +148,24 @@ Install the packages your application uses:
 
 | Package                                               | Provides                                                                       |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [`@tessar/core`](packages/core/README.md)             | Agent execution, sessions, messages, tools, hooks, state and in-memory storage |
-| [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate`, and running graphs with `tessar graph` |
-| [`@tessar/openai`](packages/openai/README.md)         | OpenAI Responses, Chat Completions and embedding adapters                       |
-| [`@tessar/typesafe`](packages/typesafe/README.md)     | Typed TypeSafe calls for classification, routing and application decisions, with optional persistence |
-| [`@tessar/core/plugin`](examples/guide/plugins/authoring.md) | Optional Node entry for plugin discovery, loading and npm management |
-| [`@tessar/logger`](plugins/logger/README.md) | Standalone structured logging plugin with console and file transports |
-| [`@tessar/workspace`](plugins/workspace/README.md)   | Local workspace tools for reading, editing, applying patches and running shell commands |
-| [`@tessar/sandbox`](packages/sandbox/README.md)       | The `Sandbox` interface, `LocalSandbox`, `DockerSandbox` and a conformance suite for Workspace and Code Mode commands |
-| [`@tessar/code-mode`](plugins/code-mode/README.md)   | A `codemode` tool: the model writes JavaScript that calls your tools, optionally in a sandbox |
-| [`@tessar/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
-| [`@tessar/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |
-| [`@tessar/opentelemetry`](packages/opentelemetry/README.md)     | OTLP tracing with Langfuse and Laminar adapters                 |
-| [`@tessar/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search and `/graph` entry for graph runs |
-| [`@tessar/server`](packages/server/README.md)         | Runtime registration, standalone HTTP/SSE, Express/Hono/Fastify adapters and graph routes |
-| [`@tessar/postgresql`](plugins/database/postgresql/README.md) | PostgreSQL persistence; optional `/vector` and `/graph` entries                 |
-| [`@tessar/mongodb`](plugins/database/mongodb/README.md)       | MongoDB persistence; optional `/vector` and `/graph` entries                    |
+| [`@beavory/core`](packages/core/README.md)             | Agent execution, sessions, messages, tools, hooks, state and in-memory storage |
+| [`@beavory/cli`](packages/cli/README.md)              | Project and file scaffolding with `beavory new` and `beavory generate`, and running graphs with `beavory graph` |
+| [`@beavory/openai`](packages/openai/README.md)         | OpenAI Responses, Chat Completions and embedding adapters                       |
+| [`@beavory/typesafe`](packages/typesafe/README.md)     | Typed TypeSafe calls for classification, routing and application decisions, with optional persistence |
+| [`@beavory/core/plugin`](examples/guide/plugins/authoring.md) | Optional Node entry for plugin discovery, loading and npm management |
+| [`@beavory/logger`](plugins/logger/README.md) | Standalone structured logging plugin with console and file transports |
+| [`@beavory/workspace`](plugins/workspace/README.md)   | Local workspace tools for reading, editing, applying patches and running shell commands |
+| [`@beavory/sandbox`](packages/sandbox/README.md)       | The `Sandbox` interface, `LocalSandbox`, `DockerSandbox` and a conformance suite for Workspace and Code Mode commands |
+| [`@beavory/code-mode`](plugins/code-mode/README.md)   | A `codemode` tool: the model writes JavaScript that calls your tools, optionally in a sandbox |
+| [`@beavory/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
+| [`@beavory/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |
+| [`@beavory/opentelemetry`](packages/opentelemetry/README.md)     | OTLP tracing with Langfuse and Laminar adapters                 |
+| [`@beavory/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search and `/graph` entry for graph runs |
+| [`@beavory/server`](packages/server/README.md)         | Runtime registration, standalone HTTP/SSE, Express/Hono/Fastify adapters and graph routes |
+| [`@beavory/postgresql`](plugins/database/postgresql/README.md) | PostgreSQL persistence; optional `/vector` and `/graph` entries                 |
+| [`@beavory/mongodb`](plugins/database/mongodb/README.md)       | MongoDB persistence; optional `/vector` and `/graph` entries                    |
 
-Tessar is an early **0.x** SDK; APIs can change between releases. To work on Tessar
+Beavory is an early **0.x** SDK; APIs can change between releases. To work on Beavory
 itself, see [Contributing](CONTRIBUTING.md).
 
 ## License

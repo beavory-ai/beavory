@@ -125,7 +125,7 @@ export interface ErrorInfo extends ErrorOrigin {
 }
 
 export interface ErrorOrigin {
-  source: "tessar" | "provider" | "plugin" | "tool" | "storage" | "application";
+  source: "beavory" | "provider" | "plugin" | "tool" | "storage" | "application";
   providerId?: string;
   modelId?: string;
   pluginId?: string;
@@ -530,7 +530,7 @@ export type SignalTarget = {
   streamId?: never;
 };
 
-// Graph runs, as `@tessar/graph` stores them; the server never sends a run's checkpoint.
+// Graph runs, as `@beavory/graph` stores them; the server never sends a run's checkpoint.
 export type GraphRunStatus = "running" | "suspended" | "completed" | "stopped" | "failed" | "cancelled";
 
 export interface GraphInterrupt {

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fail, immutable, type JsonObject } from "@tessar/core";
+import { fail, immutable, type JsonObject } from "@beavory/core";
 import { INVALID_CONFIGURATION } from "./errors.js";
 
 /** A Zod schema's input side as frozen plain JSON Schema; one JSON Schema cannot represent fails as InvalidConfiguration. */

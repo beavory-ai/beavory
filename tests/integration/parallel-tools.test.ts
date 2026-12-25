@@ -10,14 +10,14 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  TessarError,
+  BeavoryError,
   ToolMessage,
   defineTool,
-} from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
+} from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
 
 it("recovers SQLite tool results committed before their messages without repeating external work", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-parallel-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-parallel-"));
   const backend = await createLibsqlBackend({
     database: createTestDatabase(join(directory, "state.db")),
   });
@@ -31,7 +31,7 @@ it("recovers SQLite tool results committed before their messages without repeati
       batch.messages.append.at(-1)?.role === "tool"
     ) {
       failed = true;
-      throw new TessarError("StorageUnavailable", "failed message publication");
+      throw new BeavoryError("StorageUnavailable", "failed message publication");
     }
     return originalCommit(batch, lease);
   };

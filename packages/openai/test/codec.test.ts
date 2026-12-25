@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { normalizeInstruction, HumanMessage, ToolMessage } from "@tessar/core";
+import { normalizeInstruction, HumanMessage, ToolMessage } from "@beavory/core";
 import { decodeOutput, encodeInput } from "../src/codec.js";
 const ref = { providerId: "openai", modelId: "fixture" };
 it("encodes JSON tool data and keeps message and part metadata out of provider input", () => {

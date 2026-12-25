@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 it("removes a partly written project so the command can be rerun", async () => {
-  cwd = await mkdtemp(join(tmpdir(), "tessar-new-"));
+  cwd = await mkdtemp(join(tmpdir(), "beavory-new-"));
   await expect(runNew("demo", {
     cwd,
     metadata,

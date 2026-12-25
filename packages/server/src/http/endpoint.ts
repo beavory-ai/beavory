@@ -1,4 +1,4 @@
-import type { Scope } from "@tessar/core";
+import type { Scope } from "@beavory/core";
 import { HTTP_STATUS, query } from "./protocol.js";
 import type { EventSubscription, StateSubscription } from "./sse.js";
 

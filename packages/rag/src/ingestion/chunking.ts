@@ -1,4 +1,4 @@
-import { TessarRagError } from "../errors.js";
+import { BeavoryRagError } from "../errors.js";
 import {
   codePoints,
   markdownBlocks,
@@ -59,7 +59,7 @@ export function chunkSpans(
       const points = codePoints(text, span);
       for (const point of points) {
         if (measure(point.start, point.end) > maxSize)
-          throw new TessarRagError(
+          throw new BeavoryRagError(
             "InvalidConfiguration",
             "A single Unicode code point exceeds maxSize",
           );

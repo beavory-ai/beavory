@@ -1,6 +1,6 @@
 import { createTestDatabase } from "./database-fixture.js";
 import { expect, it } from "vitest";
-import { createMemoryBackend } from "@tessar/core";
+import { createMemoryBackend } from "@beavory/core";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import { ForkService } from "../../../../packages/core/src/state/fork.js";
 import { createLibsqlBackend } from "../src/backend.js";

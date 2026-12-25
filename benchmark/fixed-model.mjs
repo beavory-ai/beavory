@@ -1,4 +1,4 @@
-import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
 import { z } from "zod";
 
 export const INSTRUCTIONS = "You are a benchmark agent.";

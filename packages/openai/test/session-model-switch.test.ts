@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { Agent, Controller, defineTool, type Session } from "@tessar/core";
+import { Agent, Controller, defineTool, type Session } from "@beavory/core";
 import { z } from "zod";
 import { OpenAIPlugin } from "../src/index.js";
 

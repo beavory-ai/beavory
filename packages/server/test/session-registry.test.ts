@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
-import { Agent, Controller } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { SessionRegistry } from "../src/runtime/session-registry.js";
 

@@ -1,9 +1,9 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { Agent, AssistantMessage, MessageCodec, type ToolMessage } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import type { ToolExecutionContext } from "@tessar/core/tool";
+import { Agent, AssistantMessage, MessageCodec, type ToolMessage } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import type { ToolExecutionContext } from "@beavory/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createReadFile } from "../src/index.js";
 
@@ -14,7 +14,7 @@ let directory: string;
 let root: string;
 
 beforeEach(async () => {
-  directory = await mkdtemp(join(temporaryRoot, "tessar-read-file-"));
+  directory = await mkdtemp(join(temporaryRoot, "beavory-read-file-"));
   root = join(directory, "workspace");
   await mkdir(root);
 });

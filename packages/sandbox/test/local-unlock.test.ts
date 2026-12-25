@@ -29,8 +29,8 @@ afterEach(() => {
 });
 
 it.runIf(SUPPORTED)("never changes host directories that commands link from a locked temporary directory", async () => {
-  const root = mkdtempSync(join(tmpdir(), "tessar-unlock-root-"));
-  const host = mkdtempSync(join(tmpdir(), "tessar-unlock-host-"));
+  const root = mkdtempSync(join(tmpdir(), "beavory-unlock-root-"));
+  const host = mkdtempSync(join(tmpdir(), "beavory-unlock-host-"));
   chmodSync(host, HOST_MODE);
   cleanups.push(() => {
     chmodSync(host, 0o700);
@@ -38,7 +38,7 @@ it.runIf(SUPPORTED)("never changes host directories that commands link from a lo
     rmSync(root, { recursive: true, force: true });
   });
   const sandbox = new LocalSandbox({ root });
-  const marker = `tessar-unlock-${process.pid}`;
+  const marker = `beavory-unlock-${process.pid}`;
   const command = `cd "\${TMPDIR:-/tmp}" && touch ${marker} && mkdir -p locked/victim && ln -s "${host}" locked/link && chmod 000 locked`;
   const child = await sandbox.spawn("/bin/sh", { args: ["-c", command] });
   await child.stdin.close();

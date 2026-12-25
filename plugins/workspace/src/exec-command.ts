@@ -1,10 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { defineTool } from "@tessar/core/tool";
-import type { Sandbox, SandboxProcess } from "@tessar/sandbox";
+import { defineTool } from "@beavory/core/tool";
+import type { Sandbox, SandboxProcess } from "@beavory/sandbox";
 import { z } from "zod";
 import type { BackgroundCommands } from "./background.js";
 import { CommandOutput, readOutput, replaceNul } from "./command-output.js";
-import { invalidConfiguration, TessarWorkspaceError } from "./errors.js";
+import { invalidConfiguration, BeavoryWorkspaceError } from "./errors.js";
 import { spawnHost } from "./host-process.js";
 import { resolveWorkspaceRoot } from "./workspace.js";
 
@@ -146,9 +146,9 @@ export function createExecCommand({
     async execute({ command, reason, background: detach }, { signal, toolExecutionId, progress }) {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim() || command.includes("\0"))
-        throw new TessarWorkspaceError(INVALID_COMMAND, "A shell command without NUL bytes is required", { source: "tool" });
+        throw new BeavoryWorkspaceError(INVALID_COMMAND, "A shell command without NUL bytes is required", { source: "tool" });
       if (typeof reason !== "string" || !reason.trim())
-        throw new TessarWorkspaceError(INVALID_COMMAND, "A reason for running the command is required", { source: "tool" });
+        throw new BeavoryWorkspaceError(INVALID_COMMAND, "A reason for running the command is required", { source: "tool" });
 
       if (detach && background) return background.start(toolExecutionId, () => launch(command));
       const child = await launch(command);
@@ -173,7 +173,7 @@ export function createExecCommand({
           void child.kill().then(close, close);
         };
         const abort = () => stop(signal.reason);
-        const timer = setTimeout(() => stop(new TessarWorkspaceError(
+        const timer = setTimeout(() => stop(new BeavoryWorkspaceError(
           COMMAND_TIMEOUT, `Command exceeded ${timeoutMs} ms`, { source: "tool" },
         )), timeoutMs);
         signal.addEventListener("abort", abort, { once: true });

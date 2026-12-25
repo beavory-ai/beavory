@@ -1,4 +1,4 @@
-import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@tessar/core";
+import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -69,9 +69,9 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
     modelScripts: [...scripts, { text: "done" }],
     plugins: [{
       id: "code-mode-test",
-      setup(tessar) {
+      setup(beavory) {
         const { effect, bind } = createCallEffect();
-        tessar.effects.register(effect);
+        beavory.effects.register(effect);
         const journal = {
           effect,
           bind: (key: string, run: () => Promise<JsonValue>) => {
@@ -90,7 +90,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
         };
         const first = buildRunCode(options, journal);
         const later = buildRunCode(resumeOptions, journal);
-        tessar.tools.register(defineTool({
+        beavory.tools.register(defineTool({
           name: first.name,
           progressSchema: first.progressSchema,
           payloadSchema: first.payloadSchema,

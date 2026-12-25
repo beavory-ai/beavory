@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { CommitCoordinator } from "../../src/state/commit.js";
 import { initialBatch } from "../../src/testing/storage-conformance.js";
@@ -36,7 +36,7 @@ it("does not look a commit up when the backend answered", async () => {
 
 it("keeps the commit's own error when nothing was stored or the lookup fails too", async () => {
   const { backend, lease, lookup, coordinator } = await fixture();
-  const failure = new TessarError("StorageUnavailable", "disk failed");
+  const failure = new BeavoryError("StorageUnavailable", "disk failed");
   vi.spyOn(backend.commits, "commit").mockRejectedValue(failure);
   await expect(coordinator.commit(initialBatch(), lease)).rejects.toBe(failure);
   lookup.mockRejectedValue(Error("still down"));

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { afterEach, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
-import { Agent, Controller, TessarError, createMemoryBackend, defineInterruption, ToolDecision, stream, stateChanged, type EventEnvelope } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller, BeavoryError, createMemoryBackend, defineInterruption, ToolDecision, stream, stateChanged, type EventEnvelope } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { ObserverPlugin } from "../src/runtime/observer-plugin.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 import { start } from "./helpers.js";
@@ -145,7 +145,7 @@ test("storage failure releases an execution view after its last Session closes",
   const commit = backend.commits.commit.bind(backend.commits);
   let broken = false;
   backend.commits.commit = async (batch, lease) => {
-    if (broken) throw new TessarError("StorageUnavailable", "simulated storage fault", { source: "storage" });
+    if (broken) throw new BeavoryError("StorageUnavailable", "simulated storage fault", { source: "storage" });
     return commit(batch, lease);
   };
   const provider = new MockModel([{ text: "answer" }]);
@@ -207,7 +207,7 @@ test("the README streaming example propagates a failed stream.end outcome", asyn
   const snippet = readme.match(/```ts\r?\n(import \{ text, stream \}[\s\S]*?)```/)![1]!;
   const body = snippet.replace(/^import .*;\r?\n/m, "");
   const run = new Function("agent", "text", "stream", `return (async () => { ${body} })();`);
-  const core = await import("@tessar/core");
+  const core = await import("@beavory/core");
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ error: new Error("provider failed") }]) });
   try { await expect(run(agent, core.text, core.stream)).rejects.toThrow("provider failed"); }
   finally { await agent.shutdown(); }
@@ -235,10 +235,10 @@ test("a CommitConflict keeps its 409 when the Session cannot be looked up again 
   const { ROUTE_PARAM } = await import("../src/http/protocol.js");
   const runtime = {
     registry: { agents: new Map([["agent", { id: "agent" }]]), agentControllers: new Map([["agent", "controller"]]) },
-    sessions: { get: async () => { throw new TessarError("NotFound", "Resource not found"); }, invalidate: () => { } },
+    sessions: { get: async () => { throw new BeavoryError("NotFound", "Resource not found"); }, invalidate: () => { } },
   } as never;
   const params: Record<string, string> = { [ROUTE_PARAM.AGENT_ID]: "agent", [ROUTE_PARAM.SESSION_ID]: "session" };
   const request = { prefix: "", param: (name: string) => params[name], queries: () => ({}), readJson: () => ({}) };
-  const endpoint = { method: "POST", path: "/", handle: () => { throw new TessarError("CommitConflict", "stale"); } } as const;
+  const endpoint = { method: "POST", path: "/", handle: () => { throw new BeavoryError("CommitConflict", "stale"); } } as const;
   await expect(handleEndpoint(runtime, endpoint, request)).rejects.toMatchObject({ code: "CommitConflict" });
 });

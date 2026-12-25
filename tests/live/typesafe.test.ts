@@ -1,9 +1,9 @@
 import { crc32, deflateSync } from "node:zlib";
 import Database from "libsql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createRecords, type Records } from "@tessar/core";
-import { createLibsqlBackend } from "@tessar/libsql";
-import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
+import { createRecords, type Records } from "@beavory/core";
+import { createLibsqlBackend } from "@beavory/libsql";
+import { TypeSafe, typesafeCalls } from "@beavory/typesafe";
 
 const TYPESAFE_API_KEY = process.env.TYPESAFE_API_KEY;
 const MODEL = "jev-latest";

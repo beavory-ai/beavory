@@ -40,13 +40,13 @@ async function contentOf(pool: Pool, schema: string) {
   return { relations: rows, types: types.rows };
 }
 
-describe.skipIf(!connectionString)("PostgreSQL names taken by the application (requires TESSAR_TEST_POSTGRES_URL)", () => {
+describe.skipIf(!connectionString)("PostgreSQL names taken by the application (requires BEAVORY_TEST_POSTGRES_URL)", () => {
   it.each<[Kind, string, string]>([
     ["state", "sessions", "CREATE TABLE sessions(id integer PRIMARY KEY,username text); INSERT INTO sessions VALUES(1,'kept')"],
     // The right names with another type, and the right columns with one more.
     ["state", "leases", "CREATE TABLE leases(thread_id text,owner_token text,fencing_token integer,expires_at timestamptz)"],
     ["state", "leases", "CREATE TABLE leases(thread_id text,owner_token text,fencing_token bigint,expires_at timestamptz,late timestamptz)"],
-    // Exactly Tessar's columns, but without the other tables Tessar creates with them.
+    // Exactly Beavory's columns, but without the other tables Beavory creates with them.
     ["state", "schema_metadata", "CREATE TABLE schema_metadata(id text PRIMARY KEY,version integer NOT NULL); INSERT INTO schema_metadata VALUES('postgresql',1)"],
     ["state", "schema_metadata", "CREATE TABLE schema_metadata(id text PRIMARY KEY,version integer NOT NULL); INSERT INTO schema_metadata VALUES('mine',9)"],
     ["graph", "graph_steps", "CREATE TABLE graph_steps(graph_id text,run_id text,step_index integer,body jsonb); INSERT INTO graph_steps VALUES('g','r',0,'{}')"],
@@ -72,7 +72,7 @@ describe.skipIf(!connectionString)("PostgreSQL names taken by the application (r
     const { pool, schema } = await application(sql);
     const before = await contentOf(pool, schema);
     const error = await open[kind](pool, schema).then(() => null, (error) => error);
-    expect(error).toMatchObject({ name: kind === "vector" ? "TessarRagError" : "TessarError", code: "InvalidConfiguration" });
+    expect(error).toMatchObject({ name: kind === "vector" ? "BeavoryRagError" : "BeavoryError", code: "InvalidConfiguration" });
     expect(error.message).toContain(`"${name}"`);
     expect(error.message).toContain("schema option");
     expect(await contentOf(pool, schema)).toEqual(before);
@@ -99,7 +99,7 @@ describe.skipIf(!connectionString)("PostgreSQL names taken by the application (r
     ["graph", "graph_steps", "DROP TABLE graph_steps"],
     ["vector", COLLECTION, `DROP TABLE ${COLLECTION}`],
     ["vector", COLLECTION, "DELETE FROM vector_collections"],
-  ])("refuses %s storage that lost a part of what Tessar creates together: %s", async (kind, name, sql) => {
+  ])("refuses %s storage that lost a part of what Beavory creates together: %s", async (kind, name, sql) => {
     const pool = newPool(), schema = newSchema();
     await open[kind](pool, schema);
     await pool.query(`BEGIN; SET LOCAL search_path TO "${schema}"; ${sql}; COMMIT`);
@@ -115,7 +115,7 @@ describe.skipIf(!connectionString)("PostgreSQL names taken by the application (r
     await pool.query(`CREATE SEQUENCE "${schema}".${COLLECTION}_cos`);
     const before = await contentOf(pool, schema);
     await expect(store.insert([content])).rejects.toMatchObject({
-      name: "TessarRagError", code: "InvalidConfiguration", message: expect.stringContaining(`"${COLLECTION}_cos"`),
+      name: "BeavoryRagError", code: "InvalidConfiguration", message: expect.stringContaining(`"${COLLECTION}_cos"`),
     });
     expect(await contentOf(pool, schema)).toEqual(before);
   });

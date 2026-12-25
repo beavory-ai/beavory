@@ -1,13 +1,13 @@
 import { expectTypeOf, test } from "vitest";
 import type {
   AgentClient, AgentTypes, GenerateResult, GraphClient, GraphTypes, GraphOutcomeData, GraphStreamEvent, JsonObject, JsonValue, Register, SessionClient, State,
-  TessarClient,
+  BeavoryClient,
 } from "../src/index.js";
 
 // The registered case is tests/fixtures/client-register: an augmented Register would type every client in this program.
 test("without a Register every client type is the JSON wire type", () => {
   if (false) {
-    const client = {} as TessarClient;
+    const client = {} as BeavoryClient;
     expectTypeOf<keyof Register>().toEqualTypeOf<never>();
     expectTypeOf(client.getAgent("x")).toEqualTypeOf<AgentClient>();
     expectTypeOf(client.getGraph("x")).toEqualTypeOf<GraphClient>();
@@ -32,7 +32,7 @@ test("the constraints of exported client classes are exported, so a generic help
   if (false) {
     const agentId = <A extends AgentTypes>(agent: AgentClient<A>) => agent.id;
     const graphId = <G extends GraphTypes>(graph: GraphClient<G>) => graph.id;
-    const client = {} as TessarClient;
+    const client = {} as BeavoryClient;
     expectTypeOf(agentId(client.getAgent("x"))).toEqualTypeOf<string>();
     expectTypeOf(graphId(client.getGraph("x"))).toEqualTypeOf<string>();
   }

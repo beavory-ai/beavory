@@ -6,8 +6,8 @@ import {
   MessageCodec,
   defineTool,
   normalizeUsage,
-} from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+} from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 
 // Exercise built public contracts without harness admission or internal imports.
@@ -38,9 +38,9 @@ const controller = new Controller({
   agent: parent,
   plugins: [{
     id: "delegate-plugin",
-    setup(tessar) {
-      tessar.agent.register(worker);
-      tessar.tools.register(defineTool({
+    setup(beavory) {
+      beavory.agent.register(worker);
+      beavory.tools.register(defineTool({
         name: "delegate",
         description: "Ask an independent agent",
         inputSchema: z.object({}),

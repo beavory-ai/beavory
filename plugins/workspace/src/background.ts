@@ -4,19 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import type { SessionHookHandle } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import type { SandboxProcess } from "@tessar/sandbox";
+import type { SessionHookHandle } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import type { SandboxProcess } from "@beavory/sandbox";
 import { z } from "zod";
 import { CommandOutput, readOutput } from "./command-output.js";
-import { invalidConfiguration, TessarWorkspaceError } from "./errors.js";
+import { invalidConfiguration, BeavoryWorkspaceError } from "./errors.js";
 import { DEFAULT_MAX_OUTPUT_BYTES, type ExecCommandOptions } from "./exec-command.js";
 
 export const STOP_COMMAND = "stop_command";
 export const COMMAND_OUTPUT = "command_output";
 const DEFAULT_MAX_BACKGROUND_JOBS = 8;
 const DEFAULT_MAX_BACKGROUND_OUTPUT_BYTES = 10 * 1024 * 1024;
-const OUTPUT_DIRECTORY_PREFIX = "tessar-commands-";
+const OUTPUT_DIRECTORY_PREFIX = "beavory-commands-";
 const OUTPUT_EXTENSION = ".log";
 const JOB_ID_PREFIX = "job-";
 const TRUNCATED_NOTE = "\n[output truncated]\n";
@@ -84,14 +84,14 @@ export class BackgroundCommands {
     const session = this.#owners.get(toolExecutionId);
     this.#owners.delete(toolExecutionId);
     if (!session)
-      throw new TessarWorkspaceError(BACKGROUND_UNAVAILABLE, "Background commands need a Session", { source: "tool" });
+      throw new BeavoryWorkspaceError(BACKGROUND_UNAVAILABLE, "Background commands need a Session", { source: "tool" });
     return session;
   }
 
   async start(toolExecutionId: string, launch: () => Promise<SandboxProcess>): Promise<{ jobId: string }> {
     const session = this.#owner(toolExecutionId);
     if ([...this.#jobs.values()].filter((job) => job.sessionId === session.id && job.running).length >= this.#maxJobs)
-      throw new TessarWorkspaceError(TOO_MANY_BACKGROUND_COMMANDS,
+      throw new BeavoryWorkspaceError(TOO_MANY_BACKGROUND_COMMANDS,
         `A Session can run at most ${this.#maxJobs} background commands`, { source: "tool" });
     let directory = this.#directories.get(session.id);
     if (!directory) this.#directories.set(session.id, directory = mkdtemp(join(tmpdir(), OUTPUT_DIRECTORY_PREFIX)));
@@ -145,7 +145,7 @@ export class BackgroundCommands {
   output(toolExecutionId: string, jobId: string): { output: string; truncated: boolean; running: boolean; exitCode: number | null } {
     const job = this.#job(toolExecutionId, jobId);
     if (!job)
-      throw new TessarWorkspaceError(UNKNOWN_BACKGROUND_COMMAND, `No background command ${jobId}`, { source: "tool" });
+      throw new BeavoryWorkspaceError(UNKNOWN_BACKGROUND_COMMAND, `No background command ${jobId}`, { source: "tool" });
     const { stdout, truncated } = job.output.finish();
     return { output: stdout, truncated, running: job.running, exitCode: job.exitCode };
   }
@@ -159,7 +159,7 @@ export class BackgroundCommands {
   async stop(toolExecutionId: string, jobId: string): Promise<void> {
     const job = this.#job(toolExecutionId, jobId);
     if (!job?.running)
-      throw new TessarWorkspaceError(UNKNOWN_BACKGROUND_COMMAND, `No running background command ${jobId}`, { source: "tool" });
+      throw new BeavoryWorkspaceError(UNKNOWN_BACKGROUND_COMMAND, `No running background command ${jobId}`, { source: "tool" });
     await job.stop();
   }
 

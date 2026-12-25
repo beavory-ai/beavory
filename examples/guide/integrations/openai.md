@@ -1,9 +1,9 @@
 ---
 title: OpenAI
-description: Chat, Responses and embedding models, native conversation state and reranking with @tessar/openai.
+description: Chat, Responses and embedding models, native conversation state and reranking with @beavory/openai.
 readme: packages/openai/README.md
 ---
 
 # OpenAI
 
-The [`@tessar/openai` README](../../../packages/openai/README.md) documents this integration.
+The [`@beavory/openai` README](../../../packages/openai/README.md) documents this integration.

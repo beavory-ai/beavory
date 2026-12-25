@@ -5,7 +5,7 @@ description: The Plugin contract, the setup context and everything a plugin can 
 
 # Plugin
 
-A plugin is an object with an `id` and a `setup(tessar)` method. Pass it to a [Controller](controller.md); `setup()` runs during `controller.initialize()` or `controller.plugins.attach()` and receives a `PluginContext`. Everything the plugin registers through that context is removed again when the plugin is detached or the Controller is disposed. The [plugins and hooks guide](../plugins/plugins-and-hooks.md) explains hook kinds and decisions.
+A plugin is an object with an `id` and a `setup(beavory)` method. Pass it to a [Controller](controller.md); `setup()` runs during `controller.initialize()` or `controller.plugins.attach()` and receives a `PluginContext`. Everything the plugin registers through that context is removed again when the plugin is detached or the Controller is disposed. The [plugins and hooks guide](../plugins/plugins-and-hooks.md) explains hook kinds and decisions.
 
 ## Usage example
 
@@ -13,8 +13,8 @@ A plugin is an object with an `id` and a `setup(tessar)` method. Pass it to a [C
 import {
   defineEffect, defineInterruption, tool, ToolDecision,
   type Plugin, type PluginContext,
-} from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
+} from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
 import { z } from "zod";
 
 // Ask a person before the deploy tool runs.
@@ -50,17 +50,17 @@ export class DeployPlugin implements Plugin {
   readonly id = "deploy";
   readonly version = 1;
 
-  setup(tessar: PluginContext): void {
-    const deploys = tessar.state.define({
+  setup(beavory: PluginContext): void {
+    const deploys = beavory.state.define({
       namespace: "deploys",
       version: 1,
       schema: z.object({ count: z.number().int() }),
       initial: { count: 0 },
     });
-    tessar.interruptions.register(Approval);
-    tessar.effects.register(Deploy);
+    beavory.interruptions.register(Approval);
+    beavory.effects.register(Deploy);
 
-    tessar.tools.register(defineTool({
+    beavory.tools.register(defineTool({
       name: "deploy",
       description: "Deploy one service.",
       inputSchema: z.object({ service: z.string() }),
@@ -68,7 +68,7 @@ export class DeployPlugin implements Plugin {
         context.effects.execute(Deploy, { service }, { key: context.toolExecutionId }),
     }));
 
-    tessar.hook(tool.before, (event, context) => {
+    beavory.hook(tool.before, (event, context) => {
       if (event.payload.tool.name !== "deploy") return;
       const { count } = context.state.get(deploys);
       context.state.update(deploys, { count: count + 1 });
@@ -85,7 +85,7 @@ interface Plugin {
   readonly id: string;
   readonly version?: number;
   readonly configurationId?: string;
-  setup(tessar: PluginContext): void | Disposer | Promise<void | Disposer>;
+  setup(beavory: PluginContext): void | Disposer | Promise<void | Disposer>;
 }
 type Disposer = () => void | Promise<void>;
 ```
@@ -95,7 +95,7 @@ type Disposer = () => void | Promise<void>;
 | `id` (required) | `string` | | Non-empty ID, unique per Controller. A duplicate throws `RegistrationConflict`. |
 | `version` | `number` | `1` | Saved with each execution. Resuming or recovering work saved under another version fails with `ResumeIncompatible`, so change it when old work must not continue on new code. |
 | `configurationId` | `string` | | Saved with each execution like `version`. Set it when a configuration change must not continue saved work. |
-| `setup` (required) | `(tessar) => void \| Disposer \| Promise<…>` | | Registers capabilities. May return a disposer. |
+| `setup` (required) | `(beavory) => void \| Disposer \| Promise<…>` | | Registers capabilities. May return a disposer. |
 
 - If `setup()` throws, everything it registered is rolled back, the error is reported as a diagnostic and rethrown.
 - On detach or Controller dispose, disposers run in reverse order of registration. A disposer that throws is reported as a diagnostic.
@@ -104,7 +104,7 @@ type Disposer = () => void | Promise<void>;
 
 ## PluginContext
 
-The `tessar` argument of `setup()`.
+The `beavory` argument of `setup()`.
 
 | Member | Description |
 | --- | --- |
@@ -141,9 +141,9 @@ Independent JSON records on the selected backend, outside conversation history a
 
 ```ts
 const audit = defineRecord({ namespace: "audit", schema: z.object({ action: z.string() }) });
-tessar.storage.records.define(audit);
+beavory.storage.records.define(audit);
 // after ready:
-const row = await tessar.storage.records.append(audit, { data: { action: "login" } }); // row.data: { action: string }
+const row = await beavory.storage.records.append(audit, { data: { action: "login" } }); // row.data: { action: string }
 ```
 
 | Method | Returns | Description |
@@ -292,7 +292,7 @@ Using a definition the plugin did not register throws `RegistrationConflict`.
 defineEffect<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>
 ```
 
-An effect is external work, such as a payment or a deploy, that must happen at most once per key within a Thread, across its streams and even if the process stops halfway. Define it once, register it with `tessar.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
+An effect is external work, such as a payment or a deploy, that must happen at most once per key within a Thread, across its streams and even if the process stops halfway. Define it once, register it with `beavory.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
 
 | `EffectDefinition` field | Type | Description |
 | --- | --- | --- |
@@ -309,7 +309,7 @@ An effect is external work, such as a payment or a deploy, that must happen at m
 context.effects.execute(definition, input, { key }): Promise<z.output<O>>
 ```
 
-1. Tessar saves that the effect was dispatched, then calls `execute`.
+1. Beavory saves that the effect was dispatched, then calls `execute`.
 2. It saves the parsed output and returns it. Calling again with the same key returns the saved output without running `execute`, and without parsing it again.
 3. If `execute` throws, the error is saved and thrown again for that key. Run from a tool's `execute`, that error is the tool's failure: if the tool does not catch it, the model gets `Tool failed: <message>` and the run continues. Run from a hook, it is the plugin's error and fails the execution.
 4. If `execute` returns but `outputSchema` rejects the output, or the parsed output is not JSON, the error is thrown and nothing is saved as failed: the work already happened, so the key stays dispatched. The next call runs `reconcile` as in step 5; without a `reconcile`, it throws the same validation error again, as the caller's failure like step 3, and does not run `execute`.
@@ -317,7 +317,7 @@ context.effects.execute(definition, input, { key }): Promise<z.output<O>>
 
 The same key with different input throws `EffectKeyConflict`; like step 3, run from a tool it is that tool's failure. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
 
-Effect records are saved in the Thread's checkpoints, so a later `followUp` or stream on the same Thread that runs the same key with the same input gets the saved output. A fork starts with the records saved at its fork point. Tessar does not deduplicate across Threads: for that, send `key` or `operationId` to the external service as its own idempotency key.
+Effect records are saved in the Thread's checkpoints, so a later `followUp` or stream on the same Thread that runs the same key with the same input gets the saved output. A fork starts with the records saved at its fork point. Beavory does not deduplicate across Threads: for that, send `key` or `operationId` to the external service as its own idempotency key.
 
 ## Interruptions
 
@@ -327,7 +327,7 @@ defineInterruption<R extends z.ZodType, D extends ResolvedDecision, P extends z.
 ): InterruptionDefinition<R, D, P>
 ```
 
-An interruption lets a decision hook pause an execution until someone answers. Define it once, register it with `tessar.interruptions.register()`, then return `context.suspend(definition, payload)` from a decision hook.
+An interruption lets a decision hook pause an execution until someone answers. Define it once, register it with `beavory.interruptions.register()`, then return `context.suspend(definition, payload)` from a decision hook.
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -352,16 +352,16 @@ Tools ask for input differently, with `context.suspend(payload)`, `payloadSchema
 Declare a custom event by adding it to `EventMap`, then hook and emit it like a built-in one.
 
 ```ts
-import type { HookSpec } from "@tessar/core";
+import type { HookSpec } from "@beavory/core";
 
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface EventMap {
     "deploy.finished": HookSpec<{ service: string; deploymentId: string }>;
   }
 }
 
 // In setup():
-tessar.hook("deploy.finished", event => console.log(event.payload.deploymentId));
+beavory.hook("deploy.finished", event => console.log(event.payload.deploymentId));
 // In a tool or execution hook:
 await context.events.emit("deploy.finished", { service: "api", deploymentId: "d-1" });
 ```
@@ -379,14 +379,14 @@ await context.events.emit("deploy.finished", { service: "api", deploymentId: "d-
 
 ## PluginManager
 
-`@tessar/core/plugin` loads plugins from a directory in Node.js hosts. Import it only in Node; the main `@tessar/core` entry does not depend on it.
+`@beavory/core/plugin` loads plugins from a directory in Node.js hosts. Import it only in Node; the main `@beavory/core` entry does not depend on it.
 
 ```ts
 import { resolve } from "node:path";
-import { Agent, Controller } from "@tessar/core";
-import { PluginManager } from "@tessar/core/plugin";
+import { Agent, Controller } from "@beavory/core";
+import { PluginManager } from "@beavory/core/plugin";
 
-const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
+const manager = new PluginManager({ directory: resolve(".beavory"), hostUrl: import.meta.url });
 let controller: Controller | undefined;
 try {
   const plugins = await manager.load();
@@ -400,15 +400,15 @@ try {
 | `PluginManagerOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `directory` (required) | `string` | | Root directory. Resolved to an absolute path, available as `manager.directory`. |
-| `hostUrl` | `string` | the `@tessar/core/plugin` module | Module URL from which plugin imports of `@tessar/*` resolve, so plugins share the host's SDK copy. |
+| `hostUrl` | `string` | the `@beavory/core/plugin` module | Module URL from which plugin imports of `@beavory/*` resolve, so plugins share the host's SDK copy. |
 
 The directory holds `plugins/` (local plugin files or folders with an `index` file), `plugins.json` (`{ "packages": [...] }`) and `npm/` (the managed npm environment: `npm/package.json`, its lockfile and `node_modules`). Neither the constructor nor `load()` creates this layout; `install()` creates `npm/` when needed.
 
 - Every top-level file in `plugins/` with a `.mjs`, `.js`, `.cjs`, `.mts`, `.ts` or `.cts` extension is an entry; declaration files (`.d.ts` and the like) are ignored. A folder is an entry through its `index` file with one of those extensions; a folder with more than one throws. Keep helper modules inside a folder plugin.
 - `load(sources)` with an explicit list resolves relative paths from `directory` and package names from `npm/`.
-- Plugin imports of `@tessar/*` resolve to the host's SDK through scoped module hooks, including lazy imports. Other imports resolve from the importing file; a bare package that is missing there also resolves from `npm/`.
+- Plugin imports of `@beavory/*` resolve to the host's SDK through scoped module hooks, including lazy imports. Other imports resolve from the importing file; a bare package that is missing there also resolves from `npm/`.
 - Local TypeScript plugins run on Node's type stripping: erasable syntax only, with no enums, parameter properties, TSX or `tsconfig` path aliases. npm packages must publish JavaScript.
-- Published plugins should declare `@tessar/core` as an optional peer dependency (and a dev dependency to build), so npm does not install a second SDK copy. The loader does not adapt incompatible APIs.
+- Published plugins should declare `@beavory/core` as an optional peer dependency (and a dev dependency to build), so npm does not install a second SDK copy. The loader does not adapt incompatible APIs.
 
 | Method | Returns | Description |
 | --- | --- | --- |

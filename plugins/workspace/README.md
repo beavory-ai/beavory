@@ -1,4 +1,4 @@
-# @tessar/workspace
+# @beavory/workspace
 
 Give an agent tools to read and edit a project and run shell commands in it.
 
@@ -6,7 +6,7 @@ Give an agent tools to read and edit a project and run shell commands in it.
 > operating-system permissions.** `new WorkspacePlugin({ root })` enables
 > `exec_command` by default, so the model can run any command your user can,
 > and the file tools accept paths outside `root`. Pass a sandbox from
-> [`@tessar/sandbox`](../../packages/sandbox/README.md) to contain commands, or
+> [`@beavory/sandbox`](../../packages/sandbox/README.md) to contain commands, or
 > disable `exec_command` and gate calls with `tool.before`.
 
 | Sandbox | Runs on | Isolation |
@@ -15,7 +15,7 @@ Give an agent tools to read and edit a project and run shell commands in it.
 | `DockerSandbox` | any OS with a running Docker Engine (Docker Desktop on Windows) | container |
 | none (`{ root }`) | any OS | none: host permissions |
 
-Install with `npm install @tessar/workspace`, plus `@tessar/sandbox` if you use
+Install with `npm install @beavory/workspace`, plus `@beavory/sandbox` if you use
 a sandbox. The file tools are pure TypeScript on `node:fs`; the package has no
 native addon or platform-specific build.
 
@@ -24,9 +24,9 @@ native addon or platform-specific build.
 Pass exactly one of `root` or `sandbox`.
 
 ```ts
-import { Agent, Controller } from "@tessar/core";
-import { LocalSandbox } from "@tessar/sandbox";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { Agent, Controller } from "@beavory/core";
+import { LocalSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const sandbox = new LocalSandbox({ root: process.cwd() });
 const agent = new Agent({ id: "workspace-editor", model });
@@ -142,8 +142,8 @@ Register the factories you need through `Agent.tools`. Each takes exactly one of
 `root` or `sandbox`, with the same defaults as the plugin.
 
 ```ts
-import { Agent } from "@tessar/core";
-import { createEditFile, createReadFile } from "@tessar/workspace";
+import { Agent } from "@beavory/core";
+import { createEditFile, createReadFile } from "@beavory/workspace";
 
 const agent = new Agent({
   id: "workspace-editor",
@@ -286,24 +286,24 @@ The tool accepts `{ patch: string }` and returns `{ paths: string[] }` containin
 
 Use paths relative to `root`, or absolute paths. A new file can create missing parent directories. An update matches exact text using the unchanged context lines (prefixed by a space) and the removed lines. Hunks are ordered within a file. The tool checks all changes before writing and reports missing or ambiguous context. It preserves the existing file's UTF-8 BOM and line endings.
 
-The OpenAI adapter sends `apply_patch` as a Tessar function tool.
+The OpenAI adapter sends `apply_patch` as a Beavory function tool.
 
 ### Recover an interrupted patch
 
 Set `tools.apply_patch.reconcile` on `WorkspacePlugin` or pass
 `reconcilePatch` to `createApplyPatch`. On recovery,
-Tessar validates the patch targets in the workspace and calls the callback
+Beavory validates the patch targets in the workspace and calls the callback
 with the original `patch` and `toolExecutionId`. The callback can return one
 of three decisions.
 
 | Decision | Result |
 | --- | --- |
-| `{ status: "completed", paths }` | The application confirmed every change. Provide every path as it appears in the patch, using `/` (in the `/workspace` form when the sandbox sees the project at another path). Tessar restores the tool result in patch order and continues the original stream. |
-| `{ status: "safeToRetry" }` | The application verified that the whole original patch can run again safely. Tessar runs it once and continues the stream. |
-| `{ status: "unknown" }` | The outcome is uncertain, including a partially applied patch. Tessar closes the old stream and records the uncertain result. |
+| `{ status: "completed", paths }` | The application confirmed every change. Provide every path as it appears in the patch, using `/` (in the `/workspace` form when the sandbox sees the project at another path). Beavory restores the tool result in patch order and continues the original stream. |
+| `{ status: "safeToRetry" }` | The application verified that the whole original patch can run again safely. Beavory runs it once and continues the stream. |
+| `{ status: "unknown" }` | The outcome is uncertain, including a partially applied patch. Beavory closes the old stream and records the uncertain result. |
 
 ```ts
-import { createApplyPatch, type PatchRecoveryDecision } from "@tessar/workspace";
+import { createApplyPatch, type PatchRecoveryDecision } from "@beavory/workspace";
 
 const decisions = new Map<string, PatchRecoveryDecision>();
 const applyPatch = createApplyPatch({
@@ -345,14 +345,14 @@ call through `tools.edit_file.reconcile` on `WorkspacePlugin` or
 
 | Decision | Meaning |
 | --- | --- |
-| `completed` | The application verified that the edit was applied. Tessar restores the result and continues the original stream. |
-| `safeToRetry` | The application verified that the original edit can safely run again. Tessar retries with the original arguments and continues the stream. |
-| `unknown` | Tessar cancels the stream and records that the edit may already have been applied. The next message can start a new stream on the same Thread. |
+| `completed` | The application verified that the edit was applied. Beavory restores the result and continues the original stream. |
+| `safeToRetry` | The application verified that the original edit can safely run again. Beavory retries with the original arguments and continues the stream. |
+| `unknown` | Beavory cancels the stream and records that the edit may already have been applied. The next message can start a new stream on the same Thread. |
 
 To continue the original stream, a CLI can ask the user to inspect the file before calling `recover()`. Store the confirmed decision by `toolExecutionId`.
 
 ```ts
-import { WorkspacePlugin, type EditRecoveryDecision } from "@tessar/workspace";
+import { WorkspacePlugin, type EditRecoveryDecision } from "@beavory/workspace";
 
 const decisions = new Map<string, EditRecoveryDecision>();
 const workspace = new WorkspacePlugin({
@@ -369,4 +369,4 @@ decisions.set(toolExecutionId, "completed");
 await session.recover({ streamId });
 ```
 
-The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.
+The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Beavory reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.

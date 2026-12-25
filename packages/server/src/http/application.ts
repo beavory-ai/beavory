@@ -1,5 +1,5 @@
 import { URLPattern } from "node:url";
-import { TessarServerError } from "../errors.js";
+import { BeavoryServerError } from "../errors.js";
 import type { RuntimeContext } from "../runtime/context.js";
 import type { ServerOptions } from "../types.js";
 import { authenticate } from "./access.js";
@@ -58,7 +58,7 @@ export class ServerApplication {
           return head || status === HTTP_STATUS.NO_CONTENT ? new Response(null, { status }) : Response.json(payload, { status });
         });
       }
-      throw new TessarServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
+      throw new BeavoryServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
     } catch (error) {
       const { status, payload } = describeHttpError(error);
       return head ? new Response(null, { status }) : Response.json(payload, { status });

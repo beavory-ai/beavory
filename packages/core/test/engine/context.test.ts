@@ -35,9 +35,9 @@ it("assembles the complete canonical history and ordered instruction sources", a
 it("orders late plugin instruction contributions independently of registration order", async () => {
   const plugin = (id: string, order: number): Plugin => ({
     id,
-    setup(tessar) {
+    setup(beavory) {
       // A plugin can construct the public Instruction shape without using a helper.
-      tessar.hook(context.prepare, (event) => ({
+      beavory.hook(context.prepare, (event) => ({
         ...event.payload,
         instructions: {
           sections: [
@@ -59,8 +59,8 @@ it("orders late plugin instruction contributions independently of registration o
         ...plugins,
         {
           id: "late",
-          setup(tessar) {
-            tessar.hook(context.prepare, (event) => ({
+          setup(beavory) {
+            beavory.hook(context.prepare, (event) => ({
               ...event.payload,
               instructions: {
                 sections: [

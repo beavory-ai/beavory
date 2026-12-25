@@ -5,14 +5,14 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { END, Graph, defineNodeInterruption, last, type GraphRun } from "@tessar/graph";
-import { graphStoreConformance } from "@tessar/graph/testing";
+import { END, Graph, defineNodeInterruption, last, type GraphRun } from "@beavory/graph";
+import { graphStoreConformance } from "@beavory/graph/testing";
 import { createLibsqlGraphStore } from "../src/graph.js";
 
 graphStoreConformance("libsql graph store", () => createLibsqlGraphStore({ database: createTestDatabase(":memory:") }));
 
 it("reads graph steps from the snapshot used for the scoped run lookup", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-graph-snapshot-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-graph-snapshot-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const filename = join(directory, "graph.db");
   const database = createTestDatabase(filename);
@@ -42,7 +42,7 @@ const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().op
   .node("ask", (_state, ctx) => ctx.suspend(approval)).edge("ask", END).interruption(approval).start("ask");
 
 it("persists runs across reopen", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-graph-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-graph-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const filename = join(directory, "graph.db");
   const first = createTestDatabase(filename);

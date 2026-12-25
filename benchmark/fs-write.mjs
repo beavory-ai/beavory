@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createApplyPatch, createEditFile, TessarWorkspaceError } from "@tessar/workspace";
+import { createApplyPatch, createEditFile, BeavoryWorkspaceError } from "@beavory/workspace";
 import { createApplyPatch as baselineApplyPatch } from "./results/fs-typescript/apply-patch.js";
 import { createEditFile as baselineEditFile } from "./results/fs-typescript/edit-file.js";
-import { TessarFsError } from "./results/fs-typescript/errors.js";
+import { BeavoryFsError } from "./results/fs-typescript/errors.js";
 
 const WARMUP = 15;
 const SAMPLES = 120;
@@ -17,7 +17,7 @@ const update = (path, before, after) => [`*** Update File: ${path}`, "@@", `-${b
 const replace = (oldText, newText) => ({ oldText, newText });
 const context = { signal: new AbortController().signal };
 const temporaryRoot = resolve(tmpdir());
-const directory = await mkdtemp(join(temporaryRoot, "tessar-fs-bench-"));
+const directory = await mkdtemp(join(temporaryRoot, "beavory-fs-bench-"));
 
 async function fileAt(root, path) {
   try {
@@ -35,7 +35,7 @@ async function runCase(tool, root, { input, seed, files }) {
     const message = await tool.execute(input, context);
     outcome = (message.message ?? message).content;
   } catch (error) {
-    const name = error instanceof TessarWorkspaceError ? TessarFsError.name : error.constructor.name;
+    const name = error instanceof BeavoryWorkspaceError ? BeavoryFsError.name : error.constructor.name;
     outcome = { name, code: error.code, message: error.message };
   }
   return { outcome, files: await Promise.all(files.map((path) => fileAt(root, path))) };

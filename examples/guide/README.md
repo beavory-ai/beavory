@@ -1,6 +1,6 @@
-# Tessar developer guide
+# Beavory developer guide
 
-Guides for building CLI agents and embedding agents in applications. They are also published on the Tessar website, in four sections: Docs, Plugins, Integrations and Reference.
+Guides for building CLI agents and embedding agents in applications. They are also published on the Beavory website, in four sections: Docs, Plugins, Integrations and Reference.
 
 ## Docs
 

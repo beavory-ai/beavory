@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from "vitest";
-import type { AgentCallOptions, SendSignalOptions, Session, SessionCallOptions, SessionOptions } from "@tessar/core";
-import type { GraphCallOptions, GraphRunStatus } from "@tessar/graph";
+import type { AgentCallOptions, SendSignalOptions, Session, SessionCallOptions, SessionOptions } from "@beavory/core";
+import type { GraphCallOptions, GraphRunStatus } from "@beavory/graph";
 import { AGENT_CALL_OPTION_FIELDS, SESSION_CALL_OPTION_FIELDS } from "../src/http/protocol.js";
 import { AGENT_SIGNAL_FIELDS } from "../src/http/routes/agents.js";
 import { GRAPH_CALL_OPTION_FIELDS, GRAPH_RESUME_OPTION_FIELDS, RUN_STATUSES } from "../src/http/routes/graphs.js";

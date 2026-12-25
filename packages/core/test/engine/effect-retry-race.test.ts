@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { EFFECT_STATE_SCHEMA, EffectService, defineEffect } from "../../src/engine/tracked-effects.js";
 import { definePluginState, PluginStateAccess } from "../../src/state/plugin-state.js";
-import { TessarError } from "../../src/errors.js";
+import { BeavoryError } from "../../src/errors.js";
 
 it("serializes waiting calls through same-key effect recovery", async () => {
   const started = Promise.withResolvers<void>();
@@ -18,7 +18,7 @@ it("serializes waiting calls through same-key effect recovery", async () => {
       if (calls === 1) {
         started.resolve();
         await release.promise;
-        throw new TessarError("RecoveryRequired", "Unknown outcome");
+        throw new BeavoryError("RecoveryRequired", "Unknown outcome");
       }
       return calls;
     },

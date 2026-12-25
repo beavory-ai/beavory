@@ -1,6 +1,6 @@
 import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { MongoServerError, type ClientSession, type ReadConcernLevel } from "mongodb";
-import { fail, TessarError } from "@tessar/core";
+import { fail, BeavoryError } from "@beavory/core";
 import type { Database } from "./database.js";
 
 const COMMIT_CONFLICT = "CommitConflict";
@@ -44,7 +44,7 @@ export async function retryOpening(open: () => Promise<void>): Promise<void> {
     } catch (error) {
       if (!(error instanceof MongoServerError && NAME_TAKEN.includes(error.code))) throw error;
       if (attempt === OPENING_ATTEMPTS)
-        throw new TessarError(INVALID_CONFIGURATION, `MongoDB does not accept a collection or index Tessar needs: ${error.message}`, { cause: error });
+        throw new BeavoryError(INVALID_CONFIGURATION, `MongoDB does not accept a collection or index Beavory needs: ${error.message}`, { cause: error });
     }
 }
 

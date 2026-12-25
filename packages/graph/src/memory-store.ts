@@ -1,4 +1,4 @@
-import { fail, limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@tessar/core";
+import { fail, limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@beavory/core";
 import { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 import type { StepEntry } from "./events.js";
 import {

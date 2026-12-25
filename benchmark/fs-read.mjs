@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { defineTool } from "@tessar/core/tool";
-import { createReadFile, TessarWorkspaceError } from "@tessar/workspace";
+import { defineTool } from "@beavory/core/tool";
+import { createReadFile, BeavoryWorkspaceError } from "@beavory/workspace";
 import { regularFileMode, resolveTarget } from "./results/fs-typescript/workspace.js";
 
 const WARMUP = 15;
@@ -19,7 +19,7 @@ const PDF_HEADER = Buffer.from("%PDF-");
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function invalidRead(message) {
-  throw new TessarWorkspaceError(INVALID_READ, message, { source: "tool" });
+  throw new BeavoryWorkspaceError(INVALID_READ, message, { source: "tool" });
 }
 
 async function referenceRead(root, { path, startLine = FIRST_LINE, limit = MAX_PAGE_LINES }, signal) {
@@ -28,7 +28,7 @@ async function referenceRead(root, { path, startLine = FIRST_LINE, limit = MAX_P
   const pageLines = Math.min(limit, MAX_PAGE_LINES);
   const workspace = await realpath(root);
   if (!(await stat(workspace)).isDirectory())
-    throw new TessarWorkspaceError("InvalidPath", "The workspace root must be a directory", { source: "tool" });
+    throw new BeavoryWorkspaceError("InvalidPath", "The workspace root must be a directory", { source: "tool" });
   const target = await resolveTarget(workspace, path);
   regularFileMode(target.current, target.path);
   const file = await open(target.target, "r");
@@ -95,7 +95,7 @@ function stats(samples) {
 }
 
 const temporaryRoot = resolve(tmpdir());
-const root = await mkdtemp(join(temporaryRoot, "tessar-fs-read-bench-"));
+const root = await mkdtemp(join(temporaryRoot, "beavory-fs-read-bench-"));
 const context = { signal: new AbortController().signal };
 const line = "x".repeat(62) + "\r\n";
 const shortLine = "x".repeat(22) + "\r\n";

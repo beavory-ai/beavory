@@ -1,20 +1,20 @@
 ---
 title: Client API
-description: The TypeScript API of @tessar/client — TessarClient and its Agent, Session, Thread and graph handles, SSE streams, errors and exported types.
+description: The TypeScript API of @beavory/client — BeavoryClient and its Agent, Session, Thread and graph handles, SSE streams, errors and exported types.
 ---
 
 # Client API
 
-`@tessar/client` is a typed HTTP and SSE client for a Tessar server, for browsers and Node.js. Its only dependency is a `zod` peer for `outputSchema`, never imported at run time, and it returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client.md) guide.
+`@beavory/client` is a typed HTTP and SSE client for a Beavory server, for browsers and Node.js. Its only dependency is a `zod` peer for `outputSchema`, never imported at run time, and it returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client.md) guide.
 
 ## Usage example
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({
+const client = new BeavoryClient({
   baseURL: "http://127.0.0.1:4117",
-  headers: { Authorization: `Bearer ${process.env.TESSAR_TOKEN}` },
+  headers: { Authorization: `Bearer ${process.env.BEAVORY_TOKEN}` },
 });
 
 const agents = await client.listAgents();
@@ -44,22 +44,22 @@ console.log(run.status);
 - **Queries.** Object values such as `scope` are sent as JSON in the query string. `undefined` options are left out.
 - **No retries.** The client never retries or replays a request.
 
-## TessarClient
+## BeavoryClient
 
 ### Constructor
 
 ```ts
-new TessarClient(options: TessarClientOptions)
+new BeavoryClient(options: BeavoryClientOptions)
 ```
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `baseURL` (required) | `string` | | Server origin plus any `prefix`, for example `"https://example.com/tessar"`. HTTP or HTTPS, without credentials, query or fragment. The client appends `/api`. |
+| `baseURL` (required) | `string` | | Server origin plus any `prefix`, for example `"https://example.com/beavory"`. HTTP or HTTPS, without credentials, query or fragment. The client appends `/api`. |
 | `headers` | `HeadersInit` | none | Sent with every request. Copied when the client is created. |
 | `credentials` | `RequestCredentials` | `fetch` default | Passed to `fetch`, for example `"include"` for cookies. |
 | `fetch` | `typeof fetch` | `globalThis.fetch` | Custom fetch, for example to refresh tokens per request. |
 
-An invalid `baseURL` throws `TessarClientError` with code `InvalidConfiguration`.
+An invalid `baseURL` throws `BeavoryClientError` with code `InvalidConfiguration`.
 
 ### Methods
 
@@ -75,12 +75,12 @@ An invalid `baseURL` throws `TessarClientError` with code `InvalidConfiguration`
 ## Register
 
 ```ts
-declare module "@tessar/client" {
-  interface Register { tessar: typeof tessar }
+declare module "@beavory/client" {
+  interface Register { beavory: typeof beavory }
 }
 ```
 
-An empty interface that an application augments once with its server's `Tessar` type; see [Types from your server](../docs/client.md#types-from-your-server). The client reads the `Tessar`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Tessar` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle. `AgentTypes` and `GraphTypes` are the constraints of those type parameters, exported so a generic helper can take any handle: `function label<A extends AgentTypes>(agent: AgentClient<A>) { ... }`.
+An empty interface that an application augments once with its server's `Beavory` type; see [Types from your server](../docs/client.md#types-from-your-server). The client reads the `Beavory`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Beavory` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle. `AgentTypes` and `GraphTypes` are the constraints of those type parameters, exported so a generic helper can take any handle: `function label<A extends AgentTypes>(agent: AgentClient<A>) { ... }`.
 
 ## AgentClient
 
@@ -101,7 +101,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 - `{ resume: { interrupt, value } }` answers a pending interrupt. `interrupt` is `{ id, threadId, streamId? }`; pass the outcome's `interrupt` as is. Only `id` and `threadId` are sent.
 - `{ recover: { threadId, streamId } }` continues an unfinished execution or retries a failed one. Only an Agent the server registered through a Controller can recover; otherwise the server answers 409 `RecoveryUnsupported`.
 
-`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover`, a `resume` that is not an object with an `interrupt` object, or a `recover` that is not an object or has any key besides `threadId` and `streamId`, rejects with `TessarClientError` `InvalidConfiguration` before any request, as in core. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it. It resolves when the server answers: once the cancellation is stored, or, while one of the execution's awaited hooks is running, once the cancel is accepted; `session.abort()` does the same.
+`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover`, a `resume` that is not an object with an `interrupt` object, or a `recover` that is not an object or has any key besides `threadId` and `streamId`, rejects with `BeavoryClientError` `InvalidConfiguration` before any request, as in core. A continuation the server rejects before it starts throws `BeavoryClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it. It resolves when the server answers: once the cancellation is stored, or, while one of the execution's awaited hooks is running, once the cancel is accepted; `session.abort()` does the same.
 
 #### Cancellation
 
@@ -228,7 +228,7 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 
 `GraphInput` is the run's input (a `JsonObject`), `{ resume: { runId: string; answers: readonly GraphAnswerInput[] } }`, which continues a suspended run, or `{ recover: { runId: string } }`, which retries a failed run or continues a crashed run once its lease expired, as `graph.run()` takes in core. A recover with any other key beside it rejects with `InvalidConfiguration` before any request. `GraphAnswerInput` is `{ interrupt: { id: string }; value: JsonValue }`: pass a run's `interrupts[i]` as `interrupt` as is; only its `id` is sent. Answering a run that is not suspended rejects with 409 `GraphRunConflict`.
 
-`run()` resolves with the outcome (`GraphOutcomeData`, without a checkpoint) when the run completes, suspends, stops, fails or is cancelled; a stopped, failed or cancelled run resolves, it does not throw. Its `status` and `reason` mean what they mean on an Agent outcome: `stopped` with reason `GraphStepLimit` at `maxSteps`, the cancel reason when cancelled, the error's code when failed. `stream()` resolves once the response arrives; its `runId` comes from the `tessar-run-id` header, so it is known before the first event. Leaving a `stream()` does not cancel the run.
+`run()` resolves with the outcome (`GraphOutcomeData`, without a checkpoint) when the run completes, suspends, stops, fails or is cancelled; a stopped, failed or cancelled run resolves, it does not throw. Its `status` and `reason` mean what they mean on an Agent outcome: `stopped` with reason `GraphStepLimit` at `maxSteps`, the cancel reason when cancelled, the error's code when failed. `stream()` resolves once the response arrives; its `runId` comes from the `beavory-run-id` header, so it is known before the first event. Leaving a `stream()` does not cancel the run.
 
 `GraphCallOptionsFor<In>` is `GraphCallOptions`, with `context` required for a new run when a [registered](#register) graph's `contextSchema` has a required key, and refusing a `runId` for a resume, even from an options variable built beforehand. `GraphCallOptions` extends `RequestOptions` with the graph's call options, without the store the server passes:
 
@@ -274,9 +274,9 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 // graph.stream() resolves with GraphEventStream & { readonly runId: string }
 ```
 
-- `StateStream.id` and `threadId` come from the `tessar-stream-id` and `tessar-thread-id` response headers, sent before the first event, so they are known before you read. A Session state stream has `id: null` and the selected Thread's `threadId`, or `null` without one. `abort(reason?)` aborts the execution through `agent.abort(id)`, or the Session through `session.abort()`, then closes the stream; it rejects with the server's error, such as 409 `AlreadyTerminal` after the run ended, once the stream is closed. On an Agent stream whose response named no stream id it throws `InvalidState` and leaves the stream open.
+- `StateStream.id` and `threadId` come from the `beavory-stream-id` and `beavory-thread-id` response headers, sent before the first event, so they are known before you read. A Session state stream has `id: null` and the selected Thread's `threadId`, or `null` without one. `abort(reason?)` aborts the execution through `agent.abort(id)`, or the Session through `session.abort()`, then closes the stream; it rejects with the server's error, such as 409 `AlreadyTerminal` after the run ended, once the stream is closed. On an Agent stream whose response named no stream id it throws `InvalidState` and leaves the stream open.
 - `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
-- A graph stream's `runId` comes from the `tessar-run-id` response header, or else the `runId` the call sent (the client always sends one); a header that is not percent-encoded throws `InvalidResponse`.
+- A graph stream's `runId` comes from the `beavory-run-id` response header, or else the `runId` the call sent (the client always sends one); a header that is not percent-encoded throws `InvalidResponse`.
 - `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, which carry the run's `outcome` (`GraphOutcomeData`, without a checkpoint); `graph.end` covers completed, stopped, failed and cancelled runs. See `GraphStreamEvent` for each shape.
 - A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
 - Breaking out of the loop closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run. Aborting the `signal` of `agent.stream()` or `graph.stream()` aborts the run, and the stream then ends with its cancelled state or `graph.end` ([Cancellation](#cancellation)); on the other streams it only closes the connection.
@@ -288,12 +288,12 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 interface RequestOptions { signal?: AbortSignal }
 ```
 
-Aborting `signal` cancels the request and rejects with the signal's reason, not a `TessarClientError`. `agent.generate()`, `agent.stream()`, `graph.run()` and `graph.stream()` abort the run instead and end with its cancelled outcome; see [Cancellation](#cancellation). A Session's `followUp()`, `resume()` and `recover()` cancel the call's execution and resolve with the receipt; see [Sessions](#sessionclient).
+Aborting `signal` cancels the request and rejects with the signal's reason, not a `BeavoryClientError`. `agent.generate()`, `agent.stream()`, `graph.run()` and `graph.stream()` abort the run instead and end with its cancelled outcome; see [Cancellation](#cancellation). A Session's `followUp()`, `resume()` and `recover()` cancel the call's execution and resolve with the receipt; see [Sessions](#sessionclient).
 
-## TessarClientError
+## BeavoryClientError
 
 ```ts
-class TessarClientError extends Error
+class BeavoryClientError extends Error
 ```
 
 | Field | Type | Description |
@@ -301,11 +301,11 @@ class TessarClientError extends Error
 | `code` | `string` | One of the codes below. |
 | `message` | `string` | The server's message for `HttpError`, when it sent one. |
 | `status` | `number \| undefined` | HTTP status, for `HttpError` and `InvalidResponse` from a response. |
-| `remote` | `ErrorInfo \| undefined` | The server's `error` object, when the body is a Tessar error. Read `remote.code`, for example `SessionsNotSupported`. |
-| `source` | `"tessar"` | Always `"tessar"`. |
-| `name` | `string` | `"TessarClientError"`. |
+| `remote` | `ErrorInfo \| undefined` | The server's `error` object, when the body is a Beavory error. Read `remote.code`, for example `SessionsNotSupported`. |
+| `source` | `"beavory"` | Always `"beavory"`. |
+| `name` | `string` | `"BeavoryClientError"`. |
 
-`toJSON()` returns an `ErrorInfo` whose `retryable` is the server's `remote.retryable`, or, without a `remote` (such as a proxy's error page), `true` for HTTP status 408, 429 or 500 and above. `TessarClientError.isInstance(value)` checks the class.
+`toJSON()` returns an `ErrorInfo` whose `retryable` is the server's `remote.retryable`, or, without a `remote` (such as a proxy's error page), `true` for HTTP status 408, 429 or 500 and above. `BeavoryClientError.isInstance(value)` checks the class.
 
 | Code | When |
 | --- | --- |
@@ -321,7 +321,7 @@ Network and abort failures come from `fetch` unchanged. A successful request can
 try {
   await agent.info();
 } catch (error) {
-  if (TessarClientError.isInstance(error) && error.code === "HttpError") {
+  if (BeavoryClientError.isInstance(error) && error.code === "HttpError") {
     console.error(error.status, error.remote?.code, error.message);
   } else throw error;
 }
@@ -335,7 +335,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 
 | Group | Types |
 | --- | --- |
-| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `CallArguments`, `SessionCallOptions`, `SessionContinuationOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedRequestOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphCallOptionsFor`, `GraphAbortOptions`, `GraphRunsOptions` |
+| Options | `BeavoryClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `CallArguments`, `SessionCallOptions`, `SessionContinuationOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedRequestOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphCallOptionsFor`, `GraphAbortOptions`, `GraphRunsOptions` |
 | Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphInput`, `GraphAnswerInput` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |

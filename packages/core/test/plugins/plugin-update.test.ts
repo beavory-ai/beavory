@@ -5,14 +5,14 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { PluginManager } from "@tessar/core/plugin";
+import { PluginManager } from "@beavory/core/plugin";
 
 const execute = promisify(execFile);
 
 it.each(["named", "all"])("updates %s registry plugins beyond exact pins while preserving local sources", async (mode) => {
-  const root = await mkdtemp(join(tmpdir(), "tessar-plugin-update-"));
+  const root = await mkdtemp(join(tmpdir(), "beavory-plugin-update-"));
   const manager = new PluginManager({ directory: root });
-  const name = "tessar-update-fixture";
+  const name = "beavory-update-fixture";
   const archives = new Map<string, Buffer>();
   let latest = "1.0.0";
   let registry = "";

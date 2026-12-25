@@ -9,7 +9,7 @@ import {
   MessageCodec,
   createMemoryBackend,
   randomIds,
-} from "@tessar/core";
+} from "@beavory/core";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import { StateQueries } from "../../../../packages/core/src/state/queries.js";
 import { createLibsqlBackend } from "../src/backend.js";

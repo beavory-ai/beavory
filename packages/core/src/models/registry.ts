@@ -58,7 +58,7 @@ export class ModelRegistry {
     if (existing) return existing;
     const identity = immutable(ref);
     const adapter: ModelAdapter & Partial<Model> = provider.create(ref.modelId);
-    // An adapter that implements Model (as @tessar/openai's does) owns the profiles of its own connection.
+    // An adapter that implements Model (as @beavory/openai's does) owns the profiles of its own connection.
     const owner =
       typeof adapter.profile === "function" &&
         typeof adapter.refreshProfile === "function" &&

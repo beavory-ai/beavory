@@ -1,16 +1,16 @@
-# @tessar/postgresql
+# @beavory/postgresql
 
-PostgreSQL storage for Tessar checkpoints, execution records, sessions, and
+PostgreSQL storage for Beavory checkpoints, execution records, sessions, and
 plugin-owned state. Uses the native `pg` driver and database transactions.
 
 ```sh
-npm install @tessar/core @tessar/postgresql pg
+npm install @beavory/core @beavory/postgresql pg
 npm install --save-dev @types/pg
 ```
 
 ```ts
 import { Pool } from "pg";
-import { PostgresqlStoragePlugin } from "@tessar/postgresql";
+import { PostgresqlStoragePlugin } from "@beavory/postgresql";
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL!,
@@ -18,10 +18,10 @@ const pool = new Pool({
 });
 const storage = new PostgresqlStoragePlugin({
   pool,
-  schema: "tessar", // default
+  schema: "beavory", // default
 });
-// Add storage to your Tessar plugins alongside model and application plugins.
-// After disposing Tessar and any other users of this pool:
+// Add storage to your Beavory plugins alongside model and application plugins.
+// After disposing Beavory and any other users of this pool:
 await pool.end();
 ```
 
@@ -53,24 +53,24 @@ hydrate multiple rows share a repeatable-read snapshot; single-statement reads r
 directly on the pool.
 Thread and Session scope filters use GIN indexes on the stored scope.
 
-Run the repository's `pnpm test:storage` with `TESSAR_TEST_POSTGRES_URL` in the
-environment or ignored `.env.storage`. Tests create unique `tessar_test_*` schemas
+Run the repository's `pnpm test:storage` with `BEAVORY_TEST_POSTGRES_URL` in the
+environment or ignored `.env.storage`. Tests create unique `beavory_test_*` schemas
 and remove only those schemas. Database tests explicitly skip without the URL;
 they require a real PostgreSQL server and schema creation privileges.
 
 Tables and indexes have plain names inside the configured schema, for example
 `threads`, `sessions` and the index `threads_page`. The schema may already hold tables
 of your own, as `public` does. State, graph and vector storage each check their names
-before creating anything: either all of their tables exist with Tessar's columns, or
+before creating anything: either all of their tables exist with Beavory's columns, or
 none does. When one of your tables, views, indexes, sequences or types has a needed
-name, or one of Tessar's tables is missing, opening fails with `InvalidConfiguration`,
-names it and changes nothing. Set `schema` to give Tessar a schema of its own.
+name, or one of Beavory's tables is missing, opening fails with `InvalidConfiguration`,
+names it and changes nothing. Set `schema` to give Beavory a schema of its own.
 
 The physical schema is versioned in `schema_metadata` (version 1). Creating what is
 missing is serialized by an advisory lock per schema, shared by state, graph and vector
 storage; opening complete storage takes no such lock and works in a read-only session.
 An unsupported version fails with `InvalidConfiguration` and changes nothing. Each backend versions its own physical layout independently
-of the Tessar state contracts and npm package versions.
+of the Beavory state contracts and npm package versions.
 
 Source responsibilities match the libSQL and MongoDB adapters: `database.ts`
 provides the borrowed connection, `transaction.ts` owns native transaction lifecycle,
@@ -80,7 +80,7 @@ leases, `versions.ts` stores history, `queries.ts` implements paging, and `backe
 wires the storage contract.
 
 Use the typed `createRecords(backend.records)` facade for independent JSON entries
-described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
+described by a `defineRecord` schema, or `beavory.storage.records` in a plugin after
 Controller initialization. One
 `records` table in the configured schema stores these entries separately
 from checkpoints.
@@ -91,28 +91,28 @@ stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Graph runs
 
-`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@beavory/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
-`PostgresqlVectorStore` is available from `@tessar/postgresql/vector` independently
+`PostgresqlVectorStore` is available from `@beavory/postgresql/vector` independently
 of checkpoint storage, Agent, Controller and Session. Install the optional RAG
 peer explicitly; the package root remains usable without RAG:
 
 ```sh
-npm install @tessar/core @tessar/postgresql @tessar/rag pg
+npm install @beavory/core @beavory/postgresql @beavory/rag pg
 npm install --save-dev @types/pg
 ```
 
 A database administrator must install pgvector and enable it in the target
-database with `CREATE EXTENSION vector;`. Tessar checks for the extension and
+database with `CREATE EXTENSION vector;`. Beavory checks for the extension and
 does not install it. The application role needs schema/table/index creation and
 read/write permissions. Configure connection strings, TLS and pooling on `pg`:
 
 ```ts
 import { Pool } from "pg";
-import { PostgresqlVectorStore } from "@tessar/postgresql/vector";
-import type { Chunk, EmbeddingModel } from "@tessar/rag";
+import { PostgresqlVectorStore } from "@beavory/postgresql/vector";
+import type { Chunk, EmbeddingModel } from "@beavory/rag";
 
 async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL! });
@@ -120,7 +120,7 @@ async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
     const store = new PostgresqlVectorStore({
       pool,
       embedding,
-      schema: "tessar", // Optional, defaults to "tessar".
+      schema: "beavory", // Optional, defaults to "beavory".
       collection: "handbook", // Optional, defaults to "default".
     });
     try {
@@ -178,7 +178,7 @@ lone surrogate reject with `InvalidData` before the model call, with
 `details: { target, issues }` naming no value (plus the content's `index` on insert); PostgreSQL could not store
 them. A source value or top-level scalar metadata value whose filter token,
 `canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes rejects the same
-way: every Tessar vector store keeps MongoDB Search's term limit.
+way: every Beavory vector store keeps MongoDB Search's term limit.
 
 `search(query, options?)` requires nonblank question text. Options are `topK`
 (default 5, at most 1000), `scoreThreshold` (inclusive cosine minimum from -1 to 1) and `filter`.
@@ -194,7 +194,7 @@ outputs reject with `InvalidData` before anything is written, rather than select
 halfvec or reducing dimensions. Original
 vectors are retained separately for readback. Unfiltered search is approximate:
 the index may change which records come back, not how many. HNSW returns at most
-`hnsw.ef_search` rows (default 40), so Tessar raises `hnsw.ef_search` to `topK`
+`hnsw.ef_search` rows (default 40), so Beavory raises `hnsw.ef_search` to `topK`
 (never below 40, nor below a higher value your server or session already sets)
 for that query's transaction only, with
 `set_config(..., true)`; no session or global setting changes. Dead tuples can
@@ -213,7 +213,7 @@ is claimed. Vector storage adds no agent context injection or document lifecycle
 `pg_search` extension's BM25 ranking. An administrator must separately install
 the extension on the PostgreSQL server and enable it in the target database
 with `CREATE EXTENSION pg_search;`, following that extension's server setup
-requirements. Tessar never installs extensions or changes server configuration.
+requirements. Beavory never installs extensions or changes server configuration.
 This requirement is separate from pgvector: missing `pg_search` rejects only
 `searchText`; CRUD, vector search and native keyword search remain available.
 
@@ -228,11 +228,11 @@ extension. A GIN index supports native text lookup. It does not provide BM25
 ranking, stemming or automatic language inference.
 
 ```ts
-const bm25 = await store.searchText("configuration Tessar", {
+const bm25 = await store.searchText("configuration Beavory", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
-const native = await store.searchNative("configuration Tessar", { topK: 5 });
+const native = await store.searchNative("configuration Beavory", { topK: 5 });
 ```
 
 Both methods require nonblank plain query text and treat literal terms as OR

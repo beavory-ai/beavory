@@ -21,18 +21,18 @@ jobs:
       postgres:
         image: ${{ matrix.postgres-image }}
         env:
-          POSTGRES_USER: tessar
-          POSTGRES_PASSWORD: tessar
-          POSTGRES_DB: tessar_test
+          POSTGRES_USER: beavory
+          POSTGRES_PASSWORD: beavory
+          POSTGRES_DB: beavory_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U tessar -d tessar_test"
+          --health-cmd "pg_isready -U beavory -d beavory_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
-      TESSAR_TEST_POSTGRES_URL: postgres://tessar:tessar@localhost:5432/tessar_test
-      TESSAR_TEST_POSTGRES_BM25: ${{ matrix.bm25 }}
-      TESSAR_TEST_MONGODB_URL: mongodb://localhost:27017/?replicaSet=rs0
-      TESSAR_TEST_MONGODB_SEARCH_URL: ${{ matrix.bm25 == '1' && 'mongodb://localhost:27018/?directConnection=true' || '' }}
+      BEAVORY_TEST_POSTGRES_URL: postgres://beavory:beavory@localhost:5432/beavory_test
+      BEAVORY_TEST_POSTGRES_BM25: ${{ matrix.bm25 }}
+      BEAVORY_TEST_MONGODB_URL: mongodb://localhost:27017/?replicaSet=rs0
+      BEAVORY_TEST_MONGODB_SEARCH_URL: ${{ matrix.bm25 == '1' && 'mongodb://localhost:27018/?directConnection=true' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -43,42 +43,42 @@ jobs:
           node-version: 24.22.1
           cache: pnpm
       - name: Enable pgvector in test database
-        run: docker exec ${{ job.services.postgres.id }} psql -U tessar -d tessar_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
+        run: docker exec ${{ job.services.postgres.id }} psql -U beavory -d beavory_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
       - name: Enable BM25 in BM25 test database
         if: matrix.bm25 == '1'
-        run: docker exec ${{ job.services.postgres.id }} psql -U tessar -d tessar_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_search CASCADE'
+        run: docker exec ${{ job.services.postgres.id }} psql -U beavory -d beavory_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_search CASCADE'
       - name: Start MongoDB replica set
         run: |
           wait_for_mongo() {
             for attempt in $(seq 1 60); do
-              if [ "$(docker inspect --format '{{.State.Running}}' tessar-mongo)" != true ]; then
+              if [ "$(docker inspect --format '{{.State.Running}}' beavory-mongo)" != true ]; then
                 echo "::error::MongoDB container exited before it became ready"
                 return 1
               fi
-              if docker exec tessar-mongo mongosh --quiet --eval "$1"; then return 0; fi
+              if docker exec beavory-mongo mongosh --quiet --eval "$1"; then return 0; fi
               sleep 2
             done
             echo "::error::Timed out waiting for MongoDB: $1"
             return 1
           }
-          docker run -d --name tessar-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
+          docker run -d --name beavory-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet rs0 --bind_ip_all
           wait_for_mongo 'quit(db.adminCommand({ping:1}).ok === 1 ? 0 : 1)'
-          docker exec tessar-mongo mongosh --quiet --eval 'quit(rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]}).ok === 1 ? 0 : 1)'
+          docker exec beavory-mongo mongosh --quiet --eval 'quit(rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]}).ok === 1 ? 0 : 1)'
           wait_for_mongo 'quit(db.hello().isWritablePrimary ? 0 : 1)'
       - name: Start MongoDB Search test deployment
         if: matrix.bm25 == '1'
         run: |
-          docker run -d --name tessar-mongo-search --hostname localhost -e DO_NOT_TRACK=1 -p 127.0.0.1:27018:27017 mongodb/mongodb-atlas-local:8.0
+          docker run -d --name beavory-mongo-search --hostname localhost -e DO_NOT_TRACK=1 -p 127.0.0.1:27018:27017 mongodb/mongodb-atlas-local:8.0
           for attempt in $(seq 1 90); do
-            status=$(docker inspect --format '{{.State.Health.Status}}' tessar-mongo-search)
+            status=$(docker inspect --format '{{.State.Health.Status}}' beavory-mongo-search)
             if [ "$status" = healthy ]; then exit 0; fi
-            if [ "$(docker inspect --format '{{.State.Running}}' tessar-mongo-search)" != true ]; then
-              docker logs tessar-mongo-search
+            if [ "$(docker inspect --format '{{.State.Running}}' beavory-mongo-search)" != true ]; then
+              docker logs beavory-mongo-search
               exit 1
             fi
             sleep 2
           done
-          docker logs tessar-mongo-search
+          docker logs beavory-mongo-search
           exit 1
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -87,9 +87,9 @@ jobs:
         if: failure()
         run: |
           uname -r
-          docker inspect --format '{{json .State}}' tessar-mongo || true
-          docker logs tessar-mongo || true
-          docker logs tessar-mongo-search || true
+          docker inspect --format '{{json .State}}' beavory-mongo || true
+          docker logs beavory-mongo || true
+          docker logs beavory-mongo-search || true
   verify:
     strategy:
       matrix:

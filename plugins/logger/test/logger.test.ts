@@ -6,16 +6,16 @@ import {
   text,
   type ErrorInfo,
   type PluginContext,
-} from "@tessar/core";
+} from "@beavory/core";
 import { expect, it, vi } from "vitest";
 import {
   HumanMessage,
   MessageCodec,
   createMemoryBackend,
   type Plugin,
-} from "@tessar/core";
+} from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import { LOGGED_EVENTS, LoggerPlugin, type LogEntry } from "@tessar/logger";
+import { LOGGED_EVENTS, LoggerPlugin, type LogEntry } from "@beavory/logger";
 
 it("logs provider errors with execution identity and persists their source", async () => {
   const entries: LogEntry[] = [];
@@ -72,8 +72,8 @@ it("reports observer and plugin notification failures without recursive logger e
   const entries: LogEntry[] = [];
   const broken: Plugin = {
     id: "broken",
-    setup(tessar) {
-      tessar.hook(modelHooks.start, () => {
+    setup(beavory) {
+      beavory.hook(modelHooks.start, () => {
         throw Error("plugin failed");
       });
     },
@@ -218,11 +218,11 @@ it("logs decision hook failures without exposing mutable services to diagnostics
       }),
       {
         id: "policy",
-        setup(tessar) {
-          tessar.hook(streamHooks.before, () => {
+        setup(beavory) {
+          beavory.hook(streamHooks.before, () => {
             throw Error("policy failed");
           });
-          tessar.hook(diagnosticHooks, (_event, context) => {
+          beavory.hook(diagnosticHooks, (_event, context) => {
             contexts.push(context);
           });
         },

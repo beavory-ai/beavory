@@ -12,7 +12,7 @@ import {
   errorFromInfo,
   input,
   stream as events,
-  TessarError,
+  BeavoryError,
   type Plugin,
   type Session,
   type Stream,
@@ -170,7 +170,7 @@ it("a stream.error handler awaiting session.abort does not block a Session input
   let refuse = false;
   // The Thread lease is refused inside execute(), before any frame exists.
   backend.ownership.acquire = async (...args) => {
-    if (refuse) throw new TessarError("LeaseConflict", "Thread lease is held elsewhere");
+    if (refuse) throw new BeavoryError("LeaseConflict", "Thread lease is held elsewhere");
     return acquire(...args);
   };
   const { controller, session, state } = await failingSessionAdmission([], [{ id: "refused-lease", setup(plugin) { plugin.storage.register(backend); } }]);

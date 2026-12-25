@@ -59,17 +59,17 @@ async function setup(mode: Mode) {
   const agent = new Agent({ id: randomUUID(), model: new MockModel([ASK, { text: "done" }]), tools: { ask } });
   let hookAsks = false;
   const plugin: Plugin = {
-    id: "moments", setup(tessar) {
-      tessar.interruptions.register(Approval);
-      tessar.hook("tool.before", (_event, context) => {
+    id: "moments", setup(beavory) {
+      beavory.interruptions.register(Approval);
+      beavory.hook("tool.before", (_event, context) => {
         if (!hookAsks) return ToolDecision.allow();
         at("tool.before hook");
         return context.suspend(Approval);
       });
-      tessar.hook("stream.suspended", () => at("suspended hook"));
+      beavory.hook("stream.suspended", () => at("suspended hook"));
     },
   };
-  const controller = mode === "standalone Agent" ? undefined : new Controller({ id: randomUUID(), agent, plugins: [plugin, { id: "storage", setup(tessar) { tessar.storage.register(createMemoryBackend()); } }] });
+  const controller = mode === "standalone Agent" ? undefined : new Controller({ id: randomUUID(), agent, plugins: [plugin, { id: "storage", setup(beavory) { beavory.storage.register(createMemoryBackend()); } }] });
   await controller?.initialize();
   const session = mode === "Session" ? await controller!.createSession() : undefined;
   let threadId = session && (await session.thread.create()).id, streamId = "";

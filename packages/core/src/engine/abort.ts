@@ -1,4 +1,4 @@
-import { TessarError } from "../errors.js";
+import { BeavoryError } from "../errors.js";
 import { hasUnstorableText } from "../helpers/json.js";
 import { checkStorable, DATA_TARGET } from "../helpers/schema-data.js";
 
@@ -21,7 +21,7 @@ export function requireCancelReason(reason: unknown): string {
 
 /** Throws once the execution was cancelled. Checked last before a question is stored: from then on only abort() ends it. */
 export function checkCancelled(signal: AbortSignal): void {
-  if (signal.aborted) throw new TessarError(CANCELLED_CODE, "Execution cancelled");
+  if (signal.aborted) throw new BeavoryError(CANCELLED_CODE, "Execution cancelled");
 }
 
 export async function abortable<T>(

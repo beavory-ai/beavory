@@ -6,9 +6,9 @@ import {
   type ModelAdapter,
   type ModelChunk,
   type ModelRequest,
-} from "@tessar/core";
+} from "@beavory/core";
 import { OpenAIChat, OpenAIEmbedding, OpenAIReranker, type OpenAIChatOptions, type OpenAIEmbeddingOptions, type OpenAIModelOptions } from "../src/index.js";
-import type { EmbeddingModel, Content, Chunk, Reranker } from "@tessar/rag";
+import type { EmbeddingModel, Content, Chunk, Reranker } from "@beavory/rag";
 
 if (false) {
   const configuration: OpenAIEmbeddingOptions = {

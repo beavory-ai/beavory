@@ -5,24 +5,24 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
 const PACKAGES: Record<string, string> = {
-  "@tessar/core": "packages/core", "@tessar/server": "packages/server", "@tessar/graph": "packages/graph",
-  "@tessar/libsql": "plugins/database/libsql", "libsql": "plugins/database/libsql/node_modules/libsql",
+  "@beavory/core": "packages/core", "@beavory/server": "packages/server", "@beavory/graph": "packages/graph",
+  "@beavory/libsql": "plugins/database/libsql", "libsql": "plugins/database/libsql/node_modules/libsql",
   "zod": "packages/graph/node_modules/zod",
 };
 let root: string;
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "tessar-graph-cli-"));
+  root = await mkdtemp(join(tmpdir(), "beavory-graph-cli-"));
   await mkdir(join(root, "src"));
-  await mkdir(join(root, "node_modules/@tessar"), { recursive: true });
+  await mkdir(join(root, "node_modules/@beavory"), { recursive: true });
   await writeFile(join(root, "package.json"), JSON.stringify({ type: "module" }));
   for (const [name, path] of Object.entries(PACKAGES))
     await symlink(resolve(path), join(root, "node_modules", name), process.platform === "win32" ? "junction" : "dir");
   await writeFile(join(root, "src/index.ts"), `
 import Database from "libsql";
-import { END, Graph, append, defineNodeInterruption, last } from "@tessar/graph";
-import { createLibsqlGraphStore } from "@tessar/libsql/graph";
-import { Tessar } from "@tessar/server";
+import { END, Graph, append, defineNodeInterruption, last } from "@beavory/graph";
+import { createLibsqlGraphStore } from "@beavory/libsql/graph";
+import { Beavory } from "@beavory/server";
 import { z } from "zod";
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
@@ -45,7 +45,7 @@ const waits = new Graph({ id: "waits", state: { v: last(z.number().optional()) }
   })).edge("a", END).start("a");
 const large = new Graph({ id: "large", state: { text: last(z.string().optional()) } })
   .node("a", () => ({ text: "x".repeat(1_000_000) })).edge("a", END).start("a");
-export default new Tessar({ graphs: [{ graph: approvalGraph, store }, { graph: boom, store }, { graph: waits, store }, { graph: large, store }] });
+export default new Beavory({ graphs: [{ graph: approvalGraph, store }, { graph: boom, store }, { graph: waits, store }, { graph: large, store }] });
 `);
 });
 afterAll(async () => {
@@ -53,7 +53,7 @@ afterAll(async () => {
   await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
-function tessar(...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function beavory(...args: string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const child = spawn(process.execPath, [resolve("packages/cli/dist/bin.js"), "graph", ...args], { cwd: root, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
   let stdout = "", stderr = "";
   child.stdout.on("data", (value) => { stdout += value; });
@@ -62,27 +62,27 @@ function tessar(...args: string[]): Promise<{ code: number | null; stdout: strin
 }
 
 test("run suspends, and resume in a new process completes", async () => {
-  const run = await tessar("run", "approval", "--input", "{}");
+  const run = await beavory("run", "approval", "--input", "{}");
   expect(run, run.stderr).toMatchObject({ code: 0 });
   const runId = run.stdout.match(/^suspended (\S+)$/m)?.[1];
   expect(runId).toBeTruthy();
-  const resumed = await tessar("resume", "approval", runId!, "--answer", '{"ok":true}');
+  const resumed = await beavory("resume", "approval", runId!, "--answer", '{"ok":true}');
   expect(resumed, resumed.stderr).toMatchObject({ code: 0 });
   expect(resumed.stdout).toContain("completed");
-  const runs = await tessar("runs", "approval", "--status", "completed");
+  const runs = await beavory("runs", "approval", "--status", "completed");
   expect(runs.stdout).toContain(`${runId}  completed`);
 }, 60000);
 
 test("a failed run exits non-zero", async () => {
-  const run = await tessar("run", "boom", "--input", "{}");
+  const run = await beavory("run", "boom", "--input", "{}");
   expect(run.code).toBe(1);
   expect(run.stdout).toContain("failed: GraphNodeFailed");
 }, 30000);
 
 test("list and draw work", async () => {
-  const list = await tessar("list");
+  const list = await beavory("list");
   expect(list.stdout.trim().split(/\r?\n/)).toEqual(["approval  ask, done", "boom  a", "waits  a", "large  a"]);
-  const draw = await tessar("draw", "approval");
+  const draw = await beavory("draw", "approval");
   expect(draw.stdout).toMatch(/^flowchart/);
 }, 30000);
 
@@ -98,19 +98,19 @@ test("a stop request to the CLI process cancels the run and stores it", async ()
   child.send("shutdown");
   expect(await exited).not.toBe(0);
   const runId = stdout.match(/^run (\S+)$/m)![1];
-  const runs = await tessar("runs", "waits", "--status", "cancelled");
+  const runs = await beavory("runs", "waits", "--status", "cancelled");
   expect(runs.stdout).toContain(`${runId}  cancelled`);
 }, 60000);
 
 test("large output is written in full before the process exits", async () => {
-  const run = await tessar("run", "large", "--input", "{}");
+  const run = await beavory("run", "large", "--input", "{}");
   expect(run.code).toBe(0);
   expect(run.stdout).toContain("x".repeat(1_000_000));
   expect(run.stdout.trimEnd().endsWith("}")).toBe(true);
 }, 60000);
 
 test("bad arguments are reported without loading a project", async () => {
-  const empty = await mkdtemp(join(tmpdir(), "tessar-graph-empty-"));
+  const empty = await mkdtemp(join(tmpdir(), "beavory-graph-empty-"));
   try {
     const child = spawn(process.execPath, [resolve("packages/cli/dist/bin.js"), "graph", "explode"], { cwd: empty, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stderr = "";
@@ -124,7 +124,7 @@ test("bad arguments are reported without loading a project", async () => {
 }, 30000);
 
 test("an unknown subcommand prints usage and exits 1", async () => {
-  const result = await tessar("explode");
+  const result = await beavory("explode");
   expect(result.code).toBe(1);
-  expect(result.stderr).toContain("tessar: Unknown graph command: explode");
+  expect(result.stderr).toContain("beavory: Unknown graph command: explode");
 }, 30000);

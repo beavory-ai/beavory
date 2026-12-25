@@ -11,7 +11,7 @@ import {
   type ModelCallContext,
   type ModelChunk,
   type JsonObject,
-} from "@tessar/core";
+} from "@beavory/core";
 import {
   OpenAIAdapter,
   createClient,
@@ -39,7 +39,7 @@ export type OpenAIModelOptions = Omit<
   | "previous_response_id"
   | "context_management"
 >;
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface ModelOptionsMap {
     /** Responses API options; a Chat Completions adapter types its own options. */
     [OPENAI_PROVIDER_ID]: OpenAIModelOptions;

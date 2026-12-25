@@ -7,18 +7,18 @@ export const CLIENT_ERROR_CODE = {
   CONSUMER_ALREADY_ATTACHED: "ConsumerAlreadyAttached",
   INVALID_STATE: "InvalidState",
 } as const;
-// HTTP statuses a later attempt may pass, as Tessar servers report them: timeout, rate limit and server errors.
+// HTTP statuses a later attempt may pass, as Beavory servers report them: timeout, rate limit and server errors.
 const RETRYABLE_STATUS = [408, 429];
 const SERVER_ERROR_STATUS = 500;
 const retryableStatus = (status?: number) =>
   status !== undefined && (RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS);
 
-export class TessarClientError extends Error {
-  readonly source = "tessar" as const;
+export class BeavoryClientError extends Error {
+  readonly source = "beavory" as const;
   readonly details = undefined;
   readonly status?: number;
   readonly remote?: ErrorInfo;
-  static isInstance<E extends TessarClientError>(this: abstract new (...args: any[]) => E, value: unknown): value is E {
+  static isInstance<E extends BeavoryClientError>(this: abstract new (...args: any[]) => E, value: unknown): value is E {
     return value instanceof this;
   }
   constructor(readonly code: string, message: string, options: { status?: number; remote?: ErrorInfo; cause?: unknown } = {}) {

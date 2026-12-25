@@ -1,4 +1,4 @@
-# @tessar/code-mode
+# @beavory/code-mode
 
 Give the model one tool, `codemode`, for agents with many tools. The model
 searches your tools, reads the declarations it needs and writes a short
@@ -6,13 +6,13 @@ JavaScript program that calls them, combines their results and returns a concise
 value. The tool list never has to fit in the context, several dependent calls
 cost one model round trip, and only the returned value enters the context.
 
-Install with `npm install @tessar/code-mode`. It needs Node.js 24.22.1 or newer.
+Install with `npm install @beavory/code-mode`. It needs Node.js 24.22.1 or newer.
 
 ## Controller plugin
 
 ```ts
-import { Controller } from "@tessar/core";
-import { CodeModePlugin, KeywordToolSearch, truncateResult } from "@tessar/code-mode";
+import { Controller } from "@beavory/core";
+import { CodeModePlugin, KeywordToolSearch, truncateResult } from "@beavory/code-mode";
 
 const controller = new Controller({
   id: "my-app",
@@ -92,7 +92,7 @@ interface ToolSearchEntry {
 interface ToolSearchMatch { path: string; score: number }
 ```
 
-Tessar provides `KeywordToolSearch`, the default: a BM25F keyword ranking over
+Beavory provides `KeywordToolSearch`, the default: a BM25F keyword ranking over
 tool names, namespaces, descriptions and the property names and descriptions of
 the input and output schemas, with stemming, prefix and one-typo matching. It
 needs no dependency or service and indexes the entries on the first search. It
@@ -171,7 +171,7 @@ One `CodeModePlugin` per Controller: a second one, or another tool named
 ## Without the plugin
 
 ```ts
-import { createRunCode } from "@tessar/code-mode";
+import { createRunCode } from "@beavory/code-mode";
 
 const runCode = createRunCode({ tools: { calendar: [listEvents, createEvent] } });
 const agent = new Agent({ id: "assistant", model, tools: { codemode: runCode } });
@@ -261,12 +261,12 @@ exchanges one JSON message per line over the process's stdin and stdout.
 
 Without a sandbox, that process is this Node binary on the host, with an empty
 environment. Pass `sandbox` to run it inside any
-[`@tessar/sandbox`](../../packages/sandbox/README.md) sandbox instead:
+[`@beavory/sandbox`](../../packages/sandbox/README.md) sandbox instead:
 
 ```ts
-import { CodeModePlugin } from "@tessar/code-mode";
-import { DockerSandbox } from "@tessar/sandbox";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { CodeModePlugin } from "@beavory/code-mode";
+import { DockerSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const sandbox = new DockerSandbox({ root: process.cwd() });
 const controller = new Controller({

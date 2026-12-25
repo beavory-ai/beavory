@@ -1,4 +1,4 @@
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 import type { Database } from "./database.js";
 
 const COMMIT_CONFLICT = "CommitConflict";

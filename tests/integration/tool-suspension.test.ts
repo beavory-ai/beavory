@@ -26,7 +26,7 @@ function expireLease(filename: string) {
 it.each(["start", "crash-wait", "crash-answer"])(
   "restores a tool suspension across processes at %s without replay",
   async (boundary) => {
-    const directory = await mkdtemp(join(tmpdir(), "tessar-tool-wait-"));
+    const directory = await mkdtemp(join(tmpdir(), "beavory-tool-wait-"));
     const filename = join(directory, "state.db");
     try {
       await run(boundary === "crash-wait" ? boundary : "start", filename);

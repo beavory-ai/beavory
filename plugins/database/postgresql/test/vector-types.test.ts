@@ -1,8 +1,8 @@
 import type { Pool } from "pg";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { PostgresqlVectorStore, type PostgresqlVectorStoreOptions } from "@tessar/postgresql/vector";
-import type { Content, EmbeddingModel, SearchResult, VectorStore } from "@tessar/rag";
+import { PostgresqlVectorStore, type PostgresqlVectorStoreOptions } from "@beavory/postgresql/vector";
+import type { Content, EmbeddingModel, SearchResult, VectorStore } from "@beavory/rag";
 import * as storage from "../src/index.js";
 
 it("exports the vector adapter separately from state storage", () => {

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { TessarError, createMemoryBackend } from "../src/index.js";
+import { BeavoryError, createMemoryBackend } from "../src/index.js";
 import { fixture } from "./test-fixture.js";
 
 it.each([
@@ -16,13 +16,13 @@ it.each([
     backend.commits.commit = async (batch, lease) => {
       if (batch.checkpoint.cause === cause && batch.messages.keep + batch.messages.append.length > 1) {
         failed = true;
-        throw new TessarError(code, "storage went away");
+        throw new BeavoryError(code, "storage went away");
       }
       return commit(batch, lease);
     };
     const { controller } = await fixture(
       [{ text: "answer" }],
-      [{ id: "failing-storage", setup: (tessar) => tessar.storage.register(backend) }],
+      [{ id: "failing-storage", setup: (beavory) => beavory.storage.register(backend) }],
     );
     try {
       const session = await controller.createSession();

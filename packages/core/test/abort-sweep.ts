@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, TessarError, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
+import { Agent, Controller, defineTool, BeavoryError, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import type { CommitBatch, StorageBackend } from "../src/state/storage-ports.js";
@@ -91,21 +91,21 @@ export class Cell {
           await this.open.promise;
         }
         await gate();
-        if (this.phase === "interrupted" && this.ran.length === 1) throw new TessarError("StorageUnavailable", "storage down");
+        if (this.phase === "interrupted" && this.ran.length === 1) throw new BeavoryError("StorageUnavailable", "storage down");
         return "ran";
       },
     });
     this.agent = new Agent({ id: randomUUID(), model, tools: { ask, run } });
     if (mode === "standalone") return;
     const plugin: Plugin = {
-      id: "cell", setup: (tessar) => {
-        tessar.storage.register(this.backend);
-        tessar.defer(() => { this.disposed = true; });
+      id: "cell", setup: (beavory) => {
+        beavory.storage.register(this.backend);
+        beavory.defer(() => { this.disposed = true; });
       },
     };
     const hooks: Plugin = {
-      id: "hooks", setup: (tessar) => {
-        for (const name of HOOKS) tessar.hook(name as "stream.end", async () => { if (this.inHook && this.passed++ === this.stopAt) await this.inHook(); });
+      id: "hooks", setup: (beavory) => {
+        for (const name of HOOKS) beavory.hook(name as "stream.end", async () => { if (this.inHook && this.passed++ === this.stopAt) await this.inHook(); });
       },
     };
     this.controller = new Controller({ id: randomUUID(), agent: this.agent, plugins: [plugin, ...(hooked ? [hooks] : [])] });

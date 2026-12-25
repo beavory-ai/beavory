@@ -1,16 +1,16 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, createMemoryBackend } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller, createMemoryBackend } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { start } from "./helpers.js";
-import type { Tessar } from "../src/index.js";
-import { EventEnvelope, stateChanged, type RuntimeState } from "@tessar/core";
+import type { Beavory } from "../src/index.js";
+import { EventEnvelope, stateChanged, type RuntimeState } from "@beavory/core";
 import { LatestStateWriter, SseTransport } from "../src/http/sse.js";
 import express from "express";
 import fastify from "fastify";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { TessarServer as ExpressServer } from "../src/framework/express.js";
-import { TessarServer as FastifyServer } from "../src/framework/fastify.js";
+import { BeavoryServer as ExpressServer } from "../src/framework/express.js";
+import { BeavoryServer as FastifyServer } from "../src/framework/fastify.js";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
 
@@ -198,12 +198,12 @@ test("openEvents on a closed transport detaches the viewer so the producer drops
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
 
-/** Serves `tessar` through an adapter on a fresh app and listens on a random local port. */
-async function adapterHost(tessar: Tessar, framework: "express" | "fastify") {
+/** Serves `beavory` through an adapter on a fresh app and listens on a random local port. */
+async function adapterHost(beavory: Beavory, framework: "express" | "fastify") {
   const hostname = "127.0.0.1";
   if (framework === "express") {
     const app = express();
-    const adapter = new ExpressServer({ app, tessar });
+    const adapter = new ExpressServer({ app, beavory });
     await adapter.init();
     const listener = app.listen(0, hostname);
     await once(listener, "listening");
@@ -213,22 +213,22 @@ async function adapterHost(tessar: Tessar, framework: "express" | "fastify") {
         await adapter.shutdown();
         listener.closeAllConnections();
         await new Promise<void>(resolve => listener.close(() => resolve()));
-        await tessar.shutdown();
+        await beavory.shutdown();
       }
     };
   }
   const app = fastify();
-  const adapter = new FastifyServer({ app, tessar });
+  const adapter = new FastifyServer({ app, beavory });
   await adapter.init();
   const url = await app.listen({ port: 0, host: hostname });
-  return { url, shutdown: async () => { await adapter.shutdown(); await app.close(); await tessar.shutdown(); } };
+  return { url, shutdown: async () => { await adapter.shutdown(); await app.close(); await beavory.shutdown(); } };
 }
 
 test.each([
   ["Hono adapter", undefined],
-  ["Express adapter", (tessar: Tessar) => adapterHost(tessar, "express")],
-  ["@tessar/server/fastify adapter", (tessar: Tessar) => adapterHost(tessar, "fastify")],
-  ["standalone Fastify host", (tessar: Tessar) => tessar.listen(0, "127.0.0.1")],
+  ["Express adapter", (beavory: Beavory) => adapterHost(beavory, "express")],
+  ["@beavory/server/fastify adapter", (beavory: Beavory) => adapterHost(beavory, "fastify")],
+  ["standalone Fastify host", (beavory: Beavory) => beavory.listen(0, "127.0.0.1")],
 ] as const)("%s sends the stream and thread ids as headers before the first event", async (_host, boot) => {
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
   const model = new MockModel([{ text: "one" }, failure, { text: "recovered" }]);
@@ -237,7 +237,7 @@ test.each([
   const post = (body: unknown) => fetch(host.url + `/api/agents/${agent.id}/stream`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
-  const ids = (response: Response) => [response.headers.get("tessar-stream-id"), response.headers.get("tessar-thread-id")];
+  const ids = (response: Response) => [response.headers.get("beavory-stream-id"), response.headers.get("beavory-thread-id")];
   const events = async (response: Response) => (await response.text()).split("\n")
     .filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice("data: ".length)));
   // Header values are percent-encoded, so an id outside ISO-8859-1 cannot break the response.
@@ -262,8 +262,8 @@ test.each([
   const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
   const { data: thread } = await host.request(`/api/agents/${agent.id}/sessions/${session.id}/threads`, "POST", {});
   const state = await fetch(host.url + `/api/agents/${agent.id}/sessions/${session.id}/state/stream`);
-  expect(state.headers.get("tessar-thread-id")).toBe(thread.id);
-  expect(state.headers.get("tessar-stream-id")).toBeNull();
+  expect(state.headers.get("beavory-thread-id")).toBe(thread.id);
+  expect(state.headers.get("beavory-stream-id")).toBeNull();
   await state.body!.cancel();
 });
 
@@ -274,7 +274,7 @@ test("a new input's stream sends its ids as headers before admission", async () 
   backend.ownership.acquire = async (...args) => { await gate?.promise; return acquire(...args); };
   const model = new MockModel([{ text: "one" }, { text: "two" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
-  const controller = new Controller({ id: agent.id, agent, plugins: [{ id: "held-lease", setup(tessar) { tessar.storage.register(backend); } }] });
+  const controller = new Controller({ id: agent.id, agent, plugins: [{ id: "held-lease", setup(beavory) { beavory.storage.register(backend); } }] });
   const host = await start({ controllers: [controller] }); server = host.server;
   const post = (body: unknown) => fetch(host.url + `/api/agents/${agent.id}/stream`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
@@ -285,8 +285,8 @@ test("a new input's stream sends its ids as headers before admission", async () 
   gate.resolve();
   expect(fresh).not.toBe("pending");
   const response = fresh as Response;
-  expect(response.headers.get("tessar-stream-id")).toBe("fresh");
+  expect(response.headers.get("beavory-stream-id")).toBe("fresh");
   const events = (await response.text()).split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice("data: ".length)));
-  const threadId = response.headers.get("tessar-thread-id");
+  const threadId = response.headers.get("beavory-thread-id");
   expect(events.at(-1)).toMatchObject({ streamId: "fresh", threadId, payload: { state: { status: "completed" } } });
 });

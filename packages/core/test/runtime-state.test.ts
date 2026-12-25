@@ -310,8 +310,8 @@ it("restores suspended tools and resumes the same conversation without duplicate
     [
       {
         id: "ask-tool",
-        setup(tessar) {
-          tessar.tools.register(ask);
+        setup(beavory) {
+          beavory.tools.register(ask);
         },
       },
     ],
@@ -413,8 +413,8 @@ it("projects prepared input and removes failed drafts before a retry", async () 
     [
       {
         id: "retry",
-        setup(tessar) {
-          tessar.hook("message.prepare", (event) =>
+        setup(beavory) {
+          beavory.hook("message.prepare", (event) =>
             event.payload.role === "user"
               ? {
                 ...event.payload,
@@ -422,7 +422,7 @@ it("projects prepared input and removes failed drafts before a retry", async () 
               }
               : event.payload,
           );
-          tessar.hook("model.recover", () => ({ decision: "retry" }));
+          beavory.hook("model.recover", () => ({ decision: "retry" }));
         },
       },
     ],
@@ -456,8 +456,8 @@ it("makes state notifications available to plugins with the Session handle", asy
     [
       {
         id: "state-observer",
-        setup(tessar) {
-          tessar.hook("state.changed", (event, context) => {
+        setup(beavory) {
+          beavory.hook("state.changed", (event, context) => {
             if (event.sessionId)
               seen.push(context.session?.state.get() === event.payload.state);
           });
@@ -539,7 +539,7 @@ it("drops partial output when an execution ends with stream.error, and between e
     }
     return view.get();
   };
-  const error = { source: "tessar", name: "TessarError", code: "StorageUnavailable", message: "down", retryable: true };
+  const error = { source: "beavory", name: "BeavoryError", code: "StorageUnavailable", message: "down", retryable: true };
   const failure = { error, lastKnownCheckpointId: null, persistedStatus: "running", startedAt: null, endedAt: null };
 
   expect(stream("object", "one").output).toEqual({ a: "x" });

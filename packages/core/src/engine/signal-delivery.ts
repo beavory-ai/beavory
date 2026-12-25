@@ -1,5 +1,5 @@
 import type { Agent } from "../agent.js";
-import { fail, TessarError, errorInfo } from "../errors.js";
+import { fail, BeavoryError, errorInfo } from "../errors.js";
 import type { MessageData } from "../messages/message.js";
 import type { LoopContext } from "../loop.js";
 import type {
@@ -131,7 +131,7 @@ export function failAdmission(agent: Agent<any, any, any>, id: string): void {
   if (box && !box.admitted) box.reject(endedBeforeSignals());
 }
 
-const endedBeforeSignals = () => new TessarError("InvalidTransition", "Execution ended before accepting signal input");
+const endedBeforeSignals = () => new BeavoryError("InvalidTransition", "Execution ended before accepting signal input");
 
 export function releaseSignals(
   agent: Agent<any, any, any>,

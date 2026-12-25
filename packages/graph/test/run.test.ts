@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Agent, DEFAULT_CANCEL_REASON } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce, TessarGraphError } from "../src/index.js";
+import { Agent, DEFAULT_CANCEL_REASON } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce, BeavoryGraphError } from "../src/index.js";
 
 const approval = defineNodeInterruption({
   id: "approve",
@@ -486,7 +486,7 @@ describe("Review Focus 2: a consumer that stops reading early", () => {
     const report = vi.spyOn(console, "error").mockImplementation(() => { });
     try {
       // The fenced run goes first, so a report of its conflict would come before the other run's.
-      for (const failure of [new TessarGraphError("GraphRunConflict", "fenced"), new Error("database down")]) {
+      for (const failure of [new BeavoryGraphError("GraphRunConflict", "fenced"), new Error("database down")]) {
         const store = new MemoryGraphStore();
         store.step = async () => { throw failure; };
         store.finish = async () => { throw failure; };

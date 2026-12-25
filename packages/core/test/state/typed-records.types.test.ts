@@ -21,8 +21,8 @@ test("a record definition is typed by its schema", () => {
 });
 
 test("append takes the schema input; reads return the schema output", () => {
-  void (async (tessar: PluginContext) => {
-    const records = tessar.storage.records;
+  void (async (beavory: PluginContext) => {
+    const records = beavory.storage.records;
     expectTypeOf(records.define(audit)).toEqualTypeOf<RecordDefinition<typeof schema>>();
     const saved = await records.append(audit, { id: "a", scope: { userId: "u" }, data: { action: "login" } });
     expectTypeOf(saved).toEqualTypeOf<StoredRecord<Stored>>();

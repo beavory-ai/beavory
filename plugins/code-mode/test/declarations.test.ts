@@ -1,4 +1,4 @@
-import { defineTool } from "@tessar/core";
+import { defineTool } from "@beavory/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription } from "../src/declarations.js";

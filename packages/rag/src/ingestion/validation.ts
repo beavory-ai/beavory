@@ -1,4 +1,4 @@
-import { fail } from "@tessar/core";
+import { fail } from "@beavory/core";
 
 export function object(
   value: unknown,

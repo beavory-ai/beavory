@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
 import { link, lstat, mkdir, open, realpath, rename, stat, unlink } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { TessarFsError, invalidConfiguration, invalidPath } from "./errors.js";
+import { BeavoryFsError, invalidConfiguration, invalidPath } from "./errors.js";
 
 const PATCH_WRITE_FAILED = "PatchWriteFailed";
 const MISSING_PATH = "ENOENT";
@@ -47,7 +47,7 @@ async function resolveParent(root: string, path: string): Promise<string> {
 async function writeAtomic(write: Write, signal: AbortSignal, paths: string[]): Promise<void> {
   const parent = dirname(write.target);
   if (write.mode === undefined) await mkdir(parent, { recursive: true });
-  const temp = join(parent, `.tessar-patch-${randomUUID()}`);
+  const temp = join(parent, `.beavory-patch-${randomUUID()}`);
   const file = await open(temp, "wx", write.mode);
   let published = false;
   try {
@@ -93,7 +93,7 @@ export async function publishWrites(writes: readonly Write[], signal: AbortSigna
     }
   } catch (error) {
     if (!paths.length) throw error;
-    throw new TessarFsError(PATCH_WRITE_FAILED, `Patch stopped after writing: ${paths.join(", ")}`, {
+    throw new BeavoryFsError(PATCH_WRITE_FAILED, `Patch stopped after writing: ${paths.join(", ")}`, {
       source: "tool",
       details: { paths },
       cause: error,

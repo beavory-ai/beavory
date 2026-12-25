@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { gunzipSync } from "node:zlib";
-import { Agent, Controller } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { OpenTelemetryPlugin, LangfuseAdapter } from "@tessar/opentelemetry";
+import { Agent, Controller } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { OpenTelemetryPlugin, LangfuseAdapter } from "@beavory/opentelemetry";
 
 const batches: unknown[] = [];
 const server = createServer(async (request, response) => {
@@ -128,7 +128,7 @@ try {
   const standalone = spans.find((span) => span.name === "consumer" && !read(span, "session.id"));
   assert.ok(standalone);
   const generations = spans.filter(
-    (span) => read(span, "tessar.observation.type") === "generation",
+    (span) => read(span, "beavory.observation.type") === "generation",
   );
   assert.equal(generations.length, 3);
   for (const span of generations) {
@@ -138,7 +138,7 @@ try {
       content: [{ type: "text", text: "A visible system prompt." }],
     });
     assert.ok(!Object.hasOwn(displayed, "instructions"));
-    const original = JSON.parse(read(span, "tessar.input")!);
+    const original = JSON.parse(read(span, "beavory.input")!);
     assert.equal(original.messages[0].role, "user");
     assert.equal(
       original.instructions.sections[0].content,

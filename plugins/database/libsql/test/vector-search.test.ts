@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { TessarRagError, type Chunk } from "@tessar/rag";
+import { BeavoryRagError, type Chunk } from "@beavory/rag";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 
 const content = (text: string) => ({ text, format: "text" as const, metadata: {} });
@@ -40,7 +40,7 @@ it("defaults to five candidates and returns fewer for small or empty collections
 });
 
 it("isolates collections and reflects committed insertion/deletion after reopen", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-vector-search-"));
+  const directory = await mkdtemp(join(tmpdir(), "beavory-vector-search-"));
   onTestFinished(() => removeSqliteTestDirectory(directory));
   const filename = join(directory, "vectors.db");
   const a = createTestStore({ filename, collection: "a';--", dimensions: 2 });
@@ -83,7 +83,7 @@ it("rejects malformed search inputs and operations on a closed store", async () 
   }
   await db.close();
   await expect(searchVector(db, [1, 0])).rejects.toSatisfy(error =>
-    TessarRagError.isInstance(error) && error.code === "Disposed");
+    BeavoryRagError.isInstance(error) && error.code === "Disposed");
 });
 
 it("applies inclusive score thresholds, including zero and negative values", async () => {

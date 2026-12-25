@@ -46,7 +46,7 @@ export class PluginManager {
   readonly directory: string;
   private readonly npmDirectory: string;
   private readonly hostUrl: string;
-  private readonly prefix = "tessar-plugin:" + randomUUID() + "/";
+  private readonly prefix = "beavory-plugin:" + randomUUID() + "/";
   private readonly graph = new Set<string>();
   private resolver?: ReturnType<typeof registerHooks>;
   private disposed = false;
@@ -145,8 +145,8 @@ export class PluginManager {
         }
         if (context.parentURL && this.graph.has(context.parentURL)) {
           if (
-            specifier === "@tessar/core" ||
-            specifier.startsWith("@tessar/core/")
+            specifier === "@beavory/core" ||
+            specifier.startsWith("@beavory/core/")
           )
             // Resolve through ESM: require's default resolver retains caller search paths.
             return {
@@ -217,7 +217,7 @@ export class PluginManager {
           typeof plugin.setup !== "function"
         )
           throw Error(
-            "Expected a default Plugin export with id and setup(tessar)",
+            "Expected a default Plugin export with id and setup(beavory)",
           );
         if (ids.has(plugin.id))
           throw Error("Duplicate plugin ID: " + plugin.id);

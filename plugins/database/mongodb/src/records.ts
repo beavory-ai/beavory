@@ -6,7 +6,7 @@ import {
   requireId,
   type RecordStore,
   type StoredRecord,
-} from "@tessar/core";
+} from "@beavory/core";
 import {
   decode,
   mongoPage,

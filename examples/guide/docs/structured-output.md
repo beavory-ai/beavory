@@ -5,7 +5,7 @@ description: Get a typed, validated JSON answer from an execution by passing an 
 
 # Structured output
 
-An execution normally ends with an answer in text. When your code needs data instead, such as a category, a list of fields or a summary with sources, pass a Zod schema as `outputSchema` to that call. Tessar asks the model for JSON that matches the schema, checks the answer, and returns the parsed value as `output`, typed from the schema.
+An execution normally ends with an answer in text. When your code needs data instead, such as a category, a list of fields or a summary with sources, pass a Zod schema as `outputSchema` to that call. Beavory asks the model for JSON that matches the schema, checks the answer, and returns the parsed value as `output`, typed from the schema.
 
 ## Quickstart
 
@@ -13,8 +13,8 @@ This script sorts a bug report into a category and suggests an owner:
 
 ```ts
 // triage.ts
-import { Agent } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
 const agent = new Agent({
@@ -36,7 +36,7 @@ console.log(result.output); // { category: "bug", assignee: null }, typed { cate
 Run it with `node --env-file=.env triage.ts` in a project set up as in [Installation](installation.md).
 
 - The provider receives the schema's JSON Schema and is asked for a final answer that matches it. The Agent can still call tools first; only the final answer has to be JSON.
-- When the execution completes, Tessar parses the last assistant message as JSON and checks it with the schema. The parsed value (defaults and transforms applied) is `output`.
+- When the execution completes, Beavory parses the last assistant message as JSON and checks it with the schema. The parsed value (defaults and transforms applied) is `output`.
 - `output` is `null` for every status other than `"completed"`, so check `status` first, as above.
 - The answer is still a normal assistant message in `result.messages` and in the Thread's history.
 
@@ -73,7 +73,7 @@ The same option works on [Session](sessions-and-threads.md) calls: `session.foll
 While the answer streams, the snapshot's `output` holds the JSON parsed so far, so a UI can fill a form or a card before the answer is done:
 
 ```ts
-import { stateChanged } from "@tessar/core";
+import { stateChanged } from "@beavory/core";
 
 for await (const event of agent.stream("Extract the browser and the steps.", { outputSchema: report })) {
   if (event.type === stateChanged) render(event.payload.state.output); // { browser?: string; steps?: string[] } | { browser: string; steps: string[] } | null
@@ -84,7 +84,7 @@ A partial value is the model's JSON parsed so far, before any check: fields are 
 
 ## Schemas that are not objects
 
-Providers accept only an object at the root of an output schema. An array, enum, string, number, boolean, union or nullable schema is sent wrapped as `{ "value": <schema> }`; the model writes `{ "value": ... }` and Tessar unwraps it, so `output` and the partial `output` are always your schema's own value:
+Providers accept only an object at the root of an output schema. An array, enum, string, number, boolean, union or nullable schema is sent wrapped as `{ "value": <schema> }`; the model writes `{ "value": ... }` and Beavory unwraps it, so `output` and the partial `output` are always your schema's own value:
 
 ```ts
 const tags = await agent.generate("Tag this ticket.", { outputSchema: z.array(z.string()) });
@@ -95,13 +95,13 @@ Validation issues for a wrapped schema start with the path `value`, because that
 
 ## When the answer does not match
 
-An answer that is not JSON or fails the schema (a `.refine()` included) is sent back to the model once: Tessar adds a `user` message that lists the issues (paths and expectations, never the received values; the first 20, then how many more; a listed enum or literal issue names up to 10 allowed values, each cut to 32 characters) and runs another turn. Change how many times with `limits.outputRetries` (default `1`; `0` turns repair off), on the Agent or for one call:
+An answer that is not JSON or fails the schema (a `.refine()` included) is sent back to the model once: Beavory adds a `user` message that lists the issues (paths and expectations, never the received values; the first 20, then how many more; a listed enum or literal issue names up to 10 allowed values, each cut to 32 characters) and runs another turn. Change how many times with `limits.outputRetries` (default `1`; `0` turns repair off), on the Agent or for one call:
 
 ```ts
 await agent.generate("Extract the fields.", { outputSchema: report, limits: { outputRetries: 2 } });
 ```
 
-- The repair message stays in the Thread's history with `metadata: { tessarOutputRepair: true }`. Skip messages whose `metadata?.[OUTPUT_REPAIR_METADATA_KEY]` is `true` (the constant is exported from `@tessar/core`) when you render a conversation.
+- The repair message stays in the Thread's history with `metadata: { beavoryOutputRepair: true }`. Skip messages whose `metadata?.[OUTPUT_REPAIR_METADATA_KEY]` is `true` (the constant is exported from `@beavory/core`) when you render a conversation.
 - A `.refine()` failure is reported to the model only as `custom` at its path, because its message may contain the received value.
 - A [signal](executions.md#send-new-information-to-a-running-execution) pending at that moment is delivered in the repair turn, after the repair message.
 - Only an answer the model wrote is repaired. An output a plugin produced without a model call (`input.handled`) and a schema whose output is not JSON (a transform to a `Date` or a class) fail at once.
@@ -113,7 +113,7 @@ When no repair is left, the execution ends `"failed"` with `InvalidData`, `detai
 
 A new execution whose adapter cannot send structured output rejects with `UnsupportedOption` before a Thread is created.
 
-`@tessar/openai` supports it on both APIs: Responses sends the schema as `text.format`, Chat Completions as `response_format`. Things to know:
+`@beavory/openai` supports it on both APIs: Responses sends the schema as `text.format`, Chat Completions as `response_format`. Things to know:
 
 - Strict mode is on by default (`strictOutput: true`), so the provider holds the answer to the schema. Strict mode needs every field required: a field made optional with `.optional()` or `.default()` rejects with `UnsupportedOption` at admission. Use `.nullable()` instead, or set `strictOutput: false` in the adapter or plugin options.
 - A refusal fails the execution with `ProviderRefusal`, and an answer cut short (token limit or content filter) with `ProviderIncomplete`. These are provider failures and are never repaired.
@@ -123,10 +123,10 @@ Details are in [OpenAI: structured output](../../../packages/openai/README.md#st
 
 ## Resume and recover with the same schema
 
-A suspended or interrupted execution continues with the schema it started with, and Tessar cannot store a Zod schema. Pass the same `outputSchema` again on `{ resume }` and `{ recover }` (or none, when it started without one). Here a tool waits for approval ([Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing)) before the Agent reports what it did:
+A suspended or interrupted execution continues with the schema it started with, and Beavory cannot store a Zod schema. Pass the same `outputSchema` again on `{ resume }` and `{ recover }` (or none, when it started without one). Here a tool waits for approval ([Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing)) before the Agent reports what it did:
 
 ```ts
-import { defineTool } from "@tessar/core/tool";
+import { defineTool } from "@beavory/core/tool";
 
 const refundOrder = defineTool({
   name: "refund_order",
@@ -147,17 +147,17 @@ if (first.status === "suspended" && first.interrupt?.definitionId === "refund_or
 }
 ```
 
-Tessar stores a fingerprint of the schema's JSON Schema and of whether it was wrapped. A continuation with a different schema, a missing one, or one where the execution had none rejects with `ResumeIncompatible` before anything runs, and the interrupt stays pending.
+Beavory stores a fingerprint of the schema's JSON Schema and of whether it was wrapped. A continuation with a different schema, a missing one, or one where the execution had none rejects with `ResumeIncompatible` before anything runs, and the interrupt stays pending.
 
 ## Over HTTP and the client
 
-[`@tessar/client`](client.md) takes the same `outputSchema` as core: a Zod schema. The client sends the schema's output side to the server as JSON Schema, and the server runs the call with it as `outputSchema`, so everything above applies: strict mode, wrapping of non-object schemas, repair turns, the partial `output` while streaming, and the fingerprint a continuation must match. The client then parses a completed `output` with your schema, so it is typed as in core. Pass it to `agent.generate()`, `agent.stream()`, `session.followUp()`, `session.resume()` and `session.recover()`:
+[`@beavory/client`](client.md) takes the same `outputSchema` as core: a Zod schema. The client sends the schema's output side to the server as JSON Schema, and the server runs the call with it as `outputSchema`, so everything above applies: strict mode, wrapping of non-object schemas, repair turns, the partial `output` while streaming, and the fingerprint a continuation must match. The client then parses a completed `output` with your schema, so it is typed as in core. Pass it to `agent.generate()`, `agent.stream()`, `session.followUp()`, `session.resume()` and `session.recover()`:
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 import { z } from "zod";
 
-const client = new TessarClient({ baseURL: "http://127.0.0.1:4117" });
+const client = new BeavoryClient({ baseURL: "http://127.0.0.1:4117" });
 const triage = z.object({
   category: z.enum(["bug", "question", "feature"]),
   assignee: z.string().nullable(),
@@ -168,8 +168,8 @@ if (result.status === "completed") console.log(result.output); // { category: "b
 result.output; // { category: "bug" | "question" | "feature"; assignee: string | null } | null
 ```
 
-- **The client checks the output.** A completed `output` that fails your schema rejects the call with a `TessarClientError` whose code is `InvalidResponse`. While `stream()` runs, the state's partial `output` is the JSON as sent; the completed state's `output` is parsed.
-- **zod is a peer dependency.** `@tessar/client` declares `zod` as a peer dependency, which [Installation](installation.md) already installs. The client calls the schema's own methods, so it imports nothing from zod at run time and a call without `outputSchema` never needs it.
+- **The client checks the output.** A completed `output` that fails your schema rejects the call with a `BeavoryClientError` whose code is `InvalidResponse`. While `stream()` runs, the state's partial `output` is the JSON as sent; the completed state's `output` is parsed.
+- **zod is a peer dependency.** `@beavory/client` declares `zod` as a peer dependency, which [Installation](installation.md) already installs. The client calls the schema's own methods, so it imports nothing from zod at run time and a call without `outputSchema` never needs it.
 - **A string format the server checks is sent as its `format`.** Zod writes `z.email()` and the other formats with a `format` and a `pattern`. When the server checks that format with Zod's own check, the client drops the `pattern`. That works for `z.email()`, `z.url()`, `z.uuid()`, `z.guid()` (checked as a UUID), `z.iso.datetime()`, `z.iso.date()`, `z.iso.duration()`, `z.hostname()`, `z.ipv4()`, `z.ipv6()`, `z.mac()`, `z.e164()`, `z.jwt()`, `z.emoji()`, `z.nanoid()`, `z.cuid()`, `z.cuid2()`, `z.ulid()`, `z.xid()` and `z.ksuid()`. Any other `pattern` is sent and refused, so the model is never asked for an answer whose constraint it was not told.
 - **A refinement is checked only by the client.** JSON Schema cannot carry `.refine()` or `.superRefine()`, so the server never sees them: the client's re-parse checks them, and an answer that fails one rejects with `InvalidResponse`, without a repair turn.
 - **The model writes every field.** The JSON Schema describes what the schema outputs: a `.default()` key is required and sent without its default value, and an `.optional()` key stays optional.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TessarError } from "@tessar/core";
+import { BeavoryError } from "@beavory/core";
 import { contentsInput, vectorsInput, predicate, filterTokens, textTerms } from "../src/vector-validation.js";
 
 describe("MongoDB vector validation", () => {
@@ -34,9 +34,9 @@ describe("MongoDB vector validation", () => {
 
   it.each([{}, { source: {} }, { metadata: {} }, { source: { page: 0 } }, { metadata: { x: undefined } },
   { metadata: { x: Infinity } }, { metadata: { x: [] } }, { metadata: { x: {} } }, { other: true }])(
-    "rejects invalid filter %j as a malformed option through Tessar errors", value => {
+    "rejects invalid filter %j as a malformed option through Beavory errors", value => {
       try { predicate(value); expect.fail("filter accepted"); }
-      catch (error) { expect(TessarError.isInstance(error)).toBe(true); expect(error).toMatchObject({ code: "InvalidConfiguration" }); }
+      catch (error) { expect(BeavoryError.isInstance(error)).toBe(true); expect(error).toMatchObject({ code: "InvalidConfiguration" }); }
     },
   );
 

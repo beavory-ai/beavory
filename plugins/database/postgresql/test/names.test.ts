@@ -5,7 +5,7 @@ import { createPostgresqlBackend } from "../src/index.js";
 import { createPostgresqlGraphStore } from "../src/graph.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
-const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
+const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 /** PostgreSQL cuts a longer identifier, so two names could become one. */
 const MAX_IDENTIFIER_BYTES = 63;
 const embedding = {
@@ -14,8 +14,8 @@ const embedding = {
   embedQuery: async () => [1, 0],
 };
 
-it.skipIf(!connectionString)("names tables and indexes without a tessar prefix, all shorter than PostgreSQL cuts them", async () => {
-  const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+it.skipIf(!connectionString)("names tables and indexes without a beavory prefix, all shorter than PostgreSQL cuts them", async () => {
+  const schema = "beavory_test_" + randomUUID().replaceAll("-", "");
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
   try {
     await createPostgresqlBackend({ pool, schema });
@@ -27,7 +27,7 @@ it.skipIf(!connectionString)("names tables and indexes without a tessar prefix, 
     expect(names).toEqual(expect.arrayContaining(["sessions", "sessions_page", "graph_runs", "graph_runs_page", "vector_collections"]));
     expect(names.filter((name) => /^v_[0-9a-f]{40}$/.test(name))).toHaveLength(2);
     expect(names.filter((name) => /^v_[0-9a-f]{40}_cos$/.test(name))).toHaveLength(2);
-    expect(names.filter((name) => /tessar/i.test(name))).toEqual([]);
+    expect(names.filter((name) => /beavory/i.test(name))).toEqual([]);
     expect(names.filter((name) => Buffer.byteLength(name) >= MAX_IDENTIFIER_BYTES)).toEqual([]);
   } finally {
     await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

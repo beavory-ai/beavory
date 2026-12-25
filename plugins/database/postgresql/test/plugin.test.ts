@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import type { StorageBackend } from "@tessar/core";
+import type { StorageBackend } from "@beavory/core";
 import type { Pool } from "pg";
 import { PluginHost } from "../../../../packages/core/src/plugins/host.js";
 const { open } = vi.hoisted(() => ({ open: vi.fn() }));
@@ -45,8 +45,8 @@ it.each([false, true])(
       await host.initialize([
         {
           id: "existing",
-          setup(tessar) {
-            tessar.storage.register({
+          setup(beavory) {
+            beavory.storage.register({
               close: existingClose,
             } as unknown as StorageBackend);
           },

@@ -7,7 +7,7 @@ import {
   type CommitBatch,
   type MessageData,
   type RecordKind,
-} from "@tessar/core";
+} from "@beavory/core";
 import type { Database } from "./database.js";
 import { MESSAGES, recordTables } from "./schema.js";
 

@@ -1,7 +1,7 @@
 import { expectTypeOf, test } from "vitest";
-import type * as Core from "@tessar/core";
+import type * as Core from "@beavory/core";
 import type * as Client from "../src/index.js";
-import type * as Graph from "@tessar/graph";
+import type * as Graph from "@beavory/graph";
 
 // Core is a test oracle only; published client declarations must be standalone.
 test("client-owned wire DTOs preserve the current server contract", () => {

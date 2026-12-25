@@ -1,17 +1,17 @@
-# Contributing to Tessar
+# Contributing to Beavory
 
 This page is for contributors and maintainers working on the SDK itself. To use
-Tessar in an application, start with the [developer guides](examples/guide/README.md).
+Beavory in an application, start with the [developer guides](examples/guide/README.md).
 
 ## Local development
 
 Requires Node.js >=24.22.1 and pnpm 11.5.3.
 
-Standalone plugins live in `plugins/<name>` and publish as `@tessar/<name>`.
+Standalone plugins live in `plugins/<name>` and publish as `@beavory/<name>`.
 Database plugins live in `plugins/database/<backend>` and keep the package names
-`@tessar/libsql`, `@tessar/postgresql` and `@tessar/mongodb`.
+`@beavory/libsql`, `@beavory/postgresql` and `@beavory/mongodb`.
 Authentication integrations live in `integrations/auth/<provider>` and publish as
-`@tessar/auth-<provider>`. Workspace discovery, builds, tests and releases include
+`@beavory/auth-<provider>`. Workspace discovery, builds, tests and releases include
 these packages alongside `packages/*`; integrations depend on the public server
 contract rather than adding provider dependencies to the server.
 
@@ -29,8 +29,8 @@ The private applications in `tests/fixtures/apps/cli` and
 sources in the repository; build outputs and `node_modules` remain ignored. They are not
 included in npm releases.
 
-For real database tests, set `TESSAR_TEST_POSTGRES_URL` and
-`TESSAR_TEST_MONGODB_URL` in the environment or ignored `.env.storage`, then run:
+For real database tests, set `BEAVORY_TEST_POSTGRES_URL` and
+`BEAVORY_TEST_MONGODB_URL` in the environment or ignored `.env.storage`, then run:
 
 ```sh
 pnpm test:storage --maxWorkers 4
@@ -118,7 +118,7 @@ Use the next unpublished version, rather than copying the example version.
 Before tagging `openai@x.y.z`, run `pnpm models:update` and commit
 `packages/openai/src/profiles.json` if it changed. The command downloads models.dev
 and keeps only its `openai` entry; `--source <file>` reads a saved `api.json`
-instead. The bundled data is refreshed whenever `@tessar/openai` is released for any
+instead. The bundled data is refreshed whenever `@beavory/openai` is released for any
 reason, but never release the package only to update model data.
 Pushes to `release` and pull requests run CI. Wait for the `release` branch's CI
 to succeed before pushing a package tag for that commit. Package tags trigger
@@ -133,10 +133,10 @@ The release workflow discovers the selected package under
 packs/publishes only that package. Adding a package does not require editing a
 publish list. Legacy `v*` tags no longer trigger publication.
 Stable tags use npm `latest`; prereleases such as `logger@0.2.0-beta.1` use `next`.
-The CLI package `@tessar/cli` remains in `packages/cli` and uses tags such as
-`cli@0.1.0`, producing `tessar-cli-0.1.0.tgz`. Its executable remains `tessar`.
+The CLI package `@beavory/cli` remains in `packages/cli` and uses tags such as
+`cli@0.1.0`, producing `beavory-cli-0.1.0.tgz`. Its executable remains `beavory`.
 
-Extensions that use the application's Core runtime declare `@tessar/core` as a
+Extensions that use the application's Core runtime declare `@beavory/core` as a
 required `peerDependency: "workspace:^"`, with `devDependency: "workspace:*"` for
 workspace builds/tests. This includes OpenAI, storage backends, OpenTelemetry,
 RAG, TypeSafe and server. The standalone logger keeps an optional Core peer so
@@ -150,7 +150,7 @@ alongside Hono and its Node adapter. The browser client has no runtime/peer
 dependencies; its runtime and declaration files must not import backend packages.
 Database drivers, backend vector RAG peers and Express integration peers stay
 optional and are installed by the developer when selected. Core requires Zod;
-Vitest is an optional peer only for `@tessar/core/testing/storage-conformance`.
+Vitest is an optional peer only for `@beavory/core/testing/storage-conformance`.
 Do not move test frameworks into regular runtime dependencies.
 
 Versions of other packages do not need to match. For example, OpenTelemetry `0.1.0`
@@ -165,17 +165,11 @@ tagging dependents. Optional peers count: Server and the storage backends peer o
 Graph, and the backends on RAG, so those must be on npm before them. Workspace
 and Code Mode peer on Sandbox.
 
-For the Core 0.2 release, publish `core@0.2.0` and `client@0.1.3` first; then
-`graph@0.2.0`, `rag@0.1.3`, `openai@0.1.9`, `opentelemetry@0.1.5`,
-`typesafe@0.1.2`, `logger@0.1.2` and the first `@tessar/sandbox@0.1.0` (manual,
-see below); then `server@0.1.4`, `workspace@0.3.0`, the first
-`@tessar/code-mode@0.2.0` (manual), `libsql@0.1.7`, `mongodb@0.1.8` and
-`postgresql@0.1.7`; and last `cli@0.1.2`, whose scaffolds pin the versions above.
-Core and Graph move to 0.2.0 because tool, effect, interruption and graph schemas
-are now Zod schemas (`inputSchema` replaces `schema`, `InputDefinition` is gone).
-A `^0.1.x` Core peer does not accept 0.2.0, so every extension that peers on Core
-is released again with `^0.2.0`. The `auth-*` packages peer only on Server
-`^0.1` and need no release.
+No package is on npm under the `@beavory` scope yet, so the first release of each is
+manual (see below), in this order: `core` and `client`; then `graph`, `rag`, `openai`,
+`opentelemetry`, `typesafe`, `logger` and `sandbox`; then `server`, `workspace`,
+`code-mode`, `libsql`, `mongodb` and `postgresql`; then the `auth-*` packages; and last
+`cli`, whose scaffolds pin the versions above.
 When releasing multiple versions of the same package, finish the earlier
 release first so the `latest` npm tag cannot race backwards.
 
@@ -184,24 +178,23 @@ events for a push of more than three tags, so a combined push starts no release
 workflow; delete such tags from the remote and push them again individually.
 
 Each package needs npm Trusted Publishing configured for GitHub owner
-`tessar-ai`, repository `tessar`, workflow `release.yml`, no environment and
+`beavory-ai`, repository `beavory`, workflow `release.yml`, no environment and
 permission to run `npm publish`. The workflow uses OIDC rather than `NPM_TOKEN`.
 See [npm's setup instructions](https://docs.npmjs.com/trusted-publishers/).
 
 New packages need an initial authenticated publish before configuring their
 package settings: run `pnpm build:release`, then `npm publish
 dist/release/<archive>.tgz --access public` while logged in to npm, configure
-Trusted Publishing on the new package, and release later versions with tags. OpenTelemetry `0.1.0` has already been published manually and
-Trusted Publishing configured. Publish its next version through Actions:
+Trusted Publishing on the new package, and release later versions with tags. For example:
 
 ```sh
-git tag opentelemetry@0.1.1
-git push origin opentelemetry@0.1.1
+git tag opentelemetry@0.1.6
+git push origin opentelemetry@0.1.6
 ```
 
 First commit/push the version change to `release` and wait for that exact commit's
-CI to pass, as for other packages. Do not push `opentelemetry@0.1.0` to trigger
-another publish of the version that was already published manually.
+CI to pass, as for other packages. Do not push a tag for a version that was already
+published manually.
 
 To inspect a release locally without publishing, use PowerShell:
 

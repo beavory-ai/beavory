@@ -13,8 +13,8 @@ it("publishes interrupted helper parts on early return while keeping auxiliary d
     plugins: [
       {
         id: "helper",
-        setup(tessar) {
-          tessar.hook("turn.decision", async (_event, ctx) => {
+        setup(beavory) {
+          beavory.hook("turn.decision", async (_event, ctx) => {
             for await (const chunk of ctx.models.stream({
               model: { providerId: "mock", modelId: "test" },
               instructions: buildInstruction([]),
@@ -91,8 +91,8 @@ it("cancels at the shared chunk boundary even when an adapter does not inspect t
     plugins: [
       {
         id: "cancel-part",
-        setup(tessar) {
-          tessar.hook("text.delta", () => active.abort("stop"));
+        setup(beavory) {
+          beavory.hook("text.delta", () => active.abort("stop"));
         },
       },
     ],

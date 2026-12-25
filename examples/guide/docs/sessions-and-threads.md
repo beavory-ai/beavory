@@ -14,8 +14,8 @@ A direct `agent.generate()` call forgets everything when it returns. A Session k
 Save this as `support-chat.ts`:
 
 ```ts
-import { Agent, Controller, stream, text, type Session } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent, Controller, stream, text, type Session } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 
 const agent = new Agent({
   id: "support",
@@ -69,10 +69,10 @@ Here is what happens:
 1. `createSession({ threadId, scope })` stores a Session, creates the Thread `ticket-1042` and selects it. `scope` tags both with the customer, so this Session can only ever see that customer's Threads.
 2. `session.subscribe(text.delta, ...)` prints each piece of text as it streams. A Session delivers every event of its executions to its subscribers, plus its own events such as `session.input.queued`.
 3. `followUp()` appends your message to a queue and resolves with a receipt, `{ streamId, threadId }`, as soon as it is queued. It does not wait for the model.
-4. The Session starts an execution for the queued message. The model answers, Tessar saves the new messages to the Thread, and `stream.end` arrives with `status: "completed"`.
+4. The Session starts an execution for the queued message. The model answers, Beavory saves the new messages to the Thread, and `stream.end` arrives with `status: "completed"`.
 5. `getHistory()` reads the Thread back from storage: two questions and two answers.
 
-`stream.end` arrives for every answer that ends, including failed (`status: "failed"`, with `error`), stopped by a [limit](executions.md) (`"stopped"`) and cancelled ones (`"cancelled"`). `stream.error` only arrives when Tessar could not record the outcome, for example when the database is down. `ask()` treats anything but `"completed"` as an error.
+`stream.end` arrives for every answer that ends, including failed (`status: "failed"`, with `error`), stopped by a [limit](executions.md) (`"stopped"`) and cancelled ones (`"cancelled"`). `stream.error` only arrives when Beavory could not record the outcome, for example when the database is down. `ask()` treats anything but `"completed"` as an error.
 
 ## When to use a Session
 
@@ -106,7 +106,7 @@ You get `Thread` handles from `session.thread.create()`, `switch()`, `get()` and
 `followUp()` takes a string, a message such as `new HumanMessage(...)`, or an array of messages:
 
 ```ts
-import { HumanMessage } from "@tessar/core";
+import { HumanMessage } from "@beavory/core";
 
 await session.followUp("Where is my order?");
 await session.followUp(new HumanMessage([
@@ -152,7 +152,7 @@ console.log(session.queue.count()); // 1: the second message is still waiting
 ```
 
 - **Each entry keeps the model that was selected when you queued it.** Switching the model afterwards affects only later input.
-- **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. An answer cancelled through its own call's `signal` is the exception: the entries behind it still run. The follow-ups were written for an answer that did not happen, so Tessar does not run them against a different history. Show the user that the message was not sent, and let them send it again.
+- **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. An answer cancelled through its own call's `signal` is the exception: the entries behind it still run. The follow-ups were written for an answer that did not happen, so Beavory does not run them against a different history. Show the user that the message was not sent, and let them send it again.
 - **A paused answer holds the queue.** While an execution waits for [input from a person](#pause-for-input-inside-a-session), queued messages wait too, and run after it completes, also when another Session of the same Controller answered it. Messages in another Session that opened the Thread during the pause wait the same way, and run once the answer has ended.
 - **The queue lives in memory.** Input that has not started yet is lost if the process stops. Once an entry starts, its message is in the Thread.
 - **The queue is bounded.** It holds at most 100 entries and 4 MiB per Session. Beyond that, `followUp()` throws `InputQueueFull`.
@@ -190,7 +190,7 @@ The first page holds the newest messages, in conversation order; `nextCursor` wa
 **`session.state.get()`** returns a snapshot built for rendering. It never reads storage: the Session builds it once when you create, restore or switch, then updates it from events. Each update is also sent as a `state.changed` event:
 
 ```ts
-import { stateChanged } from "@tessar/core";
+import { stateChanged } from "@beavory/core";
 
 session.subscribe(stateChanged, event => {
   const { status, messages, currentMessage, tools, interrupt, queuedInputs, error } = event.payload.state;
@@ -280,14 +280,14 @@ console.log(session.scope()); // { orgId: "acme", userId: "user-17" }
 
 Every Thread operation of the Session is filtered by its scope: `list()` only returns matching Threads, and `switch()`, `get()` and `getHistory()` do not see others. `controller.getSession(id, { scope })` returns `null` for a Session outside the scope you pass. Scope values must be strings, finite numbers or booleans.
 
-A scope is a filter, not access control. Tessar trusts the scope you give it, so derive it from your authenticated user, never from user input. On `@tessar/server`, the `scope` function of your [auth options](server/auth.md) does this for each request. [Controller: serve many users](controller.md#serve-many-users) covers the patterns.
+A scope is a filter, not access control. Beavory trusts the scope you give it, so derive it from your authenticated user, never from user input. On `@beavory/server`, the `scope` function of your [auth options](server/auth.md) does this for each request. [Controller: serve many users](controller.md#serve-many-users) covers the patterns.
 
 ## Restore a Session after a restart
 
 With a storage plugin, a Session outlives the process. Keep its ID, for example in your user's cookie or your own database, and restore it:
 
 ```ts
-import { text } from "@tessar/core";
+import { text } from "@beavory/core";
 
 const session = await controller.getSession(savedSessionId, { scope: { userId: "customer-7" } });
 if (!session) throw new Error("Conversation not found");
@@ -302,10 +302,10 @@ A restored Session never continues unfinished work by itself. If the process sto
 
 ## Pause for input inside a Session
 
-A tool can stop and ask a person before it continues, for example to approve a payment. A plugin hook can do the same, for example before any tool that deletes data. In both cases the answer **suspends**: Tessar saves where it stands and emits `stream.suspended` with the question.
+A tool can stop and ask a person before it continues, for example to approve a payment. A plugin hook can do the same, for example before any tool that deletes data. In both cases the answer **suspends**: Beavory saves where it stands and emits `stream.suspended` with the question.
 
 ```ts
-import { stream } from "@tessar/core";
+import { stream } from "@beavory/core";
 
 session.subscribe(stream.suspended, event => {
   const { id, payload } = event.payload.interrupt!; // always set while suspended

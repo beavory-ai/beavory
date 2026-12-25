@@ -1,4 +1,4 @@
-import type { JsonValue } from "@tessar/core";
+import type { JsonValue } from "@beavory/core";
 
 /** Keyed by tool path, `<namespace>.<toolName>`. */
 export type CodeFunctions = Readonly<Record<string, (input: JsonValue) => Promise<JsonValue>>>;

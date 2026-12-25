@@ -13,7 +13,7 @@ declare module "../src/events/definition.js" {
     "example.progress": HookSpec<{ count: number }>;
   }
 }
-declare module "@tessar/core" {
+declare module "@beavory/core" {
   interface CapabilityMap {
     "memory-search": { search(query: string): string };
   }
@@ -21,8 +21,8 @@ declare module "@tessar/core" {
 it("infers the public plugin type map and discriminated event union", () => {
   const plugin: Plugin = {
     id: "typed-public",
-    setup(tessar) {
-      tessar.hook(provider.request, event => {
+    setup(beavory) {
+      beavory.hook(provider.request, event => {
         const protocol: string = event.payload.protocol;
         const purpose: "primary" | "auxiliary" = event.payload.purpose;
         const attemptId: string = event.payload.attemptId;
@@ -33,13 +33,13 @@ it("infers the public plugin type map and discriminated event union", () => {
         // @ts-expect-error Native requests belong to provider, not model
         model.request;
         // @ts-expect-error The normalized model.request hook was removed
-        tessar.hook("model.request", () => { });
+        beavory.hook("model.request", () => { });
       }
-      tessar.hook(toolHooks.before, (event) => {
+      beavory.hook(toolHooks.before, (event) => {
         const name: string = event.payload.tool.name;
         if (name === "write") return { decision: "deny", reason: "blocked" };
       });
-      tessar.hook("example.progress", (event, context) => {
+      beavory.hook("example.progress", (event, context) => {
         const count: number = event.payload.count;
         void count;
         const memory = context.registry.get("memory-search", "project");

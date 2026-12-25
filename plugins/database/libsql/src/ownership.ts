@@ -1,6 +1,6 @@
 import type { Database } from "./database.js";
 import { transaction } from "./transaction.js";
-import { fail, type Lease, type OwnershipPort } from "@tessar/core";
+import { fail, type Lease, type OwnershipPort } from "@beavory/core";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 type LeaseRow = {
   thread_id: string;

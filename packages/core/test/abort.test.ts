@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, TessarError, type Plugin } from "../src/index.js";
+import { Agent, Controller, defineTool, BeavoryError, type Plugin } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
@@ -19,7 +19,7 @@ async function start(scripts: MockModelScript[], setup: Plugin["setup"] = () => 
   const backend = createMemoryBackend(), model = new MockModel(scripts), agent = new Agent({ id: randomUUID(), model, tools: { ask } });
   // Still readable after the Controller is disposed.
   backend.close = async () => { };
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(tessar) { tessar.storage.register(backend); } }, { id: "test", setup }] });
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }, { id: "test", setup }] });
   await controller.initialize();
   const stored = async (threadId: string, streamId: string) => {
     const stream = await backend.executions.get("streams", streamId, { threadId });
@@ -232,8 +232,8 @@ describe("session.abort()", () => {
 
   it("ends the Thread of a recover that was refused, also when the Session switched while it closed", async () => {
     let refused: (() => Promise<void>) | undefined;
-    const { backend, controller, stored } = await start([{ text: "unused" }], (tessar) => {
-      tessar.hook("model.recover", async () => { await refused?.(); });
+    const { backend, controller, stored } = await start([{ text: "unused" }], (beavory) => {
+      beavory.hook("model.recover", async () => { await refused?.(); });
     });
     try {
       const session = await controller.createSession(), other = await session.thread.create(), thread = await session.thread.create(), { commit } = backend.commits;
@@ -247,7 +247,7 @@ describe("session.abort()", () => {
       expect(await stored(thread.id, streamId)).toBe("running:null");
       backend.commits.commit = commit;
       // Its disposer keeps the refused call from closing.
-      await controller.plugins.attach({ id: "slow", setup: (tessar) => { tessar.defer(async () => { await pause(60); }); } });
+      await controller.plugins.attach({ id: "slow", setup: (beavory) => { beavory.defer(async () => { await pause(60); }); } });
       refused = async () => {
         await session.abort({ reason: "stop" });
         void controller.plugins.detach("slow");
@@ -268,7 +268,7 @@ describe("session.abort()", () => {
         const stream = kind === "agent" ? agent.stream("question", { id: direct }) : undefined;
         const { streamId } = stream ? { streamId: direct } : await session.followUp("question");
         await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
-        backend.commits.commit = async () => { throw new TessarError(code, "not stored"); };
+        backend.commits.commit = async () => { throw new BeavoryError(code, "not stored"); };
         await expect(stream ? agent.abort(streamId) : session.abort()).rejects.toMatchObject({ code });
         expect(await stored(stream?.threadId ?? threadId, streamId)).toBe("running:null");
       } finally {
@@ -279,7 +279,7 @@ describe("session.abort()", () => {
 
   it("reports an end that is not stored after a hook asked for it", async () => {
     let abort: (() => Promise<void>) | undefined;
-    const { backend, controller } = await start([{ text: "unused" }], (tessar) => { tessar.hook("turn.start", () => abort?.()); });
+    const { backend, controller } = await start([{ text: "unused" }], (beavory) => { beavory.hook("turn.start", () => abort?.()); });
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     try {
@@ -424,8 +424,8 @@ describe("session.abort()", () => {
 
   it("runs input sent after it once the execution that another Session runs has ended", async () => {
     let inHook: (() => void) | undefined;
-    const { controller, stored } = await start([ASK, { text: "first" }, { text: "next" }], (tessar) => {
-      tessar.hook("model.end", async () => {
+    const { controller, stored } = await start([ASK, { text: "first" }, { text: "next" }], (beavory) => {
+      beavory.hook("model.end", async () => {
         if (!inHook) return;
         inHook();
         inHook = undefined;
@@ -453,7 +453,7 @@ describe("session.abort()", () => {
 
   it("runs input sent after an abort that joined another Session's cancel in one of its hooks", async () => {
     let inHook: (() => Promise<void>) | undefined;
-    const { controller } = await start([ASK, { text: "next" }], (tessar) => { tessar.hook("stream.cancel", () => inHook?.()); });
+    const { controller } = await start([ASK, { text: "next" }], (beavory) => { beavory.hook("stream.cancel", () => inHook?.()); });
     try {
       const { session, threadId } = await waiting(controller), other = await controller.createSession();
       await other.thread.switch(threadId);
@@ -473,8 +473,8 @@ describe("session.abort()", () => {
 
   it.each(["running", "suspending"] as const)("runs input sent after an abort that a hook's execution delays (%s)", async (phase) => {
     let entered: (() => void) | undefined;
-    const { controller, stored } = await start([phase === "running" ? { text: "first" } : ASK, { text: "next" }], (tessar) => {
-      tessar.hook(phase === "running" ? "model.end" : "stream.suspended", async () => {
+    const { controller, stored } = await start([phase === "running" ? { text: "first" } : ASK, { text: "next" }], (beavory) => {
+      beavory.hook(phase === "running" ? "model.end" : "stream.suspended", async () => {
         entered?.();
         entered = undefined;
         await pause(30);
@@ -498,7 +498,7 @@ describe("session.abort()", () => {
 
   it("does not end the next input's execution when a hook asks twice and storage answers the second one late", async () => {
     let ask: (() => Promise<void>) | undefined;
-    const { backend, controller, stored } = await start([ASK, { text: "next", gate: pause(100) }], (tessar) => { tessar.hook("stream.suspended", () => ask?.()); });
+    const { backend, controller, stored } = await start([ASK, { text: "next", gate: pause(100) }], (beavory) => { beavory.hook("stream.suspended", () => ask?.()); });
     try {
       const session = await controller.createSession(), { id: threadId } = await session.thread.create();
       let next: { streamId: string } | undefined;
@@ -523,8 +523,8 @@ describe("session.abort()", () => {
 
   it("drops input sent while an abort looks for the execution, although a hook lets it resolve early", async () => {
     let entered: (() => void) | undefined;
-    const { backend, controller } = await start([ASK, { text: "first" }, { text: "next" }], (tessar) => {
-      tessar.hook("model.end", async () => {
+    const { backend, controller } = await start([ASK, { text: "first" }, { text: "next" }], (beavory) => {
+      beavory.hook("model.end", async () => {
         entered?.();
         if (entered) await pause(60);
         entered = undefined;
@@ -558,8 +558,8 @@ describe("session.abort()", () => {
 
   it("drops what was sent before it when a hook of the Session's own cancel asks again", async () => {
     let ask: (() => Promise<void>) | undefined;
-    const { controller } = await start([ASK, { text: "next" }], (tessar) => {
-      tessar.hook("state.changed", async ({ payload }) => { if (payload.state.status === "cancelled") await ask?.(); });
+    const { controller } = await start([ASK, { text: "next" }], (beavory) => {
+      beavory.hook("state.changed", async ({ payload }) => { if (payload.state.status === "cancelled") await ask?.(); });
     });
     try {
       const { session } = await waiting(controller), discarded = vi.fn();
@@ -635,7 +635,7 @@ describe("session.abort()", () => {
       held.resolve();
       await open.promise;
     };
-    const { backend, controller, stored } = await start([script, { text: "next" }], (tessar) => { tessar.hook("stream.end", () => where === "hook" ? hold() : undefined); });
+    const { backend, controller, stored } = await start([script, { text: "next" }], (beavory) => { beavory.hook("stream.end", () => where === "hook" ? hold() : undefined); });
     const release = backend.ownership.release.bind(backend.ownership);
     backend.ownership.release = async (lease) => {
       if (where === "release") await hold();
@@ -677,8 +677,8 @@ describe("session.abort()", () => {
 
   it("runs input for a Thread that another Session's cancel held when the next read of that Thread fails", async () => {
     const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
-    const { backend, controller, session, other, threadId, stored } = await watched([{ text: "next" }], (tessar) => {
-      tessar.hook("stream.end", ({ payload }) => {
+    const { backend, controller, session, other, threadId, stored } = await watched([{ text: "next" }], (beavory) => {
+      beavory.hook("stream.end", ({ payload }) => {
         if (payload.status !== "cancelled") return;
         held.resolve();
         return open.promise;
@@ -692,7 +692,7 @@ describe("session.abort()", () => {
       backend.threads.get = async (...args) => {
         const failing = fails;
         fails = false;
-        if (failing) throw new TessarError("StorageUnavailable", "once");
+        if (failing) throw new BeavoryError("StorageUnavailable", "once");
         return get(...args);
       };
       open.resolve();
@@ -763,8 +763,8 @@ describe("session.abort()", () => {
 
   it("runs input sent while another Session's cancel of the own answer runs its hooks", async () => {
     const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
-    const { controller, session, other, threadId, stored } = await watched([{ text: "next" }], (tessar) => {
-      tessar.hook("stream.end", ({ payload }) => {
+    const { controller, session, other, threadId, stored } = await watched([{ text: "next" }], (beavory) => {
+      beavory.hook("stream.end", ({ payload }) => {
         if (payload.status !== "cancelled") return;
         held.resolve();
         return open.promise;
@@ -807,7 +807,7 @@ describe("session.abort()", () => {
           const failing = fails && batch.records.some(({ kind, data }) => kind === "tool_executions" && !!(data as { result?: unknown }).result);
           if (!failing) return commit(batch, lease);
           fails = false;
-          throw new TessarError("StorageUnavailable", "once");
+          throw new BeavoryError("StorageUnavailable", "once");
         };
       }
       await answer(answers, { signal: control.signal, ...(ending === "stopped" ? { limits: { maxTurns: 1 } } : {}) });
@@ -835,7 +835,7 @@ describe("session.abort()", () => {
       let later: { streamId: string } | undefined;
       whileStoring(backend, "cancelled", async () => {
         later = await session.followUp("later");
-        if (outcome === "not stored") throw new TessarError("InvalidData", "refused");
+        if (outcome === "not stored") throw new BeavoryError("InvalidData", "refused");
       });
       if (outcome === "not stored") {
         await expect(other.abort()).rejects.toThrow("refused");
@@ -857,10 +857,10 @@ describe("session.abort()", () => {
   });
 
   it.each(["session", "other"] as const)("runs what waits behind an answer that a recovery ends because a tool's outcome is unknown (by %s)", async (by) => {
-    const { controller, session, other, threadId, streamId, stored } = await watched([{ toolCalls: [{ name: "charge", input: {} }] }, { text: "next" }], (tessar) => {
-      tessar.tools.register(defineTool({
+    const { controller, session, other, threadId, streamId, stored } = await watched([{ toolCalls: [{ name: "charge", input: {} }] }, { text: "next" }], (beavory) => {
+      beavory.tools.register(defineTool({
         name: "charge", description: "Charge", inputSchema: z.object({}),
-        execute: () => { throw new TessarError("StorageUnavailable", "lost answer"); },
+        execute: () => { throw new BeavoryError("StorageUnavailable", "lost answer"); },
       }));
     });
     try {
@@ -881,8 +881,8 @@ describe("session.abort()", () => {
 
   it("drops only what waited before another Session's continuation of the own answer failed", async () => {
     const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
-    const { controller, session, other, threadId, stored } = await watched([{ error: new Error("down") }, { text: "later" }], (tessar) => {
-      tessar.hook("stream.end", ({ payload }) => {
+    const { controller, session, other, threadId, stored } = await watched([{ error: new Error("down") }, { text: "later" }], (beavory) => {
+      beavory.hook("stream.end", ({ payload }) => {
         if (payload.status !== "failed") return;
         held.resolve();
         return open.promise;
@@ -1008,8 +1008,8 @@ describe("a dispose awaited in a hook of a cancel that an earlier dispose alread
   const HOOKS = ["stream.cancel", "checkpoint.committed", "stream.end", "state.changed"] as const;
   it.each((["controller", "session", "agent"] as const).flatMap((kind) => HOOKS.map((name) => [kind, name] as const)))("does not hang (%s, %s)", async (kind, name) => {
     let dispose: (() => Promise<void>) | undefined, inside = false;
-    const { agent, controller, stored } = await start([ASK], (tessar) => {
-      tessar.hook(name, async () => {
+    const { agent, controller, stored } = await start([ASK], (beavory) => {
+      beavory.hook(name, async () => {
         if (!dispose || inside) return;
         inside = true;
         await dispose();
@@ -1029,8 +1029,8 @@ describe("a dispose awaited in a hook of a cancel that an earlier dispose alread
 
 it("a dispose awaited in a hook of one abort does not wait for it when the Session aborts on another Thread too", async () => {
   let dispose: (() => Promise<void>) | undefined;
-  const { controller, stored } = await start([ASK, ASK], (tessar) => {
-    tessar.hook("stream.cancel", async () => {
+  const { controller, stored } = await start([ASK, ASK], (beavory) => {
+    beavory.hook("stream.cancel", async () => {
       const first = dispose;
       dispose = undefined;
       if (!first) return;

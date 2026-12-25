@@ -1,20 +1,20 @@
 {
-  "name": "@tessar/sandbox",
+  "name": "@beavory/sandbox",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Sandboxes for Tessar commands: the Sandbox interface, LocalSandbox, DockerSandbox and a conformance suite.",
+  "description": "Sandboxes for Beavory commands: the Sandbox interface, LocalSandbox, DockerSandbox and a conformance suite.",
   "type": "module",
   "engines": { "node": ">=24.22.1" },
   "files": ["dist"],
-  "repository": { "type": "git", "url": "git+https://github.com/tessar-ai/tessar.git", "directory": "packages/sandbox" },
+  "repository": { "type": "git", "url": "git+https://github.com/beavory-ai/beavory.git", "directory": "packages/sandbox" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
     "./testing": { "types": "./dist/testing/index.d.ts", "import": "./dist/testing/index.js" }
   },
-  "peerDependencies": { "@tessar/core": "workspace:^", "vitest": "^5.0.4" },
+  "peerDependencies": { "@beavory/core": "workspace:^", "vitest": "^5.0.4" },
   "peerDependenciesMeta": { "vitest": { "optional": true } },
-  "devDependencies": { "@tessar/core": "workspace:*", "vitest": "5.0.4" },
+  "devDependencies": { "@beavory/core": "workspace:*", "vitest": "5.0.4" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",

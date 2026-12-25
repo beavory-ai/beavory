@@ -1,12 +1,12 @@
-import { stream as streamHooks } from "@tessar/core";
+import { stream as streamHooks } from "@beavory/core";
 import {
   Agent,
   Controller,
   HumanMessage,
   type Plugin,
   type PluginContext,
-} from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+} from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 
 const provider = new MockModel([
   { text: "fixture answer" },
@@ -15,8 +15,8 @@ const provider = new MockModel([
 ]);
 class FixturePlugin implements Plugin {
   readonly id = "fixture";
-  setup(tessar: PluginContext): void {
-    tessar.models.register({
+  setup(beavory: PluginContext): void {
+    beavory.models.register({
       id: "mock",
       create: () => provider,
     });

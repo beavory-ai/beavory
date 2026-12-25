@@ -1,35 +1,35 @@
 ---
 title: Authentication
-description: Require credentials on the Tessar routes with an AuthProvider, decide who may do what with authorize, keep each user's data apart with scope, write your own provider, and know what server.auth does not cover.
+description: Require credentials on the Beavory routes with an AuthProvider, decide who may do what with authorize, keep each user's data apart with scope, write your own provider, and know what server.auth does not cover.
 ---
 
 # Authentication
 
-Without authentication, every Tessar route is open to anyone who can reach the server. Set `server.auth` to require credentials on all of them. Three parts work together: a **provider** turns each request into a user or rejects it, an optional **`authorize`** callback decides whether that user may make the request, and an optional **`scope`** keeps each user's Sessions, Threads, records and graph runs apart from everyone else's. Tessar ships the contract, the checks and providers for common credentials. Issuing tokens, login, refresh and the policy of who may use what stay in your application.
+Without authentication, every Beavory route is open to anyone who can reach the server. Set `server.auth` to require credentials on all of them. Three parts work together: a **provider** turns each request into a user or rejects it, an optional **`authorize`** callback decides whether that user may make the request, and an optional **`scope`** keeps each user's Sessions, Threads, records and graph runs apart from everyone else's. Beavory ships the contract, the checks and providers for common credentials. Issuing tokens, login, refresh and the policy of who may use what stay in your application.
 
 ## Quickstart
 
 Install the JWT provider:
 
 ```sh
-npm install @tessar/auth-jwt
+npm install @beavory/auth-jwt
 ```
 
 Add it to the runtime in `src/index.ts`, from [Serve agents over HTTP](index.md#quickstart):
 
 ```ts
-import { Tessar } from "@tessar/server";
-import { JwtAuth } from "@tessar/auth-jwt";
+import { Beavory } from "@beavory/server";
+import { JwtAuth } from "@beavory/auth-jwt";
 import { assistant } from "./agents/assistant.js";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     auth: {
       provider: new JwtAuth({
         secret: process.env.JWT_SECRET!,
         issuer: "my-application",
-        audience: "tessar",
+        audience: "beavory",
       }),
       scope: (user) => ({ userId: user.sub }),
     },
@@ -48,7 +48,7 @@ const token = await new SignJWT({ role: "editor" })
   .setProtectedHeader({ alg: "HS256" })
   .setSubject("user-17")
   .setIssuer("my-application")
-  .setAudience("tessar")
+  .setAudience("beavory")
   .setExpirationTime(TOKEN_LIFETIME)
   .sign(new TextEncoder().encode(process.env.JWT_SECRET!));
 
@@ -65,14 +65,14 @@ curl -i http://127.0.0.1:4117/api/agents -H "Authorization: Bearer $TOKEN"
 
 The first call answers 401 with the error envelope and code `Unauthorized`. The second answers 200 with the Agent list. Every Session, Thread or run this caller creates is tagged with `{ userId: "user-17" }`, and the caller sees only data with that tag.
 
-- Clients send `Authorization: Bearer <token>`. With [`@tessar/client`](../client.md#authenticate-requests), pass it in `headers`.
+- Clients send `Authorization: Bearer <token>`. With [`@beavory/client`](../client.md#authenticate-requests), pass it in `headers`.
 - `JwtAuth` accepts HS256 tokens with `sub` and `exp` claims, and checks `issuer` and `audience` when you set them. A secret under 32 bytes throws `InvalidConfiguration` when you create the provider.
 - The user is the token's claims, typed `JwtUser`: `sub` and `exp` are typed, other claims are `unknown`. To check and type the rest, pass a [`claimsSchema`](#validate-and-type-the-claims).
 - `server.auth` works the same on the standalone host and in every adapter.
 
 ## How a request is checked
 
-For every Tessar route, after your own hooks and middleware and before the route runs, the server:
+For every Beavory route, after your own hooks and middleware and before the route runs, the server:
 
 1. **Calls `provider.authenticate(request)`.** `null` answers 401 `Unauthorized`. A value that is not a plain object answers 500 `InvalidAuthResult`.
 2. **Calls `authorize({ user, request })`**, if you set it. `false` answers 403 `Forbidden`. A value that is not a boolean answers 500 `InvalidAuthResult`.
@@ -81,7 +81,7 @@ For every Tessar route, after your own hooks and middleware and before the route
 Then the route runs. Some details matter when you write a provider or a policy:
 
 - **The request is a copy.** Reading its body in the provider does not consume the route's body.
-- **Its URL has no prefix.** With `prefix: "/tessar"`, `new URL(request.url).pathname` is `/api/agents`, not `/tessar/api/agents`, so a policy does not depend on where Tessar is mounted.
+- **Its URL has no prefix.** With `prefix: "/beavory"`, `new URL(request.url).pathname` is `/api/agents`, not `/beavory/api/agents`, so a policy does not depend on where Beavory is mounted.
 - **Errors fail closed.** A provider or callback that throws, for example because a key endpoint is unreachable, answers 500 with the generic message and logs the error. The request never runs unauthenticated.
 - **The checks run on every request**, including each SSE request when it opens. Cache expensive lookups in your provider yourself.
 
@@ -89,34 +89,34 @@ Then the route runs. Some details matter when you write a provider or a policy:
 
 | Package | Provider | Checks | User it returns |
 | --- | --- | --- | --- |
-| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | The `identity` object you passed |
-| `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience?, claimsSchema? })` | HS256 JWTs you issue | The token's claims, or the output of `claimsSchema` |
-| `@tessar/auth-google` | `new GoogleAuth({ clientId, claimsSchema? })` | Google ID tokens for your OAuth client | The token's claims, or the output of `claimsSchema` |
-| `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties?, claimsSchema? })` | Clerk session tokens | The token's claims, or the output of `claimsSchema` |
-| `@tessar/auth-better-auth` | `new BetterAuth({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
+| `@beavory/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | The `identity` object you passed |
+| `@beavory/auth-jwt` | `new JwtAuth({ secret, issuer?, audience?, claimsSchema? })` | HS256 JWTs you issue | The token's claims, or the output of `claimsSchema` |
+| `@beavory/auth-google` | `new GoogleAuth({ clientId, claimsSchema? })` | Google ID tokens for your OAuth client | The token's claims, or the output of `claimsSchema` |
+| `@beavory/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties?, claimsSchema? })` | Clerk session tokens | The token's claims, or the output of `claimsSchema` |
+| `@beavory/auth-better-auth` | `new BetterAuth({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
 
 - **Use `ApiKeyAuth` for service-to-service calls**, where one other service calls yours with a shared key. The `identity` you pass becomes the user, for example `{ id: "billing-service" }`. The key must be at least 32 UTF-8 bytes of header-safe characters without whitespace, or the constructor throws `InvalidConfiguration`. Generate one with `openssl rand -hex 32`.
 - **Use `JwtAuth`** when your application already issues tokens, or can. `issuer` and `audience` each take a string or an array of strings; a token passes when its claim matches one of them. An empty or padded value, such as `" app "`, can never match, so it throws `InvalidConfiguration`, as does a padded `GoogleAuth` client ID or API key.
-- **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Give `GoogleAuth` an array of client IDs, such as `clientId: [webClientId, iosClientId]`, to accept ID tokens issued to any of your OAuth clients. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Tessar cannot tell.
+- **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Give `GoogleAuth` an array of client IDs, such as `clientId: [webClientId, iosClientId]`, to accept ID tokens issued to any of your OAuth clients. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Beavory cannot tell.
 - **Use `BetterAuth`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
 
 None of these adds login routes or issues tokens. Each has a page under Integrations, for example [JWT](../../integrations/auth-jwt.md). For any other credential, [write your own provider](#write-your-own-provider).
 
 ## Validate and type the claims
 
-`JwtAuth`, `GoogleAuth` and `ClerkAuth` take an optional `claimsSchema`, a Zod schema for the token's claims. The user is the schema's output, and `Tessar` infers it, so `authorize` and `scope` receive it typed:
+`JwtAuth`, `GoogleAuth` and `ClerkAuth` take an optional `claimsSchema`, a Zod schema for the token's claims. The user is the schema's output, and `Beavory` infers it, so `authorize` and `scope` receive it typed:
 
 ```ts
 import { z } from "zod";
-import { Tessar } from "@tessar/server";
-import { JwtAuth } from "@tessar/auth-jwt";
+import { Beavory } from "@beavory/server";
+import { JwtAuth } from "@beavory/auth-jwt";
 import { assistant } from "./agents/assistant.js";
 
 const claimsSchema = z
   .object({ sub: z.string(), role: z.enum(["viewer", "editor"]) })
   .transform((claims) => ({ id: claims.sub, editor: claims.role === "editor" }));
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     auth: {
@@ -140,14 +140,14 @@ export default new Tessar({
 `authorize` receives the user and the request, and returns `true` to let it through:
 
 ```ts
-import { Tessar } from "@tessar/server";
-import { JwtAuth } from "@tessar/auth-jwt";
+import { Beavory } from "@beavory/server";
+import { JwtAuth } from "@beavory/auth-jwt";
 import { assistant } from "./agents/assistant.js";
 
 const EDITOR_ROLE = "editor";
 const READ_METHODS = new Set(["GET", "HEAD"]);
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     auth: {
@@ -161,17 +161,17 @@ export default new Tessar({
 
 Every caller with a valid token may read, and only editors may run the Agent or send input. A viewer who sends `POST /api/agents/assistant/generate` gets 403 `Forbidden`.
 
-The policy is entirely yours; Tessar has no roles or permissions of its own. Base it on anything in the user and the request: the method, the path, a header. For example, to keep an Agent for staff only:
+The policy is entirely yours; Beavory has no roles or permissions of its own. Base it on anything in the user and the request: the method, the path, a header. For example, to keep an Agent for staff only:
 
 ```ts
-import { Tessar } from "@tessar/server";
-import { JwtAuth } from "@tessar/auth-jwt";
+import { Beavory } from "@beavory/server";
+import { JwtAuth } from "@beavory/auth-jwt";
 import { assistant } from "./agents/assistant.js";
 import { reviewer } from "./agents/reviewer.js";
 
 const STAFF_ONLY_PATH = "/api/agents/reviewer";
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant, reviewer],
   server: {
     auth: {
@@ -199,11 +199,11 @@ Without `scope`, every authenticated user shares the runtime's data: anyone with
 - **Clients can narrow it, not change it.** A client may pass its own `scope` to add fields, for example `{ projectId: "p1" }` to file a Session under a project, to list one project's Sessions, or, with the `?scope` query of the HTTP Session reads, to read a Session only if it is in that project. The server merges it with the user's scope. A field that conflicts with the user's scope, such as another `userId`, answers 403 `Forbidden`.
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
-const client = new TessarClient({
+const client = new BeavoryClient({
   baseURL: "http://127.0.0.1:4117",
-  headers: { Authorization: `Bearer ${process.env.TESSAR_TOKEN}` },
+  headers: { Authorization: `Bearer ${process.env.BEAVORY_TOKEN}` },
 });
 const agent = client.getAgent("assistant");
 
@@ -220,7 +220,7 @@ Scope values are strings, numbers or booleans; a client that sends a nested obje
 A provider is any object with `authenticate(request)`. Return the user as an object, or `null` when credentials are missing or invalid:
 
 ```ts
-import { Tessar, type AuthProvider } from "@tessar/server";
+import { Beavory, type AuthProvider } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 import { findSession } from "./sessions-db.js";
 
@@ -238,7 +238,7 @@ class CookieAuth implements AuthProvider<User> {
   }
 }
 
-export default new Tessar({
+export default new Beavory({
   agents: [assistant],
   server: {
     auth: {
@@ -250,7 +250,7 @@ export default new Tessar({
 });
 ```
 
-- **The `User` type flows** from the provider into `authorize` and `scope`, so `user.role` and `user.id` are typed. `Tessar` infers it; write no type argument. `User` must be an object type: `AuthProvider<string>` does not compile.
+- **The `User` type flows** from the provider into `authorize` and `scope`, so `user.role` and `user.id` are typed. `Beavory` infers it; write no type argument. `User` must be an object type: `AuthProvider<string>` does not compile.
 - **Return `null` for bad credentials, throw for failures.** `null` answers 401, which tells the client to log in again. Throwing answers 500, which tells it to retry later. Return `null` for an expired or malformed token; throw when your session store is down.
 - **Return an object.** A string or a number answers 500 `InvalidAuthResult`. Wrap an ID as `{ id }`.
 - **Cookies need CORS with credentials** when the browser app runs on another origin; see [Client: allow browser origins](../client.md#allow-browser-origins-cors).
@@ -259,7 +259,7 @@ The same provider can protect your own routes; see [Protect your routes](extend-
 
 ## What `server.auth` does not cover
 
-- **Your own routes and the OpenAPI document.** `server.auth` checks the Tessar routes only. Protect your routes yourself; see [Protect your routes](extend-with-fastify.md#protect-your-routes). In an adapter, your app's middleware covers them.
+- **Your own routes and the OpenAPI document.** `server.auth` checks the Beavory routes only. Protect your routes yourself; see [Protect your routes](extend-with-fastify.md#protect-your-routes). In an adapter, your app's middleware covers them.
 - **Open streams.** An SSE request is checked when it opens. A token that expires while the stream stays open does not close it. A client that reconnects is checked again.
 - **Code in your process.** Calls you make to an Agent, a Controller or a graph from your own code are not checked: they are you. Pass the user's `scope` yourself, as the [Fastify example](extend-with-fastify.md#protect-your-routes) does.
 - **Login, tokens and refresh.** Issuing, refreshing and revoking credentials stay in your application or your identity provider.
@@ -274,7 +274,7 @@ The same provider can protect your own routes; see [Protect your routes](extend-
 | 500 | `InvalidAuthResult` | The provider, `authorize` or `scope` returned a value of the wrong type |
 | 500 | the error's own code, such as `Error` | The provider or a callback threw; the message is replaced with `Runtime request failed` |
 
-A provider, `authorize` or `scope` that is not a function, or an unknown field in `server.auth`, throws `InvalidConfiguration` from `new Tessar()`.
+A provider, `authorize` or `scope` that is not a function, or an unknown field in `server.auth`, throws `InvalidConfiguration` from `new Beavory()`.
 
 ## Related
 

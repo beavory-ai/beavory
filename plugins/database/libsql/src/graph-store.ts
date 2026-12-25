@@ -1,8 +1,8 @@
-import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
+import { canonicalJson, immutable, limitOf, type Scope } from "@beavory/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
-} from "@tessar/graph";
+} from "@beavory/graph";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
 import { scopePredicate } from "./queries.js";
 import { GRAPH_TABLE, initializeGraphSchema } from "./schema.js";

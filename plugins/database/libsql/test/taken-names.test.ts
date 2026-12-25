@@ -29,7 +29,7 @@ it.each<[Kind, string, string]>([
   // The right names with another type, and the right columns with one more.
   ["state", "leases", "CREATE TABLE leases(thread_id TEXT,owner_token TEXT,fencing_token TEXT,expires_at INTEGER)"],
   ["state", "leases", "CREATE TABLE leases(thread_id TEXT,owner_token TEXT,fencing_token INTEGER,expires_at INTEGER,late AS (expires_at))"],
-  // Exactly Tessar's columns, but without the other tables Tessar creates with them.
+  // Exactly Beavory's columns, but without the other tables Beavory creates with them.
   ["state", "schema", "CREATE TABLE schema(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)"],
   ["state", "schema", "CREATE TABLE schema(id INTEGER PRIMARY KEY,version INTEGER NOT NULL); INSERT INTO schema VALUES(1,1)"],
   ["state", "schema", "CREATE TABLE schema(id INTEGER PRIMARY KEY,version INTEGER NOT NULL); INSERT INTO schema VALUES(5,9)"],
@@ -50,7 +50,7 @@ it.each<[Kind, string, string]>([
   database.exec(sql);
   const before = contentOf(database);
   const error = await open[kind](database).then(() => null, (error) => error);
-  expect(error).toMatchObject({ name: kind === "vector" ? "TessarRagError" : "TessarError", code: "InvalidConfiguration" });
+  expect(error).toMatchObject({ name: kind === "vector" ? "BeavoryRagError" : "BeavoryError", code: "InvalidConfiguration" });
   expect(error.message).toContain(`"${name}"`);
   expect(error.message).toContain("namespace");
   expect(contentOf(database)).toEqual(before);
@@ -69,13 +69,13 @@ it("leaves the rows of the application's table and names the prefixed table when
 it.each([["state", "graph", "vector"], ["graph", "vector", "state"], ["vector", "state", "graph"]] as const)(
   "opens %s, %s and %s storage in one database, again and again", async (...kinds) => {
     const database = createTestDatabase(":memory:");
-    // Tables of the old layout are not Tessar's any more.
-    database.exec("CREATE TABLE tessar_threads(id TEXT); INSERT INTO tessar_threads VALUES('old')");
+    // Tables of the old layout are not Beavory's any more.
+    database.exec("CREATE TABLE beavory_threads(id TEXT); INSERT INTO beavory_threads VALUES('old')");
     for (const kind of [...kinds, ...kinds]) await open[kind](database);
-    expect(database.prepare("SELECT id FROM tessar_threads").all()).toEqual([{ id: "old" }]);
+    expect(database.prepare("SELECT id FROM beavory_threads").all()).toEqual([{ id: "old" }]);
   });
 
-it("refuses a database that lost one of the tables Tessar creates together", async () => {
+it("refuses a database that lost one of the tables Beavory creates together", async () => {
   const database = createTestDatabase(":memory:");
   await open.state(database);
   database.exec("DROP TABLE records");
@@ -101,7 +101,7 @@ const takenText: [string, string][] = [
   ["an index under the text table's name", `CREATE TABLE posts(id TEXT); CREATE INDEX ${VECTORS}_fts ON posts(id)`],
   ["a table under a name FTS5 needs", `CREATE TABLE ${VECTORS}_fts_data(id TEXT)`],
 ];
-const taken = { name: "TessarRagError", code: "InvalidConfiguration", message: expect.stringMatching(/"vector_data_.*namespace/i) };
+const taken = { name: "BeavoryRagError", code: "InvalidConfiguration", message: expect.stringMatching(/"vector_data_.*namespace/i) };
 
 it.each([...takenCollections, ...takenText])("refuses to open a collection when the application holds %s", async (_name, sql) => {
   const database = createTestDatabase(":memory:");

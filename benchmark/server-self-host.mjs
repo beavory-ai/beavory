@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TessarClient } from "@tessar/client";
+import { BeavoryClient } from "@beavory/client";
 
 const host = process.argv[2];
 assert.ok(host === "hono" || host === "fastify", "Pass hono or fastify to select the fixture configuration");
@@ -18,9 +18,9 @@ const cwd = await mkdtemp(join(results, "self-host-"));
 await mkdir(join(cwd, "src"));
 await writeFile(join(cwd, "package.json"), JSON.stringify({ type: "module" }));
 await writeFile(join(cwd, "src/index.ts"), `
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar${host === "hono" ? ", registerRoute" : ""} } from "@tessar/server";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory${host === "hono" ? ", registerRoute" : ""} } from "@beavory/server";
 import { z } from "zod";
 
 let tools = 0;
@@ -35,11 +35,11 @@ const agent = new Agent({ id: "benchmark", model, tools: {
   work: defineTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
 } });
 const metrics = () => ({ rss: process.memoryUsage.rss(), modelCalls: model.calls.length, tools });
-const tessar = new Tessar({ controllers: [new Controller({ id: "bench", agent })],
+const beavory = new Beavory({ controllers: [new Controller({ id: "bench", agent })],
   server: { ${host === "hono" ? `routes: [registerRoute("/metrics", { method: "GET", handler: c => c.json(metrics()) })]` : `configure(app) { app.get("/metrics", async () => metrics()); }`} },
 });
-const server = await tessar.listen(0);
-console.log("Tessar listening at " + server.url + " ");
+const server = await beavory.listen(0);
+console.log("Beavory listening at " + server.url + " ");
 process.once("message", () => void server.shutdown().then(() => process.disconnect()));
 `);
 
@@ -56,11 +56,11 @@ try {
     let output = "";
     child.stdout.on("data", chunk => {
       output += chunk;
-      const match = /Tessar listening at (http:\/\/[^\s]+)\s/.exec(output);
+      const match = /Beavory listening at (http:\/\/[^\s]+)\s/.exec(output);
       if (match) { clearTimeout(timer); resolve(match[1]); }
     });
   });
-  const client = new TessarClient({ baseURL });
+  const client = new BeavoryClient({ baseURL });
   const metrics = () => fetch(baseURL + "/metrics").then(response => response.json());
   const json = [], first = [], complete = [];
   await client.listAgents();

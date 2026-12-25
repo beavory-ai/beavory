@@ -1,13 +1,13 @@
 import { ServerApplication } from "../http/application.js";
 import { HTTP_STATUS } from "../http/protocol.js";
 import { runtimeFor } from "../runtime/context.js";
-import type { TessarRequestHandler } from "../types.js";
+import type { BeavoryRequestHandler } from "../types.js";
 import { ServerAdapter } from "./adapter.js";
 
-export abstract class TessarServerAdapter<App> extends ServerAdapter<App> {
+export abstract class BeavoryServerAdapter<App> extends ServerAdapter<App> {
   private application?: ServerApplication;
 
-  protected abstract registerHandler(handler: TessarRequestHandler): void | Promise<void>;
+  protected abstract registerHandler(handler: BeavoryRequestHandler): void | Promise<void>;
 
   protected accepts(pathname: string): boolean {
     if (this.prefix && !pathname.startsWith(this.prefix + "/")) return false;
@@ -16,8 +16,8 @@ export abstract class TessarServerAdapter<App> extends ServerAdapter<App> {
   }
 
   protected mount(): void | Promise<void> {
-    const application = this.application = new ServerApplication(runtimeFor(this.tessar), {
-      ...this.tessar.server, prefix: this.prefix, openapiPath: this.openapiPath,
+    const application = this.application = new ServerApplication(runtimeFor(this.beavory), {
+      ...this.beavory.server, prefix: this.prefix, openapiPath: this.openapiPath,
     });
     return this.registerHandler(async request => {
       if (this.closed) return Response.json({ error: this.disposed().toJSON() }, { status: HTTP_STATUS.SERVICE_UNAVAILABLE });

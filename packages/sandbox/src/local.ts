@@ -47,7 +47,7 @@ const LAUNCHER_ENV = {};
 // The command itself must stay on the command line.
 const ARGUMENTS_FD = 3;
 const TMP = "/tmp";
-const TEMPORARY_PREFIX = "tessar-sandbox-";
+const TEMPORARY_PREFIX = "beavory-sandbox-";
 // Linux paths hidden from commands (directories emptied, files replaced by /dev/null). /run and /mnt/wsl are emptied whole:
 // host daemons (container engines, D-Bus, ssh-agent, systemd-resolved, which would resolve names for a command without
 // network, WSL interop, Docker Desktop) keep sockets there and may add new ones while a command runs. Docker's socket
@@ -70,12 +70,12 @@ const CACHE_VARIABLES = {
   GOCACHE: "go-build", GOMODCACHE: "go-mod", COREPACK_HOME: "corepack",
 };
 const LOOPBACK = "127.0.0.1";
-const PROXY_DIRECTORY_PREFIX = "tessar-proxy-";
+const PROXY_DIRECTORY_PREFIX = "beavory-proxy-";
 const PROXY_SOCKET = "proxy.sock";
 const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
-const BRIDGE_SOCKET = "TESSAR_SANDBOX_SOCKET";
-const BRIDGE_FILE = "TESSAR_SANDBOX_FILE";
-const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
+const BRIDGE_SOCKET = "BEAVORY_SANDBOX_SOCKET";
+const BRIDGE_FILE = "BEAVORY_SANDBOX_FILE";
+const BRIDGE_ARGS = "BEAVORY_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
 // Runs the command through the shell's exec, so a program missing from PATH exits 127 as it does in a shell.
 const EXEC_WRAPPER = ["/bin/sh", "-c", 'exec "$@"', "sh"] as const;

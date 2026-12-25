@@ -7,7 +7,7 @@ import {
   type CommitBatch,
   type MessageData,
   type RecordKind,
-} from "@tessar/core";
+} from "@beavory/core";
 
 const COMMIT_CONFLICT = "CommitConflict";
 

@@ -31,7 +31,7 @@ for (const file of core) {
   for (const specifier of imports)
     if (
       (specifier.startsWith("node:") && !isNodePlugin(file)) ||
-      specifier.startsWith("@tessar/") ||
+      specifier.startsWith("@beavory/") ||
       specifier === "openai" ||
       specifier === "vitest"
     )
@@ -66,7 +66,7 @@ for (const file of ["examples", "tests/fixtures/apps"]
   .flatMap((directory) => files(resolve(root, directory)))
   .filter((path) => path.endsWith(".ts"))) {
   if (
-    /(?:@tessar\/[^"']+\/src\/|(?:\.\.\/)+(?:packages\/[^"']+|integrations\/auth\/[^"']+|plugins\/[^"']+)\/src\/)/.test(
+    /(?:@beavory\/[^"']+\/src\/|(?:\.\.\/)+(?:packages\/[^"']+|integrations\/auth\/[^"']+|plugins\/[^"']+)\/src\/)/.test(
       readFileSync(file, "utf8"),
     )
   )

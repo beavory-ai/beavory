@@ -1,15 +1,15 @@
-# @tessar/openai
+# @beavory/openai
 
-OpenAI Responses, Chat Completions and embedding models for Tessar.
+OpenAI Responses, Chat Completions and embedding models for Beavory.
 Requires Node 24.22.1 or newer and uses the official OpenAI SDK.
 
 ```sh
-npm install @tessar/core @tessar/openai
+npm install @beavory/core @beavory/openai
 ```
 
 ```ts
-import { Agent } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+import { Agent } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 
 const model = new OpenAIChat({
   apiKey: process.env.OPENAI_API_KEY!,
@@ -61,7 +61,7 @@ SDK protocol. `providerId` remains optional and defaults to `"openai"`, includin
 when using a compatible endpoint. It identifies a Controller registration, not
 the HTTP protocol.
 
-`@tessar/openai` declares `ModelOptionsMap` entry `openai` as `OpenAIModelOptions`, so a call or
+`@beavory/openai` declares `ModelOptionsMap` entry `openai` as `OpenAIModelOptions`, so a call or
 `session.model.switch()` with `model: "openai/<model>"` types `modelOptions` as Responses options.
 A provider registered under another `providerId` has no entry, so its string selections take `JsonObject`.
 
@@ -75,7 +75,7 @@ through `modelOptions`. Background execution, provider-managed conversations and
 `context_management` compaction are not supported by this loop. HTTP/SDK retries are not a mechanism
 for silently restarting a stream that has already emitted output.
 
-Unconfigured settings stay absent: Tessar does not inject temperature, reasoning,
+Unconfigured settings stay absent: Beavory does not inject temperature, reasoning,
 output limits, store/include, or SDK retry/timeout defaults. The SDK applies its
 own defaults. Configure `maxRetries` and `timeout` in the provider constructor
 when needed. A provider failure ends the execution as `failed`: `generate()` resolves
@@ -93,10 +93,10 @@ Responses accepts HTTP(S) URLs in file parts. Use inline PDF data for file
 parts sent through Chat Completions.
 
 Chat usage is available only when the endpoint reports it. To request streamed
-usage, explicitly configure `stream_options: { include_usage: true }`. Tessar
+usage, explicitly configure `stream_options: { include_usage: true }`. Beavory
 does not add this option; absent usage remains unavailable rather than zero.
 
-Implicit prompt caching remains the provider default. Tessar adds no cache
+Implicit prompt caching remains the provider default. Beavory adds no cache
 markers, history breakpoints or cache policy. Stable sections can precede changing
 sections using `order`; native cache options pass through only when configured.
 Cache hits still depend on the endpoint/model and the actual prompt prefix.
@@ -147,7 +147,7 @@ The plugin accepts the same protocol, connection and native request options as
 Set credentials before attaching the plugin so the SDK can resolve its connection.
 For example, `new OpenAIPlugin({ api: "chat-completions", providerId: "gateway",
 connectionId: "gateway-main", baseURL: "https://gateway.example/v1", temperature: 0.2 })`.
-Omitted native request options are not supplied by Tessar.
+Omitted native request options are not supplied by Beavory.
 
 Each new provider has a separate opaque connection identity; `withModel()` keeps
 the existing client and identity. A Controller retains explicitly named executable
@@ -161,7 +161,7 @@ or credentials. Changing the endpoint or protocol under that ID is rejected.
 A call with an `outputSchema` sends its JSON Schema as the protocol's native
 field: `text.format` (`{ type: "json_schema", name, schema, strict }`) for
 Responses and `response_format` (`{ type: "json_schema", json_schema: { name,
-schema, strict } }`) for Chat Completions. Tessar still parses and checks the
+schema, strict } }`) for Chat Completions. Beavory still parses and checks the
 final answer with the schema.
 
 ```ts
@@ -189,7 +189,7 @@ created. Use `.nullable()` instead, or set `strictOutput: false`. Other schemas
 strict mode does not support are rejected by the provider on the first request,
 and the execution fails with the provider's error. `strictOutput: false` sends
 the schema as is with `strict: false`; the provider then gives no schema
-guarantee and only Tessar's check remains.
+guarantee and only Beavory's check remains.
 
 With an `outputSchema`, the execution fails with an error naming the reason,
 source `"provider"`, when the model gives no complete answer:
@@ -208,17 +208,17 @@ are rejected with `UnsupportedOption`; other `text` settings, such as
 unchanged.
 
 This is an early 0.x release. See the
-[repository](https://github.com/tessar-ai/tessar) for complete contracts.
+[repository](https://github.com/beavory-ai/beavory) for complete contracts.
 
 ## Embeddings
 
 ```ts
-import { OpenAIEmbedding } from "@tessar/openai";
+import { OpenAIEmbedding } from "@beavory/openai";
 
 const model = new OpenAIEmbedding({
   apiKey: process.env.OPENAI_API_KEY,
   model: "text-embedding-3-small",
-  // Optional; values illustrate configuration rather than Tessar defaults.
+  // Optional; values illustrate configuration rather than Beavory defaults.
   dimensions: 1024,
   timeout: 30_000,
   maxRetries: 3,
@@ -232,7 +232,7 @@ const queryVector = await model.embedQuery("How many days of leave do employees 
 ```
 
 The instance runs directly and matches the `EmbeddingModel` interface exported
-by `@tessar/rag`. This package does not depend on RAG or its document parsers.
+by `@beavory/rag`. This package does not depend on RAG or its document parsers.
 
 `model.ref` is readonly and frozen: `{ providerId: "openai", modelId: modelName }`
 for the default OpenAI endpoint. Other endpoints include a stable `connectionId`
@@ -244,7 +244,7 @@ without repeating the model configuration or dimensions:
 
 ```ts
 import Database from "libsql";
-import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { LibsqlVectorStore } from "@beavory/libsql/vector";
 
 const database = new Database("./vectors.db");
 try {
@@ -260,7 +260,7 @@ try {
 }
 ```
 
-Install `@tessar/libsql`, `libsql@0.5.29` and its optional peer `@tessar/rag`
+Install `@beavory/libsql`, `libsql@0.5.29` and its optional peer `@beavory/rag`
 to use that entry. The application owns and closes the native database.
 Dimensions are inferred by the store from actual vectors. Changing the endpoint
 changes the ref even when the model name and dimensions match, so a store rejects
@@ -274,7 +274,7 @@ changed weights or routing behind an unchanged endpoint/model name.
 | SDK client settings | `apiKey`, `baseURL`, `defaultHeaders`, `organization`, `project`, `fetch`, `timeout`, `maxRetries`, etc. retain their official SDK behavior |
 | `dimensions` | Optional requested vector length; support depends on the model |
 | `user` | Optional native request user identifier |
-| `encoding_format` | Optional `float` or `base64`; both return numeric arrays from Tessar |
+| `encoding_format` | Optional `float` or `base64`; both return numeric arrays from Beavory |
 
 `embedDocuments(input: readonly (string | { text: string })[], options?)` returns `Promise<number[][]>` in input
 order, using response indices; items without an index are taken in response order. `embedQuery(input: string, options?)` returns
@@ -307,11 +307,11 @@ out of order. These settings are not sent to the provider; embedQuery is unchang
 On failure, no new batches start. Already running requests settle before the
 method throws the original failure; they may still incur charges. No partial
 result is returned, and inconsistent vector dimensions across batches are rejected.
-Provider errors and SDK retries keep their existing behavior. Tessar does not
+Provider errors and SDK retries keep their existing behavior. Beavory does not
 count tokens, truncate text, infer limits or split rejected batches again.
 The provider enforces its model and request-size limits.
 
-Tessar forwards supplied options and leaves SDK defaults to the SDK. In the
+Beavory forwards supplied options and leaves SDK defaults to the SDK. In the
 currently installed SDK, omitting encoding_format uses base64 on the wire and
 the SDK decodes it automatically. Explicit base64 responses are decoded by the
 adapter; application results remain `number[]`/`number[][]`.
@@ -333,7 +333,7 @@ These optional objects override shared request fields for their respective
 method. For endpoints using `task`, use that field instead, for example
 `documentOptions: { task: "retrieval.passage" }` and
 `queryOptions: { task: "retrieval.query" }`. Values depend on the endpoint/model.
-Tessar snapshots the options, sends them unchanged, and never infers task names
+Beavory snapshots the options, sends them unchanged, and never infers task names
 or adds prefixes. Omitting them preserves the SDK/server defaults. Model, input,
 connection settings and the two method option objects cannot be overridden
 inside these objects. Endpoints using other wire protocols need their own
@@ -341,8 +341,8 @@ implementation of the embedding contract.
 
 OpenAI SDK errors propagate unchanged, including native status/requestID fields
 and timeout errors; a connection failure or SDK timeout gets `retryable: true`. Retry behavior is owned by the SDK. Invalid runtime input
-uses TessarError; malformed vectors or response indices rejected by the adapter
-use TessarError with source `provider`. No state is persisted and no Agent,
+uses BeavoryError; malformed vectors or response indices rejected by the adapter
+use BeavoryError with source `provider`. No state is persisted and no Agent,
 Controller, Session, initialization or extra plugin registration is required.
 
 ## Restoring native conversation state
@@ -380,7 +380,7 @@ connection ID nor its descriptor is forwarded as a native request parameter.
 ## Rerank candidates
 
 ```ts
-import { OpenAIReranker } from "@tessar/openai";
+import { OpenAIReranker } from "@beavory/openai";
 
 const reranker = new OpenAIReranker({
   endpoint: "https://openrouter.ai/api/v1/rerank",
@@ -396,15 +396,15 @@ score: providerRerankScore }[]`, sorted descending; original retrieval scores
 remain inside the candidate. `topK` defaults to 5, capped at candidate count;
 optional `scoreThreshold` uses the provider's native scale. Empty input skips
 HTTP. Pass `signal` in the method options to cancel the request and response
-read, for example `{ signal: context.signal }` inside a Tessar tool; an aborted
+read, for example `{ signal: context.signal }` inside a Beavory tool; an aborted
 signal rejects with its reason. `OpenAIReranker` implements the `Reranker`
-interface from `@tessar/rag`.
+interface from `@beavory/rag`.
 Constructor requires a complete endpoint, API key and model; optional
 `fetch` supplies the transport. The endpoint must accept
 `{ model, query, documents: string[], top_n }` and return
 `{ results: [{ index, relevance_score }] }`, as native Cohere and OpenRouter do.
 No protocol inference, retries, hybrid fusion or context injection is performed.
-Validation uses TessarError, as in the embedding adapter.
+Validation uses BeavoryError, as in the embedding adapter.
 Native transport errors propagate (core `errorInfo` reports a network
 failure, such as `ECONNRESET`, as `retryable`); HTTP errors use `RerankFailed` with
 status details (`retryable` for 408, 429 and 5xx); malformed results use `InvalidData`/source `provider`.

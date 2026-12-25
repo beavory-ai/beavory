@@ -1,4 +1,4 @@
-export { TessarCodeModeError } from "./errors.js";
+export { BeavoryCodeModeError } from "./errors.js";
 export { CodeModePlugin } from "./plugin.js";
 export { createRunCode } from "./run-code.js";
 export type { CodeModePending, CodeModeOptions } from "./run-code.js";

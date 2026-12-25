@@ -1,15 +1,15 @@
-// Compiled alone by tests/integration/public-imports.test.ts: a Register naming a Tessar with nothing registered.
+// Compiled alone by tests/integration/public-imports.test.ts: a Register naming a Beavory with nothing registered.
 import { expectTypeOf } from "vitest";
-import { Tessar } from "@tessar/server";
-import { TessarClient, type GenerateResult, type GraphOutcomeData, type JsonObject, type JsonValue } from "@tessar/client";
+import { Beavory } from "@beavory/server";
+import { BeavoryClient, type GenerateResult, type GraphOutcomeData, type JsonObject, type JsonValue } from "@beavory/client";
 
-const tessar = new Tessar({});
+const beavory = new Beavory({});
 
-declare module "@tessar/client" {
-  interface Register { tessar: typeof tessar }
+declare module "@beavory/client" {
+  interface Register { beavory: typeof beavory }
 }
 
-export async function untyped(client: TessarClient, id: string): Promise<void> {
+export async function untyped(client: BeavoryClient, id: string): Promise<void> {
   expectTypeOf(client.getAgent).parameter(0).toEqualTypeOf<string>();
   expectTypeOf(client.getGraph).parameter(0).toEqualTypeOf<string>();
   const agent = client.getAgent(id);

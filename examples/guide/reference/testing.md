@@ -1,18 +1,18 @@
 ---
 title: Testing
-description: Test agents, tools and plugins without a model provider using MockModel from @tessar/core/testing.
+description: Test agents, tools and plugins without a model provider using MockModel from @beavory/core/testing.
 ---
 
 # Testing
 
-`@tessar/core/testing` runs Agents against scripted model responses, so tests need no API key or network. `MockModel` is a model that plays one script entry per model call, so you can test your real Agent with it. To test Sessions and storage, build your own Controller around the Agent ([below](#test-with-storage-and-sessions)). To test a storage backend, use [`storageConformance`](storage.md#storageconformance). To test RAG code without an embedding API, use `MockEmbedding` and `MockReranker` from [`@tessar/rag/testing`](rag.md#testing), and to test a vector store, [`vectorStoreConformance`](rag.md#vectorstoreconformance) from `@tessar/rag/testing/vector-store-conformance`.
+`@beavory/core/testing` runs Agents against scripted model responses, so tests need no API key or network. `MockModel` is a model that plays one script entry per model call, so you can test your real Agent with it. To test Sessions and storage, build your own Controller around the Agent ([below](#test-with-storage-and-sessions)). To test a storage backend, use [`storageConformance`](storage.md#storageconformance). To test RAG code without an embedding API, use `MockEmbedding` and `MockReranker` from [`@beavory/rag/testing`](rag.md#testing), and to test a vector store, [`vectorStoreConformance`](rag.md#vectorstoreconformance) from `@beavory/rag/testing/vector-store-conformance`.
 
 ## Usage example
 
 ```ts
-import { Agent } from "@tessar/core";
-import { defineTool } from "@tessar/core/tool";
-import { MockModel } from "@tessar/core/testing";
+import { Agent } from "@beavory/core";
+import { defineTool } from "@beavory/core/tool";
+import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 
 const add = defineTool({
@@ -70,11 +70,11 @@ A script entry describes one assistant message: a reasoning part when `reasoning
 
 ## Test with storage and Sessions
 
-`@tessar/core/testing` has no prebuilt runtime: build the Controller your application builds, with its plugins and storage, and give its Agent a `MockModel`. Register the backend you want to test through a plugin; without one the Controller uses an in-memory backend.
+`@beavory/core/testing` has no prebuilt runtime: build the Controller your application builds, with its plugins and storage, and give its Agent a `MockModel`. Register the backend you want to test through a plugin; without one the Controller uses an in-memory backend.
 
 ```ts
-import { Agent, Controller, createMemoryBackend, stream } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
+import { Agent, Controller, createMemoryBackend, stream } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 
 const model = new MockModel([{ text: "Hi Alex" }]);
 const agent = new Agent({ id: "assistant", model });
@@ -82,7 +82,7 @@ const backend = createMemoryBackend();
 const controller = new Controller({
   id: "my-app",
   agent,
-  plugins: [{ id: "test-storage", setup(tessar) { tessar.storage.register(backend); } }],
+  plugins: [{ id: "test-storage", setup(beavory) { beavory.storage.register(backend); } }],
 });
 await controller.initialize();
 try {

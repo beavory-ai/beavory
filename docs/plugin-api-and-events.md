@@ -1,4 +1,4 @@
-# Tessar — Event hooks và Plugin API
+# Beavory — Event hooks và Plugin API
 
 Đối chiếu code và public declarations trong checkout ngày **2026-10-27**.
 Tài liệu mô tả API hiện tại, không khẳng định mọi thay đổi đã có trên npm.
@@ -26,7 +26,7 @@ người sử dụng:
 | Người sử dụng | Cần biết gì? |
 | --- | --- |
 | Dev dùng SDK xây ứng dụng | Provider, Agent, `stream()`/`generate()`; thêm Controller khi cần plugin, Session khi cần phiên làm việc |
-| Dev viết plugin | `setup(tessar)` và đúng các registration/hook phục vụ khả năng muốn thêm |
+| Dev viết plugin | `setup(beavory)` và đúng các registration/hook phục vụ khả năng muốn thêm |
 | Người dùng ứng dụng đã đóng gói | Chọn, cài, cấu hình plugin qua khả năng ứng dụng cung cấp; không cần gọi hook hoặc học PluginContext |
 
 Một người có thể vừa làm ứng dụng vừa viết plugin. Việc có Controller không bắt
@@ -39,16 +39,16 @@ buộc phải tạo Session; Agent đã gắn Controller vẫn dùng `stream()`/
 | Gọi model, dùng tool của ứng dụng | `new Agent({ model, tools })`, `createTool()` | Không cần bọc tool thành plugin |
 | Render chat đang chạy, gồm text/thinking/tool/status | `state.changed`, đọc `event.payload.state` | `text.delta` / `reasoning.delta` khi tự quản lý việc ghép nội dung; không cần dựng lại state từ mọi event |
 | Hiển thị chọn model hoặc danh sách cuộc trò chuyện | Session model/thread APIs, `session.model.changed`, các notification Session tương ứng | Không dùng `state.changed` thay cho toàn bộ dữ liệu sidebar |
-| Thêm tool sau khi ứng dụng đã đóng gói | `tessar.tools.register()` | PluginManager khi host cần load từ filesystem/npm |
-| Thêm provider hoặc đổi nơi lưu state | `tessar.models.register()` / `tessar.storage.register()` | Không cần tự viết hook cho từng lần gọi model hoặc từng lần ghi DB |
-| Thêm skill, memory vào context gửi model | `context.prepare` | `tessar.state.define()` nếu cần lưu tiến độ/dữ liệu plugin; dùng section `order` cho thứ tự instruction |
+| Thêm tool sau khi ứng dụng đã đóng gói | `beavory.tools.register()` | PluginManager khi host cần load từ filesystem/npm |
+| Thêm provider hoặc đổi nơi lưu state | `beavory.models.register()` / `beavory.storage.register()` | Không cần tự viết hook cho từng lần gọi model hoặc từng lần ghi DB |
+| Thêm skill, memory vào context gửi model | `context.prepare` | `beavory.state.define()` nếu cần lưu tiến độ/dữ liệu plugin; dùng section `order` cho thứ tự instruction |
 | Sửa body riêng của provider trước khi gửi | `provider.request` | Lọc theo model/provider/protocol; không đổi identity, connection hoặc tắt streaming |
 | Compact history gửi model | `context.prepare` + plugin state lưu summary/mốc đã xử lý | Lời gọi model phụ nếu cách compact cần LLM; thay request không tự xóa history đã lưu |
 | Kiểm soát tool được thấy hoặc được chạy | `context.prepare` để lọc danh sách; `tool.before` để cho phép/từ chối/tạm dừng thực thi | `tool.prepare` khi cần sửa arguments trước kiểm tra |
 | Làm tool hỏi user | `context.suspend()` bên trong tool và `resume()` của tool | `interruptions.register()` cho policy yêu cầu approval từ decision hook, không bắt buộc với tool hỏi user |
 | Ghi log hoặc gửi trace | Dùng LoggerPlugin / OpenTelemetryPlugin có sẵn | Chỉ nghe lifecycle model/tool/stream nếu tự viết exporter |
 | Nhận tin từ background task hoặc dịch vụ ngoài | `agent.sendSignal()` với target phù hợp | `followUp()` khi muốn một input đợi lượt hiện tại kết thúc; `emit()` không thay thế hai API này |
-| Làm delegate/subagent | Tạo Agent độc lập và tool điều phối; `tessar.agent.register()` nếu Agent do plugin cung cấp | Process, context mới/fork và trả kết quả do plugin quyết định |
+| Làm delegate/subagent | Tạo Agent độc lập và tool điều phối; `beavory.agent.register()` nếu Agent do plugin cung cấp | Process, context mới/fork và trả kết quả do plugin quyết định |
 
 Agent con không tự kế thừa hook của host. Plugin của user có thể tạo Controller
 riêng cho Agent con với các plugin được chọn, không bắt buộc thêm Session.
@@ -58,7 +58,7 @@ Agent thông thường. Xem [guide plugins](../examples/guide/plugins/plugins-an
 Ví dụ UI dùng Session:
 
 ```ts
-import { stateChanged } from "@tessar/core";
+import { stateChanged } from "@beavory/core";
 
 // session đã được tạo; render là hàm của ứng dụng.
 const unsubscribe = session.subscribe(stateChanged, event => {
@@ -68,22 +68,22 @@ const unsubscribe = session.subscribe(stateChanged, event => {
 ```
 
 UI cho Agent trực tiếp đọc cùng event từ Stream. Đây là snapshot runtime, không
-phải yêu cầu framework frontend; Tessar không tự render terminal hay browser.
+phải yêu cầu framework frontend; Beavory không tự render terminal hay browser.
 
 ### Những API nâng cao có thể bỏ qua lúc đầu
 
 | API | Chỉ cần khi… |
 | --- | --- |
 | `state.define` và `context.state.*` | Plugin có dữ liệu cần được khôi phục; ví dụ summary và mốc compact của từng Thread |
-| `tessar.storage.records.append/get/list` | Lưu và truy vấn các record JSON độc lập, ví dụ lịch sử quyết định; không cần Thread hay execution, dùng sau initialize |
+| `beavory.storage.records.append/get/list` | Lưu và truy vấn các record JSON độc lập, ví dụ lịch sử quyết định; không cần Thread hay execution, dùng sau initialize |
 | `context.state.owned()` | Plugin cần state cấp Session/Agent, cập nhật bằng revision để phát hiện ghi đè đồng thời |
 | `context.models.stream()` | Plugin/tool cần một lời gọi model phụ được ghi nhận attempt/usage; ví dụ tạo summary bằng LLM |
 | `effects.register` / `context.effects.execute()` | Muốn lưu kết quả một thao tác ngoài theo key và đối soát khi không biết thao tác đã thành công chưa; không bắt buộc cho mọi tool/fetch |
 | `interruptions.register()` | Policy ở decision hook cần dừng và khôi phục quyết định; ví dụ approval trước một tool |
 | `registry.register/get/list` | Các plugin cần chia sẻ một capability tự định nghĩa; plugin độc lập không cần registry riêng |
-| `tessar.emit()` | Các plugin trao đổi custom hook ở host; không cần context của một execution đang chạy |
+| `beavory.emit()` | Các plugin trao đổi custom hook ở host; không cần context của một execution đang chạy |
 | `context.events.emit()` | Custom notification cần đi theo execution hiện tại ra Stream/subscriber |
-| `tessar.defer()` hoặc disposer trả từ `setup()` | Plugin mở tài nguyên cần cleanup khi detach/dispose; không cần cả hai cho cùng một tài nguyên |
+| `beavory.defer()` hoặc disposer trả từ `setup()` | Plugin mở tài nguyên cần cleanup khi detach/dispose; không cần cả hai cho cùng một tài nguyên |
 
 Các tầng này không tự tạo background job, scheduler, memory hay subagent. Chúng
 cấp điểm nối để plugin tự triển khai, không buộc mọi plugin theo một cách làm.
@@ -113,23 +113,23 @@ trước khi return một quyết định; không phải mọi decision hook đ�
 
 ## 1. Plugin được gắn ở đâu?
 
-Plugin là instance có `id` và `setup(tessar)`. Built-in và plugin tự viết dùng
+Plugin là instance có `id` và `setup(beavory)`. Built-in và plugin tự viết dùng
 cùng contract; không cần kế thừa base class hoặc khai báo `apiVersion`.
 
 ```ts
 import {
   Controller, model, tool,
   type Plugin, type PluginContext,
-} from "@tessar/core";
+} from "@beavory/core";
 
 export class ObservePlugin implements Plugin {
   readonly id = "observe";
 
-  setup(tessar: PluginContext): void {
-    tessar.hook(model.end, event => {
+  setup(beavory: PluginContext): void {
+    beavory.hook(model.end, event => {
       console.log(event.payload.attemptId, event.payload.response.usage);
     });
-    tessar.hook(tool.before, event => {
+    beavory.hook(tool.before, event => {
       if (event.payload.tool.name === "delete_file") {
         return { decision: "deny", reason: "Deletion disabled" };
       }
@@ -152,7 +152,7 @@ interface Plugin {
   readonly id: string;
   readonly version?: number;
   readonly configurationId?: string;
-  setup(tessar: PluginContext): void | Disposer | Promise<void | Disposer>;
+  setup(beavory: PluginContext): void | Disposer | Promise<void | Disposer>;
 }
 type Disposer = () => void | Promise<void>;
 ```
@@ -163,25 +163,25 @@ từ chối. Setup thất bại rollback registrations và chạy cleanup đã �
 
 ## 2. PluginContext: API ở bước setup
 
-`tessar` là tên biến nhận `PluginContext`, không phải global singleton.
+`beavory` là tên biến nhận `PluginContext`, không phải global singleton.
 Các method bên dưới thuộc cùng instance context truyền vào `setup()`.
 
 | API | Parameter | Return | Trách nhiệm |
 | --- | --- | --- | --- |
-| `tessar.hook(name, handler, options?)` | `name: D extends AnyEvent`, `handler: EventHandler<D>`, `options?: { kind?: EventKind; version?: number }` | `Disposer` | Đăng ký handler; gọi disposer để bỏ handler đó |
-| `tessar.emit(name, payload)` | `name: D`, `payload: PayloadOf<D>` | `Promise<ResultOf<D>>` | Dispatch hook theo contract; không tự gửi message tới model |
-| `tessar.defer(disposer)` | `() => void \| Promise<void>` | `void` | Cleanup khi plugin được giải phóng; disposer chạy theo thứ tự ngược đăng ký |
-| `tessar.tools.register(tool)` | `Tool` tạo bằng `createTool()` hoặc `new Tool()` | `void` | Đăng ký tool theo `tool.name`, giữ schema identity cho resume |
-| `tessar.models.register(provider)` | `ModelProviderRegistration` | `void` | Đăng ký provider factory và metadata |
-| `tessar.storage.register(backend)` | `StorageBackend` | `void` | Chọn storage backend; chỉ trước khi storage được chốt lúc initialize |
-| `tessar.storage.records.append(options)` | `{ namespace, data, id?, scope? }` | `Promise<StoredRecord>` | Thêm record độc lập trên backend đã chọn, không ghi vào checkpoint |
-| `tessar.storage.records.get(namespace, id, query?)` | Hai string; `{ scope? }` tùy chọn | `Promise<StoredRecord \| null>` | Đọc một record đúng namespace/ID và scope |
-| `tessar.storage.records.list(query)` | `{ namespace, scope?, limit?, cursor? }` | `Promise<Page<StoredRecord>>` | Đọc phân trang; mặc định 50, tối đa 200, tăng dần theo createdAt/ID |
-| `tessar.agent.register(agent)` | `Agent` | `void` | Đăng ký Agent độc lập; host đăng ký `agent.shutdown()` khi plugin được giải phóng |
-| `tessar.state.define(definition)` | `Omit<PluginStateDefinition<S>, "pluginId">`, `S extends z.ZodType` (bắt buộc `schema`) | `PluginStateDefinition<S>` | Đăng ký namespace; `pluginId` lấy từ plugin hiện tại |
-| `tessar.effects.register(definition)` | `EffectDefinition` | `void` | Đăng ký external effect có contract phục hồi |
-| `tessar.interruptions.register(definition)` | `InterruptionDefinition` | `void` | Đăng ký câu hỏi/approval tại decision boundary |
-| `tessar.registry.register(kind, id, value, version?)` | `kind: string`, `id: string`, `value: unknown`, `version?: number` | `void` | Chia sẻ capability do plugin tự định nghĩa; version mặc định 1 |
+| `beavory.hook(name, handler, options?)` | `name: D extends AnyEvent`, `handler: EventHandler<D>`, `options?: { kind?: EventKind; version?: number }` | `Disposer` | Đăng ký handler; gọi disposer để bỏ handler đó |
+| `beavory.emit(name, payload)` | `name: D`, `payload: PayloadOf<D>` | `Promise<ResultOf<D>>` | Dispatch hook theo contract; không tự gửi message tới model |
+| `beavory.defer(disposer)` | `() => void \| Promise<void>` | `void` | Cleanup khi plugin được giải phóng; disposer chạy theo thứ tự ngược đăng ký |
+| `beavory.tools.register(tool)` | `Tool` tạo bằng `createTool()` hoặc `new Tool()` | `void` | Đăng ký tool theo `tool.name`, giữ schema identity cho resume |
+| `beavory.models.register(provider)` | `ModelProviderRegistration` | `void` | Đăng ký provider factory và metadata |
+| `beavory.storage.register(backend)` | `StorageBackend` | `void` | Chọn storage backend; chỉ trước khi storage được chốt lúc initialize |
+| `beavory.storage.records.append(options)` | `{ namespace, data, id?, scope? }` | `Promise<StoredRecord>` | Thêm record độc lập trên backend đã chọn, không ghi vào checkpoint |
+| `beavory.storage.records.get(namespace, id, query?)` | Hai string; `{ scope? }` tùy chọn | `Promise<StoredRecord \| null>` | Đọc một record đúng namespace/ID và scope |
+| `beavory.storage.records.list(query)` | `{ namespace, scope?, limit?, cursor? }` | `Promise<Page<StoredRecord>>` | Đọc phân trang; mặc định 50, tối đa 200, tăng dần theo createdAt/ID |
+| `beavory.agent.register(agent)` | `Agent` | `void` | Đăng ký Agent độc lập; host đăng ký `agent.shutdown()` khi plugin được giải phóng |
+| `beavory.state.define(definition)` | `Omit<PluginStateDefinition<S>, "pluginId">`, `S extends z.ZodType` (bắt buộc `schema`) | `PluginStateDefinition<S>` | Đăng ký namespace; `pluginId` lấy từ plugin hiện tại |
+| `beavory.effects.register(definition)` | `EffectDefinition` | `void` | Đăng ký external effect có contract phục hồi |
+| `beavory.interruptions.register(definition)` | `InterruptionDefinition` | `void` | Đăng ký câu hỏi/approval tại decision boundary |
+| `beavory.registry.register(kind, id, value, version?)` | `kind: string`, `id: string`, `value: unknown`, `version?: number` | `void` | Chia sẻ capability do plugin tự định nghĩa; version mặc định 1 |
 
 Capability trùng `(kind, id)` bị từ chối. Đăng ký thêm Agent không tự tạo delegate
 tool, process, quan hệ cha/con hay chính sách subagent. Plugin tự kết hợp các API
@@ -197,7 +197,7 @@ type EventHandler<D extends AnyEvent> = (
 ) => ResultOf<D> | void | Promise<ResultOf<D> | void>;
 ```
 
-`tessar.emit()` dùng dispatcher ở cấp plugin/host. Khi đang trong execution,
+`beavory.emit()` dùng dispatcher ở cấp plugin/host. Khi đang trong execution,
 dùng `context.events.emit()` cho custom notification cần mang identity của lượt
 đang chạy và đi qua Stream/subscription. Hai method không thay thế cho
 `session.followUp()` hoặc `agent.sendSignal()`.
@@ -208,7 +208,7 @@ Mọi handler nhận `event.type`, `event.payload` và các field identity/conte
 
 | Field | Type | Ý nghĩa |
 | --- | --- | --- |
-| `timestamp` | `string` | Thời điểm phát event, được Tessar cấp một lần |
+| `timestamp` | `string` | Thời điểm phát event, được Beavory cấp một lần |
 | `controllerId`, `agentId`, `sessionId`, `threadId` | `string?` | Identity khi boundary có đối tượng tương ứng |
 | `streamId` | `string \| null \| undefined` | Logical Stream ID, không phải ID một lần gọi model |
 | `handleId` | `string?` | Identity của attachment/delivery khi có |
@@ -256,7 +256,7 @@ không chờ callback để điều khiển loop.
 
 ## 5. Toàn bộ event built-in
 
-Map import từ `@tessar/core`, không có prefix `events` hay `core`. Event vẫn là
+Map import từ `@beavory/core`, không có prefix `events` hay `core`. Event vẫn là
 string. Ví dụ `thread.beforeDelete` là `"thread.before-delete"`; các segment có
 dấu gạch dùng camelCase ở map. Trong cột đầu, string chỉ ghi thêm khi khác map.
 
@@ -399,7 +399,7 @@ interface InterruptionDefinition<R extends z.ZodType, D extends ResolvedDecision
   readonly responseJsonSchema: JsonObject; // defineInterruption tính một lần
 }
 // defineInterruption(definition) trả lại typed definition đã được validate/freeze.
-// tessar.interruptions.register(definition) đăng ký trong setup.
+// beavory.interruptions.register(definition) đăng ký trong setup.
 // return context.suspend(definition, payload) từ execution decision hook.
 ```
 
@@ -435,7 +435,7 @@ cho `input.prepare`, không trả `ControlDecision`.
 | `context.signal` | `AbortSignal` bắt buộc ở E/D; optional ở H/S/T |
 
 Registry đọc là tập capabilities của dispatch hiện tại. Setup chỉ có
-`tessar.registry.register`; thao tác đọc nằm ở handler context.
+`beavory.registry.register`; thao tác đọc nằm ở handler context.
 Với capability tự định nghĩa, consumer và producer thống nhất `kind/id/type`.
 Type của capability lấy từ `CapabilityMap`; kind chưa khai báo là `unknown`. Đây không phải runtime validation.
 
@@ -505,10 +505,10 @@ không rewind theo Thread fork. `update()` không phải một lần ghi DB ngay
 execution sử dụng. Constructor của state access không phải API cần tự khởi tạo.
 
 ```ts
-// Bên trong setup(tessar):
-// const stats = tessar.state.define({ namespace: "stats", schemaVersion: 1,
+// Bên trong setup(beavory):
+// const stats = beavory.state.define({ namespace: "stats", schemaVersion: 1,
 //   initial: { prepared: 0 }, fork: "reset" });
-// tessar.hook(context.prepare, (event, ctx) => {
+// beavory.hook(context.prepare, (event, ctx) => {
 //   ctx.state.update(stats, previous => ({ prepared: previous.prepared + 1 }));
 //   return event.payload;
 // });
@@ -541,7 +541,7 @@ interface EffectDefinition<I extends z.ZodType, O extends z.ZodType> {
 }
 ```
 
-`defineEffect()` validate/freeze definition; đăng ký bằng `tessar.effects.register()`.
+`defineEffect()` validate/freeze definition; đăng ký bằng `beavory.effects.register()`.
 EffectContext có `signal`, `threadId`, `streamId`, `turnId: string | null`,
 `toolExecutionId?`, `operationId`, `key`. Key nhận diện operation; kết quả đã
 commit được dùng lại nguyên như đã lưu (outputSchema chỉ parse một lần khi output
@@ -550,7 +550,7 @@ external I/O và không bảo đảm mọi callback tùy ý là exactly-once.
 
 ## 8. Tool API dùng khi viết plugin
 
-`createTool()` import từ `@tessar/core/tool` hoặc root. Plugin đăng ký Tool trực
+`createTool()` import từ `@beavory/core/tool` hoặc root. Plugin đăng ký Tool trực
 tiếp; ứng dụng cũng có thể đưa Tool vào `Agent.tools` mà không bọc plugin.
 
 ```ts
@@ -582,10 +582,10 @@ xử lý câu trả lời đó. ToolRecovery có `idempotencyKey(input, { toolEx
 và `reconcile({ id, input, key })`, trả completed/result, safeToRetry hoặc unknown.
 Xem ví dụ chạy thật trong [tool guide](../examples/guide/docs/tools.md).
 
-Provider đăng ký qua `tessar.models.register()` có `id`,
+Provider đăng ký qua `beavory.models.register()` có `id`,
 `create(modelId): ModelAdapter` và optional `metadata`.
 Provider adapter chịu trách nhiệm protocol/native options; Tool/Message của
-Tessar không yêu cầu plugin tự tạo payload theo từng provider.
+Beavory không yêu cầu plugin tự tạo payload theo từng provider.
 
 ## 9. Attach/detach và PluginManager
 
@@ -596,7 +596,7 @@ Tessar không yêu cầu plugin tự tạo payload theo từng provider.
 | `controller.plugins.attach(plugin)` | `Plugin` → `Promise<void>`; Controller phải ready |
 | `controller.plugins.detach(id)` | Plugin ID `string` → `Promise<void>` |
 | `controller.dispose()` | → `Promise<void>`; đóng Session, Agent và plugin resources |
-| `new PluginManager(options)` | `{ directory: string; hostUrl?: string }`, từ `@tessar/core/plugin` |
+| `new PluginManager(options)` | `{ directory: string; hostUrl?: string }`, từ `@beavory/core/plugin` |
 | `manager.discover()` | → `Promise<string[]>` |
 | `manager.load(sources?)` | `readonly string[]?` → `Promise<Plugin[]>`; không tự attach/setup |
 | `manager.install(source, options?)` | `string`, `{ name?: string }?` → `Promise<string>` tên package |
@@ -612,7 +612,7 @@ khi release. Storage plugin không được detach lúc Controller ready.
 
 ```ts
 import { resolve } from "node:path";
-import { PluginManager } from "@tessar/core/plugin";
+import { PluginManager } from "@beavory/core/plugin";
 
 // Bên trong host đã có agent:
 // const manager = new PluginManager({ directory: resolve(".my-cli"), hostUrl: import.meta.url });
@@ -638,7 +638,7 @@ loader không tự `new` class. Xem [distribution guide](plugin-authoring.md#dis
 
 Plugin có thể augment `EventMap` bằng `HookSpec<Payload, Result, Context>` để
 TypeScript nhận event riêng. Custom event mặc định là notification; khai báo
-`tessar.hook(name, handler, { kind, version })` khi cần contract khác. Trùng tên
+`beavory.hook(name, handler, { kind, version })` khi cần contract khác. Trùng tên
 nhưng khác kind/version bị từ chối. Type augmentation không tự thêm event vào loop:
 plugin/ứng dụng phải chủ động emit tại nơi phù hợp.
 

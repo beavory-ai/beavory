@@ -1,7 +1,7 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { TessarServerError } from "../errors.js";
+import { BeavoryServerError } from "../errors.js";
 import { runtimeFor } from "../runtime/context.js";
-import type { Tessar } from "../tessar.js";
+import type { Beavory } from "../beavory.js";
 import { authenticate } from "./access.js";
 import { maxHeaderSize } from "node:http";
 import { URLPattern } from "node:url";
@@ -13,7 +13,7 @@ import { SSE_HEADERS, type SseTransport } from "./sse.js";
 
 export type FastifyApp = FastifyInstance<any, any, any, any, any>;
 export const FASTIFY_PRE_CLOSE_HOOK = "preClose";
-/** The longest path parameter Tessar routes accept: an ID as long as a request header allows. */
+/** The longest path parameter Beavory routes accept: an ID as long as a request header allows. */
 export const MAX_PARAM_LENGTH = maxHeaderSize;
 
 const HEAD_METHOD = "HEAD";
@@ -21,11 +21,11 @@ const GET_METHOD = "GET";
 const API_WILDCARD = "/api/*";
 // Only the pathname is read, so any valid base works.
 const PATH_BASE = "http://localhost";
-type TessarRoute = { Params: Record<string, string>; Querystring: Record<string, string | string[]> };
-type TessarRequest = FastifyRequest<TessarRoute>;
+type BeavoryRoute = { Params: Record<string, string>; Querystring: Record<string, string | string[]> };
+type BeavoryRequest = FastifyRequest<BeavoryRoute>;
 const REQUEST_HOOK = "onRequest";
-// Route config key on the wildcard route: matches a request against Tessar's routes.
-const WILDCARD_MATCH = "tessarWildcardMatch";
+// Route config key on the wildcard route: matches a request against Beavory's routes.
+const WILDCARD_MATCH = "beavoryWildcardMatch";
 type WildcardMatch = (request: FastifyRequest) => { endpoint: Endpoint; groups: Record<string, string | undefined> } | null;
 const BODYLESS_METHODS = new Set(["GET", HEAD_METHOD]);
 const BODY_TOO_LARGE_CODE = "FST_ERR_CTP_BODY_TOO_LARGE";
@@ -52,23 +52,23 @@ function webRequest(request: FastifyRequest, reply: FastifyReply, prefix: string
   });
 }
 
-/** Whether Tessar's wildcard route caught a path no Tessar route matches: such a request is the app's to answer. */
+/** Whether Beavory's wildcard route caught a path no Beavory route matches: such a request is the app's to answer. */
 export function isAppPath(request: FastifyRequest): boolean {
   const match = (request.routeOptions.config as { [WILDCARD_MATCH]?: WildcardMatch })[WILDCARD_MATCH];
   return match !== undefined && match(request) === null;
 }
 
 export function registerFastifyApi(
-  app: FastifyApp, tessar: Tessar, openapiPath: string, transport: SseTransport,
+  app: FastifyApp, beavory: Beavory, openapiPath: string, transport: SseTransport,
   bodyLimit = app.initialConfig.bodyLimit ?? MAX_REQUEST_BODY_BYTES,
 ): void {
   const prefix = app.prefix;
-  const runtime = runtimeFor(tessar);
+  const runtime = runtimeFor(beavory);
   const routes = endpoints(runtime);
-  const { auth } = tessar.server;
+  const { auth } = beavory.server;
   const bodies = new WeakMap<FastifyRequest, { raw?: Buffer; error?: Error }>();
   const parseJson = app.getDefaultJsonParser(app.initialConfig.onProtoPoisoning ?? "error", app.initialConfig.onConstructorPoisoning ?? "error");
-  // Checked before Fastify parses the body or Tessar authenticates.
+  // Checked before Fastify parses the body or Beavory authenticates.
   app.addHook(REQUEST_HOOK, async request => {
     if (!isAppPath(request)) requireJsonContent(request.method, request.headers[CONTENT_TYPE_HEADER]);
   });
@@ -76,7 +76,7 @@ export function registerFastifyApi(
   // Only JSON media types reach this parser; the request hook answers 415 to the rest.
   app.addContentTypeParser<Buffer>("*", { parseAs: "buffer" }, (request, body, done) => {
     parseJson(request, body.toString(), (error, value) => {
-      // Native hooks see parsed JSON. Tessar reports parse errors after authentication.
+      // Native hooks see parsed JSON. Beavory reports parse errors after authentication.
       if (auth || error) bodies.set(request, { raw: auth ? body : undefined, error: error ?? undefined });
       done(null, value);
     });
@@ -84,13 +84,13 @@ export function registerFastifyApi(
   app.setErrorHandler((error, _request, reply) => {
     const native = error as Partial<FastifyError> | undefined;
     if (native?.code === BODY_TOO_LARGE_CODE) error = payloadTooLarge(bodyLimit);
-    else if (INVALID_BODY_CODES.has(native?.code ?? "")) error = new TessarServerError(HTTP_ERROR_CODE.INVALID_REQUEST, "Expected JSON object");
+    else if (INVALID_BODY_CODES.has(native?.code ?? "")) error = new BeavoryServerError(HTTP_ERROR_CODE.INVALID_REQUEST, "Expected JSON object");
     const { status, payload } = describeHttpError(error);
     const nativeStatus = native?.statusCode;
     reply.code(status === HTTP_STATUS.INTERNAL_SERVER_ERROR && typeof nativeStatus === "number" && Number.isInteger(nativeStatus)
       && nativeStatus >= HTTP_STATUS.BAD_REQUEST && nativeStatus < HTTP_STATUS.INTERNAL_SERVER_ERROR ? nativeStatus : status).send(payload);
   });
-  const serve = async (endpoint: Endpoint, param: (name: string) => string | undefined, request: TessarRequest, reply: FastifyReply) => {
+  const serve = async (endpoint: Endpoint, param: (name: string) => string | undefined, request: BeavoryRequest, reply: FastifyReply) => {
     const response = await runtime.sessions.request(async () => {
       const body = bodies.get(request);
       bodies.delete(request);
@@ -109,7 +109,7 @@ export function registerFastifyApi(
     if ("stream" in response) return reply.headers({ ...SSE_HEADERS, ...response.headers }).send(response.stream ?? undefined);
     return reply.code(response.status).send(response.payload);
   };
-  for (const endpoint of routes) app.route<TessarRoute>({
+  for (const endpoint of routes) app.route<BeavoryRoute>({
     method: endpoint.method, url: endpoint.path, bodyLimit,
     handler: (request, reply) => serve(endpoint, name => request.params[name], request, reply),
   });
@@ -129,7 +129,7 @@ export function registerFastifyApi(
     }
     return null;
   };
-  app.route<TessarRoute>({
+  app.route<BeavoryRoute>({
     method: [...new Set(routes.map(endpoint => endpoint.method))], url: API_WILDCARD, bodyLimit,
     config: { [WILDCARD_MATCH]: match },
     handler(request, reply) {

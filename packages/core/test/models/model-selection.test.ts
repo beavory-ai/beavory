@@ -36,9 +36,9 @@ async function controlled(model: string) {
     agent,
     plugins: [{
       id: "provider",
-      setup(tessar) {
-        tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) });
-        tessar.models.register({ id: "other", create: (id) => other.withModel(id) });
+      setup(beavory) {
+        beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) });
+        beavory.models.register({ id: "other", create: (id) => other.withModel(id) });
       },
     }],
   });

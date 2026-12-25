@@ -17,4 +17,4 @@ docs/superpowers
 /integrations/auth/*/LICENSE
 .pnpm-store
 /benchmark/results/
-tessar-conversation.md
+beavory-conversation.md

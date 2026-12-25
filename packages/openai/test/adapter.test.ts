@@ -6,7 +6,7 @@ import {
   MessageCodec,
   errorInfo,
   type ModelChunk,
-} from "@tessar/core";
+} from "@beavory/core";
 import { OpenAIAdapter } from "../src/adapter.js";
 const ref = { providerId: "openai", modelId: "fixture" };
 const request = {
@@ -191,7 +191,7 @@ it("does not label an adapter implementation exception as a remote provider erro
     }
   }).rejects.toBe(error);
   expect(errorInfo(error)).toMatchObject({
-    source: "tessar",
+    source: "beavory",
     name: "TypeError",
   });
 });

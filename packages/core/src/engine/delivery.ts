@@ -174,8 +174,8 @@ export function createDelivery(
     const size = event.type === stateChanged ? 0 : encoder.encode(JSON.stringify(event)).byteLength;
     if (queue.length + 1 > limits.maxEvents || bytes + size > limits.maxBytes) {
       const error: ErrorInfo = {
-        source: "tessar",
-        name: "TessarError",
+        source: "beavory",
+        name: "BeavoryError",
         code: "ConsumerTooSlow",
         message: "Stream consumer exceeded its buffer",
         retryable: false,

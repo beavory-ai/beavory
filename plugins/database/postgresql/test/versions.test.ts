@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@tessar/core";
-import { initialBatch } from "@tessar/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@beavory/core";
+import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { createPostgresqlBackend } from "../src/index.js";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 
@@ -49,7 +49,7 @@ async function storedThread(count: number) {
   return { pool, schema, backend, log, commit, written };
 }
 
-describe.skipIf(!connectionString)("PostgreSQL versions (requires TESSAR_TEST_POSTGRES_URL)", () => {
+describe.skipIf(!connectionString)("PostgreSQL versions (requires BEAVORY_TEST_POSTGRES_URL)", () => {
   /** One new message, one new and one unchanged record. */
   const measure = async (count: number) => {
     const { backend, log, commit, written } = await storedThread(count);

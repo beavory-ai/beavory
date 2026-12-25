@@ -1,11 +1,11 @@
 ---
 title: Workspace tools
-description: Let an agent read and edit project files and run shell commands with @tessar/workspace. Choose between a sandbox and the host, configure each tool, gate calls, run background commands and recover interrupted edits.
+description: Let an agent read and edit project files and run shell commands with @beavory/workspace. Choose between a sandbox and the host, configure each tool, gate calls, run background commands and recover interrupted edits.
 ---
 
 # Workspace tools
 
-`@tessar/workspace` gives an agent the tools a coding agent needs in a project directory: `read_file`, `edit_file` and `apply_patch` to work with files, and `exec_command` to run shell commands, with `command_output` and `stop_command` for commands that keep running in the background. `WorkspacePlugin` registers all six on a [Controller](../docs/controller.md).
+`@beavory/workspace` gives an agent the tools a coding agent needs in a project directory: `read_file`, `edit_file` and `apply_patch` to work with files, and `exec_command` to run shell commands, with `command_output` and `stop_command` for commands that keep running in the background. `WorkspacePlugin` registers all six on a [Controller](../docs/controller.md).
 
 Where those tools act is your most important decision. With a [sandbox](sandbox.md), commands run isolated from the rest of your machine and the file tools stay inside the project. With only a `root` directory, every tool runs on your machine with your operating-system permissions.
 
@@ -14,7 +14,7 @@ Where those tools act is your most important decision. With a [sandbox](sandbox.
 Install the plugin, and the sandbox package if you will use one:
 
 ```sh
-npm install @tessar/workspace @tessar/sandbox
+npm install @beavory/workspace @beavory/sandbox
 ```
 
 Save this as `workspace.ts`. A scripted model makes the calls a real model would make, so it runs on any operating system without an API key:
@@ -23,9 +23,9 @@ Save this as `workspace.ts`. A scripted model makes the calls a real model would
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, Controller, type JsonObject } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { Agent, Controller, type JsonObject } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 // A fresh project directory for the agent to work in.
 const root = mkdtempSync(join(tmpdir(), "workspace-demo-"));
@@ -84,8 +84,8 @@ This example uses `{ root }`, so the command ran with your permissions. That is 
 `WorkspacePlugin` takes exactly one of `sandbox` or `root`. Passing both or neither throws `InvalidConfiguration`.
 
 ```ts
-import { LocalSandbox } from "@tessar/sandbox";
-import { WorkspacePlugin } from "@tessar/workspace";
+import { LocalSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const sandbox = new LocalSandbox({ root: process.cwd() });
 const workspace = new WorkspacePlugin({ sandbox });
@@ -113,7 +113,7 @@ Each file tool has a `confine` setting. When it is on, the tool resolves the pat
 - **With `{ root }`, `confine` is off.** An unsandboxed `exec_command` can already open any file your user can, so confining the file tools would suggest a boundary that does not exist. For the same reason the plugin refuses a confined file tool beside `exec_command` without a sandbox: you must turn off `exec_command` first.
 
 ```ts
-import { WorkspacePlugin } from "@tessar/workspace";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 // Read and edit only inside the project, with no shell at all.
 const filesOnly = new WorkspacePlugin({
@@ -205,7 +205,7 @@ Both are on by default. Turn one off if your model handles the other better.
 
 ## What the model sees when a file tool fails
 
-A failing file tool does not end the run. The model receives the error message as the tool result, such as `Tool failed: Edit 1 text was not found: src/orders.ts`, and can try again. The error codes, on `TessarWorkspaceError`, are `InvalidPath`, `InvalidRead`, `InvalidEdit`, `InvalidPatch` and `PatchWriteFailed`. Disk errors keep their code (`ENOENT`, `EACCES`, `ENOSPC` and similar) and lose the host path Node adds to the message. With a sandbox whose project path differs on the host, paths in messages use the sandbox form.
+A failing file tool does not end the run. The model receives the error message as the tool result, such as `Tool failed: Edit 1 text was not found: src/orders.ts`, and can try again. The error codes, on `BeavoryWorkspaceError`, are `InvalidPath`, `InvalidRead`, `InvalidEdit`, `InvalidPatch` and `PatchWriteFailed`. Disk errors keep their code (`ENOENT`, `EACCES`, `ENOSPC` and similar) and lose the host path Node adds to the message. With a sandbox whose project path differs on the host, paths in messages use the sandbox form.
 
 ## How writes stay consistent
 
@@ -230,7 +230,7 @@ The `reason` is required and exists for you: a `tool.before` hook can show it to
 Configure the tool with an object, or turn it off:
 
 ```ts
-import { WorkspacePlugin } from "@tessar/workspace";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const workspace = new WorkspacePlugin({
   sandbox,
@@ -260,7 +260,7 @@ How commands behave:
 To show a command's output as it runs, stream the execution and print the progress of `exec_command`:
 
 ```ts
-import { tool } from "@tessar/core";
+import { tool } from "@beavory/core";
 
 for await (const event of agent.stream("Run the tests and fix what fails")) {
   if (event.type === tool.progress && event.payload.toolName === "exec_command")
@@ -298,7 +298,7 @@ Set the limits beside the other options, for example `exec_command: { maxBackgro
 Every tool is on by default. In `tools`, set a tool to `false` to remove it, set `name` to change the name the model sees, and pass the tool's options:
 
 ```ts
-import { WorkspacePlugin } from "@tessar/workspace";
+import { WorkspacePlugin } from "@beavory/workspace";
 
 const workspace = new WorkspacePlugin({
   sandbox,
@@ -325,13 +325,13 @@ The plugin's `configurationId` records the root, the write tools' names, which o
 The plugin does not ask before it acts. Add your own policy with a `tool.before` hook in a [plugin](plugins-and-hooks.md). It sees the tool name and the model's arguments, including the command's `reason`, before the tool runs:
 
 ```ts
-import { tool, ToolDecision, type Plugin, type PluginContext } from "@tessar/core";
+import { tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";
 
 class WorkspacePolicyPlugin implements Plugin {
   readonly id = "workspace-policy";
 
-  setup(tessar: PluginContext): void {
-    tessar.hook(tool.before, event => {
+  setup(beavory: PluginContext): void {
+    beavory.hook(tool.before, event => {
       const { tool: called, arguments: args } = event.payload;
       const path = String(args.path ?? "").replaceAll("\\", "/");
       if (called.name === "read_file" && /(^|\/)\.env/.test(path))
@@ -349,7 +349,7 @@ A hook checks the text the model sent, not what a command does. `cat .env` or a 
 
 ## Types
 
-Importing `@tessar/workspace` declares its six tools in core's `ToolMap` under their default names. A typed Agent, one whose type you take with `typeof agent` (see [Types from your Agent](../reference/agent.md#types-from-your-agent)), then lists them in its state's `tools`, its `tool.*` events and its tool records, with each tool's output type:
+Importing `@beavory/workspace` declares its six tools in core's `ToolMap` under their default names. A typed Agent, one whose type you take with `typeof agent` (see [Types from your Agent](../reference/agent.md#types-from-your-agent)), then lists them in its state's `tools`, its `tool.*` events and its tool records, with each tool's output type:
 
 | Tool | Output | Progress |
 | --- | --- | --- |
@@ -367,8 +367,8 @@ The declaration applies to the whole program, so every typed Agent lists these t
 To give an Agent only some tools, register the factories directly. Each takes exactly one of `sandbox` or `root`, with the same defaults as the plugin, and the key in `tools` is the name the model sees:
 
 ```ts
-import { Agent } from "@tessar/core";
-import { createEditFile, createExecCommand, createReadFile } from "@tessar/workspace";
+import { Agent } from "@beavory/core";
+import { createEditFile, createExecCommand, createReadFile } from "@beavory/workspace";
 
 const agent = new Agent({
   id: "workspace-editor",
@@ -385,10 +385,10 @@ const agent = new Agent({
 
 ## Recover an interrupted edit
 
-If your process stops while `edit_file` or `apply_patch` is writing, Tessar cannot know whether the write landed. With [persistent storage](../integrations/storage.md), the conversation survives the restart, and `session.recover({ streamId })` continues it. For a tool that was running, recovery asks the tool what happened. Workspace's write tools pass that question to a `reconcile` callback you provide, because only you (or a person looking at the file) can tell:
+If your process stops while `edit_file` or `apply_patch` is writing, Beavory cannot know whether the write landed. With [persistent storage](../integrations/storage.md), the conversation survives the restart, and `session.recover({ streamId })` continues it. For a tool that was running, recovery asks the tool what happened. Workspace's write tools pass that question to a `reconcile` callback you provide, because only you (or a person looking at the file) can tell:
 
 ```ts
-import { WorkspacePlugin, type EditRecoveryDecision, type PatchRecoveryDecision } from "@tessar/workspace";
+import { WorkspacePlugin, type EditRecoveryDecision, type PatchRecoveryDecision } from "@beavory/workspace";
 
 const editDecisions = new Map<string, EditRecoveryDecision>();
 const patchDecisions = new Map<string, PatchRecoveryDecision>();
@@ -416,11 +416,11 @@ The `edit_file` callback receives `{ toolExecutionId, path, edits }`, and the `a
 
 | Answer | Effect |
 | --- | --- |
-| `completed` | The write landed. Tessar restores the tool result and continues the original run. For `apply_patch`, return `{ status: "completed", paths }` listing every path in the patch, written as in the patch with `/`. A missing path makes the answer `unknown`. |
-| `safeToRetry` | The write did not land and the original arguments can run again. Tessar runs the tool once more and continues. For `apply_patch`, return `{ status: "safeToRetry" }`. |
-| `unknown` | Nobody knows. Tessar cancels the run and records that the write may have been applied. The next message starts a new run on the same Thread. Return this for a partly applied patch. |
+| `completed` | The write landed. Beavory restores the tool result and continues the original run. For `apply_patch`, return `{ status: "completed", paths }` listing every path in the patch, written as in the patch with `/`. A missing path makes the answer `unknown`. |
+| `safeToRetry` | The write did not land and the original arguments can run again. Beavory runs the tool once more and continues. For `apply_patch`, return `{ status: "safeToRetry" }`. |
+| `unknown` | Nobody knows. Beavory cancels the run and records that the write may have been applied. The next message starts a new run on the same Thread. Return this for a partly applied patch. |
 
-Without a callback, an interrupted write is always `unknown`. `read_file` and `exec_command` have no recovery: a run interrupted while they ran is cancelled with the reason `ToolOutcomeUnknown`, since a command may have changed things Tessar cannot check. [State and checkpoints](../docs/state-and-checkpoints.md) explains recovery for the rest of the run.
+Without a callback, an interrupted write is always `unknown`. `read_file` and `exec_command` have no recovery: a run interrupted while they ran is cancelled with the reason `ToolOutcomeUnknown`, since a command may have changed things Beavory cannot check. [State and checkpoints](../docs/state-and-checkpoints.md) explains recovery for the rest of the run.
 
 ## Related
 
@@ -433,4 +433,4 @@ Without a callback, an interrupted write is always `unknown`. `read_file` and `e
 | Persist conversations so recovery can find them | [Storage](../integrations/storage.md) |
 | Serve the agent over HTTP | [Server](../docs/server/index.md) |
 
-The [`@tessar/workspace` README](../../../plugins/workspace/README.md) lists every option and default.
+The [`@beavory/workspace` README](../../../plugins/workspace/README.md) lists every option and default.

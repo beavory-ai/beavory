@@ -32,14 +32,14 @@ it("reads custom capabilities through the hook context without exposing registry
   await host.initialize([
     {
       id: "memory",
-      setup(tessar) {
-        tessar.registry.register("memory", "project", memory);
+      setup(beavory) {
+        beavory.registry.register("memory", "project", memory);
       },
     },
     {
       id: "consumer",
-      setup(tessar) {
-        tessar.hook(
+      setup(beavory) {
+        beavory.hook(
           "test.value",
           (_event, context) => {
             expect(context.registry.get("missing", "project")).toBeUndefined();
@@ -69,8 +69,8 @@ it("rolls back setup and retains captured resources until release", async () => 
   await host.initialize([
     {
       id: "test",
-      setup(tessar) {
-        tessar.hook("test.value", (e) => e.payload + "A", {
+      setup(beavory) {
+        beavory.hook("test.value", (e) => e.payload + "A", {
           kind: "transformation",
         });
         return () => {
@@ -83,8 +83,8 @@ it("rolls back setup and retains captured resources until release", async () => 
   await expect(
     host.attach({
       id: "bad",
-      setup(tessar) {
-        tessar.hook("test.value", (e) => e.payload + "BAD");
+      setup(beavory) {
+        beavory.hook("test.value", (e) => e.payload + "BAD");
         throw Error("setup");
       },
     }),
@@ -104,8 +104,8 @@ it("rejects incompatible hook contracts and plugin IDs and awaits barriers", asy
   await host.initialize([
     {
       id: "test",
-      setup(tessar) {
-        tessar.hook(
+      setup(beavory) {
+        beavory.hook(
           "test.barrier",
           async () => {
             throw Error("required");
@@ -119,8 +119,8 @@ it("rejects incompatible hook contracts and plugin IDs and awaits barriers", asy
   await expect(
     host.attach({
       id: "foreign",
-      setup(tessar) {
-        tessar.hook("test.barrier", () => { }, { kind: "barrier", version: 2 });
+      setup(beavory) {
+        beavory.hook("test.barrier", () => { }, { kind: "barrier", version: 2 });
       },
     }),
   ).rejects.toMatchObject({ code: "RegistrationConflict" });
@@ -135,13 +135,13 @@ it("disposes resources when shutdown races an asynchronous plugin setup", async 
   const host = new PluginHost();
   const installing = host.attach({
     id: "late",
-    async setup(tessar) {
-      tessar.defer(() => {
+    async setup(beavory) {
+      beavory.defer(() => {
         closed++;
       });
       entered();
       await gate;
-      tessar.registry.register("capability", "late", {});
+      beavory.registry.register("capability", "late", {});
     },
   });
   await start;
@@ -156,8 +156,8 @@ it("protects shutdown cleanup from notification overrides", async () => {
   await expect(
     host.attach({
       id: "override",
-      setup(tessar) {
-        tessar.hook("shutdown", () => { }, {
+      setup(beavory) {
+        beavory.hook("shutdown", () => { }, {
           kind: "notification",
         });
       },
@@ -246,11 +246,11 @@ it("never reuses a handler id after a hook is disposed", async () => {
   const host = new PluginHost();
   try {
     await host.attach({
-      id: "ids", setup(tessar) {
-        const first = tessar.hook("test.value", () => { });
-        tessar.hook("test.value", () => { });
+      id: "ids", setup(beavory) {
+        const first = beavory.hook("test.value", () => { });
+        beavory.hook("test.value", () => { });
         first();
-        tessar.hook("test.value", () => { });
+        beavory.hook("test.value", () => { });
       }
     });
     const lease = host.capture();

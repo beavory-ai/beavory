@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi, expectTypeOf } from "vitest";
-import { Agent, Controller } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { Tessar } from "../src/index.js";
+import { Agent, Controller } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { Beavory } from "../src/index.js";
 import type { AuthProvider } from "../src/index.js";
 import { start, startServer } from "./helpers.js";
 import { snapshotAuth } from "../src/http/access.js";
@@ -31,7 +31,7 @@ test("class authorization policy methods keep their receiver in the snapshot", (
 });
 
 test("auth is optional and custom routes/middleware remain developer-owned", async () => {
-  host = await start({ server: { auth: { provider } } }, tessar => startServer(tessar, app => {
+  host = await start({ server: { auth: { provider } } }, beavory => startServer(beavory, app => {
     app.post("/auth/login", c => c.json({ token: "issued-by-dev" }));
   }));
   expect((await host.request("/api/agents")).status).toBe(401);
@@ -65,7 +65,7 @@ test("authorization sees the inferred identity and request before runtime/SSE wo
 
 test("middleware runs before auth; failed providers and invalid policy results fail closed", async () => {
   const authenticate = vi.fn().mockRejectedValue(new Error("identity unavailable"));
-  host = await start({ server: { auth: { provider: { authenticate } } } }, tessar => startServer(tessar, app => {
+  host = await start({ server: { auth: { provider: { authenticate } } } }, beavory => startServer(beavory, app => {
     app.use("*", async (c, next) => {
       if (c.req.header("x-block")) return c.text("blocked", 403);
       await next();
@@ -80,7 +80,7 @@ test("invalid auth config is rejected without initializing controllers", async (
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   const controller = new Controller({ id: crypto.randomUUID(), agent });
   try {
-    expect(() => new Tessar({ controllers: [controller], server: { auth: {} as never } })).toThrow();
+    expect(() => new Beavory({ controllers: [controller], server: { auth: {} as never } })).toThrow();
     expect(controller.isReady()).toBe(false);
   } finally { await controller.dispose(); }
 });

@@ -1,10 +1,10 @@
 {
-  "name": "@tessar/rag",
+  "name": "@beavory/rag",
   "version": "0.1.3",
   "license": "Apache-2.0",
   "description": "Independent RAG tools: document reading and structure-aware chunking with explicit token measurement.",
   "keywords": [
-    "tessar",
+    "beavory",
     "rag",
     "retrieval",
     "document-loader",
@@ -22,10 +22,10 @@
   "files": [
     "dist"
   ],
-  "homepage": "https://github.com/tessar-ai/tessar/tree/release/packages/rag#readme",
+  "homepage": "https://github.com/beavory-ai/beavory/tree/release/packages/rag#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
     "directory": "packages/rag"
   },
   "publishConfig": {
@@ -54,9 +54,9 @@
     "pdfjs-dist": "^6.4.299",
     "read-excel-file": "^9.3.13"
   },
-  "peerDependencies": { "@tessar/core": "workspace:^", "vitest": "^5.0.4" },
+  "peerDependencies": { "@beavory/core": "workspace:^", "vitest": "^5.0.4" },
   "peerDependenciesMeta": { "vitest": { "optional": true } },
-  "devDependencies": { "@tessar/core": "workspace:*", "vitest": "5.0.4" },
+  "devDependencies": { "@beavory/core": "workspace:*", "vitest": "5.0.4" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",

@@ -1,5 +1,5 @@
 import { json, type EndpointRouter } from "../endpoint.js";
-import { EventEnvelope, stateChanged } from "@tessar/core";
+import { EventEnvelope, stateChanged } from "@beavory/core";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";

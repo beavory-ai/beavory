@@ -1,4 +1,4 @@
-import type { Tool } from "@tessar/core";
+import type { Tool } from "@beavory/core";
 
 type Schema = { [key: string]: unknown };
 

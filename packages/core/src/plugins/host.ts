@@ -137,12 +137,12 @@ export class PluginHost {
         });
         if (!slot.detached) this.capabilityKeys.add(key);
       };
-      const tessar: PluginContext = {
+      const beavory: PluginContext = {
         registry: { register },
         agent: {
           register: (agent) => {
             register("agent", agent.id, agent);
-            tessar.defer(() => agent.shutdown());
+            beavory.defer(() => agent.shutdown());
           },
         },
         effects: {
@@ -221,7 +221,7 @@ export class PluginHost {
           register: (backend) => {
             const storage = guardStorage(backend);
             register("storage", "primary", storage);
-            tessar.defer(() => storage.close());
+            beavory.defer(() => storage.close());
           },
         },
         defer: (disposer) => {
@@ -256,7 +256,7 @@ export class PluginHost {
         emit: (definition, payload) => this.dispatch(definition, payload),
       };
       try {
-        const disposer = await plugin.setup(tessar);
+        const disposer = await plugin.setup(beavory);
         if (disposer) slot.disposers.push(disposer);
         this.slots.push(slot);
         this.definitions = definitions;

@@ -1,11 +1,11 @@
 import { expect, test, vi } from "vitest";
-import { TessarClient } from "../src/index.js";
+import { BeavoryClient } from "../src/index.js";
 
 const state = { status: "idle", messages: [], currentMessage: null, tools: [], interrupt: null, queuedInputs: 0, error: null };
 const event = { type: "state.changed", timestamp: "2026-11-06T00:00:00Z", payload: { state }, agentId: "Việt Nam" };
 const frame = `event: state.changed\ndata: ${JSON.stringify(event)}\n\n`;
 function clientFor(response: Response) {
-  return new TessarClient({ baseURL: "http://test", fetch: vi.fn<typeof fetch>().mockResolvedValue(response) });
+  return new BeavoryClient({ baseURL: "http://test", fetch: vi.fn<typeof fetch>().mockResolvedValue(response) });
 }
 function bytes(text: string) {
   return new ReadableStream<Uint8Array>({ start(c) { for (const byte of new TextEncoder().encode(text)) c.enqueue(Uint8Array.of(byte)); c.close(); } });
@@ -40,7 +40,7 @@ test("parses whole frames in one chunk and a CRLF split across chunks, even with
 
 test("all streaming endpoints are eager and use JSON input without serializing signal", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } }));
-  const client = new TessarClient({ baseURL: "http://test", headers: { authorization: "token" }, credentials: "include", fetch: fetcher });
+  const client = new BeavoryClient({ baseURL: "http://test", headers: { authorization: "token" }, credentials: "include", fetch: fetcher });
   const signal = new AbortController().signal;
   const streams = [
     await client.getAgent("a").stream("hello", { signal }),
@@ -83,7 +83,7 @@ function abortable(response: Response, abort: () => Response = () => new Respons
     order.push(new URL(String(url)).pathname);
     return order.length === 1 ? response : abort();
   });
-  return { order, fetcher, client: new TessarClient({ baseURL: "http://test", fetch: fetcher }) };
+  return { order, fetcher, client: new BeavoryClient({ baseURL: "http://test", fetch: fetcher }) };
 }
 const cancelledFrame = `event: state.changed\ndata: ${JSON.stringify({ ...event, payload: { state: { ...state, status: "cancelled" } } })}\n\n`;
 
@@ -91,7 +91,7 @@ test("aborting the signal of an open stream aborts the execution and keeps readi
   let server!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start(c) { server = c; c.enqueue(new TextEncoder().encode(frame)); } });
   const abort = new AbortController();
-  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1", "tessar-thread-id": "t1" } }), () => {
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "beavory-stream-id": "s1", "beavory-thread-id": "t1" } }), () => {
     // Like the server: the run ends cancelled and its stream closes.
     server.enqueue(new TextEncoder().encode(cancelledFrame));
     server.close();
@@ -111,8 +111,8 @@ test("a stream whose abort the server refuses releases the body and rejects with
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
   const abort = new AbortController();
-  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1" } }),
-    () => Response.json({ error: { source: "tessar", name: "TessarError", code: "Forbidden", message: "no", retryable: false } }, { status: 403 }));
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "beavory-stream-id": "s1" } }),
+    () => Response.json({ error: { source: "beavory", name: "BeavoryError", code: "Forbidden", message: "no", retryable: false } }, { status: 403 }));
   const stream = await client.getAgent("a").stream("hi", { signal: abort.signal, id: "s1" });
   const reason = new DOMException("Stop", "AbortError");
   abort.abort(reason);
@@ -124,13 +124,13 @@ test("a stream whose abort the server refuses releases the body and rejects with
 
 test("abort() on a stream without a stream id throws InvalidState and keeps it open; a malformed id header releases the body", async () => {
   const stream = await clientFor(new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
-  await expect(stream.abort()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidState" });
+  await expect(stream.abort()).rejects.toMatchObject({ name: "BeavoryClientError", code: "InvalidState" });
   const events = [];
   for await (const value of stream) events.push(value);
   expect(events).toEqual([event]);
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
-  await expect(clientFor(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "%E0%A4%A" } })).getAgent("a").stream("hi"))
+  await expect(clientFor(new Response(body, { headers: { "content-type": "text/event-stream", "beavory-stream-id": "%E0%A4%A" } })).getAgent("a").stream("hi"))
     .rejects.toMatchObject({ code: "InvalidResponse" });
   expect(cancel).toHaveBeenCalledTimes(1);
 });
@@ -140,7 +140,7 @@ test("a state stream exposes its ids from the headers and abort() aborts the exe
   const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(frame)); }, cancel });
   const { order, fetcher, client } = abortable(new Response(body, {
     headers: {
-      "content-type": "text/event-stream", "tessar-stream-id": encodeURIComponent("Việt Nam"), "tessar-thread-id": "t1",
+      "content-type": "text/event-stream", "beavory-stream-id": encodeURIComponent("Việt Nam"), "beavory-thread-id": "t1",
     }
   }));
   const stream = await client.getAgent("a").stream("hi", { scope: { team: "a" } });
@@ -153,7 +153,7 @@ test("a state stream exposes its ids from the headers and abort() aborts the exe
   expect(cancel).toHaveBeenCalledTimes(1);
   expect((await iterator.next()).done).toBe(true);
 
-  const session = abortable(new Response(bytes(frame), { headers: { "content-type": "text/event-stream", "tessar-thread-id": "t2" } }));
+  const session = abortable(new Response(bytes(frame), { headers: { "content-type": "text/event-stream", "beavory-thread-id": "t2" } }));
   const state = await session.client.getAgent("a").sessions.get("s").state.stream();
   expect([state.id, state.threadId]).toEqual([null, "t2"]);
   await state.abort("stop");
@@ -200,13 +200,13 @@ const graphEvents = [
 ];
 const graphFrames = (events: { type: string }[], name = (event: { type: string }) => event.type) =>
   events.map((event, index) => `event: ${name(event)}\ndata: ${JSON.stringify(event)}\nid: ${index + 1}\n\n`).join("");
-/** A graph stream response, which names its run in the `tessar-run-id` header. */
+/** A graph stream response, which names its run in the `beavory-run-id` header. */
 const graphResponse = (text: string, runId: string | null = "r") =>
-  new Response(bytes(text), { headers: { "content-type": "text/event-stream", ...(runId === null ? {} : { "tessar-run-id": runId }) } });
+  new Response(bytes(text), { headers: { "content-type": "text/event-stream", ...(runId === null ? {} : { "beavory-run-id": runId }) } });
 
 test("graph event streams yield every event in order and name their run from the header", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(graphResponse(graphFrames(graphEvents), encodeURIComponent("заказ 1")));
-  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const client = new BeavoryClient({ baseURL: "http://test", fetch: fetcher });
   const events = [];
   const stream = await client.getGraph("g").stream({ text: "hi" });
   expect(stream.runId).toBe("заказ 1");
@@ -226,7 +226,7 @@ test("graph event streams yield every event in order and name their run from the
 
 test("a graph stream without its run id header names the run the call sent; a malformed header is rejected", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(graphResponse(graphFrames(graphEvents), null));
-  const stream = await new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g").stream({});
+  const stream = await new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g").stream({});
   expect(stream.runId).toBe(JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.runId);
   const malformed = graphResponse(graphFrames(graphEvents), "%E0%A4%A");
   const cancel = vi.spyOn(malformed.body!, "cancel");

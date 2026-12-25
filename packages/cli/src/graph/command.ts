@@ -1,10 +1,10 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import type * as GraphPackage from "@tessar/graph";
-import type { Graph, GraphAnswer, GraphEvent, GraphRun, GraphRunStatus, GraphStore } from "@tessar/graph";
-import type { Tessar } from "@tessar/server";
-import { CLI_ERROR_CODE, TessarCLIError } from "../errors.js";
+import type * as GraphPackage from "@beavory/graph";
+import type { Graph, GraphAnswer, GraphEvent, GraphRun, GraphRunStatus, GraphStore } from "@beavory/graph";
+import type { Beavory } from "@beavory/server";
+import { CLI_ERROR_CODE, BeavoryCLIError } from "../errors.js";
 
-/** The project's `@tessar/graph`, loaded only to recognize its MemoryGraphStore. */
+/** The project's `@beavory/graph`, loaded only to recognize its MemoryGraphStore. */
 export type GraphModule = Pick<typeof GraphPackage, "MemoryGraphStore">;
 /** A registered graph, whose state and interruptions the CLI does not know. */
 type AnyGraph = Graph<any, any, any, any, any>;
@@ -18,12 +18,12 @@ export interface GraphIO {
 const SUBCOMMAND = { LIST: "list", RUN: "run", RESUME: "resume", RECOVER: "recover", RUNS: "runs", DRAW: "draw" } as const;
 type Subcommand = (typeof SUBCOMMAND)[keyof typeof SUBCOMMAND];
 export const USAGE = {
-  [SUBCOMMAND.LIST]: "Usage: tessar graph list",
-  [SUBCOMMAND.RUN]: "Usage: tessar graph run <graphId> (--input <json> | --input-file <path>)",
-  [SUBCOMMAND.RESUME]: "Usage: tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]",
-  [SUBCOMMAND.RECOVER]: "Usage: tessar graph recover <graphId> <runId>",
-  [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]",
-  [SUBCOMMAND.DRAW]: "Usage: tessar graph draw <graphId> [-o <file>]",
+  [SUBCOMMAND.LIST]: "Usage: beavory graph list",
+  [SUBCOMMAND.RUN]: "Usage: beavory graph run <graphId> (--input <json> | --input-file <path>)",
+  [SUBCOMMAND.RESUME]: "Usage: beavory graph resume <graphId> <runId> --answer <json> [--interrupt <id>]",
+  [SUBCOMMAND.RECOVER]: "Usage: beavory graph recover <graphId> <runId>",
+  [SUBCOMMAND.RUNS]: "Usage: beavory graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]",
+  [SUBCOMMAND.DRAW]: "Usage: beavory graph draw <graphId> [-o <file>]",
 } as const;
 /** The `--status` values; `graph-command.types.test.ts` checks it names every run status. */
 export const RUN_STATUSES = ["running", "suspended", "completed", "stopped", "failed", "cancelled"] as const satisfies readonly GraphRunStatus[];
@@ -44,7 +44,7 @@ const POSITIONALS: Record<Subcommand, number> = {
   [SUBCOMMAND.LIST]: 0, [SUBCOMMAND.RUN]: 1, [SUBCOMMAND.RESUME]: 2, [SUBCOMMAND.RECOVER]: 2, [SUBCOMMAND.RUNS]: 1, [SUBCOMMAND.DRAW]: 1,
 };
 
-const usage = (message: string): never => { throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, message); };
+const usage = (message: string): never => { throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, message); };
 function json(text: string, option: string): unknown {
   try { return JSON.parse(text); }
   catch { return usage(`${option} must be JSON`); }
@@ -55,7 +55,7 @@ export interface ParsedGraphCommand {
   values: Record<string, string | undefined>;
 }
 
-/** Checks a `tessar graph` command line without a project, so usage errors never load or connect anything. */
+/** Checks a `beavory graph` command line without a project, so usage errors never load or connect anything. */
 export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
   const [name, ...rest] = args;
   if (!name || !Object.hasOwn(USAGE, name))
@@ -76,20 +76,20 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
   return { subcommand, positionals: parsed.positionals, values };
 }
 
-/** Runs one `tessar graph` command; resolves to the process exit code. Usage and domain errors are thrown. */
-export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promise<GraphModule>, args: readonly string[], io: GraphIO): Promise<number> {
+/** Runs one `beavory graph` command; resolves to the process exit code. Usage and domain errors are thrown. */
+export async function graphCommand(beavory: Beavory, loadGraphModule: () => Promise<GraphModule>, args: readonly string[], io: GraphIO): Promise<number> {
   const { subcommand, positionals: [graphId, runId], values } = parseGraphCommand(args);
   // A stop that arrived while the project loaded means the command never starts.
   io.signal?.throwIfAborted();
   const registration = (id: string) => {
-    const { graph, store } = tessar.getGraph(id);
+    const { graph, store } = beavory.getGraph(id);
     return { graph: graph as unknown as AnyGraph, store: store as unknown as GraphStore };
   };
   const notFound = async (store: GraphStore, error: unknown): Promise<never> => {
     const { MemoryGraphStore } = await loadGraphModule();
-    // Checked by code: a globally installed CLI has its own @tessar/core, so the project's errors are not its TessarError.
+    // Checked by code: a globally installed CLI has its own @beavory/core, so the project's errors are not its BeavoryError.
     if ((error as { code?: unknown } | null)?.code === RUN_NOT_FOUND && store instanceof MemoryGraphStore)
-      throw new TessarCLIError(RUN_NOT_FOUND, `${(error as Error).message}. ${MEMORY_STORE_HINT}`, { cause: error });
+      throw new BeavoryCLIError(RUN_NOT_FOUND, `${(error as Error).message}. ${MEMORY_STORE_HINT}`, { cause: error });
     throw error;
   };
   const follow = async (events: AsyncIterable<GraphEvent<AnyGraph>>): Promise<number> => {
@@ -102,7 +102,7 @@ export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promis
       else if (event.type === "graph.suspended") {
         io.print(`suspended ${runId}`);
         for (const interrupt of event.outcome.interrupts) io.print(`  ${interrupt.id}  ${JSON.stringify(interrupt.payload)}`);
-        io.print(`Resume with: tessar graph resume ${graphId} ${runId} --answer '<json>'`);
+        io.print(`Resume with: beavory graph resume ${graphId} ${runId} --answer '<json>'`);
       } else if (event.type === "graph.end") {
         const { status, reason, state, error } = event.outcome;
         if (status === OUTCOME_STATUS_COMPLETED) { io.print(status); io.print(JSON.stringify(state, null, 2)); continue; }
@@ -115,13 +115,13 @@ export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promis
   };
 
   if (subcommand === SUBCOMMAND.LIST) {
-    const graphs = tessar.listGraphs();
+    const graphs = beavory.listGraphs();
     if (!graphs.length) io.print("No graphs registered.");
     for (const { graph } of graphs) io.print(`${graph.id}  ${graph.describe().nodes.join(", ")}`);
     return 0;
   }
   if (subcommand === SUBCOMMAND.DRAW) {
-    const { mermaid } = tessar.getGraph(graphId!).graph.describe();
+    const { mermaid } = beavory.getGraph(graphId!).graph.describe();
     if (values.output === undefined) io.print(mermaid);
     else { await io.writeFile(values.output, mermaid); io.print("Wrote " + values.output); }
     return 0;

@@ -36,7 +36,7 @@ export interface InterruptionDefinition<
 }
 /**
  * Plugin packages declare the interruptions their hooks suspend with here, by id, so typed Agents list them in
- * `InterruptOf`: `declare module "@tessar/core" { interface InterruptionMap { approval: typeof approval } }`.
+ * `InterruptOf`: `declare module "@beavory/core" { interface InterruptionMap { approval: typeof approval } }`.
  */
 export interface InterruptionMap { }
 export function defineInterruption<

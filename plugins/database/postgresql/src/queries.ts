@@ -9,7 +9,7 @@ import {
   type Scope,
   type PageOptions,
   type Page,
-} from "@tessar/core";
+} from "@beavory/core";
 
 export function scopeFilter(scope: Scope = {}, values: unknown[]): string {
   normalizeScope(scope);

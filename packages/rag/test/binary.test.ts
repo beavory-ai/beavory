@@ -89,7 +89,7 @@ describe("ordinary binary extraction", () => {
     );
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toHaveProperty("code", "ExtractionUnavailable");
-    expect(error).not.toHaveProperty("name", "TessarError");
+    expect(error).not.toHaveProperty("name", "BeavoryError");
     if (mimeType === "application/pdf") expect(pdfSdk.tasks[0]?.destroy).toHaveBeenCalledOnce();
   });
 

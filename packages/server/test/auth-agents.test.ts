@@ -1,11 +1,11 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, stream } from "@tessar/core";
-import { MockModel } from "@tessar/core/testing";
-import { TessarClient } from "@tessar/client";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, stream } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
+import { BeavoryClient } from "@beavory/client";
 import { z } from "zod";
 import { start, startServer } from "./helpers.js";
-import type { Tessar } from "../src/index.js";
-const startSelfHost = (tessar: Tessar) => tessar.listen(0);
+import type { Beavory } from "../src/index.js";
+const startSelfHost = (beavory: Beavory) => beavory.listen(0);
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { await host?.server.shutdown(); host = undefined; });
@@ -163,7 +163,7 @@ test.each([["adapter", startServer], ["self-host", startSelfHost]] as const)("%s
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   const controller = new Controller({ id: crypto.randomUUID(), agent });
   host = await start({ controllers: [controller], server: { auth } }, boot);
-  const client = new TessarClient({ baseURL: host.url, headers: { "x-user": "alice" } });
+  const client = new BeavoryClient({ baseURL: host.url, headers: { "x-user": "alice" } });
   const remoteAgent = client.getAgent(agent.id);
   const result = await remoteAgent.generate("choose");
   expect(result.status).toBe("suspended");

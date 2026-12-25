@@ -23,10 +23,10 @@ import {
   stream,
   type Session,
   type Plugin,
-} from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+} from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
-import { createLibsqlBackend, LibsqlStoragePlugin } from "@tessar/libsql";
+import { createLibsqlBackend, LibsqlStoragePlugin } from "@beavory/libsql";
 
 function completion(api: string, id: number) {
   const data =
@@ -97,7 +97,7 @@ async function send(session: Session, input: string | HumanMessage) {
 }
 for (const api of ["responses", "chat-completions"] as const)
   it(`${api} restores Session, history and options in new runtime objects`, async () => {
-    const directory = await mkdtemp(join(tmpdir(), "tessar-restart-")),
+    const directory = await mkdtemp(join(tmpdir(), "beavory-restart-")),
       filename = join(directory, "state.db");
     const requests: any[] = [];
     async function open(
@@ -202,7 +202,7 @@ for (const api of ["responses", "chat-completions"] as const)
   });
 
 it("reopens a suspended Session with summary state and does not replay its completed tool", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-suspended-")),
+  const directory = await mkdtemp(join(tmpdir(), "beavory-suspended-")),
     filename = join(directory, "state.db");
   let executions = 0;
   const approval = defineInterruption({
@@ -214,14 +214,14 @@ it("reopens a suspended Session with summary state and does not replay its compl
   const plugin = (configurationId = "v1"): Plugin => ({
     id: "summary",
     configurationId,
-    setup(tessar) {
-      const state = tessar.state.define({
+    setup(beavory) {
+      const state = beavory.state.define({
         namespace: "context",
         version: 1,
         schema: z.object({ summary: z.string(), throughMessageId: z.string() }),
         initial: { summary: "", throughMessageId: "" },
       });
-      tessar.tools.register(
+      beavory.tools.register(
         defineTool({
           name: "work",
           description: "work",
@@ -232,8 +232,8 @@ it("reopens a suspended Session with summary state and does not replay its compl
           },
         }),
       );
-      tessar.interruptions.register(approval);
-      tessar.hook(turn.decision, async (event, context) => {
+      beavory.interruptions.register(approval);
+      beavory.hook(turn.decision, async (event, context) => {
         if (!event.payload.hadTools) return;
         context.state.update(state, {
           summary: "Work completed",
@@ -310,7 +310,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
     expect(receipt.streamId).toBe(pending.streamId);
     await done;
     await restored.dispose();
-    if (process.env.TESSAR_SAMPLE_PATH) {
+    if (process.env.BEAVORY_SAMPLE_PATH) {
       const db = new DatabaseSync(filename);
       try {
         const tables = [
@@ -360,7 +360,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
           ]),
         );
         await writeFile(
-          process.env.TESSAR_SAMPLE_PATH,
+          process.env.BEAVORY_SAMPLE_PATH,
           JSON.stringify(sample, null, 2),
         );
       } finally {
@@ -390,7 +390,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
 it.each(["endpoint", "protocol"])(
   "rejects changed %s before resuming a Thread with no assistant history",
   async (change) => {
-    const directory = await mkdtemp(join(tmpdir(), "tessar-binding-")),
+    const directory = await mkdtemp(join(tmpdir(), "beavory-binding-")),
       filename = join(directory, "state.db");
     let calls = 0;
     const approval = defineInterruption({
@@ -423,9 +423,9 @@ it.each(["endpoint", "protocol"])(
           new LibsqlStoragePlugin({ database: createTestDatabase(filename) }),
           {
             id: "approval",
-            setup(tessar) {
-              tessar.interruptions.register(approval);
-              tessar.hook(stream.before, (_e, c) => c.suspend(approval));
+            setup(beavory) {
+              beavory.interruptions.register(approval);
+              beavory.hook(stream.before, (_e, c) => c.suspend(approval));
             },
           },
         ],

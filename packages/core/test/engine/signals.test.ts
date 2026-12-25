@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   Agent,
   Controller,
-  TessarError,
+  BeavoryError,
   checkpoint,
   input,
   message,
@@ -56,8 +56,8 @@ it.each([thread.prepare, thread.started, input.prepare].flatMap(hook => [false, 
       plugins: [
         {
           id: "input",
-          setup(tessar) {
-            tessar.hook(hook, async (event) => {
+          setup(beavory) {
+            beavory.hook(hook, async (event) => {
               if (!sent) {
                 sent = true;
                 const received = agent
@@ -115,8 +115,8 @@ it.each([false, true])("accepts cross-stream signals from admission hooks withou
     plugins: [
       {
         id: "cross",
-        setup(tessar) {
-          tessar.hook(thread.prepare, async (event) => {
+        setup(beavory) {
+          beavory.hook(thread.prepare, async (event) => {
             const index = count++;
             if (count === 2) entered.resolve();
             await entered.promise;
@@ -317,7 +317,7 @@ it("reports a failed signal write through execution events after acknowledging r
   const controller = new Controller({
     id: "signal-write-fail",
     agent,
-    plugins: [{ id: "storage", setup(tessar) { tessar.storage.register(backend); } }],
+    plugins: [{ id: "storage", setup(beavory) { beavory.storage.register(backend); } }],
   });
   await controller.initialize();
   try {
@@ -350,8 +350,8 @@ it("allows an admitted checkpoint hook to await signal acceptance without deadlo
     armed = false;
   const plugin: Plugin = {
     id: "checkpoint-signal",
-    setup(tessar) {
-      tessar.hook(checkpoint.committed, async (_payload, context) => {
+    setup(beavory) {
+      beavory.hook(checkpoint.committed, async (_payload, context) => {
         if (armed && !sent && typeof context.streamId === "string") {
           sent = true;
           await agent.sendSignal({
@@ -360,7 +360,7 @@ it("allows an admitted checkpoint hook to await signal acceptance without deadlo
           });
         }
       });
-      tessar.hook(input.received, () => {
+      beavory.hook(input.received, () => {
         armed = true;
       });
     },
@@ -397,8 +397,8 @@ it("acknowledges messages without waiting for serialized commit callbacks", asyn
     plugins: [
       {
         id: "pause",
-        setup(tessar) {
-          tessar.hook(checkpoint.committed, async (event) => {
+        setup(beavory) {
+          beavory.hook(checkpoint.committed, async (event) => {
             if (!armed) return;
             revisions.push(event.payload.revision);
             if (!paused) {
@@ -456,11 +456,11 @@ it("keeps a published signal pending when a postcommit hook fails", async () => 
     plugins: [
       {
         id: "fail",
-        setup(tessar) {
-          tessar.hook(checkpoint.committed, () => {
+        setup(beavory) {
+          beavory.hook(checkpoint.committed, () => {
             if (armed) {
               armed = false;
-              throw new TessarError(
+              throw new BeavoryError(
                 "StorageUnavailable",
                 "notification failed",
               );
@@ -514,8 +514,8 @@ it("reports failed admission after accepting a buffered signal", async () => {
     plugins: [
       {
         id: "reject",
-        setup(tessar) {
-          tessar.hook(input.prepare, () => {
+        setup(beavory) {
+          beavory.hook(input.prepare, () => {
             throw Error("reject admission");
           });
         },
@@ -550,8 +550,8 @@ it("rejects signals at the closed completion boundary instead of acknowledging l
     plugins: [
       {
         id: "late-signal",
-        setup(tessar) {
-          tessar.hook(streamEvents.end, async (_event, context) => {
+        setup(beavory) {
+          beavory.hook(streamEvents.end, async (_event, context) => {
             try {
               await agent.sendSignal({
                 streamId: String(context.streamId),
@@ -589,14 +589,14 @@ it("preserves concurrently committed plugin state and arrivals during message pr
     plugins: [
       {
         id: "state",
-        setup(tessar) {
-          const state = tessar.state.define({
+        setup(beavory) {
+          const state = beavory.state.define({
             namespace: "counter",
             version: 1,
             schema: z.object({ value: z.number() }),
             initial: { value: 0 },
           });
-          tessar.hook(message.prepare, async (event, context) => {
+          beavory.hook(message.prepare, async (event, context) => {
             if (
               !injected &&
               event.payload.content.some(
@@ -655,8 +655,8 @@ it("a suspension before admission fails the admission, so a signal waiting for i
     agent,
     plugins: [{
       id: "suspend-before-admission",
-      setup(tessar) {
-        tessar.hook(input.prepare, async () => {
+      setup(beavory) {
+        beavory.hook(input.prepare, async () => {
           await agent.sendSignal({ streamId: "target", content: "waiting for admission" });
           throw new Suspension();
         });

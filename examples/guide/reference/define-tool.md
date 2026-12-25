@@ -174,11 +174,47 @@ The second argument of `execute` and the third of `resume`, typed from the tool'
 | `streamId` | `string` | Current execution. |
 | `turnId` | `string` | Current turn. |
 | `toolExecutionId` | `string` | ID of this tool execution record. |
-| `progress(value)` | `(value: z.input<progressSchema>) => void` | Present only with `progressSchema`. Parses the value (`InvalidData`, `details.target` `"progress"`, on a mismatch) and emits a `tool.progress` event. Events keep call order and precede `tool.end`; a call after the tool finished is ignored. |
-| `suspend(payload)` | `(payload: z.input<payloadSchema>) => ToolSuspension`, or `() => ToolSuspension` without `payloadSchema` | Present only with `responseSchema`; a suspension from a tool without one fails the call with `InvalidConfiguration`. Returns a suspension to return from `execute` or `resume`. The payload is parsed with `payloadSchema` (`InvalidData`, `details.target` `"payload"`). |
-| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
-| `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
-| `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |
+
+### progress()
+
+```ts
+progress(value: z.input<typeof progressSchema>): void
+```
+
+Present only with `progressSchema`. Parses the value (`InvalidData`, `details.target` `"progress"`, on a mismatch) and emits a `tool.progress` event. Events keep call order and precede `tool.end`; a call after the tool finished is ignored.
+
+### suspend()
+
+```ts
+suspend(payload: z.input<typeof payloadSchema>): ToolSuspension // with payloadSchema
+suspend(): ToolSuspension // without payloadSchema
+```
+
+Present only with `responseSchema`; a suspension from a tool without one fails the call with `InvalidConfiguration`. Returns a suspension to return from `execute` or `resume`. The payload is parsed with `payloadSchema` (`InvalidData`, `details.target` `"payload"`).
+
+### models.stream()
+
+```ts
+models.stream(request: ModelRequest): AsyncIterable<ModelChunk>
+```
+
+Calls a model; usage is recorded as a nested model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`.
+
+### effects.execute()
+
+```ts
+effects.execute(definition: EffectDefinition<I, O>, input: z.input<I>, options: { key: string }): Promise<z.output<O>>
+```
+
+Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md).
+
+### events.emit()
+
+```ts
+events.emit<N extends AnyEvent>(definition: N, payload: PayloadOf<N>): Promise<void>
+```
+
+Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`.
 
 ## Suspend and resume
 

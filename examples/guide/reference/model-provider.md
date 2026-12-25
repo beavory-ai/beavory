@@ -209,6 +209,8 @@ A model the Controller obtains by ID, such as `"openai/gpt-4.1"`, takes its prof
 | --- | --- |
 | `normalizeUsage(counts, providerDetails?)` | Builds a `ModelUsage` from partial counts. Missing counts become `null`; `totalTokens` is derived from input and output when missing. Negative or fractional counts throw `InvalidUsage`. Core re-validates every usage an adapter yields the same way before aggregating it, keeping its provenance for known counts. |
 | `aggregateUsage(attempts)` | Sums `{ id, usage }` attempts into a `UsageSummary`: per metric `knownTotal`, `knownAttempts`, `totalAttempts` and `coverage` (`complete`, `partial` or `unavailable`). |
+| `addAttemptUsage(summary, usage)` | Adds one more attempt to a `UsageSummary`, as `aggregateUsage` would with that attempt appended. |
+| `adapterUsage(usage)` | The check core runs on usage an adapter yields: missing counts become unavailable, invalid counts throw `InvalidUsage`. |
 | `tokenMetrics` | The list of metric names (`TokenMetric`). |
 | `snapshotModelOptions(options)` | Copies request options as frozen JSON, dropping `undefined`. Functions, symbols, bigints and non-finite numbers throw `InvalidConfiguration`. |
 

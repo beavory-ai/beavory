@@ -100,7 +100,6 @@ sendSignal(options: Omit<SendSignalOptions, "threadId" | "streamId" | "scope">):
 
 Sends a signal to the selected Thread, like `agent.sendSignal({ threadId })` with this Session's scope: the running execution sees it before its next model request, and an idle Thread starts a new execution with it. Throws `ThreadNotSelected` without a selected Thread. See [Control executions](../docs/executions.md).
 
-
 ### subscribe()
 
 ```ts
@@ -142,6 +141,22 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `error` | `ErrorInfo \| null` | The last execution error. |
 
 A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `partId`, `partIndex` and `status` (`streaming`, `completed` or `interrupted`). A streamed `tool-call` part has `toolCallId` and `toolName` like a stored one, and `arguments` once completed. `RuntimeDraft` is a message whose content is only `RuntimePart`s; `RuntimeMessage` mixes stored [content parts](messages.md) and `RuntimePart`s.
+
+### queue.count()
+
+```ts
+queue.count(): number
+```
+
+The number of inputs waiting in the follow-up queue.
+
+### queue.isEmpty()
+
+```ts
+queue.isEmpty(): boolean
+```
+
+`true` when no input is waiting in the follow-up queue.
 
 ### resume()
 
@@ -223,38 +238,149 @@ isDisposed(): boolean
 
 ## model
 
-| Method | Returns | Description |
-| --- | --- | --- |
-| `model.get()` | `string` | Selected model as `providerId/modelId`. |
-| `model.name()` | `string` | Selected model ID without the provider. |
-| `model.info()` | `SessionModelInfo & { options? }` | Selected model `{ id, name, profile }` and its stored options. |
-| `model.list()` | `readonly SessionModelInfo[]` | The selected model first, then the other models its [`models()`](model-provider.md#model-and-modelprofile) lists on the same connection. A model without `models()` lists only itself. |
-| `model.switch(model, modelOptions?)` | `Promise<void>` | Selects another model for future input. `model` is a [`ModelSelection`](model-provider.md#modelselection): a bare ID keeps the provider and connection, `providerId/modelId` changes provider, a model object is used as is. `modelOptions` (typed by [`ModelOptionsFor`](model-provider.md#modeloptionsmap)) are applied over the destination's defaults and replace earlier overrides. |
-| `model.setEffort(level)` | `Promise<void>` | Maps an effort level to provider options. Throws `UnsupportedOption` if the provider has no effort mapping. |
+The model of future input. Changes emit `session.model.changed`. A `session.model.before-change` hook can veto them with `OperationDenied`.
 
-`switch()` throws `UnsupportedOption` for connection or request fields in `modelOptions`, such as `apiKey` or `messages`. A switch that changes nothing does nothing. Changes emit `session.model.changed`. A `session.model.before-change` hook can veto them with `OperationDenied`.
+### model.get()
+
+```ts
+model.get(): string
+```
+
+Selected model as `providerId/modelId`.
+
+### model.name()
+
+```ts
+model.name(): string
+```
+
+Selected model ID without the provider.
+
+### model.info()
+
+```ts
+model.info(): SessionModelInfo & { options?: JsonObject }
+```
+
+Selected model `{ id, name, profile }` and its stored options.
+
+### model.list()
+
+```ts
+model.list(): readonly SessionModelInfo[]
+```
+
+The selected model first, then the other models its [`models()`](model-provider.md#model-and-modelprofile) lists on the same connection. A model without `models()` lists only itself.
+
+### model.switch()
+
+```ts
+model.switch(model: ModelSelection, modelOptions?: ModelOptionsFor<typeof model>): Promise<void>
+```
+
+Selects another model for future input. `model` is a [`ModelSelection`](model-provider.md#modelselection): a bare ID keeps the provider and connection, `providerId/modelId` changes provider, a model object is used as is. `modelOptions` (typed by [`ModelOptionsFor`](model-provider.md#modeloptionsmap)) are applied over the destination's defaults and replace earlier overrides.
+
+It throws `UnsupportedOption` for connection or request fields in `modelOptions`, such as `apiKey` or `messages`. A switch that changes nothing does nothing.
+
+### model.setEffort()
+
+```ts
+model.setEffort(level: string): Promise<void>
+```
+
+Maps an effort level to provider options. Throws `UnsupportedOption` if the provider has no effort mapping.
 
 ## thread
 
 Methods that take a `ThreadTarget` (`{ threadId?: string }`) act on the selected Thread when `threadId` is omitted. Returned `Thread` handles read history and records; see [Thread](thread.md). `Thread` below is `AgentThread<typeof agent>`: its interrupts and tool executions read as the Agent's typed views.
 
-| Method | Returns | Description |
-| --- | --- | --- |
-| `thread.create(options?)` | `Promise<Thread>` | Creates and selects a Thread. `SessionThreadOptions`: `id`, `title`, `messages` (`readonly MessageData[]`), `metadata`. Other keys throw `InvalidConfiguration`. |
-| `thread.switch(id)` | `Promise<Thread>` | Selects an existing Thread in scope. A `session.thread.before-switch` hook can veto it. |
-| `thread.get(id)` | `Promise<Thread \| null>` | A Thread handle in scope, without selecting it. |
-| `thread.getId()` | `string \| null` | The selected Thread ID. |
-| `thread.list(options?)` | `Promise<Page<ThreadInfo>>` | Threads in scope. Accepts `limit` and `cursor`. |
-| `thread.rename(title, target?)` | `Promise<void>` | Sets the Thread title. |
-| `thread.fork(options?)` | `Promise<Thread>` | Copies a Thread. `ForkOptions`: `id`, `atCheckpointId` or `atMessageId`, `metadata`, `threadId`. Does not select the fork. |
-| `thread.delete(target?)` | `Promise<void>` | Soft-deletes a Thread. Deleting the selected Thread clears the selection. |
-| `thread.purge(target?)` | `Promise<void>` | Permanently deletes a Thread. |
-| `thread.getHistory(options?)` | `Promise<HistoryPage>` | Messages of a Thread. Options: `limit`, `cursor`, `atCheckpointId`, `threadId`. |
+Thread fork, rename and delete gates can veto with `OperationDenied`; see [decisions](decisions.md).
 
-`create()` and `switch()` throw `SessionBusy` while work is running or input is queued. A fork point must not contain unresolved tool calls (`UnsafeForkPoint`). Thread fork, rename and delete gates can veto with `OperationDenied`; see [decisions](decisions.md).
+### thread.create()
+
+```ts
+thread.create(options?: SessionThreadOptions): Promise<Thread>
+```
+
+Creates and selects a Thread. `SessionThreadOptions`: `id`, `title`, `messages` (`readonly MessageData[]`), `metadata`. Other keys throw `InvalidConfiguration`. Throws `SessionBusy` while work is running or input is queued.
+
+### thread.switch()
+
+```ts
+thread.switch(id: string): Promise<Thread>
+```
+
+Selects an existing Thread in scope. A `session.thread.before-switch` hook can veto it. Throws `SessionBusy` while work is running or input is queued.
+
+### thread.get()
+
+```ts
+thread.get(id: string): Promise<Thread | null>
+```
+
+A Thread handle in scope, without selecting it.
+
+### thread.getId()
+
+```ts
+thread.getId(): string | null
+```
+
+The selected Thread ID.
+
+### thread.list()
+
+```ts
+thread.list(options?: PageOptions): Promise<Page<ThreadInfo>>
+```
+
+Threads in scope. Accepts `limit` and `cursor`.
+
+### thread.rename()
+
+```ts
+thread.rename(title: string, target?: ThreadTarget): Promise<void>
+```
+
+Sets the Thread title.
+
+### thread.fork()
+
+```ts
+thread.fork(options?: ForkOptions & ThreadTarget): Promise<Thread>
+```
+
+Copies a Thread. `ForkOptions`: `id`, `atCheckpointId` or `atMessageId`, `metadata`, `threadId`. Does not select the fork. A fork point must not contain unresolved tool calls (`UnsafeForkPoint`).
 
 ```ts
 const fork = await session.thread.fork({ id: "conversation-42-copy" });
+```
+
+### thread.delete()
+
+```ts
+thread.delete(target?: ThreadTarget): Promise<void>
+```
+
+Soft-deletes a Thread. Deleting the selected Thread clears the selection.
+
+### thread.purge()
+
+```ts
+thread.purge(target?: ThreadTarget): Promise<void>
+```
+
+Permanently deletes a Thread.
+
+### thread.getHistory()
+
+```ts
+thread.getHistory(options?: HistoryOptions & ThreadTarget): Promise<HistoryPage>
+```
+
+Messages of a Thread. Options: `limit`, `cursor`, `atCheckpointId`, `threadId`.
+
+```ts
 const page = await session.thread.getHistory({ limit: 20 });
 ```
 

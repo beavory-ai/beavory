@@ -89,7 +89,7 @@ The table in [Recover after a crash](../docs/state-and-checkpoints.md#recover-af
 | `input.prepare` | T | `{ messages, handled?: { output }, rejected?: ErrorInfo }` |
 | `input.received` | N | `{ messages }` |
 | `stream.before` | D | `{ input }` |
-| `stream.started` | N | `{ model, checkpointId, startedAt, structuredOutput }`; `structuredOutput` is `null` without an `outputSchema`, `"object"` with one, and `"wrapped"` when its root is not an object (the model writes `{ "value": ... }`, which `RuntimeState.output` unwraps); with a non-null value `RuntimeState.output` streams partial values |
+| `stream.started` | N | `{ model, checkpointId, startedAt, structuredOutput }`; `structuredOutput` is `null` without an `outputSchema`, `"object"` with one, and `"wrapped"` when its root is not an object (`STRUCTURED_OUTPUT` holds both; the model writes `{ "value": ... }`, with the key `OUTPUT_WRAPPER_KEY`, which `RuntimeState.output` unwraps); with a non-null value `RuntimeState.output` streams partial values |
 | `stream.end` | N | `StreamOutcome`: `{ threadId, streamId, status: StreamOutcomeStatus, reason, startedAt, endedAt, messages, output, usage, interrupt, error }`, the object `agent.generate()` returns (see [StreamOutcome](agent.md#streamoutcome)) |
 | `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus: StreamStatus \| null, startedAt: string \| null, endedAt: string \| null }` |
 | `stream.suspended` | N | `StreamOutcome & { checkpointId }` with `status: "suspended"`, `endedAt: null` and the pending `interrupt` |

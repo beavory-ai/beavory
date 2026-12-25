@@ -99,16 +99,41 @@ getStream(id: string): Promise<StreamRecord | null>
 
 One execution record by Stream ID.
 
-### Execution lists
+### listStreams()
 
 ```ts
 listStreams(options?: ExecutionListOptions<StreamStatus>): Promise<Page<StreamRecord>>
+```
+
+Executions of this Thread.
+
+### listTurns()
+
+```ts
 listTurns(options?: ExecutionListOptions<TurnStatus>): Promise<Page<TurnRecord>>
+```
+
+Turns of this Thread's executions.
+
+### listModelAttempts()
+
+```ts
 listModelAttempts(options?: ExecutionListOptions<ModelAttemptStatus>): Promise<Page<ModelAttemptRecord>>
+```
+
+Model requests made on this Thread.
+
+### listToolExecutions()
+
+```ts
 listToolExecutions(options?: ExecutionListOptions<ToolExecutionStatus>): Promise<Page<ToolExecutionOf<typeof agent>>>
 ```
 
-Execution records of this Thread, one list per record type. A `ToolExecutionRecord` holds `result` (the message the model received) and `output`: the value the tool returned after `outputSchema` parsing, or `null` for a `ToolMessage` result, a failure or a suspension. From a typed Agent's Session, records are narrowed by `toolName` and `output` is the tool's `outputSchema` output.
+Tool calls run on this Thread. A `ToolExecutionRecord` holds `result` (the message the model received) and `output`: the value the tool returned after `outputSchema` parsing, or `null` for a `ToolMessage` result, a failure or a suspension. From a typed Agent's Session, records are narrowed by `toolName` and `output` is the tool's `outputSchema` output.
+
+### Execution lists
+
+The four lists above take the same options and return one page of records.
 
 #### ExecutionListOptions
 

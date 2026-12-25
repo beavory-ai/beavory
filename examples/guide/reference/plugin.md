@@ -123,6 +123,22 @@ The `beavory` argument of `setup()`.
 
 Every registration is keyed by kind and ID. Registering a key that already exists, from this plugin or another, throws `RegistrationConflict`. The Controller's own Agent and its tools count as registrations too.
 
+### tools.register()
+
+```ts
+tools.register(tool: Tool): void
+```
+
+Adds a [tool](define-tool.md) under `tool.name`.
+
+### models.register()
+
+```ts
+models.register(provider: ModelProviderRegistration): void
+```
+
+Adds a model provider. See [model providers](model-provider.md).
+
 ### storage.register()
 
 ```ts
@@ -146,14 +162,6 @@ beavory.storage.records.define(audit);
 const row = await beavory.storage.records.append(audit, { data: { action: "login" } }); // row.data: { action: string }
 ```
 
-| Method | Returns | Description |
-| --- | --- | --- |
-| `define(definition)` | `RecordDefinition<S>` | Registers a namespace for this plugin. Defining a namespace that another owner registered with the same schema adds this plugin's own claim; another schema throws `RegistrationConflict`. |
-| `definition(namespace)` | `RecordDefinition \| undefined` | The registered definition of a namespace. |
-| `append(definition, { id?, scope?, data })` | `Promise<StoredRecord<z.output<S>>>` | Parses `data` (`z.input<S>`) with the schema and stores the output, which must be JSON. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. |
-| `get(definition, id, { scope? })` | `Promise<StoredRecord<z.output<S>> \| null>` | One record, or `null` when it is missing or outside `scope`. |
-| `list(definition, { scope?, limit?, cursor? })` | `Promise<Page<StoredRecord<z.output<S>>>>` | Records of one namespace, oldest first. |
-
 - A definition that is not registered throws `RegistrationConflict`.
 - Data that does not match the schema throws `InvalidData` with `details.target: "record"` and `details.namespace`; nothing is stored.
 - Reads parse every stored row again. A row that no longer matches (written by an older schema or through the backend's untyped port) fails `get` and `list` with `InvalidData`, `details.namespace` and `details.id`, and stays unchanged.
@@ -163,6 +171,46 @@ Definitions are registered as capabilities of kind `"record"`, one per owner: th
 
 A `StoredRecord<T>` has `id`, `namespace`, `scope`, `data: T` and `createdAt`. Outside a Controller, `createRecords(backend.records)` gives the same methods over a backend; see [Storage](storage.md).
 
+#### storage.records.define()
+
+```ts
+storage.records.define<S extends z.ZodType>(definition: RecordDefinition<S>): RecordDefinition<S>
+```
+
+Registers a namespace for this plugin. Defining a namespace that another owner registered with the same schema adds this plugin's own claim; another schema throws `RegistrationConflict`.
+
+#### storage.records.definition()
+
+```ts
+storage.records.definition(namespace: string): RecordDefinition | undefined
+```
+
+The registered definition of a namespace.
+
+#### storage.records.append()
+
+```ts
+storage.records.append<S extends z.ZodType>(definition: RecordDefinition<S>, options: { id?: string; scope?: Scope; data: z.input<S> }): Promise<StoredRecord<z.output<S>>>
+```
+
+Parses `data` (`z.input<S>`) with the schema and stores the output, which must be JSON. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`.
+
+#### storage.records.get()
+
+```ts
+storage.records.get<S extends z.ZodType>(definition: RecordDefinition<S>, id: string, options?: { scope?: Scope }): Promise<StoredRecord<z.output<S>> | null>
+```
+
+One record, or `null` when it is missing or outside `scope`.
+
+#### storage.records.list()
+
+```ts
+storage.records.list<S extends z.ZodType>(definition: RecordDefinition<S>, options?: { scope?: Scope; limit?: number; cursor?: string }): Promise<Page<StoredRecord<z.output<S>>>>
+```
+
+Records of one namespace, oldest first.
+
 ### agent.register()
 
 ```ts
@@ -170,6 +218,46 @@ agent.register(agent: Agent): void
 ```
 
 Registers an Agent the plugin owns, for example a subagent. Hooks can find it with `context.registry.get("agent", id)`. Its `shutdown()` runs when the plugin is disposed. The registered Agent gets no hooks, history or tools from the parent: how it runs and what its results mean is up to the plugin.
+
+### state.define()
+
+```ts
+state.define<S extends z.ZodType>(definition: Omit<PluginStateDefinition<S>, "pluginId">): PluginStateDefinition<S>
+```
+
+Defines checkpointed plugin state. See [plugin state](#plugin-state).
+
+### effects.register()
+
+```ts
+effects.register(definition: EffectDefinition): void
+```
+
+Registers a tracked effect. See [effects](#effects).
+
+### interruptions.register()
+
+```ts
+interruptions.register(definition: InterruptionDefinition): void
+```
+
+Registers a resumable interruption. See [interruptions](#interruptions).
+
+### registry.register()
+
+```ts
+registry.register<K extends string>(kind: K, id: string, value: CapabilityOf<K>, version?: number): void
+```
+
+Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`.
+
+### defer()
+
+```ts
+defer(disposer: Disposer): void
+```
+
+Runs `disposer` when the plugin is disposed.
 
 ### hook()
 
@@ -272,19 +360,51 @@ Defines a versioned state namespace owned by this plugin and returns its definit
 
 `context.state` in execution, decision and `turn.start` hooks.
 
-| Method | Returns | Description |
-| --- | --- | --- |
-| `get(definition)` | `z.output<S>` | Current value for the current owner (the Thread by default). |
-| `update(definition, value)` | `void` | Sets a new value (`z.input<S>`), or `(previous) => next`. Saved with the next checkpoint. |
-| `commit()` | `Promise<string>` | Writes a checkpoint now and returns its ID. Throws `UnsupportedBoundary` where the execution cannot commit. |
-| `withOwner({ type, id })` | `PluginStateContext` | State owned by one `"thread"`, `"stream"` or `"turn"`. Stream and turn state is dropped when its Stream ends. |
-| `owned({ type, id })` | `{ read, update }` | State owned by an `"agent"` or `"session"`, outside checkpoints. |
-
-`owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, version }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
-
 Every value written is parsed with the definition's `schema` and the parsed value is stored; every stored value is parsed again when read. A mismatch throws `InvalidData` with `details: { target: "state", namespace, issues }`, where `issues` lists paths and expectations, never values. A write that fails leaves the stored value unchanged. A stored value in a shape the schema no longer accepts, because the schema changed without a new `version`, fails the read the same way.
 
 Using a definition the plugin did not register throws `RegistrationConflict`.
+
+#### get()
+
+```ts
+get<S extends z.ZodType>(definition: PluginStateDefinition<S>): z.output<S>
+```
+
+Current value for the current owner (the Thread by default).
+
+#### update()
+
+```ts
+update<S extends z.ZodType>(definition: PluginStateDefinition<S>, value: z.input<S> | ((previous: z.output<S>) => z.input<S>)): void
+```
+
+Sets a new value (`z.input<S>`), or `(previous) => next`. Saved with the next checkpoint.
+
+#### commit()
+
+```ts
+commit(): Promise<string>
+```
+
+Writes a checkpoint now and returns its ID. Throws `UnsupportedBoundary` where the execution cannot commit.
+
+#### withOwner()
+
+```ts
+withOwner(owner: { type: "thread" | "stream" | "turn"; id: string }): PluginStateContext
+```
+
+State owned by one `"thread"`, `"stream"` or `"turn"`. Stream and turn state is dropped when its Stream ends.
+
+#### owned()
+
+```ts
+owned(owner: { type: "agent" | "session"; id: string }): { read, update }
+```
+
+State owned by an `"agent"` or `"session"`, outside checkpoints.
+
+It uses explicit compare-and-set. `read(definition)` returns `{ value, revision, version }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
 
 ## Effects
 
@@ -409,23 +529,60 @@ The directory holds `plugins/` (local plugin files or folders with an `index` fi
 - Plugin imports of `@beavory/*` resolve to the host's SDK through scoped module hooks, including lazy imports. Other imports resolve from the importing file; a bare package that is missing there also resolves from `npm/`.
 - Local TypeScript plugins run on Node's type stripping: erasable syntax only, with no enums, parameter properties, TSX or `tsconfig` path aliases. npm packages must publish JavaScript.
 - Published plugins should declare `@beavory/core` as an optional peer dependency (and a dev dependency to build), so npm does not install a second SDK copy. The loader does not adapt incompatible APIs.
-
-| Method | Returns | Description |
-| --- | --- | --- |
-| `discover()` | `Promise<string[]>` | Local entry files in `plugins/`, sorted, then the package names in `plugins.json`. |
-| `load(sources?)` | `Promise<Plugin[]>` | Imports each source (default: `discover()`) and returns its default export. It must be an object with `id` and `setup`; IDs must be unique. Does not call `setup()`. |
-| `install(source, { name? })` | `Promise<string>` | Runs npm install in `npm/` and adds the package name to `plugins.json`. `source` is an npm spec or a local path; give `name` for git or URL sources. |
-| `update(name?)` | `Promise<void>` | Updates one installed plugin package, or all. |
-| `remove(name)` | `Promise<void>` | Uninstalls a package and removes it from `plugins.json`. |
-| `dispose()` | `void` | Removes the import hooks. Call it after the Controller is disposed. Later calls throw. |
-
-- `install()` resolves a local path (absolute, `./…` or `file:…`) from `directory`. For a git, URL or tarball source, `name` is required. A given `name` must match the source's package name, or `install()` throws. npm runs with `--save-exact`; only the installed plugin is added to `plugins.json`, and other fields of `plugins.json` and `npm/package.json` are kept.
-- `update()` reinstalls packages saved with an exact registry version at `@latest` (saved exactly again) and runs `npm update` for other sources. A name that is not an installed plugin throws.
-- `remove()` uninstalls through npm, then drops the entry from `plugins.json`. It never deletes files in `plugins/`.
 - npm may run package lifecycle scripts, and a failed npm run is not rolled back. Use one mutating process per directory.
 - Node caches modules: restart the host after changing or updating a plugin on disk. Module side effects of a load are not rolled back.
 
 Methods throw plain `Error`s. Loading runs plugin code, so load only trusted sources. Install, update and remove run one at a time. [Package and load plugins](../plugins/authoring.md) covers layout and packaging.
+
+### discover()
+
+```ts
+discover(): Promise<string[]>
+```
+
+Local entry files in `plugins/`, sorted, then the package names in `plugins.json`.
+
+### load()
+
+```ts
+load(sources?: readonly string[]): Promise<Plugin[]>
+```
+
+Imports each source (default: `discover()`) and returns its default export. It must be an object with `id` and `setup`; IDs must be unique. Does not call `setup()`.
+
+### install()
+
+```ts
+install(source: string, options?: { name?: string }): Promise<string>
+```
+
+Runs npm install in `npm/` and adds the package name to `plugins.json`. `source` is an npm spec or a local path; give `name` for git or URL sources.
+
+It resolves a local path (absolute, `./…` or `file:…`) from `directory`. For a git, URL or tarball source, `name` is required. A given `name` must match the source's package name, or `install()` throws. npm runs with `--save-exact`; only the installed plugin is added to `plugins.json`, and other fields of `plugins.json` and `npm/package.json` are kept.
+
+### update()
+
+```ts
+update(name?: string): Promise<void>
+```
+
+Updates one installed plugin package, or all. It reinstalls packages saved with an exact registry version at `@latest` (saved exactly again) and runs `npm update` for other sources. A name that is not an installed plugin throws.
+
+### remove()
+
+```ts
+remove(name: string): Promise<void>
+```
+
+Uninstalls a package through npm, then drops its entry from `plugins.json`. It never deletes files in `plugins/`.
+
+### dispose()
+
+```ts
+dispose(): void
+```
+
+Removes the import hooks. Call it after the Controller is disposed. Later calls throw.
 
 ## Related
 

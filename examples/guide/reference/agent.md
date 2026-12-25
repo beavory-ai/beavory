@@ -58,7 +58,7 @@ The constructor throws `InvalidConfiguration` for invalid limits, tool values, `
 buildInstruction(sections: readonly { id: string; content: string; order?: number }[]): Instruction
 ```
 
-Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), with IDs breaking ties. Section IDs must be unique, `content` must be a string and `order` a finite number; otherwise it throws `InvalidConfiguration`. Plugins can add sections at any position without editing yours.
+Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), with IDs breaking ties. Section IDs must be unique, `content` must be a string and `order` a finite number; otherwise it throws `InvalidConfiguration`. `normalizeInstruction(value?)` turns a string into an `Instruction` with one section, `"default"`, and sorts and checks an existing one. Plugins can add sections at any position without editing yours.
 
 ## Properties
 
@@ -290,13 +290,20 @@ These types are compile-time only: a plugin tool or interruption that no `ToolMa
 | `id` | `string \| null` | Stream ID, or `null` until assigned. |
 | `threadId` | `string` | Thread of the execution. |
 | `handleId` | `string` | ID of this delivery handle. |
-| `abort(reason?)` | `(reason?: string) => void` | Cancels the execution. |
+
+### stream.abort()
+
+```ts
+stream.abort(reason?: string): void
+```
+
+Cancels the execution, like [`agent.abort()`](#abort) with this stream's ID.
 
 A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A consumer that falls behind by more than 512 events or 4 MiB is detached with a `stream.error` event whose `target` is `"consumer"`; the execution keeps running.
 
 ## StreamOutcome
 
-`generate()` returns it, and the event that ends a stream carries the same object: `stream.end`, or `stream.suspended` with an extra `checkpointId`. A final `state.changed` snapshot follows that event.
+`generate()` returns it, and the event that ends a stream carries the same object: `stream.end`, or `stream.suspended` with an extra `checkpointId`. A final `state.changed` snapshot follows that event. `STREAM_OUTCOME_STATUS` holds the values of `status`.
 
 | Name | Type | Description |
 | --- | --- | --- |

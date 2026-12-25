@@ -138,16 +138,79 @@ interface VectorStore<Metadata extends JsonObject = JsonObject, MetadataInput ex
 
 Implement this interface to store vectors in another database. The built-in stores implement it. `Metadata` is the metadata type of stored records and results; `MetadataInput` is what `insert` accepts. They differ only when a store transforms metadata on write. Both default to `JsonObject`.
 
-| Method | Returns | Description |
-| --- | --- | --- |
-| `insert(contents)` | `Promise<string[]>` | Embeds and saves `Content<MetadataInput>` or `Chunk<MetadataInput>` objects in one atomic step. Returns the new IDs. Inserting the same content again adds new records. An empty list makes no model call. |
-| `info()` | `Promise<VectorCollectionInfo>` | `{ collection, model, dimensions }`. `dimensions` is `null` until the first insert. |
-| `get(id)` | `Promise<VectorRecord<Metadata> \| null>` | One record: `{ id, createdAt, content, vector }`. |
-| `list(options?)` | `Promise<Page<VectorRecord<Metadata>>>` | One page of records matching `filter`, oldest first. |
-| `search(query, options?)` | `Promise<SearchResult<Metadata>[]>` | Embeds `query` and returns the nearest records. |
-| `searchText(query, options?)` | `Promise<SearchResult<Metadata>[]>` | Keyword search. Makes no model call. |
-| `delete(selector)` | `Promise<number>` | Deletes by `{ ids }` or by `{ filter }`. Returns the count. |
-| `close()` | `Promise<void>` | Closes the store. Calling it again does nothing. After it, every other method rejects with `Disposed`. It never closes the database connection you passed in. |
+### insert()
+
+```ts
+insert(contents: readonly Content<MetadataInput>[]): Promise<string[]>
+```
+
+Embeds and saves `Content<MetadataInput>` or `Chunk<MetadataInput>` objects in one atomic step. Returns the new IDs. Inserting the same content again adds new records. An empty list makes no model call.
+
+### info()
+
+```ts
+info(): Promise<VectorCollectionInfo>
+```
+
+`{ collection, model, dimensions }`. `dimensions` is `null` until the first insert.
+
+### get()
+
+```ts
+get(id: string): Promise<VectorRecord<Metadata> | null>
+```
+
+One record: `{ id, createdAt, content, vector }`.
+
+### list()
+
+```ts
+list(options?: VectorListOptions<Metadata>): Promise<Page<VectorRecord<Metadata>>>
+```
+
+One page of records matching `filter`, oldest first.
+
+### search()
+
+```ts
+search(query: string, options?: VectorSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>
+```
+
+Embeds `query` and returns the nearest records.
+
+### searchText()
+
+```ts
+searchText(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>
+```
+
+Keyword search. Makes no model call.
+
+### delete()
+
+```ts
+delete(selector: VectorDelete<Metadata>): Promise<number>
+```
+
+Deletes by `{ ids }` or by `{ filter }`. Returns the count.
+
+### close()
+
+```ts
+close(): Promise<void>
+```
+
+Closes the store. Calling it again does nothing. After it, every other method rejects with `Disposed`. It never closes the database connection you passed in.
+
+### searchNative()
+
+```ts
+searchNative(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>
+```
+
+The database's own keyword search. Only the PostgreSQL and MongoDB stores add it; it is not part of the interface.
+
+### Options, filters and limits
 
 | `VectorSearchOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |

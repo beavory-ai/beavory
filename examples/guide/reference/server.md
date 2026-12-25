@@ -155,7 +155,7 @@ It resolves to a `SelfHost`:
 | `url` | `string` | The address Fastify listens on, for example `"http://127.0.0.1:4117"`. |
 | `shutdown()` | `() => Promise<void>` | Ends open SSE streams, closes the Fastify app and calls `beavory.shutdown()`. Repeated calls share one promise. If cleanup steps fail, it rejects with an `AggregateError`. |
 
-`listen()` runs once per instance. A second call rejects with `AlreadyListening`. An invalid port or hostname rejects with `InvalidConfiguration`, and a shut-down instance with `Disposed`. If starting fails, for example because the port is in use, it rejects with the original error and closes only what it opened, so you can call it again. Use an [adapter](#framework-adapters) to serve the runtime inside an app you already have.
+`listen()` runs once per instance. A second call rejects with `AlreadyListening`. An invalid port or hostname rejects with `InvalidConfiguration`, and a shut-down instance with `Disposed`. If starting fails, for example because the port is in use, it rejects with the original error and closes only what it opened, so you can call it again. Use an [adapter](#beavoryserver) to serve the runtime inside an app you already have.
 
 #### shutdown()
 
@@ -169,7 +169,7 @@ Session handles and their live state are held in the process that serves them. W
 
 There is no public request-handler method on `Beavory`. To serve it from another framework, extend [`BeavoryServerAdapter`](#beavoryserveradapter), which receives the handler.
 
-## Framework adapters
+## BeavoryServer
 
 Each adapter entry exports a class named `BeavoryServer`. It registers the Beavory routes on an app you own and never listens on a port.
 
@@ -221,7 +221,7 @@ Ends Beavory SSE streams. Later requests to Beavory paths answer 503 `Disposed`.
 
 ## BeavoryServerAdapter
 
-Abstract base class for an adapter to another framework. Its constructor options, `init()` and `shutdown()` are the same as the [framework adapters](#framework-adapters).
+Abstract base class for an adapter to another framework. Its constructor options, `init()` and `shutdown()` are the same as the [framework adapters](#beavoryserver).
 
 ```ts
 import { BeavoryServerAdapter, type BeavoryRequestHandler } from "@beavory/server";

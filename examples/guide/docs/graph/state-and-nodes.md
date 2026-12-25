@@ -68,7 +68,6 @@ flowchart LR
 import { Agent } from "@beavory/core";
 import { END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
-import { ask } from "./ask.js";
 import { model } from "./model.js";
 import { loadTicket, saveDraft } from "./support.js";
 
@@ -90,7 +89,11 @@ export const reply = new Graph({
     const ticket = await loadTicket(s.ticketId);
     return { question: ticket.question };
   })
-  .node("write", (s, ctx) => ask(writer, s.question!, z.object({ reply: z.string() }), ctx.signal))
+  .node("write", async (s, ctx) => {
+    const result = await writer.generate(s.question!, { outputSchema: z.object({ reply: z.string() }), signal: ctx.signal });
+    if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+    return result.output!;
+  })
   .node("save", async (s) => {
     await saveDraft(s.ticketId, s.reply!);
   })
@@ -102,19 +105,7 @@ export const reply = new Graph({
 const outcome = await reply.run({ ticketId: "T-1042" });
 ```
 
-`support.ts` stands for your own code, such as a call to your help desk. `ask()` is a small helper that the samples on this page share. It returns an Agent's [structured output](../agents/structured-output.md), and throws when the call did not complete:
-
-```ts
-// ask.ts
-import type { Agent } from "@beavory/core";
-import type { z } from "zod";
-
-export async function ask<S extends z.ZodType>(agent: Agent, prompt: string, outputSchema: S, signal: AbortSignal): Promise<z.output<S>> {
-  const result = await agent.generate(prompt, { outputSchema, signal });
-  if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
-  return result.output as z.output<S>;
-}
-```
+`support.ts` stands for your own code, such as a call to your help desk.
 
 **Output structure**
 
@@ -138,6 +129,7 @@ The outcome holds the state at the end. To see each step's nodes, updates and me
 **Key points**
 
 - `write` reads the question because the update of `load` merged before the next step started.
+- `write` passes an [`outputSchema`](../agents/structured-output.md), so `result.output` is `{ reply }`, exactly the update to return. A failed model call does not throw, so the node checks `status` and throws. Otherwise the run would go on without a reply.
 - `ticketId` is required in the run input, so nodes read it as a `string`. `question` is empty until `load` has run, so its schema is optional and `write` reads `s.question!`.
 - `save` returns nothing: it does work and changes no state.
 - Add a node with `.node()` before any edge that names it. Node names are checked by TypeScript, so a typo in an edge does not compile.
@@ -266,7 +258,6 @@ flowchart TD
 import { Agent } from "@beavory/core";
 import { END, Graph, last, reduce, type StateOf } from "@beavory/graph";
 import { z } from "zod";
-import { ask } from "./ask.js";
 import { query, SCHEMA } from "./database.js";
 import { model } from "./model.js";
 
@@ -295,8 +286,9 @@ function afterRun(s: Readonly<StateOf<typeof state>>): (typeof AFTER_RUN)[number
 export const askData = new Graph({ id: "ask-data", state })
   .node("writeSql", async (s, ctx) => {
     const retry = s.error ? `\nThis query failed:\n${s.sql}\nError: ${s.error}` : "";
-    const { sql } = await ask(analyst, s.question + retry, z.object({ sql: z.string() }), ctx.signal);
-    return { sql, attempts: 1 };
+    const result = await analyst.generate(s.question + retry, { outputSchema: z.object({ sql: z.string() }), signal: ctx.signal });
+    if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+    return { sql: result.output!.sql, attempts: 1 };
   })
   .node("runSql", async (s) => {
     try {
@@ -354,7 +346,6 @@ flowchart TD
 import { Agent } from "@beavory/core";
 import { append, END, Graph, last, type NodeContext, type StateOf } from "@beavory/graph";
 import { z } from "zod";
-import { ask } from "./ask.js";
 import { model } from "./model.js";
 
 const reviewer = new Agent({
@@ -369,8 +360,15 @@ const state = {
   comment: last(z.string().optional()),
 };
 
-const check = (topic: string) => (s: Readonly<StateOf<typeof state>>, ctx: NodeContext) =>
-  ask(reviewer, `Topic: ${topic}\n\n${s.diff}`, z.object({ findings: z.array(z.string()) }), ctx.signal);
+// The three reviews differ only in their topic, so one function makes all three nodes.
+const check = (topic: string) => async (s: Readonly<StateOf<typeof state>>, ctx: NodeContext) => {
+  const result = await reviewer.generate(`Topic: ${topic}\n\n${s.diff}`, {
+    outputSchema: z.object({ findings: z.array(z.string()) }),
+    signal: ctx.signal,
+  });
+  if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+  return result.output!;
+};
 
 export const review = new Graph({ id: "review", state })
   .node("security", check("security"))
@@ -419,7 +417,6 @@ flowchart LR
 import { Agent } from "@beavory/core";
 import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
-import { ask } from "./ask.js";
 import { model } from "./model.js";
 import { loadDeploys, loadLogs } from "./operations.js";
 
@@ -442,8 +439,12 @@ export const incident = new Graph({
   .node("loadLogs", async (s) => ({ logs: await loadLogs(s.service) }))
   .node("findErrors", (s) => ({ errors: s.logs.filter((line) => line.includes("ERROR")) }))
   .node("loadDeploys", async (s) => ({ deploys: await loadDeploys(s.service) }))
-  .node("explain", (s, ctx) =>
-    ask(investigator, JSON.stringify({ errors: s.errors, deploys: s.deploys }), z.object({ cause: z.string() }), ctx.signal))
+  .node("explain", async (s, ctx) => {
+    const evidence = JSON.stringify({ errors: s.errors, deploys: s.deploys });
+    const result = await investigator.generate(evidence, { outputSchema: z.object({ cause: z.string() }), signal: ctx.signal });
+    if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+    return result.output!;
+  })
   .start(["loadLogs", "loadDeploys"])
   .edge("loadLogs", "findErrors")
   .edge(["findErrors", "loadDeploys"], "explain")

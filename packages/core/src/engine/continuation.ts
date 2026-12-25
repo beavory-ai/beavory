@@ -9,6 +9,7 @@ import type { ModelAdapter, ModelRef } from "../models/contract.js";
 import { cancelReasonOf } from "./abort.js";
 
 const CANCELLED_CODE = "Cancelled";
+export const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 const RECOVERY_UNSUPPORTED = "RecoveryUnsupported";
 
 /** Call options with the model override already resolved by `continuationModel`. */
@@ -186,6 +187,12 @@ export function retainStandalone(
   };
 }
 
+/** A Session's unfinished execution is continued through a Session, also when only storage knows it, as after a restart. */
+async function checkDirect({ backend }: Controller, streamId: string | null): Promise<void> {
+  const stream = streamId && await backend.executions.get("streams", streamId);
+  if (stream && stream.directAgentId === undefined) fail("StreamNotFound", STREAM_NOT_FOUND_MESSAGE);
+}
+
 export function resumeAgent(
   agent: Agent<any, any, any>,
   options: ContinuationOptions & { threadId: string; interruptId: string; value: JsonValue },
@@ -222,9 +229,10 @@ export function resumeAgent(
         await lifecycle?.ready;
         if (entry && (agent.canceling.has(options.threadId) || entry.disposal))
           fail(CANCELLED_CODE, "Waiting execution was canceled");
-        await runtime.queries.requireThread(options.threadId, {
+        const { activeStreamId } = await runtime.queries.requireThread(options.threadId, {
           scope: options.scope,
         });
+        if (controller) await checkDirect(controller, activeStreamId);
       },
       runtime,
       lifecycle?.cleanup,
@@ -264,7 +272,8 @@ export function recoverAgent(
     },
     { kind: "iterator" },
     async () => {
-      await controller.queries.requireThread(target.threadId, { scope: options.scope });
+      const { activeStreamId } = await controller.queries.requireThread(target.threadId, { scope: options.scope });
+      if (activeStreamId === target.streamId) await checkDirect(controller, activeStreamId);
     },
     controller,
   );

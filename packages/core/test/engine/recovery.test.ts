@@ -790,9 +790,8 @@ it("a Session recover whose model.recover suspends resolves, and its state reads
   }
 });
 
-it.each(["an Agent call", "a closed Session"] as const)(
-  "agent.abort cancels a recover that model.recover suspended, on a Thread from %s, once the cancel is committed",
-  async (origin) => {
+it("agent.abort cancels a recover that model.recover suspended, once the cancel is committed",
+  async () => {
     const backend = crashingModelCall();
     let recovering = false;
     const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "unused" }]);
@@ -814,18 +813,9 @@ it.each(["an Agent call", "a closed Session"] as const)(
     });
     await controller.initialize();
     try {
-      let threadId: string, streamId: string;
-      if (origin === "an Agent call") {
-        const first = agent.stream("ask");
-        try { for await (const _event of first); } catch { /* the crash may end the stream with an error */ }
-        [threadId, streamId] = [first.threadId, first.id!];
-      } else {
-        const session = await controller.createSession();
-        threadId = (await session.thread.create()).id;
-        streamId = (await session.followUp("ask")).streamId;
-        await vi.waitFor(() => expect(session.isIdle()).toBe(true));
-        await session.dispose();
-      }
+      const first = agent.stream("ask");
+      try { for await (const _event of first); } catch { /* the crash may end the stream with an error */ }
+      const { threadId } = first, streamId = first.id!;
       recovering = true;
       expect(await agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: "suspended", streamId });
       const stored = async () => (await backend.executions.get("streams", streamId, { threadId }))?.status;

@@ -93,10 +93,11 @@ export function retainedSignals(
   id: string,
   threadId: string,
   runtime: ExecutionRuntime,
+  sessionOwned: boolean,
 ): Mailbox {
   const existing = mailboxes.get(agent)?.get(id);
   const box = existing ?? reserveTarget(agent, id, threadId, runtime);
-  if (!existing) box.sessionOwned = true;
+  if (!existing) box.sessionOwned = sessionOwned;
   box.resolve();
   return box;
 }
@@ -119,7 +120,7 @@ export function bindSignals(
   if (box.frame !== frame) box.failure = undefined;
   box.frame = frame;
   box.scope = frame.cp.state.scope;
-  box.sessionOwned = !!frame.request.session;
+  box.sessionOwned = frame.stream.directAgentId !== context.agent.id;
   frame.signals = box;
   if (frame.admitted) box.resolve();
 }

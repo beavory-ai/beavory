@@ -149,6 +149,34 @@ describe("graph routes", () => {
     };
     afterEach(() => { vi.useRealTimers(); });
 
+    it("an abort cancels a crashed run once its lease expired; a live lease is 409, and a failed write leaves the run running", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { graph, counts } = chain(), store = new MemoryGraphStore(), { call } = await serve([{ graph, store }]);
+      const crash = async (runId: string) => {
+        const events = graph.stream({}, { store, runId });
+        let result: IteratorResult<{ type: string }, void>;
+        do result = await events.next(); while (!result.done && result.value.type !== "step.end");
+      };
+      await crash("r1");
+      const abort = (runId: string) => call(`/api/graphs/chain/runs/${runId}/abort`, "POST", { reason: "given up" });
+      expect(await abort("r1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+      expect(await store.get("chain", "r1")).toMatchObject({ status: "running" });
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      expect((await abort("r1")).status).toBe(204);
+      expect(await store.get("chain", "r1")).toMatchObject({ status: "cancelled", reason: "given up", error: null, leaseExpiresAt: null });
+      expect(counts.a).toBe(1);
+      expect((await abort("r1")).status).toBe(409);
+      await crash("r2");
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      const finish = store.finish.bind(store);
+      store.finish = async () => { throw new Error("database down"); };
+      expect((await abort("r2")).status).toBe(500);
+      store.finish = finish;
+      expect(await store.get("chain", "r2")).toMatchObject({ status: "running" });
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      expect((await abort("r2")).status).toBe(204);
+    });
+
     it("continues a crashed run once its lease expired; a live lease is 409 and a missing run 404", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       const { graph, counts } = chain();

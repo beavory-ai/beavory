@@ -42,12 +42,15 @@ function notRunningHere(run: GraphRun): never {
 function isConflict(error: unknown): boolean {
   return TessarError.isInstance(error) && error.code === GRAPH_ERROR_CODE.RUN_CONFLICT;
 }
+/** Its writer was lost: the run is stored as running, but its lease expired. */
+const isCrashed = ({ status, leaseExpiresAt }: GraphRun): boolean =>
+  status === RUN_STATUS.RUNNING && !(leaseExpiresAt && Date.parse(leaseExpiresAt) > Date.now());
 /**
- * A suspended run has no writer, so it is cancelled in the store, as an Agent abort cancels a waiting execution.
+ * A suspended or crashed run has no writer, so it is cancelled in the store, as an Agent abort cancels a stored execution.
  * shortcut: claim and finish are two writes; a crash between them, or a store that stays down, leaves the run
  * running until its lease expires, when a recover suspends it again. Upgrade if a store gains a single-write cancel.
  */
-async function cancelSuspended(store: GraphStore, run: GraphRun, reason: string, scope: Scope | undefined): Promise<void> {
+async function cancelStored(store: GraphStore, run: GraphRun, reason: string, scope: Scope | undefined): Promise<void> {
   const { graphId, runId } = run;
   const claimed = await store.claim(graphId, runId, run.version, { scope });
   const cancel = () => store.finish(graphId, runId, claimed.version, { status: RUN_STATUS.CANCELLED, reason });
@@ -58,7 +61,8 @@ async function cancelSuspended(store: GraphStore, run: GraphRun, reason: string,
     if (stored?.status !== RUN_STATUS.CANCELLED)
       await cancel().catch(async (error: unknown) => {
         // Give the claim back, so the run can still be answered or aborted; a cancel that did commit wins by its version.
-        await store.finish(graphId, runId, claimed.version, {
+        // A crashed run stays running until this claim's lease expires.
+        if (run.status === RUN_STATUS.SUSPENDED) await store.finish(graphId, runId, claimed.version, {
           status: RUN_STATUS.SUSPENDED, state: run.state!, interrupts: run.interrupts, checkpoint: run.checkpoint!,
         }).catch(() => undefined);
         throw error;
@@ -238,13 +242,13 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
       catch (error) { if (!isConflict(error)) throw error; reached = true; }
       // Read again: the run may have suspended or ended meanwhile.
       const run = await read();
-      if (run.status !== RUN_STATUS.SUSPENDED) {
+      if (run.status !== RUN_STATUS.SUSPENDED && !isCrashed(run)) {
         if (reached && run.status !== RUN_STATUS.RUNNING) return noContent();
         notRunningHere(run);
       }
       // Tracked, so another abort, a delete and a shutdown wait for it.
       try {
-        await runtime.track(graph.id, runId, (_signal, started) => { started(); return cancelSuspended(store, run, reason, scope); });
+        await runtime.track(graph.id, runId, (_signal, started) => { started(); return cancelStored(store, run, reason, scope); });
         return noContent();
       } catch (error) {
         if (!isConflict(error)) throw error;

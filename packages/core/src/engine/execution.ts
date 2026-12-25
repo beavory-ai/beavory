@@ -38,7 +38,7 @@ import { LEASE_TTL_MS } from "../state/threads.js";
 import { awaitedHook, eventContext } from "./hooks.js";
 import { isSuspension } from "./interrupt.js";
 import { streamOutcome } from "./outcome.js";
-import { prepareResume, prepareRecovery, restoreFrame } from "./resume.js";
+import { prepareResume, prepareRecovery, restoreFrame, takeOver } from "./resume.js";
 import {
   bindSignals,
   detachSignals,
@@ -178,6 +178,7 @@ export async function execute(
       outputMessageIds: [],
       output: null,
     };
+    takeOver(execution, request, stream);
     frame = createFrame(execution, {
       request,
       sink,

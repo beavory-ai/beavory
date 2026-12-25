@@ -167,6 +167,15 @@ function checkOutput(position: ExecutionPosition, request: Pick<ExecutionRequest
     fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Output schema changed");
 }
 
+/** Records whose call runs the execution from here on; true when that changed. */
+export function takeOver(execution: ExecutionContext, request: ExecutionRequest, stream: StreamRecord): boolean {
+  const owner = request.session ? undefined : execution.agent.id;
+  if (stream.directAgentId === owner) return false;
+  if (owner === undefined) delete stream.directAgentId;
+  else stream.directAgentId = owner;
+  return true;
+}
+
 /** Overrides given on a continuation replace the stored values for the rest of the execution. */
 function continueWith(
   position: ExecutionPosition,
@@ -307,6 +316,7 @@ export async function prepareRecovery(
     watchLease(execution, frame);
     // restoreFrame has bound the model, which drops stored options when the provider changes.
     continueWith(frame.cp.execution!, request);
+    const takenOver = takeOver(execution, request, frame.stream);
     if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
       frame.cp.execution!.handlerCursor ??= INITIAL_STREAM_CURSOR;
     const plan = planRecovery(
@@ -315,7 +325,7 @@ export async function prepareRecovery(
       execution.rows(frame, "tool_executions"),
     );
     if (plan.kind === "pending-interrupt") {
-      if (request.model || request.modelOptions || request.limits || request.context !== undefined)
+      if (takenOver || request.model || request.modelOptions || request.limits || request.context !== undefined)
         await execution.commit(frame, EXECUTION_TRANSITION);
       return frame;
     }
@@ -520,6 +530,7 @@ async function prepareResumeFrame(
         ];
     }
     stream.status = "running";
+    takeOver(execution, request, stream);
     execution.put(frame, "interrupts", {
       ...interrupt,
       status: "resolved",

@@ -309,6 +309,21 @@ test("a new input's own 4xx stays the call's error after its abort succeeded; on
   }
 });
 
+test("a recover whose own abort cancelled the stored execution first rejects with the signal's reason", async () => {
+  for (const method of ["generate", "stream"] as const) {
+    let refuse!: () => void;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+      if (new URL(String(url)).pathname.endsWith("/abort")) { refuse(); return new Response(null, { status: 204 }); }
+      await new Promise<void>(done => { refuse = done; });
+      return refusal(409, "AlreadyTerminal");
+    });
+    const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a"), control = new AbortController();
+    const call = agent[method]({ recover: { threadId: "t", streamId: "interrupted" } }, { signal: control.signal });
+    control.abort("stop");
+    await expect(call).rejects.toBe("stop");
+  }
+});
+
 /** A Session whose call requests are held until `answer()`; each answers a receipt named after its body's input. */
 function heldSession() {
   const order: string[] = [];

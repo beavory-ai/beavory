@@ -9,8 +9,8 @@ import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptio
 
 /**
  * What a run's abort route answers until the call's request reaches the server's runtime: a new run is not stored yet,
- * and a recovered one is still stored `failed` or holds its old writer's expired lease. A resumed run is still stored
- * `suspended`, which the abort cancels at once.
+ * and a recovered one is still stored `failed` or holds its old writer's lease. A resumed run is still stored
+ * `suspended`, which the abort cancels at once, as it does a crashed run whose lease expired.
  */
 const NEW_RUN_NOT_REGISTERED = ["NotFound"] as const;
 const CONTINUATION_NOT_REGISTERED = [...NEW_RUN_NOT_REGISTERED, "GraphRunConflict"] as const;
@@ -25,15 +25,15 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
   /**
    * Runs to the end or to a suspension and resolves with the outcome, as `Graph.run`: a failed, stopped or cancelled run
    * resolves too. Aborting `signal` aborts the run on the server, which then answers its cancelled outcome; a resume
-   * whose abort cancelled the suspended run first rejects with the signal's reason, as an Agent resume does.
+   * or recover whose abort cancelled the stored run first rejects with the signal's reason, as an Agent's does.
    */
   async run<In extends GraphInput<G>>(input: GraphInputFor<In, G>, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphOutcomeData<G>> {
     const { signal, ...call } = (options ?? {}) as GraphCallOptions;
-    const { body, runId, continuation, resume } = graphBody(input as GraphInput, call);
+    const { body, runId, continuation } = graphBody(input as GraphInput, call);
     let responded = false;
     const control = new CallSignal(signal, () => this.abortRun(runId, continuation, signal!.reason, call.scope, () => responded));
     try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal: control.request, body }); }
-    catch (error) { responded = true; throw resume ? await control.failure(error) : error; }
+    catch (error) { responded = true; throw continuation ? await control.failure(error) : error; }
     finally { responded = true; control.detach(); }
   }
   /**
@@ -43,7 +43,7 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
    */
   async stream<In extends GraphInput<G>>(input: GraphInputFor<In, G>, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphEventStream<G> & { readonly runId: string }> {
     const { signal, ...call } = (options ?? {}) as GraphCallOptions;
-    const { body, runId, continuation, resume } = graphBody(input as GraphInput, call);
+    const { body, runId, continuation } = graphBody(input as GraphInput, call);
     let responded = false;
     const control = new CallSignal(signal, () => this.abortRun(runId, continuation, signal!.reason, call.scope, () => responded));
     try {
@@ -53,7 +53,7 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
     } catch (error) {
       responded = true;
       control.detach();
-      throw resume ? await control.failure(error) : error;
+      throw continuation ? await control.failure(error) : error;
     }
   }
   /** Rejects when the run could not be aborted, so the call closes its request instead. */
@@ -82,7 +82,7 @@ export class GraphRunClient {
     return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STEPS], { signal, query });
   }
   /**
-   * Stops a run in progress on the server, or a suspended run, and resolves once it is stored as `cancelled`, as an
+   * Stops a run in progress on the server, a suspended run or one whose process crashed, and resolves once it is stored as `cancelled`, as an
    * Agent abort cancels a running or waiting execution; 409 `GraphRunConflict` for a run that ended or runs elsewhere.
    */
   abort(options: GraphAbortOptions = {}): Promise<void> {
@@ -101,18 +101,18 @@ export class GraphRunClient {
  * its run. Answers are sent as `{ interrupt: { id }, value }`, so a run's whole interrupt can be passed back. A recover
  * is sent unchanged; as in core, it is exactly `{ runId }` with nothing beside it.
  */
-function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): { body: object; runId: string; continuation: boolean; resume: boolean } {
+function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): { body: object; runId: string; continuation: boolean } {
   if (input && typeof input === "object" && Object.hasOwn(input, RECOVER_KEY)) {
     const { recover } = input as Extract<GraphInput, { recover: unknown }>;
     if (Object.keys(input).length !== 1 || !recover || typeof recover !== "object" || Object.keys(recover).join() !== "runId" || typeof recover.runId !== "string")
       throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
-    return { body: { recover, options: call }, runId: recover.runId, continuation: true, resume: false };
+    return { body: { recover, options: call }, runId: recover.runId, continuation: true };
   }
   if (Object.hasOwn(input, RESUME_KEY)) {
     const { runId, answers } = (input as Extract<GraphInput, { resume: unknown }>).resume;
     const sent = Array.isArray(answers) ? answers.map(({ interrupt: { id }, value }) => ({ interrupt: { id }, value })) : answers;
-    return { body: { resume: { runId, answers: sent }, options: call }, runId, continuation: true, resume: true };
+    return { body: { resume: { runId, answers: sent }, options: call }, runId, continuation: true };
   }
   const options = { ...call, runId: call.runId ?? crypto.randomUUID() };
-  return { body: { input, options }, runId: options.runId, continuation: false, resume: false };
+  return { body: { input, options }, runId: options.runId, continuation: false };
 }

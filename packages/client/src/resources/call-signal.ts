@@ -56,9 +56,9 @@ export class CallSignal {
     this.aborting = this.abortExecution().then(() => true, () => { this.controller.abort(this.signal!.reason); return false; });
   };
   /**
-   * The error a failed `{ resume }` request rejects the call with. When its abort cancelled the suspended stream before
+   * The error a failed `{ resume }` or `{ recover }` request rejects the call with. When its abort cancelled the stored stream before
    * the request reached it, a 4xx answer only says so: the call rejects with the signal's reason, as when no abort could
-   * be sent. A new input's 4xx is its own admission failure and is never rewritten, so callers pass only a resume's.
+   * be sent. A new input's 4xx is its own admission failure and is never rewritten, so callers pass only a continuation's.
    */
   async failure(error: unknown): Promise<unknown> {
     const status = TessarClientError.isInstance(error) ? error.status ?? 0 : 0;

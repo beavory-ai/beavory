@@ -230,6 +230,23 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it("keeps the Agent of a direct execution, and drops it from the commit on that a Session takes over", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const direct = streamRecord("t1", "direct"), other = streamRecord("t1", "other");
+        const owned = { ...direct.data, directAgentId: "agent-1" };
+        const first = { ...initialBatch("t1"), records: [{ ...direct, data: owned } as RecordEntry, other] };
+        await backend.commits.commit(first, lease);
+        expect(await backend.executions.get("streams", "direct")).toEqual(owned);
+        await backend.commits.commit({ ...nextBatch(first, "taken", { keep: 0, append: [], openToolCalls: false }), records: [direct] }, lease);
+        expect(await backend.executions.get("streams", "direct")).toEqual(direct.data);
+        const ids = (records: readonly { id: string; directAgentId?: string }[]) => Object.fromEntries(records.map(({ id, directAgentId }) => [id, directAgentId]));
+        expect(ids((await backend.executions.page("streams", "t1", { limit: 10 })).items)).toEqual({ direct: undefined, other: undefined });
+        expect(ids((await backend.executions.page("streams", "t1", { limit: 10, atCheckpointId: first.checkpoint.id })).items)).toEqual({ direct: "agent-1", other: undefined });
+        await backend.ownership.release(lease);
+      } finally { await backend.close(); }
+    });
     it("stores the batch as it was when commit was called", async () => {
       const backend = await factory();
       try {

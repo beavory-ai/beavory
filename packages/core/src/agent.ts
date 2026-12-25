@@ -96,6 +96,7 @@ import {
   cancelRetained,
   closeStandalone,
   abortStandalone,
+  STREAM_NOT_FOUND_MESSAGE,
 } from "./engine/continuation.js";
 
 const ERROR_CODE = {
@@ -117,7 +118,6 @@ const SUSPENDED_STATUS = "suspended";
 const CANCELLED_STATUS = "cancelled";
 const INTERRUPTED_STATUS = "interrupted";
 const DEFAULT_TOOL_CONCURRENCY = 3;
-const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 
 export type StartInput = string | MessageData | readonly MessageData[];
 /**
@@ -525,8 +525,8 @@ export class Agent<
       retry.keepReason(reason);
       return this.unlessInHook({ threadId, runtime }, Promise.resolve(this.admitting.get(retry)).then(() => this.abort(streamId, { reason, scope })));
     }
-    if (!box) await this.notAbortable(streamId, scope);
-    if (!box || box.sessionOwned || (scope !== undefined && box.scope !== undefined && !matchesScope(box.scope, scope)))
+    if (!box) return this.abortStored(streamId, reason, scope);
+    if (box.sessionOwned || (scope !== undefined && box.scope !== undefined && !matchesScope(box.scope, scope)))
       fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     if (scope !== undefined && box.scope === undefined)
       await box.runtime.queries.requireThread(box.threadId, { scope });
@@ -629,13 +629,22 @@ export class Agent<
     const end = cancel.then(() => { ended = true; }, () => { ended = true; });
     while (!ended && !this.hooksRunning.has(threadId)) await Promise.race([end, this.askedAgain.promise]);
   }
-  /** An execution stored as ended in `scope` is AlreadyTerminal (409 over HTTP); one never stored, or outside `scope`, StreamNotFound. */
-  private async notAbortable(streamId: string, scope: Scope | undefined): Promise<never> {
-    const queries = this.controller?.queries;
-    const stream = queries && await queries.backend.executions.get(RECORD_KIND.STREAMS, streamId);
-    if (stream && TERMINAL_STREAM_STATUSES.includes(stream.status) && await queries!.getThread(stream.threadId, { scope }))
-      fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
-    return fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
+  /** Cancels an execution that only storage holds: one that ended interrupted, or that another process left. */
+  private async abortStored(streamId: string, reason: string, scope: Scope | undefined): Promise<void> {
+    const { controller } = this;
+    const stream = await controller?.queries.backend.executions.get(RECORD_KIND.STREAMS, streamId);
+    if (!controller || !stream || !await controller.queries.getThread(stream.threadId, { scope }))
+      return fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
+    if (TERMINAL_STREAM_STATUSES.includes(stream.status)) fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
+    if (stream.directAgentId !== this.id) fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
+    controller.requireReady();
+    const { threadId } = stream;
+    // Continued while it was read.
+    if (findSignalTarget(this, { streamId })) return this.abort(streamId, { reason, scope });
+    const pending = [...this.admitting].filter(([sink]) => sink.stream.threadId === threadId).map(([, settled]) => settled);
+    if (pending.length)
+      return this.unlessInHook({ threadId, runtime: controller }, Promise.race(pending).then(() => this.abort(streamId, { reason, scope })));
+    return this.cancelStream(threadId, streamId, reason);
   }
   async sendSignal(options: SendSignalOptions): Promise<void> {
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
@@ -695,6 +704,7 @@ export class Agent<
                 head.activeStreamId,
                 head.id,
                 controller,
+                (await controller.backend.executions.get(RECORD_KIND.STREAMS, head.activeStreamId))?.directAgentId !== this.id,
               );
             }
             deliverSignal(

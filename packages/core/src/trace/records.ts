@@ -101,6 +101,8 @@ export const TOOL_EXECUTION_STATUS = {
 } as const;
 export type ToolExecutionStatus = (typeof TOOL_EXECUTION_STATUS)[keyof typeof TOOL_EXECUTION_STATUS];
 export interface StreamRecord {
+  /** The Agent whose own call runs this execution, so its `abort()` can end it; absent when a Session runs it. */
+  directAgentId?: string;
   outputMessageIds: readonly string[];
   id: string;
   threadId: string;

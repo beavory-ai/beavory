@@ -104,7 +104,7 @@ Most of the time checkpoints work without your involvement. These are the situat
 | --- | --- | --- |
 | A tool or hook asks a person for input | Saves the question and pauses | Call `session.resume()` with the answer, now or after a restart |
 | Your process restarts between conversations | Nothing; the conversations are in storage | Restore Sessions with `controller.getSession()` |
-| Your process crashes while an answer is running | Leaves the answer marked active in the Thread | Call `session.recover()` or `session.abort()` |
+| Your process crashes while an answer is running | Leaves the answer marked active in the Thread | Call `session.recover()` or `session.abort()`, or for a direct call `agent.generate({ recover })` or `agent.abort()` |
 | An answer fails, for example on a provider rate limit | Ends it as `failed` and keeps its input in the Thread | Call `session.recover()` to [retry it](executions.md#retry-a-failed-execution), or send new input |
 | The crash happened while waiting for the model | Refuses to guess whether the provider finished | Register a `model.recover` hook, or abort |
 | The crash happened while a tool was running | Refuses to guess whether the tool's action happened | Give the tool a `recovery`, or accept `ToolOutcomeUnknown` |
@@ -262,7 +262,7 @@ Notifications are not sent again for something that was already saved. If the pr
 
 `recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that completed, stopped or was cancelled, or that failed because its answer did not match the `outputSchema` (send new input instead), `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
 
-Executions you started with `agent.generate()` or `agent.stream()` on a Controller-bound Agent, without a Session, recover the same way through the Agent: `await agent.generate({ recover: { threadId, streamId } })` resolves with the outcome, and `agent.stream({ recover: { threadId, streamId } })` returns its events. A standalone Agent keeps nothing to recover from and throws `RecoveryUnsupported`.
+Executions you started with `agent.generate()` or `agent.stream()` on a Controller-bound Agent, without a Session, recover the same way through the Agent: `await agent.generate({ recover: { threadId, streamId } })` resolves with the outcome, and `agent.stream({ recover: { threadId, streamId } })` returns its events. To drop it instead, call `agent.abort(streamId)`; nothing is recovered first. An execution that a Session runs, or was the last to continue, is recovered and aborted through a Session. A standalone Agent keeps nothing to recover from and throws `RecoveryUnsupported`.
 
 A graceful shutdown is different from a crash. `controller.dispose()` cancels running answers (they end with `status: "cancelled"`) and leaves paused ones pending, so there is nothing to recover afterwards.
 

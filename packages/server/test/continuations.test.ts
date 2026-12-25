@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, Session, TessarError, defineTool } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, Session, TessarError, createMemoryBackend, defineTool } from "@tessar/core";
 import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
@@ -123,6 +123,39 @@ test("aborting an ended execution answers 409 AlreadyTerminal, and an unknown on
   const missing = await post(path + "/streams/missing/abort", {});
   expect(missing.status).toBe(404);
   expect((await missing.json()).error.code).toBe("StreamNotFound");
+});
+
+test("after a restart, the abort route cancels a waiting Agent execution, and answers 404 for a Session's and 409 while another process holds it", async () => {
+  const backend = createMemoryBackend(), id = crypto.randomUUID();
+  backend.close = async () => { };
+  const serve = async () => {
+    const agent = new Agent({ id, model: new MockModel([askCall, askCall]), tools: { ask } });
+    host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent, plugins: [{ id: "kept", setup(tessar) { tessar.storage.register(backend); } }] })] });
+  };
+  await serve();
+  const path = `/api/agents/${id}`, direct = await (await post(path + "/generate", { input: "choose" })).json();
+  const { data: session } = await host!.request(path + "/sessions", "POST", {}), s = `${path}/sessions/${session.id}`;
+  await host!.request(s + "/threads", "POST", {});
+  const { data: owned } = await host!.request(s + "/follow-up", "POST", { input: "choose" });
+  await expect.poll(async () => (await host!.request(s + "/state")).data.status).toBe("suspended");
+  const { data: { interrupt } } = await host!.request(s + "/state");
+  await host!.server.shutdown();
+  await serve();
+  const abort = async (streamId: string) => {
+    const response = await post(`${path}/streams/${streamId}/abort`, { reason: "after a restart" });
+    return [response.status, response.status === 204 ? null : (await response.json()).error.code];
+  };
+  expect(await abort(owned.streamId)).toEqual([404, "StreamNotFound"]);
+  for (const body of [{ recover: owned }, { resume: { interrupt: { id: interrupt.id, threadId: owned.threadId }, value: "yes" } }]) for (const method of ["generate", "stream"]) {
+    const response = await post(`${path}/${method}`, body);
+    expect([response.status, (await response.json()).error.code]).toEqual([404, "StreamNotFound"]);
+  }
+  const lease = await backend.ownership.acquire({ threadId: direct.threadId, ownerToken: "another process", ttlMs: 60_000 });
+  expect(await abort(direct.streamId)).toEqual([409, "OwnerActive"]);
+  await backend.ownership.release(lease);
+  expect(await abort(direct.streamId)).toEqual([204, null]);
+  expect(await backend.executions.get("streams", direct.streamId)).toMatchObject({ status: "cancelled", reason: "after a restart" });
+  expect(await abort(direct.streamId)).toEqual([409, "AlreadyTerminal"]);
 });
 
 test("Agent signals accept a scope filter like abort", async () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
+import { Agent, Controller, defineTool, TessarError, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import type { StorageBackend } from "../src/state/storage-ports.js";
@@ -12,7 +12,9 @@ import type { StorageBackend } from "../src/state/storage-ports.js";
  * One test file per mode, so each runs in its own worker.
  */
 type Mode = "controller" | "standalone" | "session";
-type Phase = "start" | "resume" | "waiting" | "recover";
+/** `interrupted` ended because storage failed under its tool: only storage holds it. */
+type Phase = "start" | "resume" | "waiting" | "recover" | "interrupted";
+const atRest = (phase: Phase) => phase === "waiting" || phase === "interrupted";
 /** `other` is an abort by another Session that selected the same Thread. */
 type Action = "abort" | "other" | "handle" | "signal" | "shutdown";
 /** The storage call number `at`, and `times` calls in all, fail before or after they take effect. */
@@ -20,7 +22,7 @@ type Fault = { at: number; times: number; after: boolean };
 
 const ASK: MockModelScript = { toolCalls: [{ name: "ask", input: {} }] }, RUN: MockModelScript = { toolCalls: [{ name: "run", input: {} }] };
 const SCRIPTS: Record<Phase, MockModelScript[]> = {
-  start: [RUN, ASK], resume: [ASK, RUN, { text: "done" }], waiting: [ASK], recover: [{ error: new Error("provider down") }, RUN, { text: "done" }],
+  start: [RUN, ASK], resume: [ASK, RUN, { text: "done" }], waiting: [ASK], recover: [{ error: new Error("provider down") }, RUN, { text: "done" }], interrupted: [RUN],
 };
 const NEXT: MockModelScript[] = [{ text: "next" }];
 /** Every call that can delay or fail an execution or its cancel. */
@@ -87,6 +89,7 @@ export class Cell {
           await this.open.promise;
         }
         await gate();
+        if (this.phase === "interrupted" && this.ran.length === 1) throw new TessarError("StorageUnavailable", "storage down");
         return "ran";
       },
     });
@@ -177,7 +180,7 @@ async function begin(cell: Cell) {
     const input = async () => { ({ streamId } = await session!.followUp("question")); await cell.idle(); };
     if (phase !== "start") await input();
     const interrupt = session.state.get().interrupt!;
-    run = phase === "start" ? input : phase === "waiting" ? async () => { }
+    run = phase === "start" ? input : atRest(phase) ? async () => { }
       : async () => {
         await (phase === "resume" ? session!.resume({ interrupt, value: { a: 1 } }) : session!.recover({ streamId })).catch(() => { });
         await cell.idle();
@@ -187,11 +190,11 @@ async function begin(cell: Cell) {
     const input = () => follow(agent.stream("question", { id: streamId, ...(phase === "start" || phase === "waiting" ? { signal: signal.signal } : {}) }) as Stream);
     const interrupt = phase === "start" ? null : await input();
     if (phase !== "start") await cell.idle();
-    if (cell.controller && (phase === "resume" || phase === "waiting")) {
+    if (cell.controller && (phase === "resume" || atRest(phase))) {
       other = await cell.controller.createSession();
       await other.thread.switch(threadId);
     }
-    run = phase === "start" ? input : phase === "waiting" ? async () => { }
+    run = phase === "start" ? input : atRest(phase) ? async () => { }
       : () => follow((phase === "resume" ? agent.stream({ resume: { interrupt: interrupt!, value: { a: 1 } } } as never, { signal: signal.signal } as never)
         : agent.stream({ recover: { threadId, streamId } } as never, { signal: signal.signal } as never)) as Stream);
   }
@@ -230,8 +233,8 @@ async function check(cell: Cell, started: Awaited<ReturnType<typeof begin>>, act
   }
   // Aborted before a continuation is admitted, the handle ends only that call.
   if ((first === "handle" || first === "signal") && actions.length === 1 && stored && !ended && !started.outcomes.includes("Cancelled")) wrong.push("lost, stored " + stored);
-  // Of two Sessions, the one that reaches the execution first gives the reason.
-  if (stored?.startsWith("cancelled") && first !== "shutdown" && !actions.includes("other") && !started.outcomes.includes("Cancelled") && !stored.endsWith(":first")) wrong.push("records " + stored);
+  // Of two that look in storage first, the one that reaches the execution first gives the reason.
+  if (stored?.startsWith("cancelled") && first !== "shutdown" && !actions.includes("other") && cell.phase !== "interrupted" && !started.outcomes.includes("Cancelled") && !stored.endsWith(":first")) wrong.push("records " + stored);
   const left = cell.left(stored && ended ? streamId : null);
   if (left) wrong.push("leaves " + left);
   if (stored && stored !== "none") {
@@ -251,8 +254,10 @@ const NAMES = ["first", "second"] as const;
 /** What the signal of a Session's call does to a waiting execution is not decided. Another Session finds nothing to abort before the execution is active. */
 function allowed(mode: Mode, phase: Phase, actions: readonly Action[]): boolean {
   // Stays stored as waiting, so there is nothing to end.
-  if (phase === "waiting" && mode !== "standalone" && actions[0] === "shutdown") return false;
-  return actions.every((action) => action === "abort" || action === "shutdown" || (action === "other" ? mode !== "standalone" && (phase === "resume" || phase === "waiting") : mode !== "session"));
+  if (atRest(phase) && mode !== "standalone" && actions[0] === "shutdown") return false;
+  // Its call is over: the handle and the signal end nothing.
+  if (phase === "interrupted" && (actions.includes("handle") || actions.includes("signal"))) return false;
+  return actions.every((action) => action === "abort" || action === "shutdown" || (action === "other" ? mode !== "standalone" && (phase === "resume" || atRest(phase)) : mode !== "session"));
 }
 const ANSWERED = /^(completed|suspended)/;
 
@@ -269,8 +274,8 @@ export async function endsAtEveryGate(mode: Mode, phase: Phase, actions: readonl
     let tools = 0;
     const act = (action: Action, index: number) => settled(started.act(action, NAMES[index]!).finally(() => { if (!index) tools = cell.tools(started.ids().streamId); }));
     cell.arm(at);
-    const results = phase === "waiting" ? [act(actions[0]!, 0)] : [];
-    const running = phase === "waiting" ? results[0]!.then(() => cell.idle()) : started.run();
+    const results = atRest(phase) ? [act(actions[0]!, 0)] : [];
+    const running = atRest(phase) ? results[0]!.then(() => cell.idle()) : started.run();
     running.catch(() => { });
     if (!await cell.reached(running)) {
       cell.release();
@@ -312,9 +317,9 @@ export async function endsFromEveryHook(mode: Mode, phase: Phase, action: "abort
       answer = await settled(started.act(action, "first"));
       tools = cell.tools(started.ids().streamId);
       // While the Session's own abort still waits for this hook, that one drops what is sent.
-      if (action === "other" || (mode === "session" && started.ids().streamId && phase !== "waiting")) next = await started.send(action);
+      if (action === "other" || (mode === "session" && started.ids().streamId && !atRest(phase))) next = await started.send(action);
     };
-    const run = await settled(phase === "waiting" ? started.act("abort", "first") : started.run());
+    const run = await settled(atRest(phase) ? started.act("abort", "first") : started.run());
     await settled(cell.idle());
     cell.inHook = undefined;
     if (answer === undefined) {

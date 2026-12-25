@@ -34,7 +34,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       if (execution.outputSchema) result.output = parseOutput(execution.outputSchema, result.status, result.output);
       return result as unknown as GenerateResult<A, CallOutput<S>>;
     }
-    catch (error) { responded = true; throw resume ? await call.failure(error) : error; }
+    catch (error) { responded = true; throw resume || recover ? await call.failure(error) : error; }
     finally { responded = true; call.detach(); }
   }
   /** Aborting `signal` aborts the execution on the server; the stream then ends with its cancelled state. Leaving a `for await` loop only closes the stream. */
@@ -61,7 +61,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       responded = true;
       named.resolve(undefined);
       call.detach();
-      throw resume ? await call.failure(error) : error;
+      throw resume || recover ? await call.failure(error) : error;
     }
   }
   sendSignal(input: SignalInput, options?: RequestOptions): Promise<void> {

@@ -233,7 +233,7 @@ if (activeStreamId && session.state.get().status !== "suspended") {
 | Stopped | What `recover()` does |
 | --- | --- |
 | Between steps | Continues the answer. |
-| Waiting for the model's reply | Marks that model call `interrupted` and asks `model.recover` hooks. Calls the model again only if one returns `retry`; otherwise rejects with `RecoveryRequired`. |
+| Waiting for the model's reply | Marks that model call `interrupted`, unless its failure is already saved, and asks `model.recover` hooks. Calls the model again only if one returns `retry`; otherwise rejects with `RecoveryRequired`. |
 | Running tools | Asks each unfinished tool's `recovery.reconcile()` what happened. Without a `recovery`, ends the answer as `cancelled` with reason `ToolOutcomeUnknown`. |
 | Paused for input | Emits `stream.suspended` again; answer it with `resume()`. |
 
@@ -270,7 +270,7 @@ A graceful shutdown is different from a crash. `controller.dispose()` cancels ru
 
 When the crash happened while Tessar waited for the model, it cannot know whether the provider finished the request: you may already have been billed, and the model may have run server-side tools. So Tessar does not call the model again unless you say so. Without a policy, `recover()` rejects with `RecoveryRequired`, the Thread stays active, and you choose: add a policy and recover again, or `abort()` to drop the answer.
 
-A `model.recover` hook is that policy. It runs whenever a model call fails, and after a crash with the error code `InterruptedModelCall`:
+A `model.recover` hook is that policy. It runs whenever a model call fails, and after a crash: with the error code `InterruptedModelCall`, or with the real error when the call had failed and that was saved before the crash:
 
 ```ts
 import { model, type Plugin } from "@tessar/core";

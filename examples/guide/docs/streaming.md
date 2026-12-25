@@ -165,7 +165,7 @@ Every stream ends with exactly one of these events, and the loop finishes after 
 | `stream.end`, status `"stopped"` | A [limit](executions.md#limit-how-long-a-run-can-go) was reached, or a plugin stopped the run; `reason` says which | Returns |
 | `stream.end`, status `"cancelled"` | The execution was [cancelled](executions.md#cancel-an-execution); `reason` holds the reason | Returns |
 | `stream.end`, status `"failed"` | The model provider or a plugin failed; `error` is set | Returns |
-| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](state-and-checkpoints.md#recover-after-a-crash) or abort it | Returns |
+| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](state-and-checkpoints.md#recover-after-a-crash) it, or in a Session recover or abort it | Returns |
 | `stream.suspended` | A tool is [waiting for an answer](tools.md#ask-the-user-before-continuing); `payload.interrupt` holds the question | Returns with status `"suspended"` |
 | `stream.error` | No outcome: Tessar could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidData`) | Throws that error |
 

@@ -94,7 +94,7 @@ What the model receives for each kind of failure:
 | The result fails `outputSchema` | `Tool failed: <InvalidData message>` | Continues |
 | The result is `undefined` or holds U+0000 | `Tool failed: <InvalidToolResult message>` | Continues |
 | A `TessarError` with `source` `provider` or `plugin`, or the code `PluginError` | Nothing | Ends `"failed"` with the error; `generate()` resolves with that outcome |
-| A `TessarError` with `source` `storage`, or the code `StorageUnavailable` or `RecoveryRequired` | Nothing. The call is recorded `interrupted` | Ends `"interrupted"` (`endedAt: null`, error set); `generate()` resolves with that outcome. Recover or abort it. A `RecoveryRequired` after you cancelled ends `"cancelled"` instead |
+| A `TessarError` with `source` `storage`, or the code `StorageUnavailable` or `RecoveryRequired` | Nothing. The call is recorded `interrupted` | Ends `"interrupted"` (`endedAt: null`, error set); `generate()` resolves with that outcome. Recover it, or in a Session recover or abort it. A `RecoveryRequired` after you cancelled ends `"cancelled"` instead |
 | A `TessarError` with the code `CommitConflict` or `OwnershipLost` | Nothing | No outcome: the stream ends with `stream.error` and `generate()` throws the error |
 
 A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.

@@ -313,7 +313,7 @@ Leaving a `for await` loop early does not cancel anything: it only stops your re
 
 ### What happens to a running tool
 
-When you cancel while a tool is running, the tool's `context.signal` fires with your reason. Tessar stops waiting for the tool at once, but it can't stop your code: a tool that ignores the signal keeps running in the background and its side effects still happen. Pass the signal to every request your tools make.
+When you cancel while a tool is running, the tool's `context.signal` fires with your reason. When the Controller is disposed or the Agent shuts down instead, `context.signal.reason` is a `TessarError` with the code `Cancelled`. Tessar stops waiting for the tool at once, but it can't stop your code: a tool that ignores the signal keeps running in the background and its side effects still happen. Pass the signal to every request your tools make.
 
 The call is then recorded as `"interrupted"`, and its result in the history is `Tool execution was interrupted. Its effects may already have been applied.` A later turn, or a continued conversation, then knows the outcome is uncertain. Calls in the same turn that hadn't started get `Execution cancelled`.
 

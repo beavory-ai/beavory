@@ -136,7 +136,7 @@ One interrupt, such as a suspended tool's request.
 listInterrupts(options?: ExecutionListOptions<InterruptStatus>): Promise<Page<InterruptOf<typeof agent>>>
 ```
 
-Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseJsonSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others; from a typed Agent's Session, `InterruptOf` narrows `payload` and `response` by `definitionId`. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
+Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseJsonSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others; from a typed Agent's Session, `InterruptOf` narrows `payload` and `response` by `definitionId`. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`). `revision` is the Thread's revision when the request was made; for a standalone Agent it counts only stored checkpoints, not every step.
 
 ### dispose()
 

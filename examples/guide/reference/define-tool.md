@@ -168,7 +168,7 @@ The second argument of `execute` and the third of `resume`, typed from the tool'
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. |
+| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. `signal.reason` is the reason of the cancel, or a `TessarError` with the code `Cancelled` when the Controller or Agent shuts down. |
 | `context` | the parsed `contextSchema` | The tool's part of the execution context. Present only when the tool declares `contextSchema`. |
 | `threadId` | `string` | Current Thread. |
 | `streamId` | `string` | Current execution. |

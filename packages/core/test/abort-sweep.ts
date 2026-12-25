@@ -32,6 +32,8 @@ const HOOKS = [
 const ENDED = /^(completed|stopped|failed|cancelled)/;
 /** Only a hang takes this long. */
 const HANG_MS = 3000;
+/** The storage calls of a waiting execution's cancel; every other case passes more gates. */
+const FEWEST_GATES = 14;
 
 function settled(work: Promise<unknown>): Promise<string> {
   let timer: ReturnType<typeof setTimeout>;
@@ -295,7 +297,7 @@ export async function endsAtEveryGate(mode: Mode, phase: Phase, actions: readonl
     cells++;
   }
   expect(wrong).toEqual([]);
-  expect(cells).toBeGreaterThan(actions[0] === "handle" || actions[0] === "signal" ? 0 : 3);
+  expect(cells).toBeGreaterThanOrEqual(FEWEST_GATES);
 }
 
 /** Acts in every awaited hook of the execution; for one that waits, in those of its cancel. */

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
-import { expect } from "vitest";
+import { expect, it } from "vitest";
 import { z } from "zod";
 import { Agent, type ExecutionRequest } from "../../src/agent.js";
 import { Controller } from "../../src/controller.js";
@@ -12,6 +12,7 @@ import { MessageCodec } from "../../src/messages/codec.js";
 import { AssistantMessage, HumanMessage, type MessageData } from "../../src/messages/message.js";
 import type { Plugin } from "../../src/plugins/context.js";
 import { openToolCalls } from "../../src/state/commit.js";
+import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { PluginStateContext } from "../../src/state/plugin-state.js";
 import type { CommitBatch, Lease, StorageBackend } from "../../src/state/storage-ports.js";
 import { ThreadService } from "../../src/state/threads.js";
@@ -477,4 +478,25 @@ export async function runCrashes(
       cases++;
       if (!then) break;
     }
+}
+
+/** Hundreds of runs in one test: several seconds, more with other test files beside it. */
+const TWO_LOSSES_TIMEOUT_MS = 60_000;
+/** The scenarios are dealt out to this many test files, `crash-recovery-<part>.test.ts`, so that each part has its own worker. */
+const PARTS = 4;
+
+/** The tests of one part, over the memory backend. */
+export function recoversAtAnyPoint(part: 1 | 2 | 3 | 4): void {
+  const names = (Object.keys(SCENARIOS) as ScenarioName[]).filter((_, index) => index % PARTS === part - 1);
+  const cases = names.flatMap((name) => [...COMMIT_CRASHES, ...HOOK_CRASHES].map((at) => ({ name, at })));
+  it.each(cases)("$name, lost at $at", async ({ name, at }) => {
+    const count = await runCrashes(name, at, async () => createMemoryBackend());
+    // The matrix reached the point: tool hooks run only for a call, and tool.before only for one with valid input.
+    const reached = !at.startsWith("tool.") || (SCENARIOS[name].history.some((entry) => typeof entry === "string" && entry.startsWith("assistant:work")) && !(at === "tool.before" && name === "a tool call with invalid input"));
+    expect(count > 0).toBe(reached);
+  });
+
+  it.each(names)("%s, and lost again at any commit while it recovers", async (name) => {
+    expect(await runCrashes(name, "lost-answer", async () => createMemoryBackend(), "next-write")).toBeGreaterThan(0);
+  }, TWO_LOSSES_TIMEOUT_MS);
 }

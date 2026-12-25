@@ -9,7 +9,6 @@ import type { MockModelScript } from "../../src/testing/mock-model.js";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { defineInterruption } from "../../src/index.js";
-import { COMMIT_CRASHES, HOOK_CRASHES, runCrashes, SCENARIOS, type ScenarioName } from "./crash-matrix.js";
 
 const ANSWER: MockModelScript = { text: "answer" };
 const calls = (count: number): MockModelScript => ({ toolCalls: Array.from({ length: count }, () => ({ name: "work", input: {} })) });
@@ -203,21 +202,4 @@ describe("what still commits at once", () => {
       expect(batches.flatMap((batch) => batch.messages.append.map((message) => message.role))).toEqual(["user", "assistant", "user", "assistant"]);
     } finally { gate.resolve(); await h.dispose(); }
   });
-});
-
-/** Hundreds of runs in one test: several seconds, more with other test files beside it. */
-const TWO_LOSSES_TIMEOUT_MS = 60_000;
-
-describe("a process lost at any point recovers", () => {
-  const cases = (Object.keys(SCENARIOS) as ScenarioName[]).flatMap((name) => [...COMMIT_CRASHES, ...HOOK_CRASHES].map((at) => ({ name, at })));
-  it.each(cases)("$name, lost at $at", async ({ name, at }) => {
-    const count = await runCrashes(name, at, async () => createMemoryBackend());
-    // The matrix reached the point: tool hooks run only for a call, and tool.before only for one with valid input.
-    const reached = !at.startsWith("tool.") || (SCENARIOS[name].history.some((entry) => typeof entry === "string" && entry.startsWith("assistant:work")) && !(at === "tool.before" && name === "a tool call with invalid input"));
-    expect(count > 0).toBe(reached);
-  });
-
-  it.each(Object.keys(SCENARIOS) as ScenarioName[])("%s, and lost again at any commit while it recovers", async (name) => {
-    expect(await runCrashes(name, "lost-answer", async () => createMemoryBackend(), "next-write")).toBeGreaterThan(0);
-  }, TWO_LOSSES_TIMEOUT_MS);
 });

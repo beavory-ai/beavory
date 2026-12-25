@@ -28,6 +28,7 @@ import { createMemoryBackend } from "./state/memory-backend.js";
 import { guardStorage } from "./state/storage-errors.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import { recordMap, registerRecord, type RecordDefinition } from "./state/records.js";
+import type { StreamStatus } from "./trace/records.js";
 import { StateQueries } from "./state/queries.js";
 import type { PageOptions, StateQuery } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
@@ -45,8 +46,8 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     this.liveSessions.delete(session);
   }
   /** @internal A run or cancel on this Thread ended: input that waits for it in another Session than the run's own may start. */
-  wake(threadId: string, completed: boolean, owner?: object): void {
-    for (const session of this.liveSessions) if (session !== owner) session.wake(threadId, completed);
+  wake(threadId: string, status: StreamStatus | undefined, owner?: object): void {
+    for (const session of this.liveSessions) if (session !== owner) session.wake(threadId, status);
   }
   /** @internal */ signalSession(
     threadId: string,

@@ -388,7 +388,10 @@ export async function execute(
         /* recovery uses lease expiry */
       }
       // Findable until here, so an abort waits for this run's end; a resume may have replaced it once the lease was free.
-      if (execution.active.get(frame.stream.id) === frame) execution.active.delete(frame.stream.id);
+      if (execution.active.get(frame.stream.id) === frame) {
+        execution.active.delete(frame.stream.id);
+        execution.agent.released(request, sink.outcome);
+      }
     } else if (pendingLease) {
       try {
         await execution.runtime.backend.ownership.release(pendingLease);

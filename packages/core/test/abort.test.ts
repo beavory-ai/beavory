@@ -36,7 +36,7 @@ async function waiting(controller: Controller) {
   await becomes(session, "suspended");
   return { session, threadId, streamId };
 }
-const answer = (session: Session) => session.resume({ interrupt: session.state.get().interrupt!, value: { a: 1 } });
+const answer = (session: Session, options: { signal?: AbortSignal; limits?: { maxTurns: number } } = {}) => session.resume({ interrupt: session.state.get().interrupt!, value: { a: 1 }, ...options });
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** Never waits longer for what a deadlock would hold for good. */
 const ends = (work: Promise<unknown> | undefined) => Promise.race([Promise.resolve(work).then(() => "ended"), pause(1000).then(() => "hangs")]);
@@ -778,6 +778,126 @@ describe("session.abort()", () => {
       await ending;
       await becomes(session, "completed");
       expect(await stored(threadId, next.streamId)).toBe("completed:null");
+    } finally {
+      open.resolve();
+      await controller.dispose();
+    }
+  });
+
+  const ENDINGS = {
+    "completed": { script: { text: "answered" }, queue: "ran" },
+    "failed": { script: { error: new Error("down") }, queue: "failed" },
+    "stopped": { script: { text: "unused" }, queue: "stopped" },
+    "suspended": { script: ASK, queue: "waits" },
+    "interrupted": { script: { text: "unused" }, queue: "waits" },
+    "cancelled by its own signal": { script: { text: "unused", gate: new Promise<void>(() => { }) }, queue: "ran" },
+    "cancelled by an abort": { script: { text: "unused", gate: new Promise<void>(() => { }) }, queue: "cancelled" },
+  } as const;
+  it.each((Object.keys(ENDINGS) as (keyof typeof ENDINGS)[]).flatMap((ending) => (["session", "other"] as const).map((by) => ({ ending, by }))))("treats what waits behind an answer alike whichever Session continues it ($ending, by $by)", async ({ ending, by }) => {
+    const { script, queue } = ENDINGS[ending], { backend, controller, calls, session, other, threadId, stored } = await watched([script, { text: "next" }]);
+    try {
+      const causes: string[] = [], control = new AbortController(), answers = by === "session" ? session : other;
+      session.subscribe("session.input.discarded", ({ payload }) => { causes.push(payload.cause); });
+      const next = await session.followUp("next"), ended = Promise.withResolvers<string>();
+      answers.subscribe((event) => { if (event.type === "stream.end" || event.type === "stream.suspended") ended.resolve(event.payload.status); });
+      if (ending === "interrupted") {
+        const commit = backend.commits.commit.bind(backend.commits);
+        let fails = true;
+        backend.commits.commit = async (batch, lease) => {
+          const failing = fails && batch.records.some(({ kind, data }) => kind === "tool_executions" && !!(data as { result?: unknown }).result);
+          if (!failing) return commit(batch, lease);
+          fails = false;
+          throw new TessarError("StorageUnavailable", "once");
+        };
+      }
+      await answer(answers, { signal: control.signal, ...(ending === "stopped" ? { limits: { maxTurns: 1 } } : {}) });
+      if (ending.startsWith("cancelled")) await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
+      if (ending === "cancelled by its own signal") control.abort("own");
+      if (ending === "cancelled by an abort") await answers.abort({ reason: "stop" });
+      expect(await ended.promise).toBe(ending.split(" ")[0]);
+      if (queue === "ran") await vi.waitFor(async () => expect(await stored(threadId, next.streamId)).toBe("completed:null"));
+      else if (queue === "waits") {
+        await nextMacrotask();
+        expect(session.queue.count()).toBe(1);
+      } else await vi.waitFor(() => expect([causes, session.queue.count()]).toEqual([[queue], 0]));
+      if (queue === "ran" || queue === "waits") expect(causes).toEqual([]);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["stored", "not stored"] as const)("drops only what waited before another Session's cancel of the own answer began (%s)", async (outcome) => {
+    const { backend, controller, session, other, threadId, stored, calls } = await watched([{ text: "later" }]);
+    try {
+      const dropped: string[] = [];
+      session.subscribe("session.input.discarded", ({ payload }) => { dropped.push(payload.receipt.streamId + ":" + payload.cause); });
+      const before = await session.followUp("before");
+      let later: { streamId: string } | undefined;
+      whileStoring(backend, "cancelled", async () => {
+        later = await session.followUp("later");
+        if (outcome === "not stored") throw new TessarError("InvalidData", "refused");
+      });
+      if (outcome === "not stored") {
+        await expect(other.abort()).rejects.toThrow("refused");
+        await nextMacrotask();
+        expect([dropped, session.queue.count()]).toEqual([[], 2]);
+        // Both wait behind the question again.
+        await other.abort();
+        await vi.waitFor(() => expect(dropped).toEqual([before.streamId + ":cancelled", later!.streamId + ":cancelled"]));
+        expect(calls).toHaveBeenCalledTimes(1);
+        return;
+      }
+      await other.abort();
+      await becomes(session, "completed");
+      expect([dropped, await stored(threadId, later!.streamId)]).toEqual([[before.streamId + ":cancelled"], "completed:null"]);
+      expect(session.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(2);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["session", "other"] as const)("runs what waits behind an answer that a recovery ends because a tool's outcome is unknown (by %s)", async (by) => {
+    const { controller, session, other, threadId, streamId, stored } = await watched([{ toolCalls: [{ name: "charge", input: {} }] }, { text: "next" }], (tessar) => {
+      tessar.tools.register(defineTool({
+        name: "charge", description: "Charge", inputSchema: z.object({}),
+        execute: () => { throw new TessarError("StorageUnavailable", "lost answer"); },
+      }));
+    });
+    try {
+      const discarded = vi.fn(), answers = by === "session" ? session : other, interrupted = Promise.withResolvers<string>();
+      session.subscribe("session.input.discarded", discarded);
+      answers.subscribe((event) => { if (event.type === "stream.end") interrupted.resolve(event.payload.status); });
+      const next = await session.followUp("next");
+      await answer(answers);
+      expect(await interrupted.promise).toBe("interrupted");
+      expect(session.queue.count()).toBe(1);
+      await answers.recover({ streamId });
+      await vi.waitFor(async () => expect(await stored(threadId, next.streamId)).toBe("completed:null"));
+      expect([await stored(threadId, streamId), discarded.mock.calls.length]).toEqual(["cancelled:ToolOutcomeUnknown", 0]);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("drops only what waited before another Session's continuation of the own answer failed", async () => {
+    const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+    const { controller, session, other, threadId, stored } = await watched([{ error: new Error("down") }, { text: "later" }], (tessar) => {
+      tessar.hook("stream.end", ({ payload }) => {
+        if (payload.status !== "failed") return;
+        held.resolve();
+        return open.promise;
+      });
+    });
+    try {
+      const dropped: string[] = [];
+      session.subscribe("session.input.discarded", ({ payload }) => { dropped.push(payload.receipt.streamId + ":" + payload.cause); });
+      const before = await session.followUp("before");
+      await answer(other);
+      await held.promise;
+      const later = await session.followUp("later");
+      open.resolve();
+      await becomes(session, "completed");
+      expect([dropped, await stored(threadId, later.streamId)]).toEqual([[before.streamId + ":failed"], "completed:null"]);
     } finally {
       open.resolve();
       await controller.dispose();

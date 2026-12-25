@@ -64,7 +64,7 @@ import type { CreateThreadOptions } from "./state/threads.js";
 import type { ForkOptions } from "./state/fork.js";
 import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
-import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
+import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
 import { requireCancelReason } from "./engine/abort.js";
 import { admitContext } from "./engine/execution-context.js";
@@ -164,6 +164,8 @@ interface Foreground {
   abort?: SessionAbort;
   /** Set once its failed admission was reported as stream.error: a later abort cannot also report it as cancelled. */
   failureReported?: boolean;
+  /** The inputs queued before another Session began to end this waiting answer: only they wait behind it. */
+  behind?: readonly QueuedInput[];
 }
 
 /** Carries its Controller's Agent types: call options, state and events. */
@@ -1054,24 +1056,35 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   /** Another Session may have ended what this one's input waits for. An abort in progress decides that itself. */
   private async checkBlocked(threadId: string): Promise<void> {
-    // Input sent while another Session cancels this one's waiting answer does not wait behind that answer.
-    const letGo = () => { if (this.agent.canceling.has(threadId) && this.asked(threadId)) this.foreground = undefined; };
-    letGo();
+    // Input sent from now on does not wait behind this Session's answer, which another Session is ending.
+    const ending = () => {
+      const held = !!this.agent.held(threadId, true);
+      if (held && this.asked(threadId)) this.foreground!.behind ??= [...this.queued];
+      return held;
+    };
+    const before = ending();
     const { activeStreamId } = await this.controller.queries.requireThread(threadId, { scope: this.scope() });
-    letGo();
-    // A cancel holds the Thread until its last hooks have run, also after the end is stored; it wakes this Session then.
-    if (!activeStreamId && !this.aborting.has(threadId) && !this.agent.canceling.has(threadId)) this.blocked.delete(threadId);
+    // What ends holds the Thread until its last hooks have run, also after the end is stored; it wakes this Session then.
+    if (!ending() && !before && !activeStreamId && !this.aborting.has(threadId)) this.blocked.delete(threadId);
   }
   /** Whether this Session's own answer waits on the Thread. */
   private asked(threadId: string): boolean {
     return !!this.foreground?.closed && this.foreground.thread.id === threadId;
   }
   /** @internal A run or cancel on this Thread ended, so input that waited for it may start. */
-  wake(threadId: string, completed: boolean): void {
+  wake(threadId: string, status?: StreamStatus): void {
     if (!this.blocked.has(threadId)) return this.pump();
-    // Input written for this Session's own answer does not run by itself when another Session ended that answer without completing it.
-    if (!completed && this.asked(threadId)) return;
-    if (this.closing || this.aborting.has(threadId) || !(this.queued.length || this.pendingAdmissions)) return;
+    if (this.closing || this.aborting.has(threadId)) return;
+    if (this.asked(threadId)) {
+      const { behind = [...this.queued] } = this.foreground!;
+      this.foreground!.behind = undefined;
+      if (status && TERMINAL_STREAM_STATUSES.includes(status)) {
+        this.foreground = undefined;
+        // As when this Session ends its answer itself.
+        if (status !== STREAM_STATUS.COMPLETED) this.discard(discardCause(status), behind);
+      }
+    }
+    if (!(this.queued.length || this.pendingAdmissions)) return;
     void this.checkBlocked(threadId).catch((error) => {
       // The input then runs or fails visibly: nothing else would wake it.
       this.blocked.delete(threadId);
@@ -1084,7 +1097,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       if (this.aborting.get(threadId) !== ended) return;
       this.aborting.delete(threadId);
       // Input sent during an abort that failed relied on it, and a wake during the abort was left to it.
-      if (this.blocked.has(threadId)) this.wake(threadId, true);
+      if (this.blocked.has(threadId)) this.wake(threadId);
     });
     this.aborting.set(threadId, ended);
     return abort;

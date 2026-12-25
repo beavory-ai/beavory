@@ -17,7 +17,7 @@ import type {
 } from "./models/contract.js";
 import { refOf, resolveModelSelection } from "./models/selection.js";
 import type { ExecutionOutput, InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
-import { TERMINAL_STREAM_STATUSES, type ToolExecutionRecord } from "./trace/records.js";
+import { TERMINAL_STREAM_STATUSES, TOOL_OUTCOME_UNKNOWN, type StreamStatus, type ToolExecutionRecord } from "./trace/records.js";
 import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
@@ -114,7 +114,7 @@ export const RECORD_KIND = {
   INTERRUPTS: "interrupts",
 } as const;
 const SUSPENDED_STATUS = "suspended";
-const COMPLETED_STATUS = "completed";
+const CANCELLED_STATUS = "cancelled";
 const INTERRUPTED_STATUS = "interrupted";
 const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
@@ -585,6 +585,7 @@ export class Agent<
     const started: { streamId?: string | null; done: Promise<void> } = { done: Promise.resolve() };
     const { promise: accepted, resolve: accept } = Promise.withResolvers<void>();
     this.canceling.set(threadId, started);
+    let ended: StreamStatus | undefined;
     started.done = (async () => {
       started.streamId = await find();
       // Another Session runs or resumes it, and one of its hooks may be what asks: that hook cannot wait for the end it delays.
@@ -593,9 +594,10 @@ export class Agent<
         accept();
       }
       await cancel(started.streamId);
+      if (started.streamId) ended = CANCELLED_STATUS;
     })().finally(() => {
       this.canceling.delete(threadId);
-      this.controller?.wake(threadId, false);
+      this.controller?.wake(threadId, ended);
     });
     return Promise.race([started.done, accepted]);
   }
@@ -609,6 +611,12 @@ export class Agent<
     // Not without a hook, unless the lease was refused: a cancel whose release is only unanswered holds nothing.
     const canceling = refused || this.hooksRunning.has(threadId) ? this.canceling.get(threadId) : undefined;
     return canceling?.done ?? (ended && this.outcomes.get(ended.sink.stream));
+  }
+  /** @internal A run gave its Thread back. */
+  released(request: ExecutionRequest, outcome: StreamOutcome | undefined): void {
+    // Its own call's signal, and a recovery that cannot tell what a tool did, end it without dropping what waits behind it.
+    const keeps = (outcome?.status === CANCELLED_STATUS && request.signal?.aborted) || (request.kind === "recover" && outcome?.reason === TOOL_OUTCOME_UNKNOWN);
+    this.controller?.wake(request.threadId, keeps ? undefined : outcome?.status, request.session);
   }
   /** @internal Tells what waits in `outlast` that a hook may be waiting for it. */
   askAgain(): void {
@@ -918,8 +926,6 @@ export class Agent<
     );
     this.jobs.set(job, sink.controller);
     void job.then(() => this.jobs.delete(job));
-    void outcome.then(({ status }) => status === COMPLETED_STATUS, () => false)
-      .then((completed) => this.controller?.wake(request.threadId, completed, request.session));
     return sink.stream;
   }
   private executionContext(

@@ -53,7 +53,7 @@ async function listAll(store: VectorStore): Promise<string[]> {
  * Shared behavior every VectorStore implementation must pass (search, list, delete, limits, unstorable data, close).
  * Each `factory` call must return a fresh, empty collection that uses `embedding`, isolated from every other call's:
  * give each one a distinct collection name (records, cursors and counts must not cross). Each test closes its store.
- * `searchText` and `searchNative` results are not covered, as their engines differ by backend; only their input
+ * `searchBM25` and `searchNative` results are not covered, as their engines differ by backend; only their input
  * validation and `Disposed` after close are.
  */
 export function vectorStoreConformance(
@@ -195,7 +195,7 @@ export function vectorStoreConformance(
       await settle(store);
       const unstorableQuery = invalidData(TARGET.INPUT, UNSTORABLE_ISSUE);
       await expect(store.search("a\u0000b")).rejects.toEqual(unstorableQuery);
-      await expect(store.searchText("a\u0000b")).rejects.toEqual(unstorableQuery);
+      await expect(store.searchBM25("a\u0000b")).rejects.toEqual(unstorableQuery);
       expect(embedDocuments).not.toHaveBeenCalled();
       expect(embedQuery).not.toHaveBeenCalled();
       expect(await listAll(store)).toEqual([]);
@@ -207,7 +207,7 @@ export function vectorStoreConformance(
       await store.close();
       for (const call of [
         () => store.insert([content("again")]), () => store.info(), () => store.get(id!), () => store.list(),
-        () => store.search("closed"), () => store.searchText("closed"), () => store.delete({ ids: [id!] }),
+        () => store.search("closed"), () => store.searchBM25("closed"), () => store.delete({ ids: [id!] }),
       ])
         await expect(call()).rejects.toEqual(code(ERROR_CODE.DISPOSED));
     }));

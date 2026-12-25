@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import type { Sandbox, SandboxProcess } from "@beavory/sandbox";
 import { z } from "zod";
 import type { BackgroundCommands } from "./background.js";
@@ -135,7 +135,7 @@ export function createExecCommand({
     return child;
   };
 
-  return defineTool({
+  return createTool({
     name: EXEC_COMMAND,
     exclusive: true,
     description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output."

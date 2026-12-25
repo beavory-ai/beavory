@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, buildInstruction, defineTool } from "@beavory/core";
+import { AssistantMessage, MessageCodec, buildInstruction, createTool } from "@beavory/core";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { LaminarAdapter, OpenTelemetryPlugin } from "../src/index.js";
 
@@ -25,7 +25,7 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
   let requestNumber = 0;
   const h = await MockRuntime.create({
     instructions: "Use the weather tool.",
-    tools: { weather: defineTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
+    tools: { weather: createTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
     modelScripts: [{
       response: {
         message: MessageCodec.encode(new AssistantMessage([

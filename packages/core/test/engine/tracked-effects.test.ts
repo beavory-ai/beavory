@@ -4,7 +4,7 @@ import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineEffect } from "../../src/engine/tracked-effects.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
 import { BeavoryError } from "../../src/errors.js";
 import { Agent } from "../../src/agent.js";
@@ -32,7 +32,7 @@ it("tracks auxiliary model attempts under their originating tool", async () => {
         id: "work",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -97,7 +97,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
         setup(beavory) {
           beavory.effects.register(Effect);
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -152,7 +152,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
         setup(beavory) {
           beavory.effects.register(Effect);
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -232,7 +232,7 @@ it("returns a completed effect's stored output on replay without parsing it agai
         setup(beavory) {
           beavory.effects.register(Effect);
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -289,7 +289,7 @@ it("lets plugins compose independent agents without a core child-execution proto
             return event.payload;
           });
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -345,7 +345,7 @@ it("runs an effect at most once per key across streams of the same Thread", asyn
         setup(beavory) {
           beavory.effects.register(Effect);
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -409,7 +409,7 @@ it("does not poison an effect key when execute succeeded but its output is inval
         setup(beavory) {
           beavory.effects.register(Effect);
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -463,7 +463,7 @@ it("turns a plain error thrown by an effect inside a tool into a tool failure th
         setup(beavory) {
           beavory.effects.register(Effect);
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),

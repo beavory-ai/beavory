@@ -10,7 +10,7 @@ import { defineInterruption } from "../../src/engine/interrupt.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AssistantMessage } from "../../src/messages/message.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 it("rejects changed input schemas for ordinary plugin tools when resuming", async () => {
   const approval = defineInterruption({
     id: "approval", version: 1,
@@ -18,7 +18,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   });
   const plugin = (changed: boolean) => ({
     id: "work", setup(beavory: import("../../src/plugins/context.js").PluginContext) {
-      beavory.tools.register(defineTool({
+      beavory.tools.register(createTool({
         name: "work", description: "Work",
         inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok"
       }));
@@ -195,7 +195,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         id: "work",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),

@@ -1,5 +1,5 @@
 import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
-import { AssistantMessage, defineTool, MessageCodec } from "@beavory/core";
+import { AssistantMessage, createTool, MessageCodec } from "@beavory/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -230,7 +230,7 @@ describe.skipIf(!connectionString)(
       const harness = await MockRuntime.create({
         backend,
         tools: {
-          lookup: defineTool({
+          lookup: createTool({
             name: "lookup",
             description: "Lookup",
             inputSchema: z.object({}),

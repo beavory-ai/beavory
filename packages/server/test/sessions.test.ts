@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, Session, createMemoryBackend, defineTool, stream, type ExecutionReceipt, type PluginContext } from "@beavory/core";
+import { Agent, Controller, Session, createMemoryBackend, createTool, stream, type ExecutionReceipt, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
@@ -172,9 +172,9 @@ test("a call that ends before its receipt is registered is not kept: its streamI
   const model = new MockModel([{ text: "fast" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
-  const followUp = Session.prototype.followUp;
+  const followUp = (Session.prototype as unknown as { enqueue: Session["followUp"] }).enqueue;
   // The receipt reaches the route only after its execution ended.
-  const spy = vi.spyOn(Session.prototype, "followUp").mockImplementation(async function (this: Session, ...args: unknown[]) {
+  const spy = vi.spyOn(Session.prototype as unknown as { enqueue: Session["followUp"] }, "enqueue").mockImplementation(async function (this: Session, ...args: unknown[]) {
     const ended = new Promise<void>(done => { const off = this.subscribe(stream.end, () => { off(); done(); }); });
     const receipt = await (followUp as (...values: unknown[]) => Promise<ExecutionReceipt>).apply(this, args);
     await ended;
@@ -206,7 +206,7 @@ test("a Session abort refuses a reason that cannot be stored, with or without a 
 
 test.each([["model", 0, 1, "running"], ["tool", 0, 1, "running"], ["tool", 1, 1, "interrupted"], ["model", 0, Infinity, "running"]] as const)("a streamId abort answers the error when the cancel cannot be stored (%s running, commit %s, %s refusals)", async (running, at, refusals, left) => {
   const backend = createMemoryBackend(), { commit } = backend.commits, reached = Promise.withResolvers<void>(), untilAborted = new Promise<void>(() => { });
-  const wait = defineTool({
+  const wait = createTool({
     name: "wait", description: "Wait", inputSchema: z.object({}),
     execute: (_input, context) => new Promise<string>((_resolve, reject) => { context.signal.addEventListener("abort", () => reject(context.signal.reason)); reached.resolve(); }),
   });

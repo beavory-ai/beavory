@@ -1,4 +1,4 @@
-import { defineTool } from "@beavory/core";
+import { createTool } from "@beavory/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription } from "../src/declarations.js";
@@ -6,7 +6,7 @@ import { renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription }
 const renderDeclarations = (tools: ReturnType<typeof tool>[]) => renderNamespaceDeclaration("ns", tools, new Set());
 
 const tool = (name: string, schema: z.ZodType, description = "A tool") =>
-  defineTool({ name, description, inputSchema: schema, execute: async () => null });
+  createTool({ name, description, inputSchema: schema, execute: async () => null });
 
 describe("declarations", () => {
   it("declares objects with required and optional properties", () => {
@@ -41,7 +41,7 @@ describe("declarations", () => {
   });
 
   it("renders the return type from outputJsonSchema, unknown without one, and an approval note", () => {
-    const listEvents = defineTool({
+    const listEvents = createTool({
       name: "listEvents",
       description: "List events",
       inputSchema: z.object({ from: z.string() }),

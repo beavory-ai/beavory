@@ -1,4 +1,4 @@
-import { defineTool, type JsonValue, type Tool } from "@beavory/core";
+import { createTool, type JsonValue, type Tool } from "@beavory/core";
 import type { ToolExecutionContext } from "@beavory/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -9,9 +9,9 @@ import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => { } } as unknown as ToolExecutionContext;
 const empty = z.object({});
 
-const listEvents = defineTool({ name: "listEvents", description: "List calendar events in a date range", inputSchema: z.object({ from: z.string() }), execute: () => [] });
-const createEvent = defineTool({ name: "createEvent", description: "Create a calendar event", inputSchema: z.object({ title: z.string() }), execute: () => "id" });
-const sendEmail = defineTool({ name: "sendEmail", description: "Send an email message", inputSchema: z.object({ to: z.string() }), execute: () => "sent" });
+const listEvents = createTool({ name: "listEvents", description: "List calendar events in a date range", inputSchema: z.object({ from: z.string() }), execute: () => [] });
+const createEvent = createTool({ name: "createEvent", description: "Create a calendar event", inputSchema: z.object({ title: z.string() }), execute: () => "id" });
+const sendEmail = createTool({ name: "sendEmail", description: "Send an email message", inputSchema: z.object({ to: z.string() }), execute: () => "sent" });
 const tools = { calendar: [listEvents, createEvent], mail: [sendEmail] };
 
 function data(message: object): unknown {
@@ -40,7 +40,7 @@ describe("codemode.search", () => {
   });
 
   it("returns at most 10 results and reports the total", async () => {
-    const many = Array.from({ length: 25 }, (_, i) => defineTool({ name: `item${i}`, description: "List stored items", inputSchema: empty, execute: () => null }));
+    const many = Array.from({ length: 25 }, (_, i) => createTool({ name: `item${i}`, description: "List stored items", inputSchema: empty, execute: () => null }));
     const found = await result({ tools: { store: many } }, 'return await codemode.search("list items");') as { results: unknown[]; total: number; truncated: boolean };
     expect(found.results).toHaveLength(10);
     expect(found.total).toBe(25);
@@ -152,12 +152,12 @@ describe("codemode.describe", () => {
   });
 
   it("renders the return type from the output schema, with defaulted fields required", async () => {
-    const counted = defineTool({ name: "count", description: "Count", inputSchema: empty, outputSchema: z.object({ n: z.number().default(1) }), execute: () => ({}) });
+    const counted = createTool({ name: "count", description: "Count", inputSchema: empty, outputSchema: z.object({ n: z.number().default(1) }), execute: () => ({}) });
     expect(await result({ tools: { stats: [counted] } }, 'return await codemode.describe("stats.count");')).toContain("Promise<{ n: number }>");
   });
 
   it("answers for a tool named like an Object.prototype member", async () => {
-    const ctor = defineTool({ name: "constructor", description: "Build", inputSchema: empty, execute: () => "built" });
+    const ctor = createTool({ name: "constructor", description: "Build", inputSchema: empty, execute: () => "built" });
     expect(await result({ tools: { ns: [ctor] } }, 'return [await codemode.describe("ns.constructor"), await ns.constructor({})];'))
       .toEqual([renderToolDeclaration("ns.constructor", ctor, false), "built"]);
   });

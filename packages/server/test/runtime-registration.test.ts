@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { Hono } from "hono";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, createTool } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { Beavory } from "../src/index.js";
@@ -83,7 +83,7 @@ test("Agents registered by Controller plugins are not automatically exposed by B
 });
 
 test("independent Agent HTTP streaming retains suspension and resume without a Controller", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
     execute: (_, context) => context.suspend({ question: "Choose" }),

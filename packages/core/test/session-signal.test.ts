@@ -7,7 +7,7 @@ import {
   AssistantMessage,
   MessageCodec,
   createMemoryBackend,
-  defineTool,
+  createTool,
   defineInterruption,
   input,
   stream,
@@ -86,7 +86,7 @@ it("receives a closing Thread's next message without making its hook wait", asyn
 
 it("coordinates suspended signal writes with an in-flight resume", async () => {
   const backend = createMemoryBackend();
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
@@ -219,7 +219,7 @@ it("starts an idle selected thread through its Session subscription and model op
 
 it("accepts signals while suspended without resuming and delivers after the waiting tool result", async () => {
   let executions = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",

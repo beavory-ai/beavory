@@ -8,7 +8,7 @@ import {
   HumanMessage,
   MessageCodec,
   BeavoryError,
-  defineTool,
+  createTool,
   stream as streamHooks,
   type StreamOutcome,
 } from "../src/index.js";
@@ -90,7 +90,7 @@ it("retries a failure on a later turn without running its earlier tool again", a
   const { controller, provider } = await fixture([call, RATE_LIMITED, ANSWER], [{
     id: "lookup",
     setup(beavory) {
-      beavory.tools.register(defineTool({
+      beavory.tools.register(createTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: () => { runs++; return "found"; },
       }));
@@ -125,7 +125,7 @@ it.each([
     id: "lookup",
     setup(beavory) {
       let index = 0;
-      beavory.tools.register(defineTool({
+      beavory.tools.register(createTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: () => { runs++; return "found"; },
       }));
@@ -206,7 +206,7 @@ it("clears the failure's end when a retry ends at a tool whose outcome is unknow
     modelScripts: [call], plugins: [{
       id: "charge",
       setup(beavory) {
-        beavory.tools.register(defineTool({
+        beavory.tools.register(createTool({
           name: "charge", description: "Charge", inputSchema: z.object({}),
           // A plugin-sourced error escapes the tool and fails the execution while the call is in flight.
           execute: () => { throw new BeavoryError("GatewayDown", "gateway down", { source: "plugin" }); },

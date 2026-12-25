@@ -5,7 +5,7 @@ import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { BeavoryError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool, type ToolExecutionContext } from "../../src/tools/tool.js";
+import { createTool, type ToolExecutionContext } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
 import { LEASE_TTL_MS } from "../../src/state/threads.js";
@@ -67,7 +67,7 @@ it.each([true, false])("recovers with a new context without asking a hook again 
   const asked: unknown[] = [], started: unknown[] = [], ran: string[] = [];
   const h = await MockRuntime.create({
     backend, modelScripts: [{ toolCalls: [{ name: "work", input: {} }] }, { text: "done" }],
-    tools: { work: defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { ran.push("work"); return "ok"; } }) },
+    tools: { work: createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { ran.push("work"); return "ok"; } }) },
     plugins: [{
       id: "policy",
       setup(beavory) {
@@ -114,7 +114,7 @@ it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepare
     backend,
     modelScripts: [{ toolCalls: [{ name: "work", input: { prepared: 0 } }] }, ...auxiliary, { text: "done" }],
     tools: {
-      work: defineTool({
+      work: createTool({
         name: "work", description: "Work", inputSchema: z.object({ prepared: z.number() }),
         execute: ({ prepared }) => { ran.push(prepared); return "ok"; },
       }),
@@ -242,7 +242,7 @@ it.each(["a crash", "a failure"])("ends failed when a tool.result hook throws wh
   };
   const h = await MockRuntime.create({
     backend, modelScripts: [{ toolCalls: [{ name: "work", input: {} }] }, { text: "done" }],
-    tools: { work: defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { runs++; return "ok"; } }) },
+    tools: { work: createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { runs++; return "ok"; } }) },
     plugins: [{
       id: "results",
       setup(beavory) {
@@ -326,7 +326,7 @@ it.each(["a hook", "a tool"])("ends an auxiliary model call that was running in 
     backend,
     modelScripts: [{ toolCalls: [{ name: "work", input: {} }] }, { text: "aux" }, { text: "aux" }, { text: "done" }],
     tools: {
-      work: defineTool({
+      work: createTool({
         name: "work", description: "Work", inputSchema: z.object({}),
         execute: async (_input, context) => { if (caller === "a tool") await ask(context); return "ok"; },
       }),
@@ -378,7 +378,7 @@ it.each(["every later write", "only the next write"])("reuses a committed model 
         id: "tools",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -533,7 +533,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
         id: "tools",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -619,7 +619,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
         id: "tools",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),

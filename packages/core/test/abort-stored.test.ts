@@ -26,13 +26,13 @@ interface Options { scripts?: MockModelScript[]; id?: string; tools?: boolean; s
 /** One server process: its own copy of the modules, so nothing but the database is shared. */
 async function process({ backend, id }: Database, { scripts = [], id: agentId = id, tools = true, setup = () => { }, execute = async () => "ok" }: Options = {}) {
   vi.resetModules();
-  const { Agent, Controller, defineTool } = await import("../src/index.js"), { MockModel } = await import("../src/testing/mock-model.js");
-  const ask = defineTool({
+  const { Agent, Controller, createTool } = await import("../src/index.js"), { MockModel } = await import("../src/testing/mock-model.js");
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
     execute: (_input, context) => context.suspend({ q: 1 }), resume: () => "answered",
   });
   const runs: string[] = [], hooks: string[] = [];
-  const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: async () => { runs.push("work"); return execute(); } });
+  const work = createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: async () => { runs.push("work"); return execute(); } });
   const agent = new Agent({ id: agentId, model: new MockModel(scripts), ...(tools ? { tools: { ask, work } } : {}) }) as unknown as Agent;
   const controller = new Controller({
     id: randomUUID(), agent, plugins: [

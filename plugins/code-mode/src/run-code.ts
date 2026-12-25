@@ -1,4 +1,4 @@
-import { defineTool, BeavoryError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@beavory/core";
+import { createTool, BeavoryError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@beavory/core";
 import type { ToolExecutionContext } from "@beavory/core/tool";
 import type { Sandbox } from "@beavory/sandbox";
 import vm from "node:vm";
@@ -477,7 +477,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     }
   }
 
-  return defineTool({
+  return createTool({
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,

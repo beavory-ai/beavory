@@ -10,7 +10,7 @@ import { guardStorage } from "../src/state/storage-errors.js";
 import { providerCall } from "../src/models/stream.js";
 import { PluginHost } from "../src/plugins/host.js";
 import { executeTool } from "../src/engine/tool-executor.js";
-import { defineTool, type ToolExecutionContext } from "../src/tools/tool.js";
+import { createTool, type ToolExecutionContext } from "../src/tools/tool.js";
 import type { ErrorInfo } from "../src/errors.js";
 import { stream as streamHooks } from "../src/events/type.js";
 import { MessageCodec } from "../src/messages/codec.js";
@@ -83,7 +83,7 @@ it.each(["beavory", "provider"] as const)("attributes %s errors without changing
   } finally { await backend.close(); }
 
   const toolError = new BoundaryFailure();
-  const tool = defineTool({
+  const tool = createTool({
     name: "read", description: "Read", inputSchema: z.object({}),
     execute() { throw toolError; },
   });
@@ -245,7 +245,7 @@ it("reads any thrown value without throwing, as if an unreadable property were m
 it("fails a tool call or a model call that throws an unreadable value like any other failure", async () => {
   const { proxy: revoked, revoke } = Proxy.revocable({}, {});
   revoke();
-  const read = defineTool({ name: "read", description: "Read", inputSchema: z.object({}), execute() { throw revoked; } });
+  const read = createTool({ name: "read", description: "Read", inputSchema: z.object({}), execute() { throw revoked; } });
   const harness = await MockRuntime.create({
     tools: { read },
     modelScripts: [

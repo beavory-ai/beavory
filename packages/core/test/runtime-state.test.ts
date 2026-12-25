@@ -6,7 +6,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   stream,
 } from "../src/index.js";
 import { StateView, type RuntimeState } from "../src/runtime-state.js";
@@ -141,8 +141,8 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
     await expect.poll(() => provider.calls.length).toBe(1);
     expect(session.isIdle()).toBe(false);
     await session.followUp("second");
-    expect(session.queue.count()).toBe(1);
-    expect(session.queue.isEmpty()).toBe(false);
+    expect(session.followUp.count()).toBe(1);
+    expect(session.followUp.isEmpty()).toBe(false);
     expect(session.state.get().queuedInputs).toBe(1);
     release();
     await done;
@@ -153,7 +153,7 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
       "second",
       "two",
     ]);
-    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.followUp.isEmpty()).toBe(true);
     const stored = await controller.getSession(session.id);
     expect(text(stored!.state.get())).toEqual([
       "first",
@@ -175,7 +175,7 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
 });
 
 it("projects tool progress and committed output without requiring a Session", async () => {
-  const tool = defineTool({
+  const tool = createTool({
     progressSchema: z.json(),
     name: "search",
     description: "Search",
@@ -230,7 +230,7 @@ it("projects tool progress and committed output without requiring a Session", as
 });
 
 it("commits an assistant tool-call part with the same toolName field as the streaming part", async () => {
-  const tool = defineTool({ name: "search", description: "Search", inputSchema: z.object({}), execute: async () => "result" });
+  const tool = createTool({ name: "search", description: "Search", inputSchema: z.object({}), execute: async () => "result" });
   const model = new MockModel([
     { response: { message: { schemaVersion: 1, id: "call-message", role: "assistant", content: [{ type: "tool-call", toolCallId: "call", toolName: "search", arguments: {} }] } as never } },
     { text: "done" },
@@ -282,7 +282,7 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
 });
 
 it("restores suspended tools and resumes the same conversation without duplicate messages", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",

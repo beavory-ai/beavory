@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { Agent, AssistantMessage, Controller, MessageCodec, BeavoryError, defineTool, type AgentInput } from "@beavory/core";
+import { Agent, AssistantMessage, Controller, MessageCodec, BeavoryError, createTool, type AgentInput } from "@beavory/core";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { BeavoryClient, type StateEvent, type StateStream } from "@beavory/client";
 import { z } from "zod";
@@ -59,9 +59,9 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   const outputSchema = z.object({ n: z.number() });
   // What the client sends for `outputSchema`, posted to the route directly.
   const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
-  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Which?" }) });
+  const ask = createTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Which?" }) });
   // A plugin-class failure is not reported back to the model: it fails the execution.
-  const boom = defineTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new BeavoryError("PluginError", "tool exploded"); } });
+  const boom = createTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new BeavoryError("PluginError", "tool exploded"); } });
   const call = (toolName: string, toolCallId = "call"): MockModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId, arguments: {} }])) } });
   const hold: MockModelScript = { text: "never", gate: new Promise<void>(() => { }) };
   const tools = { ask, boom };
@@ -136,7 +136,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   });
 
   test("the client returns the routes' values, with the same relationships between their ids", async () => {
-    const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
+    const echo = createTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
     // Generated tool call ids, fresh for each side, so they compare by label: a tool result must name its own call.
     const side = (): MockModelScript[] => [call("echo", crypto.randomUUID()), call("ask", crypto.randomUUID()), { text: '{"n":5}' }];
     const served = new Agent({ id: `parity-served-${++agents}`, model: new MockModel([...side(), ...side()]), tools: { ask, echo } });

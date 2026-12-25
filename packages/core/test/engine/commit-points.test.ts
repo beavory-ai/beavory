@@ -7,12 +7,12 @@ import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { CommitBatch } from "../../src/state/storage-ports.js";
 import type { MockModelScript } from "../../src/testing/mock-model.js";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { defineInterruption } from "../../src/index.js";
 
 const ANSWER: MockModelScript = { text: "answer" };
 const calls = (count: number): MockModelScript => ({ toolCalls: Array.from({ length: count }, () => ({ name: "work", input: {} })) });
-const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "done" });
+const work = createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "done" });
 
 /** A runtime that records every stored commit and every event as one ordered log. */
 async function logged(scripts: readonly MockModelScript[], plugins: readonly Plugin[] = []) {

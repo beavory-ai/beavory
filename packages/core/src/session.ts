@@ -168,6 +168,13 @@ interface Foreground {
   behind?: readonly QueuedInput[];
 }
 
+/** A method type, so a Session of one Agent stays usable where any Session is expected. */
+type FollowUp<A extends Agent<any, any, any, any>> = {
+  method<M extends ModelSelection = ModelSelection>(
+    input: StartInput,
+    ...args: CallArguments<SessionCallOptions<A, M>>
+  ): Promise<ExecutionReceipt>;
+}["method"] & Readonly<{ count(): number; isEmpty(): boolean }>;
 /** Carries its Controller's Agent types: call options, state and events. */
 export class Session<A extends Agent<any, any, any> = Agent> {
   private readonly view = new StateView();
@@ -738,7 +745,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       );
     });
   }
-  async followUp<M extends ModelSelection = ModelSelection>(
+  private async enqueue<M extends ModelSelection = ModelSelection>(
     input: StartInput,
     ...args: CallArguments<SessionCallOptions<A, M>>
   ): Promise<ExecutionReceipt> {
@@ -825,10 +832,15 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       if (!queued) release();
     }
   }
-  readonly queue = Object.freeze({
-    count: (): number => this.queued.length,
-    isEmpty: (): boolean => this.queued.length === 0,
-  });
+  /** Queues the next input; `count()` and `isEmpty()` read what still waits. */
+  readonly followUp: FollowUp<A> = Object.freeze(Object.assign(
+    <M extends ModelSelection>(input: StartInput, ...args: CallArguments<SessionCallOptions<A, M>>) =>
+      this.enqueue<M>(input, ...args),
+    {
+      count: (): number => this.queued.length,
+      isEmpty: (): boolean => this.queued.length === 0,
+    },
+  ));
   /** Drop every queued input, or those of `only` that are still queued. */
   private discard(cause: DiscardCause, only?: readonly QueuedInput[]): void {
     const dropped = only ? only.filter((entry) => this.queued.includes(entry)) : [...this.queued];

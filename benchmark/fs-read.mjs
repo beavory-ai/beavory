@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { cpus, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { createReadFile, BeavoryWorkspaceError } from "@beavory/workspace";
 import { regularFileMode, resolveTarget } from "./results/fs-typescript/workspace.js";
 
@@ -113,7 +113,7 @@ try {
   await writeFile(join(root, "large.txt"), line.repeat(LARGE_FILE_LINES));
   await writeFile(join(root, "short-lines.txt"), shortLine.repeat(LARGE_FILE_LINES));
   const shipped = createReadFile({ root });
-  const typescript = defineTool({
+  const typescript = createTool({
     name: shipped.name,
     description: shipped.description,
     inputSchema: shipped.inputSchema,

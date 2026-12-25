@@ -9,7 +9,7 @@ import {
   ready,
   AssistantMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   type PluginContext,
 } from "../../src/index.js";
 import { MockModel } from "../../src/testing/mock-model.js";
@@ -174,7 +174,7 @@ it("does not make a record definition a continuation requirement", async () => {
   // Both Controllers share the backend; each one closes the backend it registered when it is disposed.
   const backend = { ...memory, close: async () => { } };
   const storage = { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } };
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}),
     payloadSchema: z.json(), responseSchema: z.json(),
     execute: (_input, context) => context.suspend("Choose"),

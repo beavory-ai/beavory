@@ -56,9 +56,9 @@ it("bounds concurrent queued Session input and refunds capacity after abort", as
     const admitted = await Promise.allSettled(Array.from({ length: 101 }, () => session.followUp("queued")));
     expect(admitted.filter(result => result.status === "fulfilled")).toHaveLength(100);
     expect(admitted.filter(result => result.status === "rejected")).toMatchObject([{ reason: { code: "InputQueueFull" } }]);
-    expect(session.queue.count()).toBe(100);
+    expect(session.followUp.count()).toBe(100);
     await session.abort();
-    expect(session.queue.count()).toBe(0);
+    expect(session.followUp.count()).toBe(0);
     const ended = new Promise<void>(resolve => { const off = session.subscribe(stream.end, () => { off(); resolve(); }); });
     await session.followUp("after abort"); await ended;
     expect(session.state.get().status).toBe("completed");
@@ -74,7 +74,7 @@ it("rejects oversized UTF-8 input before cloning it and keeps the Session usable
     try {
       await expect(session.followUp("\u20ac".repeat(2 * 1024 * 1024))).rejects.toMatchObject({ code: "InputQueueFull" });
       expect(clone).not.toHaveBeenCalled();
-      expect(session.queue.isEmpty()).toBe(true);
+      expect(session.followUp.isEmpty()).toBe(true);
     } finally { clone.mockRestore(); }
     await expect(session.followUp("valid")).resolves.toHaveProperty("threadId");
   } finally { await controller.dispose(); }

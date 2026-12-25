@@ -209,13 +209,13 @@ is claimed. Vector storage adds no agent context injection or document lifecycle
 
 ### Keyword search
 
-`searchText(query, { topK?, filter? }?)` searches saved content using the
+`searchBM25(query, { topK?, filter? }?)` searches saved content using the
 `pg_search` extension's BM25 ranking. An administrator must separately install
 the extension on the PostgreSQL server and enable it in the target database
 with `CREATE EXTENSION pg_search;`, following that extension's server setup
 requirements. Beavory never installs extensions or changes server configuration.
 This requirement is separate from pgvector: missing `pg_search` rejects only
-`searchText`; CRUD, vector search and native keyword search remain available.
+`searchBM25`; CRUD, vector search and native keyword search remain available.
 
 The first BM25 call creates its native index and backfills existing records.
 Subsequent inserts/deletes are maintained by the native index. Initial indexing
@@ -228,7 +228,7 @@ extension. A GIN index supports native text lookup. It does not provide BM25
 ranking, stemming or automatic language inference.
 
 ```ts
-const bm25 = await store.searchText("configuration Beavory", {
+const bm25 = await store.searchBM25("configuration Beavory", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });

@@ -10,7 +10,7 @@ import {
   buildInstruction,
   defineEffect,
   defineInterruption,
-  defineTool,
+  createTool,
   errorFromInfo,
   model as modelEvents,
   normalizeUsage,
@@ -54,7 +54,7 @@ function withoutCheckpointId<T extends object>(payload: T): Omit<T, "checkpointI
   return outcome;
 }
 
-const ask = defineTool({
+const ask = createTool({
   payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
@@ -63,14 +63,14 @@ const ask = defineTool({
   execute: (_input, context) => context.suspend({ q: 1 }),
   resume: (value) => JSON.stringify(value),
 });
-const echo = defineTool({
+const echo = createTool({
   name: "echo",
   description: "Echo",
   inputSchema: z.object({}),
   execute: () => "echoed",
 });
 /** A tool whose external acknowledgement is lost, so its outcome is unknown (as in recovery.test.ts). */
-const write = defineTool({
+const write = createTool({
   name: "write",
   description: "Write",
   inputSchema: z.object({}),
@@ -333,7 +333,7 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
 
   it("generate resolves a cancelled outcome when its signal aborts mid-run", async () => {
     const started = Promise.withResolvers<void>();
-    const block = defineTool({
+    const block = createTool({
       name: "block",
       description: "Block",
       inputSchema: z.object({}),
@@ -536,7 +536,7 @@ it("an interrupted outcome is reported as a diagnostic and its usage equals the 
 
 it("a recovered interrupted stream drops the error it was interrupted with", async () => {
   let calls = 0;
-  const flaky = defineTool({
+  const flaky = createTool({
     payloadSchema: z.json(),
     name: "flaky",
     description: "Flaky",
@@ -563,7 +563,7 @@ it("a recovered interrupted stream drops the error it was interrupted with", asy
 describe("Session state fields equal generate for the same script", () => {
   const block = () => {
     const running = Promise.withResolvers<void>();
-    const tool = defineTool({
+    const tool = createTool({
       name: "block",
       description: "Block",
       inputSchema: z.object({}),
@@ -641,9 +641,9 @@ describe("an execution that does not store its steps behaves like one that does"
       /durationMs|OutputMs|lastKnownCheckpointId|^(messageId|attemptId|turnId|partId|parentToolExecutionId|interruptId)$/.test(key) ? null : value))];
   }));
   const NUL = "a\u0000b";
-  const thrower = (name: string, execute: Parameters<typeof defineTool>[0]["execute"]) =>
-    defineTool({ name, description: name, inputSchema: z.object({}), execute });
-  const nulPayload = defineTool({
+  const thrower = (name: string, execute: Parameters<typeof createTool>[0]["execute"]) =>
+    createTool({ name, description: name, inputSchema: z.object({}), execute });
+  const nulPayload = createTool({
     name: "nulPayload", description: "Ask", inputSchema: z.object({}), payloadSchema: z.string(), responseSchema: z.string(),
     execute: (_input, context) => context.suspend(NUL),
   });
@@ -816,7 +816,7 @@ describe("an execution that does not store its steps behaves like one that does"
 describe("an abort while a resume is on its way", () => {
   /** Microtasks between the resume and what follows it. After a macrotask its tool may have run already. */
   const DELAYS = [0, 1, 3, 6, 10, 20, 40, 100, 400];
-  const counting = (ran: () => void) => defineTool({
+  const counting = (ran: () => void) => createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
     execute: (_input, context) => context.suspend({ q: 1 }),
     resume: () => { ran(); return "ok"; },
@@ -935,7 +935,7 @@ describe("an abort that is accepted is not lost", () => {
   /** `ask` that counts how often its answer runs. */
   function counted() {
     const calls = { ran: 0 };
-    const tool = defineTool({
+    const tool = createTool({
       name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
       execute: (_input, context) => context.suspend({ q: 1 }),
       resume: () => { calls.ran++; return "ok"; },
@@ -977,7 +977,7 @@ describe("an abort that is accepted is not lost", () => {
   it.each(BOTH)("refuses a reason that cannot be stored before anything stops (%s)", async (mode) => {
     const { agent, dispose } = await start(mode, [ASK, { text: "done" }]);
     const running = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
-    const block = defineTool({
+    const block = createTool({
       name: "block", description: "Block", inputSchema: z.object({}), execute: async (_input, { signal }) => {
         running.resolve();
         await go.promise;
@@ -1389,7 +1389,7 @@ describe("an abort that is accepted is not lost", () => {
       const ways = mode === "session" ? ["signal", "session"] : ["signal", "handle", "agent"];
       for (const [one, two] of ways.flatMap((a) => ways.map((b) => [a, b] as const))) {
         const signal = new AbortController(), started = Promise.withResolvers<void>();
-        const wait = defineTool({ name: "wait", description: "wait", inputSchema: z.object({}), execute: async (_input, context) => { started.resolve(); await new Promise((resolve) => context.signal.addEventListener("abort", resolve)); return "ok"; } });
+        const wait = createTool({ name: "wait", description: "wait", inputSchema: z.object({}), execute: async (_input, context) => { started.resolve(); await new Promise((resolve) => context.signal.addEventListener("abort", resolve)); return "ok"; } });
         const agent: Agent<any, any, any> = new Agent({ id: randomUUID(), tools: { wait }, model: new MockModel([{ toolCalls: [{ name: "wait", input: {} }] }]) });
         const controller = mode === "standalone" ? undefined : new Controller({ id: randomUUID(), agent });
         await controller?.initialize();
@@ -1567,7 +1567,7 @@ describe("an abort that is accepted is not lost", () => {
   it("an abort awaited from one of two hooks that run at once does not deadlock when the other ends first", async () => {
     let seen = "not called", calls = 0, streamId = "";
     const { tools } = counted();
-    const quick = Object.fromEntries(["a", "b"].map((name) => [name, defineTool({ name, description: name, inputSchema: z.object({}), execute: () => name })]));
+    const quick = Object.fromEntries(["a", "b"].map((name) => [name, createTool({ name, description: name, inputSchema: z.object({}), execute: () => name })]));
     const agent: Agent<any, any, any> = new Agent({ id: randomUUID(), tools: { ...tools, ...quick }, model: new MockModel([{ toolCalls: [{ name: "a", input: {} }, { name: "b", input: {} }] }, { text: "done" }]) });
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [{
@@ -1666,7 +1666,7 @@ describe("an abort that is accepted is not lost", () => {
 
 it.each(["standalone", "controller"] as const)("names the last stored checkpoint to a consumer that is too slow (%s)", async (mode) => {
   let stored: string[] = [];
-  const look = defineTool({
+  const look = createTool({
     name: "look", description: "Look", inputSchema: z.object({}),
     execute: async (_input, { threadId }) => {
       const { queries } = standaloneFor(agent, threadId) ?? agent["controller"]!;

@@ -14,7 +14,7 @@ it("types store records, results and filters by the store's metadata", () => {
     const store = {} as VectorStore<Metadata, MetadataInput>;
     const page: Promise<Page<VectorRecord<Metadata>>> = store.list({ cursor: "next", limit: 10, filter: { metadata: { team: "core" } } });
     const results: Promise<SearchResult<Metadata>[]> = store.search("question", { filter: { metadata: { year: 2026, archived: false } } });
-    const text: Promise<SearchResult<Metadata>[]> = store.searchText("question", { filter: { metadata: { team: "core" } } });
+    const text: Promise<SearchResult<Metadata>[]> = store.searchBM25("question", { filter: { metadata: { team: "core" } } });
     const record: Promise<VectorRecord<Metadata> | null> = store.get("id");
     void (async () => {
       const first = (await store.list()).items[0]!;
@@ -31,7 +31,7 @@ it("types store records, results and filters by the store's metadata", () => {
     // @ts-expect-error objects are not scalar filter keys
     store.search("question", { filter: { metadata: { owner: { id: "1" } } } });
     // @ts-expect-error filter values keep the metadata value type
-    store.searchText("question", { filter: { metadata: { year: "2026" } } });
+    store.searchBM25("question", { filter: { metadata: { year: "2026" } } });
     // @ts-expect-error unknown metadata keys are not filters on a typed store
     store.delete({ filter: { metadata: { missing: "x" } } });
     // @ts-expect-error list pages with a cursor, not an offset

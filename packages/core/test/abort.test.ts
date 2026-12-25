@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setImmediate as nextMacrotask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, BeavoryError, type Plugin } from "../src/index.js";
+import { Agent, Controller, createTool, BeavoryError, type Plugin } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
@@ -10,7 +10,7 @@ import { createMemoryBackend } from "../src/state/memory-backend.js";
 const ASK: MockModelScript = { toolCalls: [{ name: "ask", input: {} }] };
 /** Longer than any microtask of the code under test. */
 const RELEASE_MS = 10;
-const ask = defineTool({
+const ask = createTool({
   name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
   execute: (_input, context) => context.suspend({ q: 1 }), resume: () => "answered",
 });
@@ -108,7 +108,7 @@ describe("session.abort()", () => {
       await vi.waitFor(() => expect(aborting).toBeDefined());
       await aborting;
       await vi.waitFor(() => expect(session.isIdle()).toBe(true));
-      expect(session.queue.count()).toBe(0);
+      expect(session.followUp.count()).toBe(0);
       expect(calls).toHaveBeenCalledTimes(1);
     } finally {
       await controller.dispose();
@@ -145,7 +145,7 @@ describe("session.abort()", () => {
       await other.thread.switch(threadId);
       await other.abort({ reason: "other" });
       await session.abort({ reason: "late" });
-      expect(session.queue.count()).toBe(0);
+      expect(session.followUp.count()).toBe(0);
       expect(session.state.get()).toMatchObject({ interrupt: null });
       expect(session.state.get().status).not.toBe("suspended");
       expect(calls).toHaveBeenCalledTimes(1);
@@ -370,7 +370,7 @@ describe("session.abort()", () => {
       if (when === "as its read is answered") read.resolve();
       await session.followUp("one");
       await session.followUp("two");
-      if (when === "while it reads") expect(session.queue.count()).toBe(2);
+      if (when === "while it reads") expect(session.followUp.count()).toBe(2);
       read.resolve();
       await aborting;
       sent.resolve();
@@ -445,7 +445,7 @@ describe("session.abort()", () => {
       await becomes(other, "completed");
       expect(await stored(threadId, streamId)).toBe("cancelled:stop");
       expect(await stored(threadId, next.streamId)).toBe("completed:null");
-      expect(other.queue.count()).toBe(0);
+      expect(other.followUp.count()).toBe(0);
     } finally {
       await controller.dispose();
     }
@@ -464,7 +464,7 @@ describe("session.abort()", () => {
       };
       await session.abort();
       await becomes(other, "completed");
-      expect(other.queue.count()).toBe(0);
+      expect(other.followUp.count()).toBe(0);
       expect(other.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(2);
     } finally {
       await controller.dispose();
@@ -490,7 +490,7 @@ describe("session.abort()", () => {
       const next = await session.followUp("next");
       await vi.waitFor(async () => expect(await stored(threadId, next.streamId)).toBe("completed:null"));
       expect(await stored(threadId, first.streamId)).toBe("cancelled:stop");
-      expect(session.queue.count()).toBe(0);
+      expect(session.followUp.count()).toBe(0);
     } finally {
       await controller.dispose();
     }
@@ -818,8 +818,8 @@ describe("session.abort()", () => {
       if (queue === "ran") await vi.waitFor(async () => expect(await stored(threadId, next.streamId)).toBe("completed:null"));
       else if (queue === "waits") {
         await nextMacrotask();
-        expect(session.queue.count()).toBe(1);
-      } else await vi.waitFor(() => expect([causes, session.queue.count()]).toEqual([[queue], 0]));
+        expect(session.followUp.count()).toBe(1);
+      } else await vi.waitFor(() => expect([causes, session.followUp.count()]).toEqual([[queue], 0]));
       if (queue === "ran" || queue === "waits") expect(causes).toEqual([]);
     } finally {
       await controller.dispose();
@@ -840,7 +840,7 @@ describe("session.abort()", () => {
       if (outcome === "not stored") {
         await expect(other.abort()).rejects.toThrow("refused");
         await nextMacrotask();
-        expect([dropped, session.queue.count()]).toEqual([[], 2]);
+        expect([dropped, session.followUp.count()]).toEqual([[], 2]);
         // Both wait behind the question again.
         await other.abort();
         await vi.waitFor(() => expect(dropped).toEqual([before.streamId + ":cancelled", later!.streamId + ":cancelled"]));
@@ -858,7 +858,7 @@ describe("session.abort()", () => {
 
   it.each(["session", "other"] as const)("runs what waits behind an answer that a recovery ends because a tool's outcome is unknown (by %s)", async (by) => {
     const { controller, session, other, threadId, streamId, stored } = await watched([{ toolCalls: [{ name: "charge", input: {} }] }, { text: "next" }], (beavory) => {
-      beavory.tools.register(defineTool({
+      beavory.tools.register(createTool({
         name: "charge", description: "Charge", inputSchema: z.object({}),
         execute: () => { throw new BeavoryError("StorageUnavailable", "lost answer"); },
       }));
@@ -870,7 +870,7 @@ describe("session.abort()", () => {
       const next = await session.followUp("next");
       await answer(answers);
       expect(await interrupted.promise).toBe("interrupted");
-      expect(session.queue.count()).toBe(1);
+      expect(session.followUp.count()).toBe(1);
       await answers.recover({ streamId });
       await vi.waitFor(async () => expect(await stored(threadId, next.streamId)).toBe("completed:null"));
       expect([await stored(threadId, streamId), discarded.mock.calls.length]).toEqual(["cancelled:ToolOutcomeUnknown", 0]);

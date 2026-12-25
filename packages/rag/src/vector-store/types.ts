@@ -36,7 +36,7 @@ export interface VectorSearchOptions<Metadata extends JsonObject = JsonObject> {
   filter?: VectorFilter<Metadata>;
 }
 
-/** One match. `score` is cosine similarity (1 - cosine distance, larger is nearer) from `search`, BM25 relevance (larger is better, not on the cosine scale) from `searchText`, and the backend's native score from `searchNative`. */
+/** One match. `score` is cosine similarity (1 - cosine distance, larger is nearer) from `search`, BM25 relevance (larger is better, not on the cosine scale) from `searchBM25`, and the backend's native score from `searchNative`. */
 export interface SearchResult<Metadata extends JsonObject = JsonObject> {
   id: string;
   createdAt: string;
@@ -78,7 +78,7 @@ export interface VectorStore<Metadata extends JsonObject = JsonObject, MetadataI
   get(id: string): Promise<VectorRecord<Metadata> | null>;
   list(options?: VectorListOptions<Metadata>): Promise<Page<VectorRecord<Metadata>>>;
   search(query: string, options?: VectorSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>;
-  searchText(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>;
+  searchBM25(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>;
   delete(selector: VectorDelete<Metadata>): Promise<number>;
   close(): Promise<void>;
 }

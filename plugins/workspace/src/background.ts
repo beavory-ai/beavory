@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import type { SessionHookHandle } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import type { SandboxProcess } from "@beavory/sandbox";
 import { z } from "zod";
 import { CommandOutput, readOutput } from "./command-output.js";
@@ -181,7 +181,7 @@ export class BackgroundCommands {
 }
 
 export function createStopCommand(commands: BackgroundCommands) {
-  return defineTool({
+  return createTool({
     name: STOP_COMMAND,
     description: "Stop a running background command and every process it started.",
     inputSchema: z.object({
@@ -196,7 +196,7 @@ export function createStopCommand(commands: BackgroundCommands) {
 }
 
 export function createCommandOutput(commands: BackgroundCommands) {
-  return defineTool({
+  return createTool({
     name: COMMAND_OUTPUT,
     description: "Read the end of a background command's output (stdout and stderr together) and whether it is still running.",
     inputSchema: z.object({

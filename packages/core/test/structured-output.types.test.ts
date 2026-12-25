@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   Agent,
   Controller,
-  defineTool,
+  createTool,
   stream as streamEvents,
   type AgentOutcome,
   type AgentState,
@@ -17,7 +17,7 @@ import {
 const model: ModelRef = { providerId: "p", modelId: "m" };
 const outputSchema = z.object({ k: z.boolean() });
 const contextSchema = z.object({ tenantId: z.string() });
-const approve = defineTool({
+const approve = createTool({
   name: "approve",
   description: "Approve",
   inputSchema: z.object({}),

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { Agent, AssistantMessage, Controller, MessageCodec, defineTool, type Agent as AgentType, type Stream } from "../../src/index.js";
+import { Agent, AssistantMessage, Controller, MessageCodec, createTool, type Agent as AgentType, type Stream } from "../../src/index.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 
 async function collect(stream: Stream) {
@@ -11,7 +11,7 @@ async function collect(stream: Stream) {
 }
 
 it("orders the events of one handle, and a resume starts at 1 again on a new handle", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), payloadSchema: z.json(),
     execute: (_input, context) => context.suspend({ question: "Choose" }),
   });

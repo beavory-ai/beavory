@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, Session, BeavoryError, createMemoryBackend, defineTool } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, Session, BeavoryError, createMemoryBackend, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
@@ -8,7 +8,7 @@ import { describeHttpError } from "../src/http/protocol.js";
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { await host?.server.shutdown(); host = undefined; });
 
-const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+const ask = createTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
 const askCall = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
 function frames(text: string) { return text.split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6))); }
 async function post(path: string, body: unknown) {
@@ -181,7 +181,7 @@ test("Session follow-up, resume and recover take call options; signals reach the
   expect((await host!.request(s + "/signals", "POST", { content: "early" })).status).toBe(409);
   await host!.request(s + "/threads", "POST", {});
   const options = { modelOptions: { temperature: 0.1 }, context: { tenant: "a" }, limits: { maxTurns: 4 } };
-  const followUp = vi.spyOn(Session.prototype, "followUp");
+  const followUp = vi.spyOn(Session.prototype as unknown as { enqueue: Session["followUp"] }, "enqueue");
   const receipt = await host!.request(s + "/follow-up", "POST", { input: "choose", options });
   expect(receipt.status).toBe(202);
   expect(followUp).toHaveBeenCalledWith("choose", { ...options, signal: expect.any(AbortSignal) });

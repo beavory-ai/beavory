@@ -1,5 +1,5 @@
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
+import { AssistantMessage, MessageCodec, createTool } from "@beavory/core";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -18,7 +18,7 @@ it.each([undefined, false, true])("exports completed spans with realtime=%s whil
   let entered!: () => void, release!: () => void;
   const enteredTool = new Promise<void>((resolve) => { entered = resolve; });
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const wait = defineTool({
+  const wait = createTool({
     name: "wait", description: "Wait for the test", inputSchema: z.object({}),
     execute: async () => { entered(); await gate; return "tool result"; },
   });

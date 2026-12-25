@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { Agent, Controller, defineRecord, defineTool, AssistantMessage, MessageCodec, BeavoryError, type ModelAdapter } from "@beavory/core";
+import { Agent, Controller, defineRecord, createTool, AssistantMessage, MessageCodec, BeavoryError, type ModelAdapter } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { BeavoryClient, BeavoryClientError, type StateEvent, type StateStream } from "@beavory/client";
 import { z } from "zod";
@@ -194,7 +194,7 @@ test("client Session and Thread reads take a scope: a Session outside it is 404,
   expect(await session.info(mine)).toMatchObject({ id: session.id, scope: { team: "a" } });
   expect(await thread.info(mine)).toMatchObject({ id: thread.id });
   const reads = [
-    () => session.info(other), () => session.queue.count(other), () => session.model.info(other), () => session.model.list(other),
+    () => session.info(other), () => session.followUp.count(other), () => session.model.info(other), () => session.model.list(other),
     () => session.state.get(other), () => session.state.stream(other), () => session.thread.list(other),
     () => thread.info(other), () => thread.snapshot(other), () => thread.getHistory(other), () => thread.listStreams(other),
   ];
@@ -227,7 +227,7 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
 });
 
 test("independent Agent resumes through generate and stream with core's resume input", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = createTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new MockModel([call, { text: "resumed" }, call, { text: "resumed again" }]);
   const host = await start({ agents: [new Agent({ id: "ask", model, tools: { ask } })] }); server = host.server;
@@ -264,7 +264,7 @@ test("client recovers a failed Agent execution through generate and stream", asy
 });
 
 test("Session follow-up, resume and recover send call options and signals reach the selected Thread over HTTP", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = createTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new MockModel([call, { text: "resumed" }, { text: "noted" }]);
   const host = await start({ controllers: [new Controller({ id: "options", agent: new Agent({ id: "options-agent", model, tools: { ask } }) })] }); server = host.server;
@@ -296,7 +296,7 @@ test("a Session call's signal discards its queued input or cancels its running e
   const b = await session.followUp("B", { signal: stopB.signal });
   const c = await session.followUp("C");
   stopB.abort("not B");
-  await expect.poll(() => session.queue.count()).toBe(1);
+  await expect.poll(() => session.followUp.count()).toBe(1);
   stopA.abort("not A");
   await expect.poll(async () => (await thread.getStream(c.streamId))?.status).toBe("completed");
   expect(await thread.getStream(a.streamId)).toMatchObject({ status: "cancelled", reason: "not A" });
@@ -314,7 +314,7 @@ test("explicit Session abort is separate from disconnect", async () => {
   await session.abort({ reason: "" });
   await expect.poll(async () => (await session.state.get()).status).not.toBe("running");
   expect(await session.state.get()).toMatchObject({ status: "cancelled", reason: "Cancelled" });
-  expect([await session.queue.count(), await session.queue.isEmpty()]).toEqual([0, true]);
+  expect([await session.followUp.count(), await session.followUp.isEmpty()]).toEqual([0, true]);
   await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(BeavoryClientError);
 });
 
@@ -402,7 +402,7 @@ test("aborting a call's signal cancels the server execution and the call ends wi
 });
 
 test("aborting a generate resume's signal cancels the execution on the interrupt's stream", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = createTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new MockModel([call, { text: "never", gate: new Promise<void>(() => { }) }]);
   const host = await start({ controllers: [new Controller({ id: "resuming", agent: new Agent({ id: "ask", model, tools: { ask } }) })] }); server = host.server;

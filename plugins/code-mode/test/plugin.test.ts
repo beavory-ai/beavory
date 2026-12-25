@@ -1,4 +1,4 @@
-import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@beavory/core";
+import { Agent, AssistantMessage, Controller, createTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { Sandbox } from "@beavory/sandbox";
 import { expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 const model = { providerId: "mock", modelId: "test" };
 const any = z.looseObject({});
 
-const double = defineTool({
+const double = createTool({
   name: "double",
   description: "Double a number",
   inputSchema: z.object({ n: z.number() }),
@@ -65,7 +65,7 @@ it("fails a second instance with a registration conflict", async () => {
 });
 
 it("fails when another tool is already named codemode", async () => {
-  const other = defineTool({ name: "codemode", description: "Other", inputSchema: any, execute: () => 1 });
+  const other = createTool({ name: "codemode", description: "Other", inputSchema: any, execute: () => 1 });
   const controller = new Controller({
     id: "clash",
     agent: new Agent({ id: "a", model }),
@@ -81,8 +81,8 @@ it("validates options at construction", () => {
 
 it("approves through the plugin", async () => {
   let reads = 0;
-  const read = defineTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
-  const send = defineTool({ name: "send", description: "Send", inputSchema: any, execute: () => "ok" });
+  const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
+  const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: () => "ok" });
   const plugin = new CodeModePlugin({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] });
   const data = await drive(plugin, "const a = await mail.read({}); await mail.send({ a }); return a;", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
@@ -90,7 +90,7 @@ it("approves through the plugin", async () => {
 });
 
 it("gives an inner tool the execution context parsed by its contextSchema", async () => {
-  const who = defineTool({
+  const who = createTool({
     name: "who",
     description: "Who",
     inputSchema: any,
@@ -106,7 +106,7 @@ it("gives an inner tool the execution context parsed by its contextSchema", asyn
 });
 
 it("fails the inner call whose contextSchema rejects the execution context with InvalidData", async () => {
-  const region = defineTool({ name: "region", description: "Region", inputSchema: any, contextSchema: z.object({ region: z.string() }), execute: (_input, ctx) => ctx.context.region });
+  const region = createTool({ name: "region", description: "Region", inputSchema: any, contextSchema: z.object({ region: z.string() }), execute: (_input, ctx) => ctx.context.region });
   const code = "try { return await t.region({}); } catch (e) { return e.name + ': ' + e.message; }";
   // Inner tools are not registry tools, so admission does not check them; the call does.
   const data = await drive(new CodeModePlugin({ tools: { t: [region, double] } }), code);
@@ -114,7 +114,7 @@ it("fails the inner call whose contextSchema rejects the execution context with 
 });
 
 // A suspension built by hand bypasses ctx.suspend, which a tool without responseSchema does not have.
-const handBuilt = defineTool({ name: "ask", description: "Ask", inputSchema: any, execute: () => new ToolSuspension({ q: 1 }) });
+const handBuilt = createTool({ name: "ask", description: "Ask", inputSchema: any, execute: () => new ToolSuspension({ q: 1 }) });
 
 it("fails a suspension from a tool without responseSchema in a script", async () => {
   const data = await drive(new CodeModePlugin({ tools: { mail: [handBuilt] } }), "try { await mail.ask({}); } catch (e) { return e.name; }");
@@ -131,8 +131,8 @@ it("fails a suspension from a tool without responseSchema in a journaled script"
 it("approves and replays with an in-process executor", async () => {
   let reads = 0;
   const sent: JsonValue[] = [];
-  const read = defineTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
-  const send = defineTool({ name: "send", description: "Send", inputSchema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
+  const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
+  const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
   // Ignores the code: calls read, then send with read's result, then returns it. Rejects with signal.reason on abort.
   const executor: CodeExecutor = {
     execute: (_code, fns, signal) => new Promise((resolve, reject) => {

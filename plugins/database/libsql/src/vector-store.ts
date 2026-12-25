@@ -176,7 +176,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
       }).filter(result => threshold === undefined || result.score >= threshold);
   }
 
-  async searchText(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
+  async searchBM25(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
     queryText(query, "text query");
     const { topK, where } = callOptions(() => {

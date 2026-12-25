@@ -8,7 +8,7 @@ import {
   AssistantMessage,
   MessageCodec,
   defineInterruption,
-  defineTool,
+  createTool,
   errorFromInfo,
   input,
   stream as events,
@@ -105,7 +105,7 @@ it("a stream.error handler awaiting abort of its own stream does not block a run
 });
 
 it("a stream.error handler awaiting abort does not block a run that failed before entering execute", async () => {
-  const strict = defineTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
+  const strict = createTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
   const { agent, controller, state } = await failingAdmission(async (streamId, agent) => { await agent.abort(streamId).catch(() => undefined); }, [strict]);
   try {
     state.armed = true;
@@ -154,7 +154,7 @@ async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = [
 }
 
 it("a stream.error handler awaiting session.abort does not block a Session input that failed before entering execute", async () => {
-  const strict = defineTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
+  const strict = createTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
   const { controller, session, state } = await failingSessionAdmission([strict]);
   try {
     // The plugin tool's context check fails in admit(), before execute().
@@ -192,7 +192,7 @@ async function collect(stream: Stream) {
 }
 function fixture() {
   let calls = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -353,7 +353,7 @@ it("consumes competing standalone responses once and ignores stale abort handles
 });
 
 it("isolates simultaneous standalone questions and releases retained runtimes on completion and shutdown", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -533,7 +533,7 @@ it.each([["Esc", "Esc"], ["", "Cancelled"]])("agent.abort cancels a running tool
   const running = Promise.withResolvers<void>();
   const toolReturn = Promise.withResolvers<string>();
   const cancels: string[] = [];
-  const write = defineTool({
+  const write = createTool({
     name: "write", description: "Write", inputSchema: z.object({}),
     async execute() { running.resolve(); return toolReturn.promise; },
     recovery: { idempotencyKey: (_, { id }) => id, async reconcile() { return { status: "unknown" }; } },
@@ -742,7 +742,7 @@ it.each([
 it.each(["handle", "signal"] as const)(
   "the old Controller %s cannot cancel a Session-owned execution that suspends again after the Session resumed it",
   async (method) => {
-    const ask = defineTool({
+    const ask = createTool({
       payloadSchema: z.json(),
       name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
       execute: (_input, context) => context.suspend({ question: "Choose" }),

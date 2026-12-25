@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, createTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
@@ -142,7 +142,7 @@ test("shared Thread viewers receive reasoning and transient tool progress withou
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
   let effects = 0;
-  const work = defineTool({
+  const work = createTool({
     progressSchema: z.json(),
     name: "work", description: "work", inputSchema: z.object({}),
     async execute(_, context) { effects++; context.progress({ done: 1 }); await gate; return "tool result"; }

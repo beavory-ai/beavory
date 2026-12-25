@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { AssistantMessage, MessageCodec } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "../../examples/plugins/environment-context.js";
@@ -39,7 +39,7 @@ test.each([true, false])("sensitive tool waits for a validated human decision (a
   const send = vi.fn(() => "sent");
   const h = await MockRuntime.create({
     plugins: [new ToolApprovalPlugin(["send_email"])],
-    tools: { send_email: defineTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: send }) },
+    tools: { send_email: createTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: send }) },
     modelScripts: [{
       response: {
         message: MessageCodec.encode(new AssistantMessage([

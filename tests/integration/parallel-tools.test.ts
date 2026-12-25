@@ -12,7 +12,7 @@ import {
   MessageCodec,
   BeavoryError,
   ToolMessage,
-  defineTool,
+  createTool,
 } from "@beavory/core";
 import { createLibsqlBackend } from "@beavory/libsql";
 
@@ -35,7 +35,7 @@ it("recovers SQLite tool results committed before their messages without repeati
     }
     return originalCommit(batch, lease);
   };
-  const work = defineTool({
+  const work = createTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),

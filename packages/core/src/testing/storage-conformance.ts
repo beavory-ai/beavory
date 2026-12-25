@@ -9,7 +9,7 @@ import { compareOrdinal } from "../state/queries.js";
 import { Thread } from "../thread.js";
 import { MessageCodec } from "../messages/codec.js";
 import { AssistantMessage, HumanMessage, ToolMessage, type MessageData } from "../messages/message.js";
-import { defineTool } from "../tools/tool.js";
+import { createTool } from "../tools/tool.js";
 import { z } from "zod";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { MockRuntime } from "./mock-runtime.js";
@@ -107,7 +107,7 @@ export function storageConformance(
     it("retries a failed execution from its last position, rewinding its rows from failed to running", async () => {
       const backend = await factory();
       let runs = 0;
-      const lookup = defineTool({
+      const lookup = createTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: () => { runs++; return "found"; },
       });

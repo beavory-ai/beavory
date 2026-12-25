@@ -198,7 +198,7 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires BEAVORY_TEST_MONGOD
     const embedding = model();
     const { store, database, connect } = await fixture(embedding, searchUri!);
     const ids = await store.insert([content("alpha alpha alpha", { keep: false }), content("alpha beta", { keep: true }), content("unrelated")]);
-    const results = await whenSearchReady(() => store.searchText("alpha"), rows => rows.length === 2).catch(async error => {
+    const results = await whenSearchReady(() => store.searchBM25("alpha"), rows => rows.length === 2).catch(async error => {
       const collections = await database.listCollections({}, { nameOnly: true }).toArray();
       for (const { name } of collections) {
         const indexes = await database.collection(name).aggregate<{ name: string; latestDefinition: unknown }>([{ $listSearchIndexes: {} }]).toArray();
@@ -208,7 +208,7 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires BEAVORY_TEST_MONGOD
     });
     expect(new Set(results.map(row => row.id))).toEqual(new Set(ids.slice(0, 2)));
     expect(results.every(row => Number.isFinite(row.score) && !("vector" in row))).toBe(true);
-    expect((await store.searchText("alpha", { topK: 1, filter: { metadata: { keep: true } } })).map(row => row.id)).toEqual([ids[1]]);
+    expect((await store.searchBM25("alpha", { topK: 1, filter: { metadata: { keep: true } } })).map(row => row.id)).toEqual([ids[1]]);
     const definitions = async () => {
       const names = await database.listCollections({}, { nameOnly: true }).toArray();
       const indexes = await Promise.all(names.map(async row => ({ collection: row.name, indexes: (await database.collection(row.name).aggregate<{ name: string; latestDefinition: unknown }>([{ $listSearchIndexes: {} }]).toArray()).map(index => ({ name: index.name, definition: index.latestDefinition })) })));
@@ -217,10 +217,10 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires BEAVORY_TEST_MONGOD
     const before = await definitions();
     const [later] = await store.insert([{ ...content("alpha later", { "new.$key": null, keep: true }), source: { uri: "urn:later", page: 9 } }]);
     const peer = connect();
-    await whenSearchReady(() => peer.searchText("alpha", { topK: 1, filter: { metadata: { "new.$key": null, keep: true }, source: { uri: "urn:later", page: 9 } } }), rows => rows[0]?.id === later);
+    await whenSearchReady(() => peer.searchBM25("alpha", { topK: 1, filter: { metadata: { "new.$key": null, keep: true }, source: { uri: "urn:later", page: 9 } } }), rows => rows[0]?.id === later);
     expect(await definitions()).toEqual(before);
     await store.delete({ ids: [ids[0]!] });
-    await whenSearchReady(() => store.searchText("alpha"), rows => !rows.some(row => row.id === ids[0]) && rows.some(row => row.id === later));
+    await whenSearchReady(() => store.searchBM25("alpha"), rows => !rows.some(row => row.id === ids[0]) && rows.some(row => row.id === later));
     expect(embedding.embedQuery).not.toHaveBeenCalled();
   }, 300000);
 

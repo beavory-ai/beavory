@@ -5,7 +5,7 @@ import {
   AssistantMessage,
   Controller,
   MessageCodec,
-  defineTool,
+  createTool,
   defineEffect,
   type Plugin,
   type Tool,
@@ -68,7 +68,7 @@ it.each([
       return (mode === "invalid" ? { receipt: "bad" } : { receipt: executions }) as { receipt: number };
     },
   });
-  const tool = defineTool({
+  const tool = createTool({
     name: "work",
     description: "work",
     inputSchema: z.object({}),
@@ -99,7 +99,7 @@ it.each([
 });
 
 it("records a tool result with a lone surrogate as well-formed text and keeps the Thread usable", async () => {
-  const tool = defineTool({
+  const tool = createTool({
     name: "work",
     description: "work",
     inputSchema: z.object({}),
@@ -122,7 +122,7 @@ it("records a tool result with a lone surrogate as well-formed text and keeps th
 });
 
 it("records model text with a lone surrogate as well-formed text", async () => {
-  const tool = defineTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
   const { controller, session, followUp, activeStreamId } = await start(
     [{ text: "😀😀😀".slice(0, 3) }, { text: "two" }],
     tool,
@@ -138,7 +138,7 @@ it("records model text with a lone surrogate as well-formed text", async () => {
 });
 
 it("reports U+0000 in a tool result as a tool failure", async () => {
-  const tool = defineTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "a\u0000b" });
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "a\u0000b" });
   const { model, controller, followUp, activeStreamId } = await start(
     [call("a"), { text: "one" }, { text: "two" }],
     tool,
@@ -154,7 +154,7 @@ it("reports U+0000 in a tool result as a tool failure", async () => {
 });
 
 it("fails the stream, without leaving it running, when model text holds U+0000", async () => {
-  const tool = defineTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
   const { controller, followUp, activeStreamId } = await start(
     [{ text: "a\u0000b" }, { text: "two" }],
     tool,
@@ -171,7 +171,7 @@ it("fails the stream, without leaving it running, when model text holds U+0000",
 const unstorableMessage = "bad \u0000 " + "😀".slice(0, 1);
 
 it("reports a tool error whose message holds U+0000 and a lone surrogate as a tool failure", async () => {
-  const tool = defineTool({
+  const tool = createTool({
     name: "work",
     description: "work",
     inputSchema: z.object({}),
@@ -194,7 +194,7 @@ it("reports a tool error whose message holds U+0000 and a lone surrogate as a to
 });
 
 it("fails the stream, without leaving it running, when a model adapter throws an unstorable message", async () => {
-  const tool = defineTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
   const { controller, followUp, activeStreamId } = await start(
     [{ error: new Error(unstorableMessage) }, { text: "two" }],
     tool,

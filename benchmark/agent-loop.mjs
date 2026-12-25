@@ -12,7 +12,7 @@ const coreImport = corePath ? pathToFileURL(resolve(corePath)).href : "@beavory/
 if (corePath) registerHooks({ resolve(specifier, context, next) {
   return next(specifier === "@beavory/core" ? coreImport : specifier, context);
 } });
-const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend, defineTool, stateChanged, text } =
+const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend, createTool, stateChanged, text } =
   await import(coreImport);
 const postgresUrl = process.env.BEAVORY_BENCH_POSTGRES_URL;
 const postgres = postgresUrl ? { ...await import("pg"), ...await import("@beavory/postgresql") } : undefined;
@@ -85,7 +85,7 @@ async function run(configuration) {
       yield* chunks;
     },
   };
-  const work = defineTool({
+  const work = createTool({
     name: "work", description: "Return a deterministic in-memory result", inputSchema: z.object({ step: z.number() }),
     execute: ({ step }) => { toolCalls++; return { step, result: "ok" }; },
   });

@@ -1,5 +1,5 @@
 import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
-import { AssistantMessage, defineTool } from "@beavory/core";
+import { AssistantMessage, createTool } from "@beavory/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -106,7 +106,7 @@ suite("MongoDB (BEAVORY_TEST_MONGODB_URL required)", { timeout: TEST_TIMEOUT_MS 
     const harness = await MockRuntime.create({
       backend,
       tools: {
-        lookup: defineTool({
+        lookup: createTool({
           name: "lookup",
           description: "Lookup",
           inputSchema: z.object({}),

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineInterruption, defineTool, ToolDecision, type InterruptRecord, type Plugin } from "../src/index.js";
+import { Agent, Controller, defineInterruption, createTool, ToolDecision, type InterruptRecord, type Plugin } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import type { StorageBackend } from "../src/state/storage-ports.js";
@@ -47,7 +47,7 @@ async function setup(mode: Mode) {
     return created;
   };
   let asked = false;
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.string(),
     execute: (_input, context) => { asked = true; at("tool"); return context.suspend({}); },
     resume: async (_answer, _input, { signal }) => {

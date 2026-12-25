@@ -8,7 +8,7 @@ import {
   Controller,
   MessageCodec,
   buildInstruction,
-  defineTool,
+  createTool,
 } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
@@ -82,7 +82,7 @@ it("exports one shared trace through all three adapters without mixing their map
     if (!address || typeof address === "string")
       throw Error("No collector address");
     const base = `http://127.0.0.1:${address.port}`;
-    const weather = defineTool({
+    const weather = createTool({
       name: "weather",
       description: "Weather",
       inputSchema: z.object({}),

@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { Tool, defineTool, ToolSuspension } from "@beavory/core/tool";
+import { Tool, createTool, ToolSuspension } from "@beavory/core/tool";
 import { ToolMessage } from "../../src/messages/message.js";
 
 it("infers Zod arguments and describes their input before transforms", async () => {
   const schema = z.object({ count: z.string().transform(Number) });
-  const tool = defineTool({
+  const tool = createTool({
     name: "count",
     description: "Count",
     inputSchema: schema,
@@ -28,7 +28,7 @@ it("infers Zod arguments and describes their input before transforms", async () 
 it.each(
   ["done", 3, true, null, [1, 2], { sum: 3 }].map((value) => ({ value })),
 )("normalizes JSON output $value", async ({ value }) => {
-  const tool = defineTool({
+  const tool = createTool({
     name: "value",
     description: "Value",
     inputSchema: z.object({}),
@@ -52,7 +52,7 @@ it("preserves an explicit ToolMessage instead of wrapping it again", async () =>
     metadata: { source: "cache" },
     providerState: { marker: 1 },
   });
-  const tool = defineTool({
+  const tool = createTool({
     name: "cached",
     description: "Cached",
     inputSchema: z.object({}),
@@ -64,7 +64,7 @@ it("preserves an explicit ToolMessage instead of wrapping it again", async () =>
 it.each([undefined, NaN, 1n, new Date()])(
   "rejects missing or non-JSON output %s",
   async (value) => {
-    const tool = defineTool({
+    const tool = createTool({
       name: "bad",
       description: "Bad",
       inputSchema: z.object({}),
@@ -76,14 +76,14 @@ it.each([undefined, NaN, 1n, new Date()])(
 
 it("preserves suspension control values while ordinary JSON stays tool data", async () => {
   const waiting = new ToolSuspension({ question: "Choose" });
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
     execute: () => waiting,
   });
   expect(await ask.execute({}, {} as never)).toBe(waiting);
-  const data = defineTool({
+  const data = createTool({
     name: "data",
     description: "Data",
     inputSchema: z.object({}),
@@ -94,7 +94,7 @@ it("preserves suspension control values while ordinary JSON stays tool data", as
 });
 
 it("infers parsed resume responses and original tool arguments", () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -115,7 +115,7 @@ it("infers parsed resume responses and original tool arguments", () => {
 });
 
 it("accepts a conditional suspension alongside an asynchronous result", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -131,7 +131,7 @@ it("accepts a conditional suspension alongside an asynchronous result", async ()
 });
 
 it("exposes inputSchema and inputJsonSchema", () => {
-  const tool = defineTool({
+  const tool = createTool({
     name: "t",
     description: "d",
     inputSchema: z.object({ q: z.string() }),
@@ -147,7 +147,7 @@ it("exposes inputSchema and inputJsonSchema", () => {
 
 it("rejects an input schema JSON Schema cannot represent when created", () => {
   expect(() =>
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({ at: z.date() }),

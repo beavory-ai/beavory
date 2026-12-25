@@ -16,7 +16,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   defineInterruption,
   ToolDecision,
   turn,
@@ -222,7 +222,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
         initial: { summary: "", throughMessageId: "" },
       });
       beavory.tools.register(
-        defineTool({
+        createTool({
           name: "work",
           description: "work",
           inputSchema: z.object({}),

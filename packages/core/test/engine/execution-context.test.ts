@@ -3,12 +3,12 @@ import { z } from "zod";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { Plugin } from "../../src/plugins/context.js";
 
 const schema = z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") });
-const ask = defineTool({
+const ask = createTool({
   payloadSchema: z.json(), responseSchema: z.json(),
   name: "ask",
   description: "Ask",
@@ -160,9 +160,9 @@ it("passes context through Session followUp", async () => {
     await expect(session.followUp("hi", { context: { tenantId: 1 } as never })).rejects.toMatchObject({
       code: "InvalidData",
     });
-    expect(session.queue.count()).toBe(0);
+    expect(session.followUp.count()).toBe(0);
     await expect(session.followUp("hi")).rejects.toMatchObject({ code: "InvalidData" });
-    expect(session.queue.count()).toBe(0);
+    expect(session.followUp.count()).toBe(0);
     await session.followUp("hi", { context: { tenantId: "t1" } });
     await expect.poll(() => seen).toEqual([{ tenantId: "t1", plan: "free" }]);
   } finally { await h.dispose(); }

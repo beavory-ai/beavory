@@ -1,4 +1,4 @@
-import { AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
+import { AssistantMessage, MessageCodec, createTool } from "@beavory/core";
 import { z } from "zod";
 
 export const INSTRUCTIONS = "You are a benchmark agent.";
@@ -34,7 +34,7 @@ export function fixedModel({ tool = false, deltas = [ANSWER] } = {}) {
 }
 
 export function addTool(onRun) {
-  return defineTool({
+  return createTool({
     name: TOOL_NAME, description: "Add two numbers.", inputSchema: z.object({ a: z.number(), b: z.number() }),
     execute: ({ a, b }) => { onRun(); return { sum: a + b }; },
   });

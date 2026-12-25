@@ -49,7 +49,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => session.recover({ streamId: "run" }, { limits: { maxTurns: 1 } }), "POST", S + "/recover", { streamId: "run", options: { limits: { maxTurns: 1 } } }],
     [() => session.sendSignal({ content: "note", persist: true }), "POST", S + "/signals", { content: "note", persist: true }],
     [() => session.abort(), "POST", S + "/abort", {}],
-    [() => session.queue.count(), "GET", S + "/queue"], [() => session.queue.isEmpty(), "GET", S + "/queue"],
+    [() => session.followUp.count(), "GET", S + "/queue"], [() => session.followUp.isEmpty(), "GET", S + "/queue"],
     [() => session.model.info(), "GET", S + "/model"], [() => session.model.list(), "GET", S + "/models"],
     [() => session.model.switch("m", { modelOptions: { temperature: 0 } }), "PUT", S + "/model", { model: "m", modelOptions: { temperature: 0 } }],
     [() => session.model.switch({ providerId: "p", modelId: "m" }), "PUT", S + "/model", { model: { providerId: "p", modelId: "m" } }],
@@ -96,7 +96,7 @@ test("Session and Thread reads send scope as the JSON scope query, as records.ge
   const scope = { team: "a" }, q = "scope=" + encodeURIComponent(JSON.stringify(scope));
   const S = "/api/agents/a/sessions/s", T = S + "/threads/t";
   const cases: [() => Promise<unknown>, string][] = [
-    [() => session.info({ scope }), S], [() => session.queue.count({ scope }), S + "/queue"], [() => session.queue.isEmpty({ scope }), S + "/queue"],
+    [() => session.info({ scope }), S], [() => session.followUp.count({ scope }), S + "/queue"], [() => session.followUp.isEmpty({ scope }), S + "/queue"],
     [() => session.model.info({ scope }), S + "/model"], [() => session.model.list({ scope }), S + "/models"],
     [() => session.state.get({ scope }), S + "/state"], [() => session.thread.list({ scope, limit: 2 }), S + "/threads?" + q + "&limit=2"],
     [() => thread.info({ scope }), T], [() => thread.snapshot({ scope }), T + "/snapshot"],
@@ -172,9 +172,9 @@ test("request cancellation is never serialized into execution/domain bodies; a c
   expect(fetcher.mock.calls[2]![1]!.body).toBe('{"input":"hi","options":{}}');
 });
 
-test("queue count and isEmpty read the queue route", async () => {
+test("followUp count and isEmpty read the queue route", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ count: 2, isEmpty: false }));
-  const queue = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s").queue;
+  const queue = new BeavoryClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s").followUp;
   expect(await queue.count()).toBe(2);
   expect(await queue.isEmpty()).toBe(false);
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/sessions/s/queue", "http://test/api/agents/a/sessions/s/queue"]);

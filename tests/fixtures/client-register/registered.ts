@@ -1,12 +1,12 @@
 // Compiled alone by tests/integration/public-imports.test.ts: the Register augmentation would type every client in a shared program.
 import { expectTypeOf } from "vitest";
 import { z } from "zod";
-import { Agent, defineTool, type AgentOutcome } from "@beavory/core";
+import { Agent, createTool, type AgentOutcome } from "@beavory/core";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
 import { Beavory } from "@beavory/server";
 import { BeavoryClient, type JsonValue, type Serialized } from "@beavory/client";
 
-const approve = defineTool({
+const approve = createTool({
   name: "approve",
   description: "Ask a person",
   inputSchema: z.object({ amount: z.number() }),
@@ -17,7 +17,7 @@ const approve = defineTool({
   execute: () => ({ at: new Date() }),
 });
 // Its answer's input (n optional) differs from its output (n set).
-const count = defineTool({
+const count = createTool({
   name: "count",
   description: "Ask for a number",
   inputSchema: z.object({}),

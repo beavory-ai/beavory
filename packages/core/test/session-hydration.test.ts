@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AssistantMessage, HumanMessage, MessageCodec, defineTool, model, stream, session as sessionHooks } from "../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, createTool, model, stream, session as sessionHooks } from "../src/index.js";
 import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { ThreadService } from "../src/state/threads.js";
 
@@ -176,7 +176,7 @@ it("blocks queued input when the target becomes active during Session CAS", asyn
     await viewer.followUp("queued");
     await new Promise(resolve => setImmediate(resolve));
     expect(errors).toEqual([]);
-    expect(viewer.queue.count()).toBe(1);
+    expect(viewer.followUp.count()).toBe(1);
     expect(h.provider.calls).toHaveLength(1);
   } finally { release(); await running; await h.dispose(); }
 });
@@ -230,13 +230,13 @@ it("rejects follow-up when selection changes during a blocked Thread activity re
     await rejected;
     expect(restored.thread.getId()).toBe(next.id);
     expect(restored.thread.getId()).not.toBe(target.id);
-    expect(restored.queue.isEmpty()).toBe(true);
+    expect(restored.followUp.isEmpty()).toBe(true);
     expect(h.provider.calls).toHaveLength(1);
   } finally { releaseRead(); release(); await h.dispose(); }
 });
 
 it("seeds a restored Session with the suspended execution's stream, status, usage and interrupt", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
     execute: (_input, context) => context.suspend({ question: "Choose" }),

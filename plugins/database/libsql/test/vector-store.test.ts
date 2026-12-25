@@ -147,7 +147,7 @@ it("rolls back a late SQLite insert failure and retains the native error", async
     expect(error).toMatchObject({ code: "SQLITE_CONSTRAINT_TRIGGER", message: "late write failure" });
     expect(BeavoryRagError.isInstance(error)).toBe(false);
     expect((await store.list()).items).toEqual([]);
-    expect(await store.searchText("first reject")).toEqual([]);
+    expect(await store.searchBM25("first reject")).toEqual([]);
     expect(await insertVectors(store, { contents: [content("after")], vectors: [[1, 2]] })).toHaveLength(1);
   } finally { db.close(); }
 });
@@ -225,7 +225,7 @@ it("parses metadata with metadataSchema before embedding or writing, and stores 
   const team: string = saved!.content.metadata.team;
   expect(team).toBe("CORE");
   expect((await store.list({ filter: { metadata: { team: "CORE" } } })).items.map(record => record.id)).toEqual([id]);
-  expect(await store.searchText("good", { filter: { metadata: { year: 2026 } } })).toHaveLength(1);
+  expect(await store.searchBM25("good", { filter: { metadata: { year: 2026 } } })).toHaveLength(1);
   expect(() => new LibsqlVectorStore({ database: createTestDatabase(":memory:"), embedding, metadataSchema: {} as never }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
@@ -347,7 +347,7 @@ it("rejects lone surrogates in text, metadata keys and source, and in queries", 
   await store.insert([content("a")]);
   for (const query of ["a\u0000", "a\uD800"]) {
     await expect(store.search(query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
-    await expect(store.searchText(query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
+    await expect(store.searchBM25(query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
   }
   expect(embedding.embedQuery).not.toHaveBeenCalled();
 });
@@ -367,7 +367,7 @@ it("checks metadataSchema output for unstorable text", async () => {
 it("limits topK to 1000 and vectors to 65536 dimensions", async () => {
   const { embedding, store } = contract();
   await expect(store.search("q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
-  await expect(store.searchText("q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(store.searchBM25("q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(await store.search("q", { topK: 1000 })).toEqual([]);
   embedding.embedDocuments.mockImplementationOnce(async input => input.map(() => Array.from({ length: 65537 }, () => 1)));
   await expect(store.insert([content("wide")])).rejects.toMatchObject({ code: "InvalidData" });
@@ -382,7 +382,7 @@ it("rejects every call with Disposed after close, and close stays idempotent", a
   await store.close();
   for (const call of [
     () => store.insert([content("b")]), () => store.info(), () => store.get(id!), () => store.list(),
-    () => store.search("a"), () => store.searchText("a"), () => store.delete({ ids: [id!] }),
+    () => store.search("a"), () => store.searchBM25("a"), () => store.delete({ ids: [id!] }),
   ])
     await expect(call()).rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "Disposed");
 });
@@ -396,7 +396,7 @@ it("rejects filters with unstorable text or an oversized token as InvalidConfigu
   ] as VectorFilter[]) {
     await expect(store.list({ filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     await expect(store.search("a", { filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
-    await expect(store.searchText("a", { filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(store.searchBM25("a", { filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     await expect(store.delete({ filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
   }
   expect((await store.list()).items).toHaveLength(1);

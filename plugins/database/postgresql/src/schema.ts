@@ -309,7 +309,7 @@ export async function createVectorIndex(client: PoolClient, db: Database, vector
   await client.query(`CREATE INDEX "${vectors.table}_${VECTOR_INDEX.COSINE}" ON ${table} USING hnsw (embedding ${vectors.vectorSchema}.vector_cosine_ops)`);
 }
 
-/** The pg_search BM25 index for searchText, unless the collection has it. */
+/** The pg_search BM25 index for searchBM25, unless the collection has it. */
 export async function createTextIndex(client: PoolClient, db: Database, vectors: VectorCollection): Promise<void> {
   const data = dataTable(vectors), name = `${vectors.table}_${VECTOR_INDEX.BM25}`, objects = await readObjects(client, db, [data]);
   assertNames(db, objects, [data]);

@@ -4,7 +4,7 @@ import {
   Agent,
   AssistantMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   type ModelChunk,
   type ModelResponse,
   type StreamEvent,
@@ -44,7 +44,7 @@ it("streams one text.delta per text entry", async () => {
 });
 
 it("runs the Agent's real tool from a toolCalls entry", async () => {
-  const add = defineTool({
+  const add = createTool({
     name: "add",
     description: "Add two numbers.",
     inputSchema: z.object({ a: z.number(), b: z.number() }),

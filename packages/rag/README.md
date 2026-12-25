@@ -320,7 +320,7 @@ every method after `close()`. See the
 For keyword retrieval over the same saved chunks in libSQL, use its native BM25:
 
 ```ts
-const matches = await store.searchText("configuration Beavory", {
+const matches = await store.searchBM25("configuration Beavory", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
@@ -357,7 +357,7 @@ including after initialization failure. See the
 [guide](../../examples/guide/docs/rag/index.md)
 for setup and cleanup.
 
-The shared keyword method is `searchText(query, { topK?, filter? }?)`.
+The shared keyword method is `searchBM25(query, { topK?, filter? }?)`.
 PostgreSQL implements it with administrator-installed/enabled `pg_search`;
 libSQL uses FTS5 BM25. PostgreSQL creates/backfills its native BM25 index on
 the first BM25 call, then native indexing maintains subsequent writes. Missing
@@ -382,7 +382,7 @@ optional for root state-storage consumers. The application owns connecting and
 closing MongoClient; store close only invalidates its facade. A replica set or
 sharded deployment is required for atomic bulk insertion.
 
-The adapter provides the shared CRUD, info, vector search and `searchText`
+The adapter provides the shared CRUD, info, vector search and `searchBM25`
 operations plus MongoDB-specific `searchNative`. Vector search uses native exact
 `$vectorSearch`, converting MongoDB's [0, 1] cosine score to shared [-1, 1]
 similarity. BM25 uses MongoDB Search with explicit BM25 similarity; native keyword

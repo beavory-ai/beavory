@@ -4,7 +4,7 @@ import {
   Agent,
   Controller,
   defineInterruption,
-  defineTool,
+  createTool,
   type AgentEvent,
   type AgentState,
   type InterruptOf,
@@ -28,7 +28,7 @@ const approval = defineInterruption({
   payloadSchema: z.object({ question: z.string() }),
   resolve: () => ({ decision: "allow" as const }),
 });
-const search = defineTool({
+const search = createTool({
   name: "search",
   description: "Search",
   inputSchema: z.object({}),
@@ -52,7 +52,7 @@ declare module "@beavory/core" {
     search: typeof search;
   }
 }
-const lookup = defineTool({
+const lookup = createTool({
   name: "lookup",
   description: "Look up",
   inputSchema: z.object({}),
@@ -65,7 +65,7 @@ const lookup = defineTool({
     return { n: 1 };
   },
 });
-const refund = defineTool({
+const refund = createTool({
   name: "refund",
   description: "Refund",
   inputSchema: z.object({}),

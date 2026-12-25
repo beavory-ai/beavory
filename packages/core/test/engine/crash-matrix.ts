@@ -17,7 +17,7 @@ import type { PluginStateContext } from "../../src/state/plugin-state.js";
 import type { CommitBatch, Lease, StorageBackend } from "../../src/state/storage-ports.js";
 import { ThreadService } from "../../src/state/threads.js";
 import { MockModel, type MockModelScript } from "../../src/testing/mock-model.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 
 /**
  * How a process is lost at commit `n`: `next-write` stops it as late as possible, `lost-answer` as early as possible
@@ -286,7 +286,7 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
       beavory.hook("checkpoint.committed", ({ payload }) => { if (!process.lost) process.claimed.checkpoints.push(payload.checkpointId); });
     },
   };
-  const tool = defineTool({
+  const tool = createTool({
     name: "work", description: "Work", inputSchema: z.object({ index: z.number(), prepared: z.number() }), responseSchema: z.object({}),
     resume: async (_response, { index, prepared }) => {
       if (process.lost) return never;

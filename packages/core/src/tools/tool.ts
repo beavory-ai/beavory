@@ -242,7 +242,7 @@ export class Tool<
  * interrupts: `declare module "@beavory/core" { interface ToolMap { search: typeof search } }`.
  */
 export interface ToolMap { }
-export function defineTool<
+export function createTool<
   I,
   R extends z.ZodType | undefined = undefined,
   O extends ToolReturn = ToolReturn,

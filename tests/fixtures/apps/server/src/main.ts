@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import Database from "libsql";
 import { appendFileSync } from "node:fs";
 import { z } from "zod";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, defineTool, defineInterruption, ToolDecision, turn } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, createTool, defineInterruption, ToolDecision, turn } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { LibsqlStoragePlugin } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
@@ -28,7 +28,7 @@ const controller = new Controller({
     [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.BEAVORY_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@beavory/core").PluginContext) {
         context.interruptions.register(approval);
-        context.tools.register(defineTool({
+        context.tools.register(createTool({
           name: "work", description: "Persist one effect", inputSchema: z.object({}),
           execute() { appendFileSync(process.env.BEAVORY_FIXTURE_EFFECT!, "effect\n"); return "done"; }
         }));

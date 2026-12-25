@@ -10,7 +10,7 @@ import type { ModelAdapter } from "../../src/models/contract.js";
 import type { RuntimeState } from "../../src/runtime-state.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { getThread } from "../../src/state/thread-operations.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { InputDecision, context as contextHooks, input as inputHooks, stream as streamHooks, turn as turnHooks, type StreamOutcome } from "../../src/events/type.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 import type { Plugin } from "../../src/plugins/context.js";
@@ -26,7 +26,7 @@ const toolCall = (toolName: string) => ({
     ),
   },
 });
-const ask = defineTool({
+const ask = createTool({
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -39,7 +39,7 @@ const isRepair = (message: { role: string; metadata?: Record<string, unknown> })
   message.role === "user" && message.metadata?.[REPAIR_KEY] === true;
 const textOf = (message: { content: readonly { type: string; text?: string }[] }) =>
   message.content.map((part) => part.text ?? "").join("");
-const noop = defineTool({ name: "noop", description: "Noop", inputSchema: z.object({}), execute: () => "done" });
+const noop = createTool({ name: "noop", description: "Noop", inputSchema: z.object({}), execute: () => "done" });
 
 it("sends the JSON Schema to the provider", async () => {
   const h = await MockRuntime.create({ modelScripts: [{ text: '{"answer":"hi"}' }] });
@@ -232,7 +232,7 @@ it("rejects Session followUp before queuing when the adapter does not support ou
     const session = await controller.createSession();
     await session.thread.create();
     await expect(session.followUp("hi", { outputSchema: schema })).rejects.toMatchObject({ code: "UnsupportedOption" });
-    expect(session.queue.count()).toBe(0);
+    expect(session.followUp.count()).toBe(0);
     expect(session.state.get()).toMatchObject({ status: "idle", error: null });
     expect(streamed).toBe(0);
   } finally { await controller.dispose(); }

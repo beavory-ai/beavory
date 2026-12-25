@@ -1,6 +1,6 @@
 import { startServer } from "./helpers.js";
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, defineTool } from "@beavory/core";
+import { Agent, Controller, createTool } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { Beavory } from "../src/index.js";
@@ -92,7 +92,7 @@ test("invalid adapter configuration during standalone startup disposes its runti
 });
 
 test("a shutdown awaited in a hook of a cancel that an earlier shutdown already waits for does not hang", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({}),
     execute: (_input, context) => context.suspend({}), resume: () => "answered",
   });

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
 import { Beavory } from "../src/index.js";
-import { Agent, Controller, createMemoryBackend, defineRecord, defineTool, type PluginContext } from "@beavory/core";
+import { Agent, Controller, createMemoryBackend, defineRecord, createTool, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { Graph, MemoryGraphStore, last } from "@beavory/graph";
@@ -198,7 +198,7 @@ test("POST, PUT and PATCH routes reject unknown query parameters with 400 before
 test("Agent descriptors carry contextJsonSchema and tool descriptors every schema the tool declares", async () => {
   const typed = new Agent({ id: "typed-context", model: new MockModel([]), contextSchema: z.object({ tenant: z.string() }) });
   const plain = new Agent({ id: "plain-context", model: new MockModel([]) });
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({ q: z.string() }), outputSchema: z.object({ a: z.string() }),
     contextSchema: z.object({ tenant: z.string() }), progressSchema: z.object({ step: z.number() }),
     payloadSchema: z.object({ question: z.string() }), responseSchema: z.boolean(),

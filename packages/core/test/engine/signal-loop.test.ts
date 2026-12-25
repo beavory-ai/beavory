@@ -5,7 +5,7 @@ import {
   Controller,
   AssistantMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   turn,
   type Plugin,
 } from "../../src/index.js";
@@ -20,7 +20,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
     resolve: () => release(),
   };
   let fastFinished = false;
-  const fast = defineTool({
+  const fast = createTool({
     name: "fast",
     description: "fast",
     inputSchema: z.object({}),
@@ -29,7 +29,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
       return "fast-result";
     },
   });
-  const wait = defineTool({
+  const wait = createTool({
     name: "wait",
     description: "wait",
     inputSchema: z.object({}),

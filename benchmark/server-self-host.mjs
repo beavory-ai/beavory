@@ -18,7 +18,7 @@ const cwd = await mkdtemp(join(results, "self-host-"));
 await mkdir(join(cwd, "src"));
 await writeFile(join(cwd, "package.json"), JSON.stringify({ type: "module" }));
 await writeFile(join(cwd, "src/index.ts"), `
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { Beavory${host === "hono" ? ", registerRoute" : ""} } from "@beavory/server";
 import { z } from "zod";
@@ -32,7 +32,7 @@ const scripts = Array.from({ length: ${samples + warmups} }, (_, index) => [
 ]).flat();
 const model = new MockModel(scripts);
 const agent = new Agent({ id: "benchmark", model, tools: {
-  work: defineTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
+  work: createTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
 } });
 const metrics = () => ({ rss: process.memoryUsage.rss(), modelCalls: model.calls.length, tools });
 const beavory = new Beavory({ controllers: [new Controller({ id: "bench", agent })],

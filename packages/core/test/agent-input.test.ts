@@ -7,7 +7,7 @@ import {
   Controller,
   MessageCodec,
   BeavoryError,
-  defineTool,
+  createTool,
   errorFromInfo,
   stream as events,
   tool as toolEvents,
@@ -18,7 +18,7 @@ import {
 } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 
-const ask = defineTool({
+const ask = createTool({
   payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
@@ -27,7 +27,7 @@ const ask = defineTool({
   execute: (_input, context) => context.suspend({ question: "Choose" }),
 });
 /** A tool whose external acknowledgement is lost, so its outcome is unknown. */
-const write = defineTool({
+const write = createTool({
   name: "write",
   description: "Write",
   inputSchema: z.object({}),
@@ -314,7 +314,7 @@ it("rejects malformed inputs synchronously", async () => {
 function blockingTool() {
   const running = Promise.withResolvers<void>();
   const release = Promise.withResolvers<string>();
-  const tool = defineTool({
+  const tool = createTool({
     name: "block",
     description: "Block",
     inputSchema: z.object({}),
@@ -403,7 +403,7 @@ it("abort of an ended execution rejects AlreadyTerminal, and of an unknown or ou
 
 it("abort called by a tool of the same stream still commits the cancellation", async () => {
   let controller!: Controller;
-  const self = defineTool({
+  const self = createTool({
     name: "self",
     description: "Self",
     inputSchema: z.object({}),
@@ -483,7 +483,7 @@ it("abort during a slow tool.progress handler resolves after the commit", async 
   const gate = Promise.withResolvers<void>();
   const running = Promise.withResolvers<void>();
   const release = Promise.withResolvers<string>();
-  const progress = defineTool({
+  const progress = createTool({
     progressSchema: z.json(),
     name: "progress",
     description: "Progress",

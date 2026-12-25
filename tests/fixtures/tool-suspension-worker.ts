@@ -6,7 +6,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   checkpoint,
   stream,
 } from "@beavory/core";
@@ -15,7 +15,7 @@ import { LibsqlStoragePlugin } from "@beavory/libsql";
 import { z } from "zod";
 
 const [command, filename] = process.argv.slice(2) as [string, string];
-const ask = defineTool({
+const ask = createTool({
   payloadSchema: z.json(),
   name: "ask",
   description: "Ask",

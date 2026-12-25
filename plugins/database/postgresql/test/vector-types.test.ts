@@ -12,13 +12,13 @@ it("exports the vector adapter separately from state storage", () => {
     const options: PostgresqlVectorStoreOptions = { pool: {} as Pool, embedding: {} as EmbeddingModel };
     const store = new PostgresqlVectorStore(options);
     const contract: VectorStore = store;
-    const bm25: Promise<SearchResult[]> = store.searchText("manual", { topK: 5, filter: { metadata: { project: "handbook" } } });
+    const bm25: Promise<SearchResult[]> = store.searchBM25("manual", { topK: 5, filter: { metadata: { project: "handbook" } } });
     const native = store.searchNative("manual", { topK: 5, filter: { source: { page: 1 } } });
     const ids: Promise<string[]> = store.insert([{} as Content]);
     // @ts-expect-error native search does not accept cosine score thresholds
     store.searchNative("manual", { scoreThreshold: 0.5 });
     // @ts-expect-error query is a required positional argument
-    store.searchText({ query: "manual" });
+    store.searchBM25({ query: "manual" });
     const typed = new PostgresqlVectorStore({ ...options, metadataSchema: z.object({ team: z.string(), year: z.string().transform(Number) }) });
     const typedContract: VectorStore<{ team: string; year: number }, { team: string; year: string }> = typed;
     typed.insert([{ text: "a", format: "text", metadata: { team: "core", year: "2026" } }]);

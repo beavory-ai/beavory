@@ -9,7 +9,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   defineInterruption,
   type Plugin,
   type ModelAdapter,
@@ -151,7 +151,7 @@ it("runs tools and the next model step through the existing standalone loop", as
       };
     },
   };
-  const add = defineTool({
+  const add = createTool({
     name: "add",
     description: "add",
     inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -457,7 +457,7 @@ it.each(["handle", "signal"] as const)(
         };
       },
     };
-    const wait = defineTool({
+    const wait = createTool({
       name: "wait",
       description: "wait",
       inputSchema: z.object({}),
@@ -489,7 +489,7 @@ it.each(["handle", "signal"] as const)(
 );
 
 describe("what a standalone execution stores", () => {
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -497,7 +497,7 @@ describe("what a standalone execution stores", () => {
     execute: (_input, context) => context.suspend(),
     resume: (answer) => answer,
   });
-  const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
+  const echo = createTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
   const call = (name: string): MockModelScript => ({ toolCalls: [{ name, input: {} }] });
   const DONE: MockModelScript = { text: "done" };
   const standalone = (scripts: MockModelScript[]) => {

@@ -54,8 +54,8 @@ test("a Session takes the Agent's call options and returns execution receipts", 
   expectTypeOf<Awaited<ReturnType<Session["followUp"]>>>().toEqualTypeOf<ExecutionReceipt>();
   expectTypeOf<Awaited<ReturnType<Session["resume"]>>>().toEqualTypeOf<ExecutionReceipt>();
   expectTypeOf<Awaited<ReturnType<Session["recover"]>>>().toEqualTypeOf<ExecutionReceipt>();
-  expectTypeOf<Session>().toHaveProperty("queue");
+  expectTypeOf<Session["followUp"]>().toHaveProperty("count");
   expectTypeOf<Session>().toHaveProperty("sendSignal");
-  expectTypeOf<Session["followUp"]>().not.toHaveProperty("count");
+  expectTypeOf<Session["followUp"]>().toHaveProperty("isEmpty");
   expectTypeOf<Parameters<Session["abort"]>[0]>().toEqualTypeOf<{ reason?: string } | undefined>();
 });

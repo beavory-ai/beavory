@@ -209,11 +209,11 @@ the event loop longer. There is no implicit oversampling or new index tuning.
 Search the text of saved chunks without embedding the question:
 
 ```ts
-const results = await store.searchText("configuration Beavory", {
+const results = await store.searchBM25("configuration Beavory", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
-// Or await store.searchText("configuration Beavory");
+// Or await store.searchBM25("configuration Beavory");
 for (const result of results) console.log(result.score, result.content);
 ```
 
@@ -222,7 +222,7 @@ to 5 and must be a positive safe integer of at most 1000. `filter` supports the 
 source/metadata equality conditions as list/delete (AND), applied before topK.
 There is no `scoreThreshold`: BM25 is not on the cosine similarity scale.
 
-`searchText` uses native FTS5 `bm25()`, not a Beavory ranking algorithm. Returns
+`searchBM25` uses native FTS5 `bm25()`, not a Beavory ranking algorithm. Returns
 `{ id, createdAt, content, score }[]` with original provenance, without vectors;
 score is `-bm25()` so larger means better. It is not normalized to 0..1 or a
 percentage and cannot be compared directly with vector scores. Results are
@@ -235,7 +235,7 @@ FTS5 unicode61 tokenizer handles case/punctuation/diacritics inside segments;
 there is no language-specific segmentation, stemming or custom tokenizer option.
 Punctuation-only queries with no searchable tokens return [].
 There is no `searchNative()` on libSQL: FTS5 is its native text search, and
-`searchText` already uses it.
+`searchBM25` already uses it.
 
 Each collection has its own FTS5 table and BM25 corpus statistics. Filters
 restrict results, not the collection statistics used to compute BM25. The text

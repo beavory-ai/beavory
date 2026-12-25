@@ -11,7 +11,7 @@ import { expect, it } from "vitest";
 import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../src/messages/message.js";
 import { MessageCodec } from "../src/messages/codec.js";
-import { defineTool } from "../src/tools/tool.js";
+import { createTool } from "../src/tools/tool.js";
 
 it.each(["stop", "throw"] as const)(
   "enforces BeforeTool %s without executing the tool or continuing the model",
@@ -40,7 +40,7 @@ it.each(["stop", "throw"] as const)(
           id: "policy",
           setup(beavory) {
             beavory.tools.register(
-              defineTool({
+              createTool({
                 name: "write",
                 description: "write",
                 inputSchema: z.object({}),
@@ -168,7 +168,7 @@ it("keeps checkpoint observers free of mutable execution services", async () => 
 });
 it("runs model tools model with committed trace and one terminal event", async () => {
   let executed = 0;
-  const tool = defineTool({
+  const tool = createTool({
     name: "lookup",
     description: "Lookup",
     inputSchema: z.object({}),
@@ -267,7 +267,7 @@ it("handles input in a plugin without a model attempt", async () => {
 });
 it("stops a tool batch at the hard limit without dispatching the remainder or ending twice", async () => {
   let calls = 0;
-  const tool = defineTool({
+  const tool = createTool({
     name: "lookup",
     description: "Lookup",
     inputSchema: z.object({}),

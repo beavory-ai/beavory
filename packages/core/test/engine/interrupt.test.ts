@@ -11,7 +11,7 @@ import { defineInterruption } from "../../src/engine/interrupt.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { BeavoryError } from "../../src/errors.js";
 import { releaseSignals } from "../../src/engine/signal-delivery.js";
 const Approval = defineInterruption({
@@ -81,7 +81,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
         id: "tools",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({
+            createTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -359,7 +359,7 @@ it("stores decision interrupts with kind decision", async () => {
         id: "tools",
         setup(beavory) {
           beavory.tools.register(
-            defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => "wrote" }),
+            createTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => "wrote" }),
           );
         },
       },

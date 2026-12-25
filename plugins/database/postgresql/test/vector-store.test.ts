@@ -118,7 +118,7 @@ it("keeps native search and storage usable when pg_search is absent", async () =
     return query(sql, values);
   });
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
-  await expect(store.searchText("manual")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(store.searchBM25("manual")).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(await store.searchNative("manual")).toEqual([]);
   expect((await store.list()).items).toEqual([]);
   expect(await store.info()).toMatchObject({ dimensions: null });
@@ -130,7 +130,7 @@ it("keeps native search and storage usable when pg_search is absent", async () =
 
 it("validates both lexical APIs before pool access", async () => {
   const f = fixture(), store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
-  for (const method of [store.searchText.bind(store), store.searchNative.bind(store)]) {
+  for (const method of [store.searchBM25.bind(store), store.searchNative.bind(store)]) {
     await expect(method(" ")).rejects.toMatchObject({ code: "InvalidData" });
     await expect(method("q", { topK: 0 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     await expect(method("q", { filter: {} })).rejects.toMatchObject({ code: "InvalidConfiguration" });
@@ -150,8 +150,8 @@ it("returns BM25 matches without embedding and initializes its native index once
   });
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
   const expected = [{ id: match.id, createdAt: match.created_at, content, score: match.score }];
-  expect(await store.searchText("hello")).toEqual(expected);
-  expect(await store.searchText("hello", { topK: 1, filter: { metadata: { project: "handbook" } } })).toEqual(expected);
+  expect(await store.searchBM25("hello")).toEqual(expected);
+  expect(await store.searchBM25("hello", { topK: 1, filter: { metadata: { project: "handbook" } } })).toEqual(expected);
   expect(f.query.mock.calls.filter(([sql]) => sql.includes("USING bm25"))).toHaveLength(1);
   expect(f.embedding.embedQuery).not.toHaveBeenCalled();
   expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
@@ -170,7 +170,7 @@ it("creates no BM25 index when the collection has one", async () => {
     }
     return query(sql, values);
   });
-  await new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding }).searchText("hello");
+  await new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding }).searchBM25("hello");
   expect(f.query.mock.calls.filter(([sql]) => sql.includes("USING bm25"))).toEqual([]);
 });
 
@@ -272,7 +272,7 @@ it("rejects lone surrogates in text, metadata keys and source, and in queries", 
   for (const bad of [{ ...content, text: "a\uD800b" }, { ...content, metadata: { ["k\uDC00"]: 1 } }, { ...content, source: { uri: "doc\uD800" } }])
     await expect(store.insert([bad])).rejects.toMatchObject({ code: "InvalidData", details: { issues: UNSTORABLE, index: 0 } });
   for (const query of ["a\u0000", "a\uD800"])
-    for (const search of [store.search, store.searchText, store.searchNative])
+    for (const search of [store.search, store.searchBM25, store.searchNative])
       await expect(search.call(store, query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
   expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
   expect(f.embedding.embedQuery).not.toHaveBeenCalled();
@@ -281,7 +281,7 @@ it("rejects lone surrogates in text, metadata keys and source, and in queries", 
 it("limits topK to 1000 and vectors to 2000 dimensions", async () => {
   const f = fixture();
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
-  for (const search of [store.search, store.searchText, store.searchNative])
+  for (const search of [store.search, store.searchBM25, store.searchNative])
     await expect(search.call(store, "q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
   f.embedding.embedDocuments.mockImplementationOnce(async input => input.map(() => Array.from({ length: 2001 }, () => 1)));
   await expect(store.insert([content])).rejects.toMatchObject({ code: "InvalidData" });
@@ -294,7 +294,7 @@ it("rejects every call with Disposed after close", async () => {
   await store.close(); await store.close();
   for (const call of [
     () => store.insert([content]), () => store.info(), () => store.get("id"), () => store.list(), () => store.search("a"),
-    () => store.searchText("a"), () => store.searchNative("a"), () => store.delete({ ids: ["id"] }),
+    () => store.searchBM25("a"), () => store.searchNative("a"), () => store.delete({ ids: ["id"] }),
   ])
     await expect(call()).rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "Disposed");
 });
@@ -333,7 +333,7 @@ it("rejects filters with unstorable text or an oversized token as InvalidConfigu
     { metadata: { note: "a\u0000b" } }, { metadata: { ["k\uD800"]: 1 } }, { source: { uri: "doc\uDC00" } },
     { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
   ] as VectorFilter[])
-    for (const call of [() => store.list({ filter }), () => store.search("a", { filter }), () => store.searchText("a", { filter }),
+    for (const call of [() => store.list({ filter }), () => store.search("a", { filter }), () => store.searchBM25("a", { filter }),
     () => store.searchNative("a", { filter }), () => store.delete({ filter })])
       await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(f.connect).not.toHaveBeenCalled();

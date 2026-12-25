@@ -1,7 +1,7 @@
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 
-export const {{variableName}}Tool = defineTool({
+export const {{variableName}}Tool = createTool({
   name: "{{name}}",
   description: "TODO: Describe this tool.",
   inputSchema: z.object({ input: z.string() }),

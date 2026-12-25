@@ -196,7 +196,7 @@ contain `id`, `createdAt`, complete `content` and descending `score`, without ve
   ranks the matching subset exactly, which can cost more on large collections.
   MongoDB's cosine score [0, 1] is converted to shared cosine similarity [-1, 1];
   optional scoreThreshold is an inclusive minimum in [-1, 1].
-- `searchText(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
+- `searchBM25(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
   explicit BM25 similarity mapping. Scores are BM25 values, not cosine similarities.
 - `searchNative(query, { topK?, filter? }?)` uses ordinary MongoDB `$text` and
   `textScore`, with language `none`. It requires no mongot or BM25 service and adds

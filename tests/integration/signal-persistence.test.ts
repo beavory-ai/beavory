@@ -11,7 +11,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   stream,
   type Session,
 } from "@beavory/core";
@@ -40,7 +40,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
   const directory = await mkdtemp(join(tmpdir(), "beavory-signals-")),
     filename = join(directory, "state.db");
   let executions = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",

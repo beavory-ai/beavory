@@ -38,7 +38,7 @@ response becomes the tool result. Standalone callers continue through
 returns a new event stream for the same execution. Session callers use `session.resume()` and their existing
 subscription. `recover` continues work a stopped process left unfinished and retries a `failed` execution that is
 still the Thread's latest work: `agent.stream({ recover: { threadId, streamId } })` on a Controller-bound Agent, or
-`session.recover({ streamId })`. It keeps the same stream ID and does not add the input again. See the [tool guide](../../examples/guide/docs/agents/tools/index.md) for user questions,
+`session.recover({ streamId })`. It keeps the same stream ID and does not add the input again. See the [tool guide](../../examples/guide/docs/agents/tools.md) for user questions,
 conditional approval, UI integration and persistence boundaries.
 
 With only the stream ID, call `await agent.abort(streamId, { reason, scope })`
@@ -48,11 +48,11 @@ optional. REST uses the authenticated scope for this check. Use
 
 ```ts
 import { Agent, Controller, HumanMessage, ToolMessage } from "@beavory/core";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
-const addTool = defineTool({
+const addTool = createTool({
   name: "add",
   description: "Add two numbers",
   inputSchema: z.object({ a: z.number(), b: z.number() }),

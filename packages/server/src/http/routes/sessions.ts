@@ -170,7 +170,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   });
   app.get(SESSION_PATH + "/queue", async c => {
     const session = await read(c);
-    return json({ count: session.queue.count(), isEmpty: session.queue.isEmpty() });
+    return json({ count: session.followUp.count(), isEmpty: session.followUp.isEmpty() });
   });
   app.get(SESSION_PATH + "/model", async c => json((await read(c)).model.info()));
   app.get(SESSION_PATH + "/models", async c => json((await read(c)).model.list()));

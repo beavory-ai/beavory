@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { stream as events } from "../../src/events/type.js";
 import { BeavoryError } from "../../src/errors.js";
 
@@ -27,7 +27,7 @@ function calls(names: string[]) {
 it("does not count continuation as another tool call and can suspend again from resume", async () => {
   let executions = 0,
     resumes = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -85,7 +85,7 @@ it("does not count continuation as another tool call and can suspend again from 
 
 it("suspends a tool, rejects invalid answers without consuming, and resumes its result once", async () => {
   let executions = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -161,7 +161,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
 it("continues approval through the tool resume callback without re-executing its entry", async () => {
   let executions = 0,
     writes = 0;
-  const write = defineTool({
+  const write = createTool({
     payloadSchema: z.json(),
     name: "write",
     description: "Write",
@@ -213,7 +213,7 @@ it("continues approval through the tool resume callback without re-executing its
 it("preserves completed siblings and two independently waiting tool requests in call order", async () => {
   let executions = 0,
     finished = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -223,7 +223,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
       return context.suspend({ question: "Choose" });
     },
   });
-  const work = defineTool({
+  const work = createTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({}),
@@ -282,14 +282,14 @@ it("preserves completed siblings and two independently waiting tool requests in 
 
 it("keeps queued siblings undispatched until the waiting call is answered", async () => {
   let work = 0;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("Choose"),
   });
-  const later = defineTool({
+  const later = createTool({
     name: "later",
     description: "Later",
     inputSchema: z.object({}),
@@ -339,7 +339,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
         ? z.number()
         : z.string();
       beavory.tools.register(
-        defineTool({
+        createTool({
           payloadSchema: z.json(),
           name: "ask",
           description: "Ask",
@@ -399,7 +399,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   let asks = 0,
     writes = 0,
     known = false;
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -409,7 +409,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       return context.suspend("Choose");
     },
   });
-  const write = defineTool({
+  const write = createTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -470,7 +470,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
 });
 
 it("resumes tool questions through separate Sessions without mixing their state", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask",
     description: "Ask",

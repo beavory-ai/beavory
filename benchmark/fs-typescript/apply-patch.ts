@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { dirname } from "node:path";
-import { defineTool } from "@beavory/core/tool";
+import { createTool } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidPatch } from "./errors.js";
 import { PATCH_INSTRUCTIONS, parsePatch, updateText } from "./patch.js";
@@ -11,7 +11,7 @@ export const APPLY_PATCH = "apply_patch";
 
 export function createApplyPatch({ root }: { root: string }) {
   const workspace = new Workspace(root);
-  return defineTool({
+  return createTool({
     name: APPLY_PATCH,
     description: "Create or edit workspace files. " + PATCH_INSTRUCTIONS,
     inputSchema: z.object({ patch: z.string().min(1) }),

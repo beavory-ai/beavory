@@ -7,7 +7,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   defineInterruption,
   ToolDecision,
   type Plugin,
@@ -101,7 +101,7 @@ try {
       readonly id = "demo.tools";
       setup(beavory: PluginContext): void {
         beavory.tools.register(
-          defineTool({
+          createTool({
             name: "echo",
             description: "Return a demonstration result",
             inputSchema: z.strictObject({}),

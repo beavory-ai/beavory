@@ -217,7 +217,7 @@ for (const api of ["responses", "chat-completions"] as const) {
       const session = await controller.createSession();
       await session.thread.create();
       await expect(session.followUp("hi", { outputSchema })).rejects.toMatchObject({ code: "UnsupportedOption" });
-      expect(session.queue.count()).toBe(0);
+      expect(session.followUp.count()).toBe(0);
       expect(f.sent).toEqual([]);
     } finally { await controller.dispose(); }
 

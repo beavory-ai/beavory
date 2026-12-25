@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { AssistantMessage, HumanMessage, MessageCodec, BeavoryError, checkpoint, defineTool, message, type CommitBatch, type MessageData, type StorageBackend } from "../../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, BeavoryError, checkpoint, createTool, message, type CommitBatch, type MessageData, type StorageBackend } from "../../src/index.js";
 import { z } from "zod";
 import type { Checkpoint } from "../../src/state/schema.js";
 import { ThreadService } from "../../src/state/threads.js";
@@ -18,7 +18,7 @@ it("executes only tool calls that remain in the prepared assistant message", asy
     }],
     plugins: [{
       id: "prepare", setup(beavory) {
-        beavory.tools.register(defineTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
+        beavory.tools.register(createTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
         beavory.hook(message.prepare, ({ payload }) => {
           if (payload.role !== "assistant") return payload;
           prepares++;
@@ -159,7 +159,7 @@ const callLookup = (toolCallId: string) => ({
 const added = (changes: ReturnType<typeof historyChanges>) => changes.flatMap(change => change.append);
 
 it("sends each message once in a long run", async () => {
-  const lookup = defineTool({ name: "lookup", description: "Lookup", inputSchema: z.object({}), execute: () => "found" });
+  const lookup = createTool({ name: "lookup", description: "Lookup", inputSchema: z.object({}), execute: () => "found" });
   const h = await MockRuntime.create({
     tools: { lookup }, modelScripts: [...Array.from({ length: 6 }, (_, index) => callLookup("call-" + index)), { text: "answer" }],
   });
@@ -185,7 +185,7 @@ it("sends each message once in a long run", async () => {
 });
 
 it("keeps the stored history when an execution is signalled while suspended and then resumed", async () => {
-  const ask = defineTool({
+  const ask = createTool({
     name: "lookup", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.json(),
     execute: (_input, context) => context.suspend("Continue?"),
   });
@@ -207,7 +207,7 @@ it("keeps the stored history when an execution is signalled while suspended and 
 
 it("retries a failed execution by dropping only the messages its end added", async () => {
   const h = await MockRuntime.create({
-    tools: { lookup: defineTool({ name: "lookup", description: "Lookup", inputSchema: z.object({}), execute: () => "found" }) },
+    tools: { lookup: createTool({ name: "lookup", description: "Lookup", inputSchema: z.object({}), execute: () => "found" }) },
     modelScripts: [callLookup("one"), { error: new Error("429 Provider returned error") }, { text: "answer" }],
   });
   try {

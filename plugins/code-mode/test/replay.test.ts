@@ -1,4 +1,4 @@
-import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@beavory/core";
+import { AssistantMessage, createTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -22,7 +22,7 @@ function callRunCode(code: string, id: string) {
 
 function fixture() {
   const calls: Record<string, JsonValue[]> = { read: [], send: [], ask: [] };
-  const read = defineTool({
+  const read = createTool({
     name: "read",
     description: "Read",
     inputSchema: any,
@@ -31,7 +31,7 @@ function fixture() {
       return 42;
     },
   });
-  const send = defineTool({
+  const send = createTool({
     name: "send",
     description: "Send",
     inputSchema: any,
@@ -40,7 +40,7 @@ function fixture() {
       return "ok";
     },
   });
-  const ask = defineTool({
+  const ask = createTool({
     payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
@@ -90,7 +90,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
         };
         const first = buildRunCode(options, journal);
         const later = buildRunCode(resumeOptions, journal);
-        beavory.tools.register(defineTool({
+        beavory.tools.register(createTool({
           name: first.name,
           progressSchema: first.progressSchema,
           payloadSchema: first.payloadSchema,
@@ -210,7 +210,7 @@ it("ends the run when replay diverges", async () => {
 it("journals inner errors so replay reproduces them", async () => {
   const { calls, send } = fixture();
   let reads = 0;
-  const flaky = defineTool({
+  const flaky = createTool({
     name: "flaky",
     description: "Fails the first time",
     inputSchema: any,
@@ -244,7 +244,7 @@ it("runs directly when no tool can pause", async () => {
 });
 
 it("runs directly when the only tool has an outputSchema", async () => {
-  const typed = defineTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
+  const typed = createTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
   const { data, binds } = await drive({ tools: { mail: [typed] } }, "return await mail.typed({});");
   expect(data).toEqual({ result: { n: 1 }, logs: [] });
   expect(binds).toBe(0);
@@ -252,7 +252,7 @@ it("runs directly when the only tool has an outputSchema", async () => {
 
 it("keeps an inner InvalidData's name on a journaled call", async () => {
   const { send } = fixture();
-  const bad = defineTool({ name: "bad", description: "Bad", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: "x" }) as never });
+  const bad = createTool({ name: "bad", description: "Bad", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: "x" }) as never });
   const code = 'let name = "none"; try { await mail.bad({}); } catch (e) { name = e.name; } await mail.send({}); return name;';
   const { data, binds } = await drive({ tools: { mail: [bad, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
   expect(data).toEqual({ result: "InvalidData", logs: [] });
@@ -261,7 +261,7 @@ it("keeps an inner InvalidData's name on a journaled call", async () => {
 
 it("checks a response to a tool without resume against its outputSchema", async () => {
   const { send } = fixture();
-  const typed = defineTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
+  const typed = createTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
   const code = "try { return await mail.typed({}); } catch (e) { return e.name; }";
   const options = { tools: { mail: [typed, send] }, requireApproval: ["mail.send"] };
   expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidData", logs: [] });
@@ -290,7 +290,7 @@ it("reports each console line once across a pause and its replay", async () => {
 
 it("never stores a result over the value cap", async () => {
   const { send } = fixture();
-  const large = defineTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });
+  const large = createTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });
   const code = 'try { await mail.large({}); } catch {} await mail.send({}); return "sent";';
   const { data, outcomes } = await drive({ tools: { mail: [large, send] }, requireApproval: ["mail.send"] }, code);
   expect(data).toMatchObject({ error: { name: "CodeValueTooLarge" } });

@@ -5,7 +5,7 @@ import { createLibsqlBackend } from "@beavory/libsql";
 import { existsSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { MockModel } from "@beavory/core/testing";
-import { Agent, Controller, defineTool } from "@beavory/core";
+import { Agent, Controller, createTool } from "@beavory/core";
 import { appendFileSync } from "node:fs";
 const filename = process.argv[2]!, participant = process.argv[3]!;
 const database = new Database(filename);
@@ -17,7 +17,7 @@ if (participant.startsWith("crash-")) {
   const controller = new Controller({
     id: "test-controller", agent, plugins: [
       { id: "test-storage", setup(beavory) { beavory.storage.register(backend); } },
-      { id: "tools", setup(beavory) { beavory.tools.register(defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
+      { id: "tools", setup(beavory) { beavory.tools.register(createTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
       {
         id: "crash-observer", setup(beavory) {
           beavory.hook(streamHooks.started, event => { writeFileSync(filename + ".execution", JSON.stringify({ threadId: event.threadId, streamId: event.streamId })); });

@@ -13,7 +13,7 @@ it("exports MongoDB vector storage separately from state storage", () => {
     const store = new MongoDBVectorStore(options);
     const contract: VectorStore = store;
     const ids: Promise<string[]> = store.insert([{} as Content]);
-    const results: Promise<SearchResult[]> = store.searchText("manual", { topK: 5, filter: { metadata: { project: "handbook" } } });
+    const results: Promise<SearchResult[]> = store.searchBM25("manual", { topK: 5, filter: { metadata: { project: "handbook" } } });
     const native = store.searchNative("manual", { filter: { source: { page: 1 } } });
     const typed = new MongoDBVectorStore({ ...options, metadataSchema: z.object({ team: z.string(), year: z.string().transform(Number) }) });
     const typedContract: VectorStore<{ team: string; year: number }, { team: string; year: string }> = typed;
@@ -36,7 +36,7 @@ it("exports MongoDB vector storage separately from state storage", () => {
     // @ts-expect-error no cosine threshold for native relevance
     store.searchNative("manual", { scoreThreshold: 0.5 });
     // @ts-expect-error query is required and positional
-    store.searchText({ query: "manual" });
+    store.searchBM25({ query: "manual" });
     // @ts-expect-error vector search embeds the question internally
     store.search([1, 0]);
     void [contract, ids, results, native];

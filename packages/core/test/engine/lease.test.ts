@@ -4,7 +4,7 @@ import { BeavoryError } from "../../src/errors.js";
 import { checkpoint as checkpointHooks, stream as streamHooks } from "../../src/events/type.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { Lease } from "../../src/state/storage-ports.js";
 import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
@@ -169,7 +169,7 @@ it("counts a resumed execution's lease from its acquire, however long the resume
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
   // The margin core keeps before a lease expires, and how long a checkpoint.committed handler takes on resume.
   const MARGIN_MS = 5_000, SLOW_HANDLER_MS = 8_000;
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.json(),
     execute: (_input, context) => context.suspend("question"),
   });

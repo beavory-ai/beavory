@@ -206,7 +206,7 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
       .filter(row => threshold === undefined || row.score >= threshold);
   }
 
-  async searchText(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
+  async searchBM25(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
     await this.#searchIndex(BM25_INDEX, "search", {

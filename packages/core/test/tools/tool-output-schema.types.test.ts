@@ -1,11 +1,11 @@
 import { it } from "vitest";
 import { z } from "zod";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { ToolMessage } from "../../src/messages/message.js";
 
 it("types execute and resume against outputSchema", () => {
   if (false) {
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),
@@ -13,7 +13,7 @@ it("types execute and resume against outputSchema", () => {
       // @ts-expect-error The result must match outputSchema
       execute: async () => ({ n: "x" }),
     });
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),
@@ -21,7 +21,7 @@ it("types execute and resume against outputSchema", () => {
       // @ts-expect-error A ToolMessage is not an outputSchema value
       execute: async () => new ToolMessage("x"),
     });
-    defineTool({
+    createTool({
       payloadSchema: z.json(),
       name: "t",
       description: "d",
@@ -32,28 +32,28 @@ it("types execute and resume against outputSchema", () => {
       // @ts-expect-error resume results must match outputSchema too
       resume: () => ({ n: "x" }),
     });
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({ q: z.string() }),
       outputSchema: z.object({ n: z.number().default(1) }),
       execute: async ({ q }) => (q ? { n: q.length } : { n: 2 }),
     });
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),
       outputSchema: z.object({ n: z.number().default(1) }),
       execute: async () => ({}),
     });
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),
       outputSchema: z.object({ n: z.string().transform(Number) }),
       execute: async () => ({ n: "2" }),
     });
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),
@@ -61,7 +61,7 @@ it("types execute and resume against outputSchema", () => {
       // @ts-expect-error execute returns the schema input, not the transformed output
       execute: async () => ({ n: 2 }),
     });
-    defineTool({
+    createTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),

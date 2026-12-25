@@ -180,13 +180,13 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     });
   }
 
-  async searchText(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
+  async searchBM25(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
     const { topK, where } = textOptions(query, options);
     await this.#init();
     if (!this.#bm25Initializing) this.#bm25Initializing = retryTakenNames(() => this.#transaction(async client => {
       const extension = await client.query("SELECT 1 FROM pg_extension WHERE extname='pg_search'");
-      if (!extension.rows.length) invalid("searchText requires the pg_search extension", INVALID_CONFIGURATION);
+      if (!extension.rows.length) invalid("searchBM25 requires the pg_search extension", INVALID_CONFIGURATION);
       const operator = await client.query(`SELECT n.nspname AS schema FROM pg_operator o
         JOIN pg_namespace n ON n.oid=o.oprnamespace
         JOIN pg_depend d ON d.classid='pg_operator'::regclass AND d.objid=o.oid AND d.deptype='e'

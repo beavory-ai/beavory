@@ -1,4 +1,4 @@
-import { defineTool, type ReconcileResult } from "@beavory/core/tool";
+import { createTool, type ReconcileResult } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPath } from "./errors.js";
 import { editFile, findEditTarget } from "./files/edit.js";
@@ -31,7 +31,7 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
     invalidConfiguration("reconcileEdit must be a function");
   const workspace = new FileRoot(location);
   const writes = new FileWriteQueue(workspace);
-  return defineTool({
+  return createTool({
     name: EDIT_FILE,
     exclusive: true,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",

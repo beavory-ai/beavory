@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, createMemoryBackend, defineTool } from "@beavory/core";
+import { Agent, Controller, createMemoryBackend, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { BeavoryClient } from "@beavory/client";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
@@ -47,7 +47,7 @@ async function agentSide() {
   const commit = backend.commits.commit.bind(backend.commits), read = backend.threads.get.bind(backend.threads);
   backend.commits.commit = async (batch, lease) => { if (batch.checkpoint.cause === "Suspended") await pass("asking"); return commit(batch, lease); };
   backend.threads.get = async (...args) => { await pass("continuing"); return read(...args); };
-  const ask = defineTool({
+  const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.string(),
     execute: (_input, context) => context.suspend({}), resume: (answer) => answer,
   });

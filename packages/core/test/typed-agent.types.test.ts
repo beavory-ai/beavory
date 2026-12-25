@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   Agent,
   Controller,
-  defineTool,
+  createTool,
   type AgentEvent,
   type AgentOutcome,
   type AgentState,
@@ -20,7 +20,7 @@ import {
 // Nothing here runs: each check builds its values inside a function that is never called.
 const model: ModelRef = { providerId: "p", modelId: "m" };
 const contextSchema = z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") });
-const lookup = defineTool({
+const lookup = createTool({
   name: "lookup",
   description: "Look up",
   inputSchema: z.object({}),
@@ -30,7 +30,7 @@ const lookup = defineTool({
     return "ok";
   },
 });
-const refund = defineTool({
+const refund = createTool({
   name: "refund",
   description: "Refund",
   inputSchema: z.object({}),
@@ -40,7 +40,7 @@ const refund = defineTool({
     return "ok";
   },
 });
-const regional = defineTool({
+const regional = createTool({
   name: "regional",
   description: "Needs a region",
   inputSchema: z.object({}),

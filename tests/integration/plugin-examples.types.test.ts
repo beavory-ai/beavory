@@ -1,11 +1,11 @@
 import { expectTypeOf, test } from "vitest";
-import { Agent, Controller, defineTool, type ModelRef } from "@beavory/core";
+import { Agent, Controller, createTool, type ModelRef } from "@beavory/core";
 import { z } from "zod";
 import { ToolApprovalPlugin } from "../../examples/plugins/tool-approval.js";
 
 // Nothing here runs: it compiles the ToolApprovalPlugin usage examples.md documents, against a typed Agent.
 const model: ModelRef = { providerId: "p", modelId: "m" };
-const send_email = defineTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: () => "sent" });
+const send_email = createTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: () => "sent" });
 
 test("a typed Agent answers ToolApprovalPlugin's interrupt", () => {
   void (async (approved: boolean) => {

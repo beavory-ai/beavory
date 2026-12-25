@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, HumanMessage, MessageCodec, BeavoryError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import { defineTool, type Tool, type ToolExecutionContext } from "@beavory/core/tool";
+import { createTool, type Tool, type ToolExecutionContext } from "@beavory/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDecision } from "../src/index.js";
 
@@ -36,7 +36,7 @@ it.each([
   const name = scenario.registration === "direct" ? "update_workspace_file" : "edit_file";
   let executions = 0;
   function interruptFirstCall(tool: Tool) {
-    return defineTool({
+    return createTool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
@@ -147,7 +147,7 @@ it.each([
   const reconcilePatch = vi.fn((): PatchRecoveryDecision => scenario.decision);
   let executions = 0;
   function interruptFirstCall(tool: Tool) {
-    return defineTool({
+    return createTool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,

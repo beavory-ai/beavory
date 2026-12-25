@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
-import { AssistantMessage, MessageCodec, defineTool, type EventContext } from "@beavory/core";
+import { AssistantMessage, MessageCodec, createTool, type EventContext } from "@beavory/core";
 import { z } from "zod";
 import {
   ConsoleTransport,
@@ -373,7 +373,7 @@ it.each(["warn", "error"] as const)(
   "filters suspended execution warnings at level %s",
   async (level) => {
     const entries: LogEntry[] = [];
-    const ask = defineTool({
+    const ask = createTool({
       payloadSchema: z.json(), responseSchema: z.json(),
       name: "ask",
       description: "Wait for input",

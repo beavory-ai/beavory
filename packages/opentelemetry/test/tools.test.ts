@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, defineTool } from "@beavory/core";
+import { AssistantMessage, MessageCodec, createTool } from "@beavory/core";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
@@ -39,13 +39,13 @@ it("maps sequential tool calls, structured results and definitions without movin
   class Laminar extends LaminarAdapter {
     constructor() { super({ apiKey: "key" }); }
   }
-  const time = defineTool({
+  const time = createTool({
     name: "get_current_time",
     description: "Get the current date",
     inputSchema: z.object({}),
     execute: () => ({ date: "2026-10-23" }),
   });
-  const weather = defineTool({
+  const weather = createTool({
     name: "get_weather",
     description: "Get weather for a date",
     inputSchema: z.object({ date: z.string() }),
@@ -124,7 +124,7 @@ it("exports no prompt, response or tool content when content is false", async ()
       };
     }
   }
-  const lookup = defineTool({
+  const lookup = createTool({
     name: "lookup",
     description: "Look up a record",
     inputSchema: z.object({ id: z.string() }),

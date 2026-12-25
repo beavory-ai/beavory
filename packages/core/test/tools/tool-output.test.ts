@@ -6,7 +6,7 @@ import { AssistantMessage, HumanMessage, ToolMessage } from "../../src/messages/
 import { MessageCodec } from "../../src/messages/codec.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
-import { defineTool, type Tool } from "../../src/tools/tool.js";
+import { createTool, type Tool } from "../../src/tools/tool.js";
 
 const CALL = { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} } as const;
 const callScript = { response: { message: MessageCodec.encode(new AssistantMessage([CALL])) } };
@@ -27,7 +27,7 @@ async function run(tool: Tool, backend = createMemoryBackend()) {
 }
 
 it("stores the parsed output", async () => {
-  const { harness, end, state, record } = await run(defineTool({
+  const { harness, end, state, record } = await run(createTool({
     name: "t", description: "d", inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number().default(1) }),
     execute: async () => ({}),
@@ -42,7 +42,7 @@ it("stores the parsed output", async () => {
 });
 
 it("stores the JSON value without outputSchema", async () => {
-  const value = await run(defineTool({
+  const value = await run(createTool({
     name: "t", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }),
   }));
   try {
@@ -50,7 +50,7 @@ it("stores the JSON value without outputSchema", async () => {
   } finally {
     await value.harness.dispose();
   }
-  const message = await run(defineTool({
+  const message = await run(createTool({
     name: "t", description: "d", inputSchema: z.object({}), execute: async () => new ToolMessage("x"),
   }));
   try {
@@ -62,7 +62,7 @@ it("stores the JSON value without outputSchema", async () => {
 });
 
 it("reports outputSchema mismatches as InvalidData", async () => {
-  const { harness, end, record } = await run(defineTool({
+  const { harness, end, record } = await run(createTool({
     name: "t", description: "d", inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
     execute: () => ({ n: "x" }) as never,
@@ -83,7 +83,7 @@ it.each([
   let calls = 0;
   const harness = await MockRuntime.create({
     tools: {
-      t: defineTool({
+      t: createTool({
         name: "t", description: "d", inputSchema: z.object({}),
         outputSchema: z.object({ n: z.number() }),
         execute: async () => {
@@ -123,8 +123,8 @@ it("restores output into a restored Session", async () => {
   // Disposing a runtime closes its backend; keep the data open for the restart.
   const backend = { ...memory, close: async () => { } } as typeof memory;
   const tools = () => ({
-    a: defineTool({ name: "a", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }) }),
-    b: defineTool({
+    a: createTool({ name: "a", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }) }),
+    b: createTool({
       name: "b", description: "d", inputSchema: z.object({}), responseSchema: z.string(),
       execute: (_input, context) => context.suspend(), resume: (response) => response,
     }),

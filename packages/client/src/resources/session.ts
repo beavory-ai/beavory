@@ -15,10 +15,16 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
   info(options?: ScopedRequestOptions): Promise<SessionInfo> { return this.read([], options); }
   dispose(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.DISPOSE, {}, options); }
   /** Aborting `signal`, during the call or after it, cancels this input's execution, as in core; see `call`. */
-  async followUp(input: Input, ...[options]: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
-    const { signal, ...call } = options ?? {};
-    return this.call(RESOURCE.FOLLOW_UP, { input, options: wireOptions(call) }, signal);
-  }
+  readonly followUp = Object.assign(
+    async (input: Input, ...[options]: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> => {
+      const { signal, ...call } = options ?? {};
+      return this.call(RESOURCE.FOLLOW_UP, { input, options: wireOptions(call) }, signal);
+    },
+    {
+      count: async (options?: ScopedRequestOptions): Promise<number> => (await this.queueInfo(options)).count,
+      isEmpty: async (options?: ScopedRequestOptions): Promise<boolean> => (await this.queueInfo(options)).isEmpty,
+    },
+  );
   /** Pass the state's `interrupt` as is; only its `id` is sent. */
   async resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
     if (!isObject(input) || !isObject(input.interrupt)) throw new BeavoryClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id }, value }");
@@ -32,10 +38,6 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
   }
   sendSignal(input: SessionSignalInput, options?: RequestOptions): Promise<void> { return this.post(RESOURCE.SIGNALS, input, options); }
   abort(options: AbortOptions = {}): Promise<void> { const { reason, signal } = options; return this.post(RESOURCE.ABORT, { reason }, { signal }); }
-  readonly queue = {
-    count: async (options?: ScopedRequestOptions): Promise<number> => (await this.queueInfo(options)).count,
-    isEmpty: async (options?: ScopedRequestOptions): Promise<boolean> => (await this.queueInfo(options)).isEmpty,
-  };
   private queueInfo(options?: ScopedRequestOptions): Promise<{ count: number; isEmpty: boolean }> {
     return this.read([RESOURCE.QUEUE], options);
   }

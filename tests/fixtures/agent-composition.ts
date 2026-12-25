@@ -4,7 +4,7 @@ import {
   AssistantMessage,
   Controller,
   MessageCodec,
-  defineTool,
+  createTool,
   normalizeUsage,
 } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
@@ -40,7 +40,7 @@ const controller = new Controller({
     id: "delegate-plugin",
     setup(beavory) {
       beavory.agent.register(worker);
-      beavory.tools.register(defineTool({
+      beavory.tools.register(createTool({
         name: "delegate",
         description: "Ask an independent agent",
         inputSchema: z.object({}),

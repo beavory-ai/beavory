@@ -3,7 +3,7 @@ import { z } from "zod";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool } from "../../src/tools/tool.js";
+import { createTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 
 const callScript = (toolName: string) => ({
@@ -16,7 +16,7 @@ const callScript = (toolName: string) => ({
 const agentContext = z.object({ tenantId: z.string(), plan: z.string() });
 
 function reader(contextSchema?: z.ZodType) {
-  return defineTool({
+  return createTool({
     name: "read",
     description: "Read context",
     inputSchema: z.object({}),
@@ -27,7 +27,7 @@ function reader(contextSchema?: z.ZodType) {
 
 it("gives a tool its parsed slice of the context", async () => {
   const seen: unknown[] = [];
-  const tool = defineTool({
+  const tool = createTool({
     name: "read",
     description: "Read context",
     inputSchema: z.object({}),
@@ -45,7 +45,7 @@ it("gives a tool its parsed slice of the context", async () => {
 
 it("omits context for a tool without contextSchema", async () => {
   const seen: boolean[] = [];
-  const tool = defineTool({
+  const tool = createTool({
     name: "read",
     description: "Read context",
     inputSchema: z.object({}),
@@ -62,7 +62,7 @@ it("omits context for a tool without contextSchema", async () => {
 
 it("fails at admission when a plugin tool's context is not satisfied", async () => {
   const backend = createMemoryBackend();
-  const plugin = defineTool({
+  const plugin = createTool({
     name: "regional",
     description: "Needs a region",
     inputSchema: z.object({}),
@@ -100,7 +100,7 @@ it("fails at admission when the Agent has no context but a tool needs one", asyn
 });
 
 const needsKey = z.object({ key: z.string() });
-const ask = (contextSchema?: z.ZodType) => defineTool({
+const ask = (contextSchema?: z.ZodType) => createTool({
   payloadSchema: z.json(), responseSchema: z.json(),
   name: "ask",
   description: "Ask",
@@ -135,7 +135,7 @@ it("checks the stored context against tools when a failed stream is recovered", 
   const backend = createMemoryBackend();
   const close = backend.close.bind(backend);
   backend.close = async () => { };
-  const plain = defineTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), execute: () => "ok" });
+  const plain = createTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), execute: () => "ok" });
   const first = await MockRuntime.create({
     backend, contextSchema: z.object({ tenantId: z.string() }), tools: { ask: plain }, modelScripts: [{ error: new Error("boom") }],
   });
@@ -174,7 +174,7 @@ it("reports a start-input admission failure on the stream without creating a Thr
 it("fails the tool call when its context no longer parses at tool start", async () => {
   // Admission already parsed once, so a schema that rejects its second parse reaches the tool-start check.
   let parses = 0;
-  const tool = defineTool({
+  const tool = createTool({
     name: "flaky",
     description: "Flaky",
     inputSchema: z.object({}),

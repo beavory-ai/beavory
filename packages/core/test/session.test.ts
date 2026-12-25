@@ -14,7 +14,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  defineTool,
+  createTool,
   defineInterruption,
   ToolDecision,
   createMemoryBackend,
@@ -35,7 +35,7 @@ function toolCall(name: string): MockModelScript {
 function blockingTool() {
   const running = Promise.withResolvers<string>();
   const release = Promise.withResolvers<string>();
-  const tool = defineTool({
+  const tool = createTool({
     name: "block", description: "Block", inputSchema: z.object({}),
     execute: (_input, context) => { running.resolve(context.streamId); return release.promise; },
   });
@@ -167,7 +167,7 @@ it.each([false, true])("rejects follow-up racing with a pending thread switch (a
     try { await rejected; }
     finally { releaseWrite(); await switching; }
     expect(provider.calls).toHaveLength(0);
-    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.followUp.isEmpty()).toBe(true);
     expect(session.thread.getId()).toBe(next.id);
     const done = boundary(session, streamHooks.end);
     const receipt = await session.followUp("valid input");
@@ -500,7 +500,7 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
   ], [{
     id: "cancel-write",
     setup(beavory) {
-      beavory.tools.register(defineTool({
+      beavory.tools.register(createTool({
         name: "write", description: "Write a file", inputSchema: z.object({}),
         async execute(_, context) {
           calls++;
@@ -630,11 +630,11 @@ it("discards a queued follow-up whose signal aborts", async () => {
     await blocker.running;
     const abort = new AbortController();
     const b = await session.followUp("B", { signal: abort.signal });
-    expect(session.queue.count()).toBe(1);
+    expect(session.followUp.count()).toBe(1);
     const discarded = boundary(session, sessionHooks.input.discarded);
     abort.abort("changed my mind");
     expect((await discarded).payload).toEqual({ receipt: b, cause: "cancelled" });
-    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.followUp.isEmpty()).toBe(true);
     expect(session.state.get().queuedInputs).toBe(0);
     const c = await session.followUp("C");
     const ends: string[] = [];
@@ -697,7 +697,7 @@ it("applies per-call model, context and limits to one follow-up", async () => {
     expect(provider.calls[1]!.model.modelId).toBe("test");
     expect(provider.calls).toHaveLength(2);
     await expect(session.followUp("bad", { limits: { maxTurns: 0 } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
-    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.followUp.isEmpty()).toBe(true);
     void thread;
   } finally { blocker.release("late"); await controller.dispose(); }
 });
@@ -873,7 +873,7 @@ it("discards a follow-up whose signal aborts during its admission and keeps the 
     });
     blocker.release("ok");
     await entered.promise;
-    expect(session.queue.count()).toBe(1);
+    expect(session.followUp.count()).toBe(1);
     // B never starts: no stream.error and no failed snapshot, only its discard.
     const errors: unknown[] = [];
     const statuses: string[] = [];
@@ -941,7 +941,7 @@ it("rejects a follow-up whose signal is already aborted without queueing it", as
     session.subscribe(sessionHooks.input.queued, (event) => { queued.push(event.payload); });
     await expect(session.followUp("late", { signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "Cancelled" });
     expect(queued).toEqual([]);
-    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.followUp.isEmpty()).toBe(true);
     expect(session.isIdle()).toBe(true);
     expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }
@@ -1021,7 +1021,7 @@ it("rejects null call options on followUp, resume and recover with InvalidConfig
     await expect(session.followUp("hi", null as never)).rejects.toEqual(invalid);
     await expect(session.resume(null as never)).rejects.toEqual(invalid);
     await expect(session.recover(null as never)).rejects.toEqual(invalid);
-    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.followUp.isEmpty()).toBe(true);
     expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }
 });
@@ -1124,7 +1124,7 @@ async function asyncAdmissionFailure(abortFrom: "running" | "error hook", failAt
         if (abortFrom === "error hook") aborted ??= session.abort({ reason: "stop" });
       });
       beavory.hook(sessionHooks.input.discarded, (event) => { hooked.push("discarded " + event.payload.cause); });
-      if (failAt === "tool context") beavory.tools.register(defineTool({
+      if (failAt === "tool context") beavory.tools.register(createTool({
         name: "scoped", description: "scoped", inputSchema: z.object({}),
         contextSchema: z.object({}).refine(() => !fail, "access revoked"), execute: () => "unused",
       }));

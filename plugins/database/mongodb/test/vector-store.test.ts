@@ -155,9 +155,9 @@ describe("MongoDBVectorStore", () => {
 
   it("uses explicit BM25/token mapping and never embeds lexical searches", async () => {
     const f = fixture(); await f.store.insert([f.content]);
-    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidState" });
     const index = f.data().searchIndexes[0]; expect(index.definition.mappings.fields.text.similarity).toEqual({ type: "bm25" }); index.queryable = true;
-    await f.store.searchText("hello -world", { filter: { source: { page: 1 } } });
+    await f.store.searchBM25("hello -world", { filter: { source: { page: 1 } } });
     expect(f.data().pipeline[0].$search.compound.filter).toEqual([{ equals: { path: "filterTokens", value: '["source","page",1]' } }]);
     await f.store.searchNative('hello -world "phrase"');
     expect(f.data().createIndexes).toHaveBeenLastCalledWith([{ key: { _fts: "text", _ftsx: 1 }, weights: { text: 1 }, name: "native", default_language: "none" }]);
@@ -168,14 +168,14 @@ describe("MongoDBVectorStore", () => {
 
   it("accepts MongoDB's explicit default string mapping and rejects changed scoring fields", async () => {
     const f = fixture(); await f.store.insert([f.content]);
-    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidState" });
     const index = f.data().searchIndexes[0];
     index.latestDefinition = structuredClone(index.definition);
     Object.assign(index.latestDefinition.mappings.fields.text, { indexOptions: "offsets", store: true, norms: "include" });
     index.queryable = true;
-    await expect(f.store.searchText("hello")).resolves.toEqual([]);
+    await expect(f.store.searchBM25("hello")).resolves.toEqual([]);
     index.latestDefinition.mappings.fields.text.norms = "omit";
-    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
   });
 
   it("rejects oversized tokens and invalid options before any provider I/O", async () => {
@@ -189,7 +189,7 @@ describe("MongoDBVectorStore", () => {
     for (const selector of [{}, { ids: [] }, { ids: [""] }, { filter: {} }, { ids: ["a"], filter: { source: { page: 1 } } }])
       await expect(f.store.delete(selector as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
     for (const options of [null, { topK: 0 }, { filter: { metadata: { x: undefined } } }, { scoreThreshold: 0.5 }])
-      await expect(f.store.searchText("x", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+      await expect(f.store.searchBM25("x", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.embedding.embedDocuments).not.toHaveBeenCalled(); expect(f.embedding.embedQuery).not.toHaveBeenCalled();
   });
 
@@ -321,7 +321,7 @@ describe("MongoDBVectorStore", () => {
     for (const bad of [{ ...f.content, text: "a\uD800b" }, { ...f.content, metadata: { ["k\uDC00"]: 1 } }, { ...f.content, source: { uri: "doc\uD800" } }])
       await expect(f.store.insert([bad])).rejects.toMatchObject({ code: "InvalidData", details: { issues: UNSTORABLE, index: 0 } });
     for (const query of ["a\u0000", "a\uD800"])
-      for (const search of [f.store.search, f.store.searchText, f.store.searchNative])
+      for (const search of [f.store.search, f.store.searchBM25, f.store.searchNative])
         await expect(search.call(f.store, query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
     expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
     expect(f.embedding.embedQuery).not.toHaveBeenCalled();
@@ -329,7 +329,7 @@ describe("MongoDBVectorStore", () => {
 
   it("limits topK to 1000 and vectors to 8192 dimensions", async () => {
     const f = fixture();
-    for (const search of [f.store.search, f.store.searchText, f.store.searchNative])
+    for (const search of [f.store.search, f.store.searchBM25, f.store.searchNative])
       await expect(search.call(f.store, "q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     f.embedding.embedDocuments.mockImplementationOnce(async contents => contents.map(() => Array.from({ length: 8193 }, () => 1)));
     await expect(f.store.insert([f.content])).rejects.toMatchObject({ code: "InvalidData" });
@@ -342,7 +342,7 @@ describe("MongoDBVectorStore", () => {
     await f.store.close(); await f.store.close();
     for (const call of [
       () => f.store.insert([f.content]), () => f.store.info(), () => f.store.get("id"), () => f.store.list(), () => f.store.search("a"),
-      () => f.store.searchText("a"), () => f.store.searchNative("a"), () => f.store.delete({ ids: ["id"] }),
+      () => f.store.searchBM25("a"), () => f.store.searchNative("a"), () => f.store.delete({ ids: ["id"] }),
     ])
       await expect(call()).rejects.toSatisfy(error => BeavoryRagError.isInstance(error) && error.code === "Disposed");
   });
@@ -353,7 +353,7 @@ describe("MongoDBVectorStore", () => {
       { metadata: { note: "a\u0000b" } }, { metadata: { ["k\uD800"]: 1 } }, { source: { uri: "doc\uDC00" } },
       { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
     ] as VectorFilter[])
-      for (const call of [() => f.store.list({ filter }), () => f.store.search("a", { filter }), () => f.store.searchText("a", { filter }),
+      for (const call of [() => f.store.list({ filter }), () => f.store.search("a", { filter }), () => f.store.searchBM25("a", { filter }),
       () => f.store.searchNative("a", { filter }), () => f.store.delete({ filter })])
         await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.db.createCollection).not.toHaveBeenCalled();

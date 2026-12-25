@@ -64,5 +64,5 @@ Persistence across restarts uses the Controller's configured backend. The respon
 schema uses `zod`.
 
 For external side effects, also define the tool's
-[recovery/reconciliation contract](../guide/docs/agents/tools/index.md).
+[recovery/reconciliation contract](../guide/docs/agents/tools.md).
 

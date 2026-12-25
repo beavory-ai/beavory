@@ -97,7 +97,7 @@ try {
   });
   assert.equal(filtered.length, 1);
   assert.ok(filtered[0]!.score >= 0.9);
-  const textMatches = await vectorStore.searchText("Setup Run", {
+  const textMatches = await vectorStore.searchBM25("Setup Run", {
     topK: 1, filter: { metadata: { project: "handbook" } },
   });
   assert.equal(textMatches.length, 1);
@@ -107,7 +107,7 @@ try {
   assert.equal(await vectorStore.delete({ ids }), ids.length);
   assert.deepEqual((await vectorStore.list()).items, []);
   assert.deepEqual(await vectorStore.search("question"), []);
-  assert.deepEqual(await vectorStore.searchText("Setup Run"), []);
+  assert.deepEqual(await vectorStore.searchBM25("Setup Run"), []);
 } finally {
   await vectorStore.close();
   database.close();

@@ -5,7 +5,7 @@ import {
   Controller,
   HumanMessage,
   ToolDecision,
-  defineTool,
+  createTool,
   defineInterruption,
   normalizeInstruction,
   stream as streamHooks,
@@ -148,7 +148,7 @@ it("keeps protocol and connection for model-ID overrides and allows an execution
 
 it("executes fragmented parallel function calls and replays reasoning/tool identities in native chat history", async () => {
   const bodies: any[] = [];
-  const add = defineTool({
+  const add = createTool({
     name: "add",
     description: "Add one",
     inputSchema: z.object({ value: z.number() }),
@@ -403,7 +403,7 @@ it.each(["missing", "duplicate"])(
   async (kind) => {
     let executions = 0,
       requests = 0;
-    const tool = defineTool({
+    const tool = createTool({
       name: "tool",
       description: "Fixture",
       inputSchema: z.object({}),
@@ -587,7 +587,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
     responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
-  const write = defineTool({
+  const write = createTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -661,7 +661,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
 
 it("keeps tool-call identity when a stream repeats it across chunks", async () => {
   const bodies: any[] = [];
-  const add = defineTool({
+  const add = createTool({
     name: "add",
     description: "Add one",
     inputSchema: z.object({ value: z.number() }),
@@ -791,7 +791,7 @@ it("rejects a Chat refusal that is not text", async () => {
 
 it("keeps a tool call whose argument deltas are empty strings", async () => {
   const bodies: any[] = [];
-  const ping = defineTool({ name: "ping", description: "Ping", inputSchema: z.object({}), execute: () => "pong" });
+  const ping = createTool({ name: "ping", description: "Ping", inputSchema: z.object({}), execute: () => "pong" });
   const model = new OpenAIChat({
     api: "chat-completions",
     apiKey: "test",

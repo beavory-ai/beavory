@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@beavory/core";
+import { Agent, Controller, createTool, type InterruptOf, type ModelRef } from "@beavory/core";
 import { ApiKeyAuth } from "@beavory/auth-api-key";
 import { ClerkAuth, type ClerkAuthOptions, type ClerkUser } from "@beavory/auth-clerk";
 import { GoogleAuth, type GoogleAuthOptions, type GoogleUser } from "@beavory/auth-google";
@@ -10,7 +10,7 @@ import { Beavory, type AuthProvider, type ServerGraph, type ServerGraphStore } f
 
 // Nothing here runs: each check builds its values inside a function that is never called.
 const model: ModelRef = { providerId: "p", modelId: "m" };
-const lookup = defineTool({
+const lookup = createTool({
   name: "lookup",
   description: "Look up",
   inputSchema: z.object({ q: z.string() }),

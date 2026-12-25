@@ -11,6 +11,8 @@ const DECLARATION_GLOBS = [
 ];
 
 const BANNED = [
+  { pattern: /\bdefineTool\b/, reason: "the function is createTool" },
+  { pattern: /\bsearchText\b/, reason: "the method is searchBM25" },
   { pattern: /\bstatus\??: string\b/, reason: "status fields are literal unions (R7)" },
   { pattern: /\bcause\??: string\b/, reason: "cause fields are literal unions (R7)" },
   { pattern: /\blistTool\(/, reason: "renamed listTools" },
@@ -18,8 +20,6 @@ const BANNED = [
   { pattern: /\bscore_threshold\b/, reason: "renamed scoreThreshold" },
   { pattern: /\bbaseUrl\b/, reason: "URL options are baseURL" },
   { pattern: /\bmodelRef\b/, reason: "renamed model" },
-  { pattern: /\bcreateTool\b/, reason: "renamed defineTool" },
-  { pattern: /\bsearchBM25\b/, reason: "renamed searchText" },
   { pattern: /\bstopReason\b/, reason: "renamed reason" },
   { pattern: /\bGenerateOutcome\b/, reason: "replaced by StreamOutcome" },
   { pattern: /\bAgentResumeOptions\b|\bAgentExecutionOptions\b|\bAgentStreamOptions\b/, reason: "replaced by AgentCallOptions with resume/recover inputs" },
@@ -33,7 +33,7 @@ const BANNED = [
   { pattern: /\bGraphResult\b/, reason: "GraphOutcome replaces GraphResult (spec 6.7)" },
   { pattern: /GraphInvalid(Input|Update|Resume)/, reason: "graph data failures are InvalidData (R3)" },
   { pattern: /\bGraphAnswers\b/, reason: "graph answers are `{ interrupt, value }` records (spec 6.9)" },
-  { pattern: /queue\.info|\bqueue:\s*\{\s*info/, reason: "Session queue is `count()`/`isEmpty()` (spec 6.9)" },
+  { pattern: /queue\.info|^\s*readonly queue\b/, reason: "the Session queue is read with followUp.count() and followUp.isEmpty()" },
   { pattern: /\bmodelId:\s*string,\s*options/, reason: "model switch takes `model` and `modelOptions`" },
   { pattern: /\bScriptedProvider\b|\bModelScript\b|\btextDeltas\b/, reason: "renamed MockModel / MockModelScript; text takes an array" },
   { pattern: /\bAgentHarness\b/, reason: "internal MockRuntime; not exported" },

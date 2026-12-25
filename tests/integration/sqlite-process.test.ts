@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
-import { defineTool } from "@beavory/core";
+import { createTool } from "@beavory/core";
 import { createLibsqlBackend } from "@beavory/libsql";
 import { appendFileSync } from "node:fs";
 const OPENING_PROCESSES = 4;
@@ -112,7 +112,7 @@ it.skipIf(!supportsSpawn).each(["crash-model-result", "crash-tool-dispatch"])(
             id: "tools",
             setup(beavory) {
               beavory.tools.register(
-                defineTool({
+                createTool({
                   name: "write",
                   description: "write",
                   inputSchema: z.object({}),

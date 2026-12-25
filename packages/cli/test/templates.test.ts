@@ -19,7 +19,9 @@ const TEMPLATES = fileURLToPath(new URL("../templates/", import.meta.url));
  * Hand-kept: add an entry with every breaking (`!:`) rename or removal of a public API.
  */
 const REMOVED_APIS = [
-  { pattern: /\bcreateTool\b/, reason: "renamed defineTool" },
+  { pattern: /\bdefineTool\b/, reason: "the function is createTool" },
+  { pattern: /\bsearchText\b/, reason: "the method is searchBM25" },
+  { pattern: /\bsession\.queue\b/, reason: "the queue is read with followUp.count() and followUp.isEmpty()" },
   { pattern: /\blistTool\(/, reason: "renamed listTools" },
   { pattern: /\bgetInstruction\(|\.limits\(\)/, reason: "renamed getInstructions and getLimits" },
   { pattern: /\bresumeSchema\b|\bresumeJsonSchema\b/, reason: "renamed responseSchema/responseJsonSchema" },
@@ -28,13 +30,11 @@ const REMOVED_APIS = [
   { pattern: /\boutputJsonSchema\b/, reason: "client calls take a zod outputSchema" },
   { pattern: /\blist\(\{\s*offset\b/, reason: "vector stores page with a cursor" },
   { pattern: /\b(?:ctx|context)\.emit\(/, reason: "renamed ctx.progress" },
-  { pattern: /\bfollowUp\.(?:count|isEmpty)\b/, reason: "moved to session.queue" },
   { pattern: /\bsession\.close\(/, reason: "Sessions end with dispose()" },
   { pattern: /\bschemaVersion\b/, reason: "plugin state uses version" },
   { pattern: /\bscore_threshold\b/, reason: "renamed scoreThreshold" },
   { pattern: /\bbaseUrl\b/, reason: "URL options are baseURL" },
   { pattern: /\bmodelRef\b/, reason: "renamed model" },
-  { pattern: /\bsearchBM25\b/, reason: "renamed searchText" },
   { pattern: /\bstopReason\b/, reason: "renamed reason" },
   { pattern: /\bGenerateOutcome\b/, reason: "replaced by StreamOutcome" },
   { pattern: /\bAgentResumeOptions\b|\bAgentExecutionOptions\b|\bAgentStreamOptions\b/, reason: "replaced by AgentCallOptions" },

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, BeavoryError, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
+import { Agent, Controller, createTool, BeavoryError, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import type { CommitBatch, StorageBackend } from "../src/state/storage-ports.js";
@@ -79,11 +79,11 @@ export class Cell {
       ref: mock.ref, validate: (request) => mock.validate(request),
       async *stream(request, context) { await gate(); yield* mock.stream(request, context); },
     };
-    const ask = defineTool({
+    const ask = createTool({
       name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
       execute: (_input, context) => context.suspend({ q: 1 }), resume: (_answer, _input, { streamId }) => { this.ran.push(streamId); return "answered"; },
     });
-    const run = defineTool({
+    const run = createTool({
       name: "run", description: "Run", inputSchema: z.object({}), execute: async (_input, { streamId }) => {
         this.ran.push(streamId);
         if (this.stopInTool) {
@@ -300,7 +300,7 @@ export async function endsAtEveryGate(mode: Mode, phase: Phase, given: readonly 
       break;
     }
     // The Session has no execution to end before its input is queued.
-    if (mode === "session" && phase === "start" && !started.session!.queue.count() && started.session!.isIdle()) {
+    if (mode === "session" && phase === "start" && !started.session!.followUp.count() && started.session!.isIdle()) {
       cell.release();
       await running;
       await cell.controller!.dispose();

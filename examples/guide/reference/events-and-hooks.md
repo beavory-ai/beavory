@@ -38,12 +38,12 @@ input.prepare -> stream.started -> input.received -> stream.before
 
 | | Events |
 | --- | --- |
-| Can run again | `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare`, `tool.before`, `tool.result`, `message.prepare` |
-| Run again only for a new model call, when `model.recover` returns `retry` | `provider.request`, `model.start`, `model.response`, and the `text.*`, `reasoning.*` and `tool.call.*` events of the reply |
+| Can run again | `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare`, `tool.before`, `tool.result`, `message.prepare`, `model.recover` (if it had not decided), `tool.start` (if the tool's `recovery` answered `safeToRetry`) |
+| Run again only for a new model call: when `model.recover` returns `retry`, or when you recover a `failed` answer | `provider.request`, `model.start`, `model.response`, `model.usage`, and the `text.*`, `reasoning.*` and `tool.call.*` events of the reply |
 | Not asked again once a decision is stored, also with a new `context` | `stream.before`, `model.select` (unless you pass a `model`), `turn.decision`, `tool.before`, `model.recover` |
-| Can be missing | `stream.started`, `input.received`, `message.committed`, `model.end`, `model.error`, `tool.end` |
+| Can be missing | `stream.started`, `input.received`, `model.start`, `message.committed`, `model.end`, `model.error`, `tool.start`, `tool.end`, `turn.end` of a turn that was cut off, `checkpoint.committed`, `stream.end` |
 
-The table in [Recover after a crash](../docs/state-and-checkpoints.md#recover-after-a-crash) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events.
+The table in [Recover after a crash](../docs/state-and-checkpoints.md#recover-after-a-crash) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events. After a lost `stream.end`, read the stored Stream: `recover` rejects an ended answer with `AlreadyTerminal`, unless it `failed`.
 
 ## Runtime
 

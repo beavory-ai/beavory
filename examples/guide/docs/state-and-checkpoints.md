@@ -146,7 +146,7 @@ Every list returns `{ items, nextCursor }`, 50 items by default and at most 200 
 
 ## What a checkpoint holds while an answer runs
 
-A checkpoint also records where the running answer is. That includes the `context` passed to `generate()` or `followUp()`, after the Agent's `contextSchema` has checked it. It lets a resume or recovery, even after a restart, continue with the same context. Every checkpoint the answer writes stores it, and those checkpoints stay in the Thread's history after the answer ends: `thread.listCheckpoints()`, `thread.getCheckpoint(id)` and the HTTP checkpoint routes return them until the Thread is deleted. Only the `Terminal` checkpoint, which becomes the current one, has `execution: null`. It is stored as plain data: do not put secrets or data you must not keep in it.
+A checkpoint also records where the running answer is. That includes the `context` passed to `generate()` or `followUp()`, after the Agent's `contextSchema` has checked it. It lets a resume or recovery, even after a restart, continue with the same context. Every checkpoint the answer writes stores it, and those checkpoints stay in the Thread's history after the answer ends: `thread.listCheckpoints()`, `thread.getCheckpoint(id)` and the HTTP checkpoint routes return them until the Thread is deleted, and the database keeps them until you [`purge()`](#what-each-backend-guarantees) it. Only the `Terminal` checkpoint, which becomes the current one, has `execution: null`. It is stored as plain data: do not put secrets or data you must not keep in it.
 
 ## How checkpoints are written
 
@@ -156,8 +156,8 @@ A Thread's checkpoints form a chain. Each one has a `revision` one higher than i
 | --- | --- |
 | `ThreadCreated`, `ForkCreated` | A Thread is created or forked |
 | `InputCommitted` | An answer starts and its input is added to the history |
-| `MessageCommitted` | The model's reply, or a tool result, is added to the history |
-| `ExecutionTransition` | A model call or a tool is about to run, a tool returned its result, a model call failed, a hook returned a decision, or a signal was accepted |
+| `MessageCommitted` | The model's reply, a tool result, a delivered signal, an output repair message or the output of a handled input is added to the history |
+| `ExecutionTransition` | A model call or a tool is about to run, a tool returned its result, a model call failed, a model call that a hook or tool made itself ended, a hook returned a decision, or a signal was accepted |
 | `PluginStateCommitted` | A plugin saves its state on purpose with `context.state.commit()` |
 | `Suspended`, `Resumed` | An answer pauses for input, or continues after it |
 | `Terminal` | An answer ends: completed, stopped, failed or cancelled |
@@ -166,7 +166,7 @@ Plugins can observe every checkpoint with the `checkpoint.committed` event. A pl
 
 This is how an Agent in a [Controller](controller.md) works, with or without a Session. A standalone Agent has no storage to recover from, so it does not write its steps. It writes a checkpoint when it pauses, which holds everything up to that point, and then one for each answer, for a signal sent while it waits, and for the end. An execution that never pauses writes none and sends no `checkpoint.committed`.
 
-Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit fails with `CommitConflict` instead of overwriting the first.
+Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit is refused with `CommitConflict` or `OwnershipLost` instead of overwriting the first.
 
 Old checkpoints stay readable. `thread.listCheckpoints()` lists them oldest first, and you can read the history as it was at any of them:
 
@@ -241,12 +241,12 @@ Hooks that ran after the last checkpoint run again. Which ones depends on what w
 
 | Process lost before this was saved | Hooks that `recover()` runs again |
 | --- | --- |
-| The first model call of the answer | `stream.before`, `turn.start`, `model.select`, `context.prepare` |
+| The first model call of the answer | `stream.before`, `turn.start`, `model.select`, `context.prepare`, and `message.prepare` of a signal not yet delivered |
 | The model's reply | `model.recover`; if it returns `retry`, a new call with `model.select`, `context.prepare`, `provider.request`, `model.response` and the reply's `message.prepare` |
-| The start of a tool | `tool.prepare`, `tool.before` |
-| A finished tool's message | `tool.result` and that message's `message.prepare`; the tool does not run |
-| The next model call after a turn | `turn.end`, `turn.decision`, then `turn.start`, `model.select`, `context.prepare` of the next turn |
-| The end of the answer | `turn.end`, `turn.decision` |
+| The start of the turn's first tool | `tool.prepare`, `tool.before` |
+| The message of a tool whose result is saved | `tool.result` and that message's `message.prepare`; the tool does not run |
+| The next model call after a turn | `turn.end`, `turn.decision`, then `turn.start`, `model.select`, `context.prepare` of the next turn, and `message.prepare` of a signal not yet delivered |
+| The end of the answer | `turn.end`, `turn.decision`, and `message.prepare` of an output repair message |
 
 A turn whose start was not saved starts again with a new `turnId`. The hooks start from the plugin state of the last checkpoint; [Session and Agent state](#state-for-one-answer-a-session-or-an-agent) is saved outside checkpoints and keeps what they already wrote.
 
@@ -254,7 +254,9 @@ A decision that a `stream.before`, `model.select`, `turn.decision`, `tool.before
 
 Put work that must happen once, such as sending a message, in an [effect](../reference/plugin.md#effects). Transformation and decision hooks have `context.effects`; `turn.start` and `turn.end` do not. In `message.prepare` for the input, nothing is saved yet and `effects.execute()` throws `UnsupportedBoundary`. Use `context.prepare` for work at the start of a turn and `turn.decision` for work at its end, with the `turnId` in the effect's key.
 
-Notifications are not sent again for something that was already saved. If the process stops right after a save, the notifications that follow it are lost: `stream.started` and `input.received` after the input, `message.committed` and `model.end` after a reply, `message.committed` and `tool.end` after a tool's message, and `model.error` after a failed model call. For a complete count of tool calls, read the stored records with `controller.queries.listRecords("tool_executions", threadId)`.
+Notifications are not sent again for something that was already saved. If the process stops right after a save, the notifications that follow it are lost: `stream.started` and `input.received` after the input, `model.start` and `tool.start` after the checkpoint that comes before the call, `message.committed` and `model.end` after a reply, `message.committed` and `tool.end` after a tool's message, `model.error` after a failed model call, and `checkpoint.committed` after any checkpoint. For a complete count of tool calls, read the stored records with `controller.queries.listRecords("tool_executions", threadId)` and follow `nextCursor`.
+
+`stream.end` is lost too when the process stops right after the `Terminal` checkpoint, and so is the `turn.end` of a turn that was cut off. The answer is stored as ended, so `recover()` rejects with `AlreadyTerminal` (an answer stored as `failed` can still be retried). If your code must act on every ended answer, do not rely on `stream.end` alone: after a restart, read the stored Streams with `controller.queries.listRecords("streams", threadId)` and handle those with an `endedAt` that you have not handled yet.
 
 `recover()` also retries an answer that ended `failed`, from the last checkpoint before its `Terminal` one, as long as that `Terminal` checkpoint is still the Thread's current checkpoint; see [Retry a failed execution](executions.md#retry-a-failed-execution). The retry's checkpoints follow the `Terminal` one, which stays in `listCheckpoints()`, but carry the history and plugin state of the checkpoint the retry started from. It rejects with `InvalidTransition` once the Thread has moved on, and with `ResumeIncompatible` when the step it would continue from cannot be continued.
 
@@ -492,6 +494,8 @@ export const answerAuditPlugin: Plugin = {
 // await tessar.storage.records.list(answerAudit, { scope: { userId: "u1" } })
 // → items like { id, namespace: "answer-audit", scope: { userId: "u1" }, data: { threadId: "t", status: "completed", reason: null }, createdAt }
 ```
+
+A process that stops right after an answer's last checkpoint never sends its `stream.end`, so that answer has no audit record. If every answer needs one, put `event.streamId` in `data`, and after a restart compare the records with the stored Streams; see [Recover after a crash](#recover-after-a-crash).
 
 - `define(definition)` registers a namespace. Several plugins may define the same definition; the namespace stays registered while any of them is attached. Another schema for a registered namespace throws `RegistrationConflict`, and so does using a definition that is not registered. `new Controller({ records: [...] })` registers definitions that every plugin and the [HTTP server](server/index.md) can use.
 - `append(definition, { data, scope?, id? })` parses `data` with the schema and stores the parsed value (with defaults filled in), which must be JSON. It returns the record with `id` and `createdAt`, and `data` typed by the schema's output. Records are never updated; an `id` already used in the namespace throws `RegistrationConflict`.

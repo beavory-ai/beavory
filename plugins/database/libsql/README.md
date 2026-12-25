@@ -315,6 +315,9 @@ Median time per turn on one Windows laptop, with a model that answers at once
 | WAL | 8.9 ms | 19.1 ms |
 | WAL and `synchronous=NORMAL` | 6.2 ms | 13.6 ms |
 
+These times depend on your disk. On the same laptop the first two settings sometimes
+took 4 to 6 times longer for a while; run the script on your own machine.
+
 What you accept with WAL:
 
 - SQLite keeps two more files beside the database, `app.db-wal` and `app.db-shm`.

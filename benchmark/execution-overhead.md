@@ -70,8 +70,12 @@ Counts are those of turn 30; bytes are the bound SQL parameters.
 - The estimate for a turn with one tool was about 55 ms by default and 22 ms with
   WAL. The result is better: 47 ms and 15 ms. The baseline in the design was 168
   and 76 ms; it measured 163 and 73 ms again here.
-- The high ends of the brackets (91, 176, 199 and 269 ms) are single runs in
-  which the disk was slow. Compare the medians.
+- The high ends of the brackets (91, 176, 199 and 269 ms) are not noise to ignore.
+  On this laptop's SSD, settings that wait for a disk flush sometimes took 4 to 6
+  times longer for a while. In 7 runs of `storage-writes.mjs`, a turn with one tool
+  took 46-51 ms by default in 5 runs, and 202 and 280 ms in the other two. With WAL
+  and `synchronous=NORMAL` it took 13.0-14.3 ms in all 7. We did not look for the
+  cause in the disk. The fewer commits wait, the less this matters.
 - **Compare the WAL column.** `SqliteSaver` and `LibSQLStore` switch the file to
   WAL themselves, which is why their two columns are the same. Tessar leaves the
   journal mode of your connection alone, and SQLite's default waits for the disk

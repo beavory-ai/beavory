@@ -7,6 +7,8 @@
     "---Runtime---", "events-and-hooks", "decisions", "errors",
     "---Workflows---", "graph", "rag", "typesafe",
     "---Server---", "server", "client", "http-api",
+    "---Integrations---", "openai", "databases", "auth-providers",
+    "---Plugins---", "sandbox", "code-mode", "workspace", "logger", "opentelemetry",
     "---Packages---", "packages"
   ]
 }

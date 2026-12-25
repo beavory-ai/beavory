@@ -97,7 +97,7 @@ The two objects split the work:
 
 A Session continues one Thread at a time, its **selected** Thread. It can create, switch to and fork others, so one Session can back a whole chat sidebar. Changing the selection is saved, so a restored Session comes back on the Thread it had selected.
 
-A Thread does not belong to a Session. Any Session in the same scope can open it with `session.thread.switch(id)`. Avoid having two live Sessions send input to the same Thread at once. Each Session has its own queue and does not know about the other's work, so input from the second Session that starts while the first is answering fails with `stream.error` and `ThreadBusy` (or `OwnerActive` when two processes start at the same moment, or when the input arrives in the short moment in which another Session's cancelled answer gives the Thread back). See [Ownership and leases](state-and-checkpoints.md#ownership-and-leases).
+A Thread does not belong to a Session. Any Session in the same scope can open it with `session.thread.switch(id)`. Avoid having two live Sessions send input to the same Thread at once. Each Session has its own queue and does not know about the other's work, so input from the second Session that starts while the first is answering fails with `stream.error` and `ThreadBusy` (or `OwnerActive` when both start at the same moment). See [Ownership and leases](state-and-checkpoints.md#ownership-and-leases).
 
 You get `Thread` handles from `session.thread.create()`, `switch()`, `get()` and `fork()`. A handle reads; it does not change anything. Renaming, forking and deleting go through `session.thread`.
 
@@ -153,7 +153,7 @@ console.log(session.queue.count()); // 1: the second message is still waiting
 
 - **Each entry keeps the model that was selected when you queued it.** Switching the model afterwards affects only later input.
 - **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. An answer cancelled through its own call's `signal` is the exception: the entries behind it still run. The follow-ups were written for an answer that did not happen, so Tessar does not run them against a different history. Show the user that the message was not sent, and let them send it again.
-- **A paused answer holds the queue.** While an execution waits for [input from a person](#pause-for-input-inside-a-session), queued messages wait too, and run after it completes.
+- **A paused answer holds the queue.** While an execution waits for [input from a person](#pause-for-input-inside-a-session), queued messages wait too, and run after it completes, also when another Session of the same Controller answered it. Messages in another Session that opened the Thread during the pause wait the same way, and run once the answer has ended.
 - **The queue lives in memory.** Input that has not started yet is lost if the process stops. Once an entry starts, its message is in the Thread.
 - **The queue is bounded.** It holds at most 100 entries and 4 MiB per Session. Beyond that, `followUp()` throws `InputQueueFull`.
 

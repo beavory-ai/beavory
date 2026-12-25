@@ -625,6 +625,7 @@ describe("session.abort()", () => {
   it.each([
     ["cancelled, in a hook", ASK, "hook", "late"], ["cancelled, before the release", ASK, "release", "late"],
     ["cancelled, in a hook, selected before it began", ASK, "hook", "early"], ["completed, in a hook, selected before it began", { text: "first" }, "hook", "early"],
+    ["cancelled, before the release, selected before it began", ASK, "release", "early"],
   ] as const)("runs input for a Thread whose execution another Session ended but still holds (%s)", async (_name, script, where, selects) => {
     const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
     let holds = false;
@@ -656,13 +657,144 @@ describe("session.abort()", () => {
       const next = await other.followUp("next");
       // The memory backend needs no timers: input that does not wait has been refused by now.
       await nextMacrotask();
-      expect([errors.mock.calls, other.queue.count()]).toEqual([[], 1]);
+      expect([errors.mock.calls, other.isIdle()]).toEqual([[], false]);
       open.resolve();
       await ending;
       await becomes(other, "completed");
       expect(await stored(threadId, next.streamId)).toBe("completed:null");
     } finally {
       open.resolve();
+      await controller.dispose();
+    }
+  });
+
+  /** `session` waits for an answer, and `other` selected its Thread meanwhile. */
+  async function watched(scripts: MockModelScript[], setup?: Plugin["setup"]) {
+    const started = await start([ASK, ...scripts], setup), { session, threadId, streamId } = await waiting(started.controller), other = await started.controller.createSession();
+    await other.thread.switch(threadId);
+    return { ...started, session, other, threadId, streamId };
+  }
+
+  it("runs input for a Thread that another Session's cancel held when the next read of that Thread fails", async () => {
+    const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+    const { backend, controller, session, other, threadId, stored } = await watched([{ text: "next" }], (tessar) => {
+      tessar.hook("stream.end", ({ payload }) => {
+        if (payload.status !== "cancelled") return;
+        held.resolve();
+        return open.promise;
+      });
+    });
+    try {
+      const ending = session.abort();
+      await held.promise;
+      const next = await other.followUp("next"), get = backend.threads.get.bind(backend.threads);
+      let fails = true;
+      backend.threads.get = async (...args) => {
+        const failing = fails;
+        fails = false;
+        if (failing) throw new TessarError("StorageUnavailable", "once");
+        return get(...args);
+      };
+      open.resolve();
+      await ending;
+      await becomes(other, "completed");
+      expect([fails, await stored(threadId, next.streamId)]).toEqual([false, "completed:null"]);
+    } finally {
+      open.resolve();
+      await controller.dispose();
+    }
+  });
+
+  it.each(["before the cancel", "while the cancel is stored"] as const)("runs input that another Session sent %s", async (when) => {
+    const { backend, controller, session, other, threadId, stored } = await watched([{ text: "next" }]);
+    try {
+      const send = () => other.followUp("next");
+      let sent = when === "before the cancel" ? await send() : undefined;
+      if (!sent) whileStoring(backend, "cancelled", async () => { sent = await send(); });
+      await session.abort();
+      await becomes(other, "completed");
+      expect(await stored(threadId, sent!.streamId)).toBe("completed:null");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["other", "session"] as const)("runs input that waits behind an answer another Session completed (sent by %s)", async (by) => {
+    const { controller, session, other, threadId, stored } = await watched([{ text: "answered" }, { text: "next" }]);
+    try {
+      const [sender, answers] = by === "other" ? [other, session] : [session, other], next = await sender.followUp("next");
+      await answer(answers);
+      await becomes(answers, "completed");
+      await becomes(sender, "completed");
+      expect(await stored(threadId, next.streamId)).toBe("completed:null");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("runs input whose look at the Thread is answered only after the execution there has ended", async () => {
+    const { backend, controller, session, other, threadId, stored } = await watched([{ text: "answered" }, { text: "next" }]);
+    const reading = Promise.withResolvers<void>(), read = Promise.withResolvers<void>(), get = backend.threads.get.bind(backend.threads);
+    try {
+      let late = true;
+      backend.threads.get = async (...args) => {
+        const wait = late, found = await get(...args);
+        late = false;
+        if (wait) {
+          reading.resolve();
+          await read.promise;
+        }
+        return found;
+      };
+      const sending = other.followUp("next");
+      await reading.promise;
+      await answer(session);
+      await becomes(session, "completed");
+      await nextMacrotask();
+      read.resolve();
+      const next = await sending;
+      await becomes(other, "completed");
+      expect(await stored(threadId, next.streamId)).toBe("completed:null");
+    } finally {
+      read.resolve();
+      await controller.dispose();
+    }
+  });
+
+  it("runs input sent while another Session's cancel of the own answer runs its hooks", async () => {
+    const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+    const { controller, session, other, threadId, stored } = await watched([{ text: "next" }], (tessar) => {
+      tessar.hook("stream.end", ({ payload }) => {
+        if (payload.status !== "cancelled") return;
+        held.resolve();
+        return open.promise;
+      });
+    });
+    try {
+      const ending = other.abort();
+      await held.promise;
+      const next = await session.followUp("next");
+      open.resolve();
+      await ending;
+      await becomes(session, "completed");
+      expect(await stored(threadId, next.streamId)).toBe("completed:null");
+    } finally {
+      open.resolve();
+      await controller.dispose();
+    }
+  });
+
+  it("leaves a disposed Session alone when the execution it waited behind ends", async () => {
+    const { controller, session, other } = await watched([{ text: "answered" }, { text: "unused" }]);
+    try {
+      const wake = vi.spyOn(other, "wake");
+      await other.followUp("dropped");
+      await other.dispose();
+      await answer(session);
+      await becomes(session, "completed");
+      await nextMacrotask();
+      expect([wake.mock.calls.length, session.state.get().messages.filter(({ role }) => role === "user").length]).toEqual([0, 1]);
+    } finally {
       await controller.dispose();
     }
   });

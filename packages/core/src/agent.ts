@@ -114,6 +114,7 @@ export const RECORD_KIND = {
   INTERRUPTS: "interrupts",
 } as const;
 const SUSPENDED_STATUS = "suspended";
+const COMPLETED_STATUS = "completed";
 const INTERRUPTED_STATUS = "interrupted";
 const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
@@ -592,7 +593,10 @@ export class Agent<
         accept();
       }
       await cancel(started.streamId);
-    })().finally(() => this.canceling.delete(threadId));
+    })().finally(() => {
+      this.canceling.delete(threadId);
+      this.controller?.wake(threadId, false);
+    });
     return Promise.race([started.done, accepted]);
   }
   /** @internal The execution that runs on this Thread, until its lease is released. */
@@ -600,10 +604,10 @@ export class Agent<
     return [...this.active.values()].find((frame) => frame.request.threadId === threadId)?.stream.id;
   }
   /** @internal A run or cancel whose end may be stored but that holds this Thread until its last hooks have run; settles once it is released. */
-  held(threadId: string): Promise<unknown> | undefined {
+  held(threadId: string, refused = false): Promise<unknown> | undefined {
     const ended = [...this.active.values()].find((frame) => frame.request.threadId === threadId && frame.stream.endedAt);
-    // Not without a hook: a cancel whose release is only unanswered holds nothing.
-    const canceling = this.hooksRunning.has(threadId) ? this.canceling.get(threadId) : undefined;
+    // Not without a hook, unless the lease was refused: a cancel whose release is only unanswered holds nothing.
+    const canceling = refused || this.hooksRunning.has(threadId) ? this.canceling.get(threadId) : undefined;
     return canceling?.done ?? (ended && this.outcomes.get(ended.sink.stream));
   }
   /** @internal Tells what waits in `outlast` that a hook may be waiting for it. */
@@ -914,6 +918,8 @@ export class Agent<
     );
     this.jobs.set(job, sink.controller);
     void job.then(() => this.jobs.delete(job));
+    void outcome.then(({ status }) => status === COMPLETED_STATUS, () => false)
+      .then((completed) => this.controller?.wake(request.threadId, completed, request.session));
     return sink.stream;
   }
   private executionContext(

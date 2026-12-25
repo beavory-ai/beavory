@@ -852,8 +852,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       this.blocked.has(this.queued[0]!.thread.id)
     )
       return;
-    const held = this.agent.held(this.queued[0]!.thread.id), again = () => this.pump();
-    if (held) return void held.then(again, again);
+    // Its end wakes this Session.
+    if (this.agent.held(this.queued[0]!.thread.id)) return;
     const entry = this.queued.shift()!;
     entry.release();
     entry.detach();
@@ -1054,25 +1054,37 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   /** Another Session may have ended what this one's input waits for. An abort in progress decides that itself. */
   private async checkBlocked(threadId: string): Promise<void> {
+    // Input sent while another Session cancels this one's waiting answer does not wait behind that answer.
+    const letGo = () => { if (this.agent.canceling.has(threadId) && this.asked(threadId)) this.foreground = undefined; };
+    letGo();
     const { activeStreamId } = await this.controller.queries.requireThread(threadId, { scope: this.scope() });
-    if (activeStreamId || this.aborting.has(threadId)) return;
-    // Another Session's cancel holds the Thread until its last hooks have run, also after the end is stored.
-    const canceling = this.agent.canceling.get(threadId);
-    if (!canceling) {
+    letGo();
+    // A cancel holds the Thread until its last hooks have run, also after the end is stored; it wakes this Session then.
+    if (!activeStreamId && !this.aborting.has(threadId) && !this.agent.canceling.has(threadId)) this.blocked.delete(threadId);
+  }
+  /** Whether this Session's own answer waits on the Thread. */
+  private asked(threadId: string): boolean {
+    return !!this.foreground?.closed && this.foreground.thread.id === threadId;
+  }
+  /** @internal A run or cancel on this Thread ended, so input that waited for it may start. */
+  wake(threadId: string, completed: boolean): void {
+    if (!this.blocked.has(threadId)) return this.pump();
+    // Input written for this Session's own answer does not run by itself when another Session ended that answer without completing it.
+    if (!completed && this.asked(threadId)) return;
+    if (this.closing || this.aborting.has(threadId) || !(this.queued.length || this.pendingAdmissions)) return;
+    void this.checkBlocked(threadId).catch((error) => {
+      // The input then runs or fails visibly: nothing else would wake it.
       this.blocked.delete(threadId);
-      return;
-    }
-    const again = () => this.checkBlocked(threadId).then(() => this.pump(), (error) => this.controller.report(errorInfo(error)));
-    void canceling.done.then(again, again);
+      this.controller.report(errorInfo(error));
+    }).then(() => this.pump());
   }
   /** close() waits for an accepted abort, also for what follows one that a hook asked for. */
   private track(abort: Promise<void>, threadId: string): Promise<void> {
-    const ended = Promise.allSettled([this.aborting.get(threadId), abort]).then(([, { status }]) => {
+    const ended = Promise.allSettled([this.aborting.get(threadId), abort]).then(() => {
       if (this.aborting.get(threadId) !== ended) return;
       this.aborting.delete(threadId);
-      // Input sent during an abort that failed relied on it.
-      if (status === "rejected" && this.queued.length && this.blocked.has(threadId))
-        return this.checkBlocked(threadId).then(() => this.pump(), (error) => this.controller.report(errorInfo(error)));
+      // Input sent during an abort that failed relied on it, and a wake during the abort was left to it.
+      if (this.blocked.has(threadId)) this.wake(threadId, true);
     });
     this.aborting.set(threadId, ended);
     return abort;
@@ -1161,7 +1173,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private async unblock(abort: SessionAbort, refresh: boolean): Promise<void> {
     const { thread } = abort, { id } = thread;
     if (!this.blocked.has(id)) return;
-    if (this.foreground?.closed && this.foreground.thread.id === id) this.foreground = undefined;
+    if (this.asked(id)) this.foreground = undefined;
     this.discard(DISCARD_CAUSE.CANCELLED, abort.queued);
     // Before the queue starts: a run that began meanwhile would block the Thread again.
     if (refresh && this.selection === thread)

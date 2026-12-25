@@ -48,7 +48,7 @@ import {
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
 import { structuredOutputMode } from "./output.js";
-import { DEFAULT_CANCEL_REASON } from "./abort.js";
+import { abortable, DEFAULT_CANCEL_REASON } from "./abort.js";
 
 const ERROR_CODE = {
   CANCELLED: "Cancelled",
@@ -60,6 +60,7 @@ const ERROR_CODE = {
 /** Errors that mean another owner may hold the Thread, so this execution cannot finalize it. */
 const OWNERSHIP_ERRORS: readonly string[] = [ERROR_CODE.COMMIT_CONFLICT, ERROR_CODE.OWNERSHIP_LOST];
 const INTERRUPTED_STATUS = "interrupted";
+const OWNER_ACTIVE = "OwnerActive";
 
 export async function execute(
   execution: ExecutionContext,
@@ -137,11 +138,19 @@ export async function execute(
       return;
     }
     await execution.runtime.queries.requireIdleThread(request.threadId);
-    const leaseSentAt = Date.now();
-    const lease = await execution.runtime.backend.ownership.acquire({
+    let leaseSentAt = Date.now();
+    const acquire = () => execution.runtime.backend.ownership.acquire({
       threadId: request.threadId,
       ownerToken: execution.ids.next("owner"),
       ttlMs: LEASE_TTL_MS,
+    });
+    // What another Session ended gives the Thread back after its last hooks. Nothing of this input is stored yet.
+    const held = request.session && execution.agent.held(request.threadId, true);
+    const lease = await acquire().catch(async (error) => {
+      if (!held || errorInfo(error).code !== OWNER_ACTIVE) throw error;
+      await abortable(held.catch(() => { }), sink.controller.signal, () => new TessarError(ERROR_CODE.CANCELLED, "Execution cancelled before admission"));
+      leaseSentAt = Date.now();
+      return acquire();
     });
     pendingLease = lease;
     const head = await execution.runtime.queries.requireIdleThread(request.threadId);

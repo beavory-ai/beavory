@@ -44,6 +44,10 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
   /** @internal */ forgetSession(session: Session): void {
     this.liveSessions.delete(session);
   }
+  /** @internal A run or cancel on this Thread ended: input that waits for it in another Session than the run's own may start. */
+  wake(threadId: string, completed: boolean, owner?: object): void {
+    for (const session of this.liveSessions) if (session !== owner) session.wake(threadId, completed);
+  }
   /** @internal */ signalSession(
     threadId: string,
     owner?: { id: string },

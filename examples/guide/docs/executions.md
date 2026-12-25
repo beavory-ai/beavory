@@ -352,7 +352,7 @@ All options are in the [Agent reference: sendSignal()](../reference/agent.md#sen
 
 Two more options carry your application's data into the execution:
 
-- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it, and it isn't saved: hooks that run after the execution is [resumed](tools.md#ask-the-user-before-continuing) or recovered receive the `context` of that resume or recover call instead, or none if it passes none.
+- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it. Every checkpoint of the execution stores it, so do not put secrets in it. After a [resume](tools.md#ask-the-user-before-continuing) or a recover, hooks receive the same `context`, or the new one if you pass it to that call; see [State and checkpoints](state-and-checkpoints.md#what-a-checkpoint-holds-while-an-answer-runs).
 - `scope` is a set of key-value pairs saved with the new Thread, such as `{ tenantId: "acme" }`. Later queries, `abort()` and `sendSignal()` calls can pass a `scope` and only reach Threads that match it.
 
 ```ts

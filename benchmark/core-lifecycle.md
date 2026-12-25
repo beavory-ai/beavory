@@ -170,6 +170,10 @@ including setup, warmups and explicit GC; its timings are not latency benchmarks
 It also includes the memory storage fixture, which is outside the implementation
 optimization scope here.
 
+The rest of this section describes the commit path of that time, with its two
+steps, staging and publication. The [execution overhead report](execution-overhead.md)
+describes the current one.
+
 The profile still spends substantial samples in structured cloning, JSON
 validation/freezing and the canonical encoder in `state/commit.ts`. Connected
 core code explains the remaining work:

@@ -70,6 +70,8 @@ attribute every sample to the timed interval.
 
 | Area | Run or report |
 | --- | --- |
+| Standalone Agent call: plain, one tool, 100 deltas | `node --expose-gc benchmark/standalone.mjs` · [report](execution-overhead.md) |
+| Commits, transactions, rows and bytes per turn on libSQL | `node benchmark/storage-writes.mjs` · [report](execution-overhead.md) |
 | Session and Thread lifecycle, storage calls and capability registration | `node --expose-gc benchmark/core-lifecycle.mjs` · [report](core-lifecycle.md) |
 | Filesystem read, including full 2,000-line and 50 KiB pages | [setup and results](fs-read.md) |
 | Filesystem writes and implementation parity (historical Rust results) | [setup and results](fs-write.md) |
@@ -89,7 +91,9 @@ Node 24.22.2, eight JSON workers, 60 tasks and 32 concurrent SSE viewers.
 | Task completion p95 | 15.67 ms | 13.26 ms |
 | Process RSS with 32 SSE viewers | 151.7 MiB | 157.3 MiB |
 
-Earlier Core measurements are recorded in [execution analysis](analysis.md),
+The [execution overhead report](execution-overhead.md) compares Tessar before and
+after the single-transaction commits, and with LangGraph and Mastra, including
+what each one stores. Earlier Core measurements are recorded in [execution analysis](analysis.md),
 [checkpoint analysis](commit-pipeline.md) and [memory lifecycle](memory-lifecycle.md).
 
 ## PostgreSQL execution comparison

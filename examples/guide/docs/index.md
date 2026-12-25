@@ -146,7 +146,7 @@ try {
 - `initialize()` starts plugins and opens storage. Every other Controller method throws `ControllerNotReady` until it resolves. `dispose()` closes the Sessions, shuts down the Agent and disposes the plugins.
 - `followUp()` resolves when your message is queued, not when the model answers. The answer arrives as events on `session.subscribe()`. Messages sent while the model is still answering wait in the Session's queue.
 - `threadId` creates a Thread with that ID and selects it. Every message to this Session continues that history, so the next question can refer to Alex by name.
-- A Thread also keeps a **checkpoint** after each step: the state the execution needs to continue. That is what lets a run pause for a person and resume later, even in another process. See [State and checkpoints](state-and-checkpoints.md).
+- A Thread also keeps **checkpoints**, written at the points where an execution must be able to continue. That is what lets a run pause for a person and resume later, even in another process. See [State and checkpoints](state-and-checkpoints.md).
 
 Once an Agent belongs to a Controller, its direct `generate()` and `stream()` calls also use the Controller's plugins and storage, so initialize the Controller before you call the Agent.
 

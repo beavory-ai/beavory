@@ -1,5 +1,12 @@
 # Checkpoint and commit analysis
 
+> This report describes the storage contract at the time: a commit was
+> written to a staging area and then published, and a 10-tool task made 117
+> commits. Both are gone. Now a commit is one transaction, sends
+> only the change, and is made only where a recovery needs it; see the
+> [execution overhead report](execution-overhead.md). The numbers and steps below
+> are kept as a record and do not describe the current code.
+
 Scope: core commit preparation. The initial analysis is retained below; the
 approved implementation and its measured results follow at the end. Public APIs,
 checkpoint frequency, fingerprint format and backend implementations are unchanged.
@@ -20,7 +27,7 @@ sample. They measure elapsed time per operation, including promise overhead wher
 applicable, not pure CPU time. All use the final representative batch; they do
 not measure the total contribution of that operation over an execution.
 
-## What one commit does
+## What one commit did
 
 1. Recompute Stream/Turn usage and execution timing.
 2. Construct a checkpoint with current history and plugin-state snapshots.

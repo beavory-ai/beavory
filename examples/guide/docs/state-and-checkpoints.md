@@ -237,11 +237,24 @@ if (activeStreamId && session.state.get().status !== "suspended") {
 | Running tools | Asks each unfinished tool's `recovery.reconcile()` what happened. Without a `recovery`, ends the answer as `cancelled` with reason `ToolOutcomeUnknown`. |
 | Paused for input | Emits `stream.suspended` again; answer it with `resume()`. |
 
-Hooks that ran after the last checkpoint run again: `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare` and `tool.before` before the next model call or tool, `tool.result` until the tool's message is saved, and `message.prepare` until its message is saved. They start from the plugin state of that checkpoint; [Session and Agent state](#state-for-one-answer-a-session-or-an-agent) is saved outside checkpoints and keeps what they already wrote. A decision that a `stream.before`, `model.select`, `turn.decision` or `tool.before` hook returned is saved at once and not asked for again for the same step, also when you pass a new `context` to `recover()`; only `model.select` is asked again, when you pass a `model`. A finished tool never runs again, and a saved reply is never asked for again.
+Hooks that ran after the last checkpoint run again. Which ones depends on what was saved last:
+
+| Process lost before this was saved | Hooks that `recover()` runs again |
+| --- | --- |
+| The first model call of the answer | `stream.before`, `turn.start`, `model.select`, `context.prepare` |
+| The model's reply | `model.recover`; if it returns `retry`, a new call with `model.select`, `context.prepare`, `provider.request`, `model.response` and the reply's `message.prepare` |
+| The start of a tool | `tool.prepare`, `tool.before` |
+| A finished tool's message | `tool.result` and that message's `message.prepare`; the tool does not run |
+| The next model call after a turn | `turn.end`, `turn.decision`, then `turn.start`, `model.select`, `context.prepare` of the next turn |
+| The end of the answer | `turn.end`, `turn.decision` |
+
+A turn whose start was not saved starts again with a new `turnId`. The hooks start from the plugin state of the last checkpoint; [Session and Agent state](#state-for-one-answer-a-session-or-an-agent) is saved outside checkpoints and keeps what they already wrote.
+
+A decision that a `stream.before`, `model.select`, `turn.decision`, `tool.before` or `model.recover` hook returned is saved at once and not asked for again for the same step. This also holds when you pass a new `context` to `recover()`: an approval given under the old context stays. Only `model.select` is asked again, when you pass a `model`. A hook that returned nothing has decided nothing, so it can run again. A finished tool never runs again, and a saved reply is never asked for again.
 
 Put work that must happen once, such as sending a message, in an [effect](../reference/plugin.md#effects). Transformation and decision hooks have `context.effects`; `turn.start` and `turn.end` do not. In `message.prepare` for the input, nothing is saved yet and `effects.execute()` throws `UnsupportedBoundary`. Use `context.prepare` for work at the start of a turn and `turn.decision` for work at its end, with the `turnId` in the effect's key.
 
-Notifications are not sent again for something that was already saved. If the process stops right after a tool's message was saved, that call never gets its `message.committed` and `tool.end`. For a complete count, read the stored records with `controller.queries.listRecords("tool_executions", threadId)`.
+Notifications are not sent again for something that was already saved. If the process stops right after a save, the notifications that follow it are lost: `stream.started` and `input.received` after the input, `message.committed` and `model.end` after a reply, `message.committed` and `tool.end` after a tool's message, and `model.error` after a failed model call. For a complete count of tool calls, read the stored records with `controller.queries.listRecords("tool_executions", threadId)`.
 
 `recover()` also retries an answer that ended `failed`, from the last checkpoint before its `Terminal` one, as long as that `Terminal` checkpoint is still the Thread's current checkpoint; see [Retry a failed execution](executions.md#retry-a-failed-execution). The retry's checkpoints follow the `Terminal` one, which stays in `listCheckpoints()`, but carry the history and plugin state of the checkpoint the retry started from. It rejects with `InvalidTransition` once the Thread has moved on, and with `ResumeIncompatible` when the step it would continue from cannot be continued.
 

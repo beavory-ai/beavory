@@ -72,10 +72,10 @@ preserves the original input behavior without that additional pass.
 
 ## Remaining measurements
 
-- Checkpoint staging/publishing and record-change detection still copy, validate
-  and serialize data. This pass does not change their frequency or durability.
-  Profile their costs independently before changing record tracking or snapshot
-  construction.
+- Checkpoint commits and record-change detection still copied, validated and
+  serialized data after this pass, which did not change their frequency or
+  durability. The [execution overhead report](execution-overhead.md) covers the
+  later change: one transaction per commit, and fewer commits.
 - Handler ordering, tool scheduling, locks and recovery remain unchanged. This
   work does not establish a reason to run existing hooks concurrently.
 - Measure real storage, concurrent Sessions, HTTP/SSE serialization, heap

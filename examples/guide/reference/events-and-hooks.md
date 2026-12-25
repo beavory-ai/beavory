@@ -30,7 +30,20 @@ input.prepare -> stream.started -> input.received -> stream.before
   -> next turn, or stream.end
 ```
 
-`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. `message.committed` and `checkpoint.committed` fire after the message or checkpoint is stored. A standalone Agent stores a checkpoint only when it suspends, and after that for a signal sent while it waits, for each answer and for the end: `checkpoint.committed` fires only then, and `message.committed` fires when the message joins the history. `turn.start` and `turn.end` do not wait for a checkpoint of their own, and a recovery can send them again. A crash right after a message is stored can drop its `message.committed`, and the `tool.end` of a tool call: a recovery does not send them later, so read the stored records for a complete count. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
+`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. `message.committed` and `checkpoint.committed` fire after the message or checkpoint is stored. A standalone Agent stores a checkpoint only when it suspends, and after that for a signal sent while it waits, for each answer and for the end: `checkpoint.committed` fires only then, and `message.committed` fires when the message joins the history. `turn.start` and `turn.end` do not wait for a checkpoint of their own. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
+
+### After a crash
+
+`recover` continues from the last checkpoint, so a hook can run again for the same step, and a notification can be missing:
+
+| | Events |
+| --- | --- |
+| Can run again | `stream.before`, `turn.start`, `turn.end`, `turn.decision`, `model.select`, `context.prepare`, `tool.prepare`, `tool.before`, `tool.result`, `message.prepare` |
+| Run again only for a new model call, when `model.recover` returns `retry` | `provider.request`, `model.start`, `model.response`, and the `text.*`, `reasoning.*` and `tool.call.*` events of the reply |
+| Not asked again once a decision is stored, also with a new `context` | `stream.before`, `model.select` (unless you pass a `model`), `turn.decision`, `tool.before`, `model.recover` |
+| Can be missing | `stream.started`, `input.received`, `message.committed`, `model.end`, `model.error`, `tool.end` |
+
+The table in [Recover after a crash](../docs/state-and-checkpoints.md#recover-after-a-crash) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events.
 
 ## Runtime
 

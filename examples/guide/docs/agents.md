@@ -209,7 +209,7 @@ export async function handleAsk(request: Request): Promise<Response> {
 
 - **One Agent per ID.** Only one live Agent with a given `id` can exist in a process; creating a second one throws `RegistrationConflict`. Creating the Agent inside the handler would fail on the second request.
 - **Shut down with your server.** A script can end without it. A long-running server should call `await agent.shutdown()` when it stops: it cancels running executions and releases the ID.
-- **Nothing is kept between calls.** Each call starts a new conversation, and a standalone Agent keeps nothing after the execution ends, except an execution that is waiting for a person, which stays in memory until you answer or cancel it. To remember conversations, or to keep paused executions across a restart, use a [Controller with Sessions and storage](controller.md).
+- **Nothing is kept between calls.** Each call starts a new conversation. A standalone Agent stores no checkpoints while it runs and keeps nothing after the execution ends. Only an execution that waits for a person is kept: its state is stored in memory when it pauses, and stays until you answer or cancel it. To remember conversations, or to keep paused executions across a restart, use a [Controller with Sessions and storage](controller.md).
 - **Limit each request.** A confused model can take many turns, as the `limits` above guard against. To stop work when the client gives up, [cancel the execution](executions.md#cancel-an-execution).
 
 To serve the Agent over HTTP without writing handlers, with streaming, Sessions and a typed client, use the [Server](server/index.md).

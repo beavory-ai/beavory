@@ -286,8 +286,53 @@ On Windows (x64), the native driver `libsql` 0.5.29 can end the whole process wi
 access violation when many databases are open and are closed together: in our
 runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close
 each when you no longer need it.
-Tessar does not override `journal_mode` or `busy_timeout`; foreign keys are enabled
-for data integrity.
+Tessar does not override `journal_mode`, `synchronous` or `busy_timeout`; foreign keys
+are enabled for data integrity.
+
+## Write-ahead logging (WAL)
+
+Tessar commits several times in a turn, and with SQLite's default journal each commit
+waits for the disk more than once. For a local file, WAL makes this cheaper. It is
+a setting of your connection, so you make it, before you create the backend:
+
+```ts
+import Database from "libsql";
+import { createLibsqlBackend } from "@tessar/libsql";
+
+const database = new Database("app.db");
+database.exec("PRAGMA journal_mode=WAL");
+// Optional, faster still. Read the trade-off below.
+database.exec("PRAGMA synchronous=NORMAL");
+const backend = await createLibsqlBackend({ database });
+```
+
+Median time per turn on one Windows laptop, with a model that answers at once
+([`benchmark/storage-writes.mjs`](https://github.com/tessar-ai/tessar/blob/main/benchmark/storage-writes.mjs)):
+
+| Setting | Plain turn | Turn with one tool |
+| --- | ---: | ---: |
+| Default | 22.9 ms | 45.7 ms |
+| WAL | 8.9 ms | 19.1 ms |
+| WAL and `synchronous=NORMAL` | 6.2 ms | 13.6 ms |
+
+What you accept with WAL:
+
+- SQLite keeps two more files beside the database, `app.db-wal` and `app.db-shm`.
+  Do not delete them, and do not copy only `app.db` while the database is open:
+  the last commits can still be in `app.db-wal`.
+- All processes that use the file must run on one machine. WAL does not work on a
+  network file system.
+- SQLite moves the `-wal` file back into the database from time to time (by default
+  at about 1,000 pages), so one commit now and then takes longer. A read transaction
+  that stays open stops this, and the `-wal` file keeps growing.
+- `journal_mode=WAL` is stored in the file and stays on. `synchronous` belongs to the
+  connection: set it each time you open the database.
+
+With WAL alone, a finished commit survives a power cut. With `synchronous=NORMAL`,
+the last commits can be lost when the power fails or the operating system crashes.
+The database stays intact, but the Thread is back at an earlier checkpoint, so a tool
+that ran after that checkpoint can run again on `recover`. A crash of only your
+process loses nothing with either setting.
 
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for usage and contracts.

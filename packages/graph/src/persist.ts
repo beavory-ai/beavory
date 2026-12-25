@@ -141,7 +141,7 @@ export async function* persist(
     await save().catch((error) => { if (fenced) throw error; return save(); });
   };
   try {
-    for await (const event of events) {
+    for await (let event of events) {
       if (fenced) throw fenced;
       if (event.type === GRAPH_EVENT.STEP_START) { nodes = event.nodes; updates = {}; }
       else if (event.type === GRAPH_EVENT.NODE_END) updates[event.node] = event.update;
@@ -150,12 +150,19 @@ export async function* persist(
         await write(() => store.step(graphId, runId, version, entry));
       }
       else if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) {
+        if (event.type === GRAPH_EVENT.SUSPENDED) {
+          await writing;
+          // The last moment a signal counts: once the write that stores the questions starts, it does nothing, as an Agent's.
+          if (options.signal?.aborted) event = {
+            type: GRAPH_EVENT.END,
+            outcome: { ...event.outcome, status: GRAPH_OUTCOME_STATUS.CANCELLED, reason: cancelReasonOf(options.signal.reason), interrupts: [], checkpoint: null, endedAt: systemClock.now() },
+          };
+        }
         const { outcome } = event;
-        const suspend = () => finish({
-          status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint!,
-        });
         try {
-          if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED) await suspend();
+          if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED) await finish({
+            status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint!,
+          });
           else await finish(outcome.status === GRAPH_OUTCOME_STATUS.COMPLETED
             ? { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(outcome.state) }
             // A failed outcome always has its error, a cancelled or stopped one its reason.
@@ -174,22 +181,6 @@ export async function* persist(
               ...outcome, status: GRAPH_OUTCOME_STATUS.FAILED, reason: info.code, interrupts: [], checkpoint: null, error: info,
               endedAt: outcome.endedAt ?? systemClock.now(),
             },
-          };
-          return;
-        }
-        // Aborted while the suspension was written: cancel the waiting run. An Agent and a Session keep their question then.
-        if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED && options.signal?.aborted) {
-          const reason = cancelReasonOf(options.signal.reason);
-          await write(() => store.claim(graphId, runId, version));
-          try { await finish({ status: GRAPH_RUN_STATUS.CANCELLED, reason }); }
-          catch (error) {
-            // Give the claim back, so the run can still be answered or aborted.
-            if (!fenced) await suspend().catch(() => { });
-            throw error;
-          }
-          yield {
-            type: GRAPH_EVENT.END,
-            outcome: { ...outcome, status: GRAPH_OUTCOME_STATUS.CANCELLED, reason, interrupts: [], checkpoint: null, endedAt: systemClock.now() },
           };
           return;
         }

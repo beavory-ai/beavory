@@ -576,6 +576,33 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/approval/runs/${other}/abort`, "POST", {})).status).toBe(204);
   });
 
+  it.each(["starts", "ended"] as const)("an abort or a delete while a run's suspension is stored (its write %s) still ends the run", async (moment) => {
+    const store = new MemoryGraphStore(), finish = store.finish.bind(store);
+    let storing = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    store.finish = async (graphId, runId, version, outcome) => {
+      const gate = async () => { if (outcome.status === "suspended") { storing.resolve(); await go.promise; } };
+      if (moment === "starts") await gate();
+      const run = await finish(graphId, runId, version, outcome);
+      if (moment === "ended") await gate();
+      return run;
+    };
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    for (const [method, path] of [["POST", "/api/graphs/approval/runs/r1/abort"], ["DELETE", "/api/graphs/approval/runs/r2"]] as const) {
+      [storing, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const runId = method === "POST" ? "r1" : "r2";
+      const running = call("/api/graphs/approval/run", "POST", { input: {}, options: { runId } });
+      await storing.promise;
+      const ending = call(path, method, method === "POST" ? { reason: "given up" } : undefined);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      go.resolve();
+      expect((await ending).status).toBe(204);
+      expect(await running).toMatchObject({ status: 200, data: { status: "suspended" } });
+      const stored = await store.get("approval", runId);
+      if (method === "POST") expect(stored).toMatchObject({ status: "cancelled", reason: "given up", interrupts: [], checkpoint: null });
+      else expect(stored).toBeNull();
+    }
+  });
+
   it("an abort whose reason cannot be stored is refused before anything stops, for a suspended and a running run", async () => {
     const store = new MemoryGraphStore(), go = Promise.withResolvers<object>(), started = Promise.withResolvers<void>();
     const waits = new Graph({ id: "waits", state: {} }).node("a", () => { started.resolve(); return go.promise; }).edge("a", END).start("a");

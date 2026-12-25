@@ -48,7 +48,7 @@ export function awaitedHook<T>(
   definition: AnyEvent,
   dispatch: () => Promise<T>,
 ): Promise<T> {
-  if (!frame?.registry.handlers.some((handler) => handler.name === definition)) return dispatch();
+  if (!frame?.registry.handles(definition)) return dispatch();
   return countHook(hooksRunning, frame.cp.threadId, dispatch);
 }
 export function countHook<T>(hooksRunning: Map<string, number>, threadId: string, dispatch: () => Promise<T>): Promise<T> {
@@ -84,8 +84,11 @@ export async function hook<D extends AnyEvent>(
     payload = { input: frame.signals.transientInput } as PayloadOf<D>;
   const kind = execution.runtime.hooks.kind(definition);
   const mutable = kind === "transformation" || kind === "decision";
-  const context = {
-    ...eventContext(execution, frame),
+  const identity = eventContext(execution, frame);
+  const position = frame.cp.execution, turnId = position?.turnId;
+  const executionContext = position?.context ?? frame.endedContext ?? null;
+  const handlerContext = () => ({
+    ...identity,
     ...(frame.request.session ? { session: frame.request.session } : {}),
     ...(frame.request.thread ? { thread: frame.request.thread } : {}),
     ...(definition === "turn.start" ? { state: frame.state } : {}),
@@ -96,13 +99,13 @@ export async function hook<D extends AnyEvent>(
       }
       : {}),
     signal: frame.sink.controller.signal,
-    context: frame.cp.execution?.context ?? frame.endedContext ?? null,
-    turnId: frame.cp.execution?.turnId,
+    context: executionContext,
+    turnId,
     streamId: frame.stream.id,
     threadId: frame.cp.threadId,
     startIndex: cursor?.nextIndex ?? 0,
     initialDecision: decisions.at(-1) ?? undefined,
-    allowedHandlerIds: frame.cp.execution?.registryManifest
+    allowedHandlerIds: position?.registryManifest
       .filter((r) => r.kind === "handler")
       .map((r) => r.id),
     suspend:
@@ -157,7 +160,15 @@ export async function hook<D extends AnyEvent>(
             await execution.commit(frame, "ExecutionTransition");
         }
         : undefined,
-  };
+  });
+  if (kind === "notification" && !cursor && !frame.registry.handles(definition)) {
+    // As long as a dispatch without handlers takes: what a slow consumer still finds queued depends on it.
+    await undefined;
+    await undefined;
+    frame.sink.emit(definition, payload, identity, handlerContext);
+    return undefined as ResultOf<D>;
+  }
+  const context = handlerContext();
   // tool.progress is dispatched without being awaited, so nothing on the outcome's path waits for it.
   const dispatch = () => execution.runtime.hooks.dispatch(definition, payload, context, frame.registry);
   const value = await (definition === toolHooks.progress ? dispatch() : awaitedHook(execution, frame, definition, dispatch));

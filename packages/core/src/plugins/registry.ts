@@ -62,6 +62,10 @@ export class RegistryLease {
       }
     };
   }
+  /** Whether this captured set holds a handler of the event. */
+  handles(name: AnyEvent): boolean {
+    return this.handlers.some((handler) => handler.name === name);
+  }
   find<T>(kind: string, id: string): T | undefined {
     return this.values.find((v) => v.kind === kind && v.id === id)?.value as
       | T

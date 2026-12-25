@@ -44,31 +44,23 @@ export class EventEnvelope<
   readonly streamId?: string | null;
   readonly handleId?: string;
   readonly sequence?: number;
-  readonly timestamp!: string;
+  readonly timestamp: string;
   readonly checkpointRevision?: number;
   constructor(
     readonly type: N,
     readonly payload: P,
     context: EventContext = {},
   ) {
-    context = { ...context, timestamp: context.timestamp ?? systemClock.now() };
-    for (const key of [
-      "controllerId",
-      "agentId",
-      "sessionId",
-      "scope",
-      "threadId",
-      "streamId",
-      "handleId",
-      "sequence",
-      "timestamp",
-      "checkpointRevision",
-    ] as const)
-      if (context[key] !== undefined)
-        Object.defineProperty(this, key, {
-          value: key === "scope" ? immutable(context[key]) : context[key],
-          enumerable: true,
-        });
+    this.controllerId = context.controllerId;
+    this.agentId = context.agentId;
+    this.sessionId = context.sessionId;
+    this.scope = context.scope === undefined ? undefined : immutable(context.scope);
+    this.threadId = context.threadId;
+    this.streamId = context.streamId;
+    this.handleId = context.handleId;
+    this.sequence = context.sequence;
+    this.timestamp = context.timestamp ?? systemClock.now();
+    this.checkpointRevision = context.checkpointRevision;
     Object.freeze(this);
   }
 }

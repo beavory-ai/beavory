@@ -443,7 +443,7 @@ export async function cancel(
       execution.runtime.report,
       undefined,
       undefined,
-      (state, context) => { snapshot = { state, context }; },
+      (state, context) => { snapshot = { state, context: context() }; },
     );
   let frame: ExecutionFrame | undefined;
   try {

@@ -54,6 +54,8 @@ export interface Attachment {
     definition: N,
     payload: PayloadOf<N>,
     context: EventContext,
+    /** Builds what `state.changed` handlers receive when that is more than `context`. */
+    handlerContext?: () => EventContext,
   ): void;
   close(): void;
   admitted(): void;
@@ -71,7 +73,7 @@ export function createDelivery(
   diagnostics: (error: ErrorInfo, context?: EventContext) => void = () => { },
   limits = { maxEvents: MAX_BUFFERED_EVENTS, maxBytes: MAX_BUFFERED_BYTES },
   initialId?: string,
-  changed: (state: RuntimeState, context: EventContext) => void = () => { },
+  changed: (state: RuntimeState, context: () => EventContext) => void = () => { },
   failed: (
     event: EventEnvelope<
       PayloadOf<typeof streamHooks.error>,
@@ -227,7 +229,7 @@ export function createDelivery(
     setId(value) {
       id = value;
     },
-    emit(definition, payload, context) {
+    emit(definition, payload, context, handlerContext) {
       if (closed) return;
       if (definition === streamHooks.end)
         outcome = payload as StreamOutcome;
@@ -236,13 +238,9 @@ export function createDelivery(
           payload as PayloadOf<typeof streamHooks.suspended>;
         outcome = Object.freeze(value);
       }
-      const identity = {
-        ...context,
-        timestamp: context.timestamp ?? systemClock.now(),
-        streamId: id,
-        threadId,
-        handleId,
-      };
+      const timestamp = context.timestamp ?? systemClock.now();
+      const identify = (value: EventContext) => ({ ...value, timestamp, streamId: id, threadId, handleId });
+      const identity = identify(context);
       const event = new EventEnvelope(
         definition,
         payload,
@@ -252,7 +250,7 @@ export function createDelivery(
       deliver(event);
       if (state) {
         deliver(new EventEnvelope(stateChanged, { state }, identity));
-        changed(state, identity);
+        changed(state, () => handlerContext ? identify(handlerContext()) : identity);
       }
     },
     close() {

@@ -782,8 +782,9 @@ export class Agent<
       environment.report,
       undefined,
       id,
-      (state, context) => {
-        const session = request.session;
+      (state, identify) => {
+        if (!environment.hooks.handles(stateChanged)) return;
+        const session = request.session, context = identify();
         void environment.hooks
           .dispatch(
             stateChanged,

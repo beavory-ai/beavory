@@ -32,7 +32,7 @@ export const assistant = new Agent({
 });
 ```
 
-Register it in `src/index.ts`. Export the runtime as the default export; the [CLI](../cli/index.md) and the other server pages import it from here:
+Register it in `src/index.ts`. Export the runtime as the default export; the [CLI](../cli.md) and the other server pages import it from here:
 
 ```ts
 import { Beavory } from "@beavory/server";

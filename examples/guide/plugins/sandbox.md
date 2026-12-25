@@ -12,7 +12,7 @@ A sandbox runs the commands an agent starts away from the rest of your machine. 
 
 Install the package:
 
-```sh
+```npm
 npm install @beavory/sandbox
 ```
 

@@ -2,8 +2,10 @@
   "title": "Plugins and hooks",
   "pages": [
     "index",
+    "build",
     "hooks",
     "suspend-and-resume",
-    "state"
+    "state",
+    "extend"
   ]
 }

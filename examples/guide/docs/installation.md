@@ -5,7 +5,7 @@ description: Set up a Node.js project for Beavory by hand, choose packages, conf
 
 # Installation
 
-This page sets up a Node.js project that runs Beavory agents, and explains each choice on the way: which packages you need, how TypeScript and ES modules are configured, where credentials go, and which model provider and storage to start with. If you would rather have a project generated for you, use the [CLI](cli/index.md); it makes the same choices, and this page explains them.
+This page sets up a Node.js project that runs Beavory agents, and explains each choice on the way: which packages you need, how TypeScript and ES modules are configured, where credentials go, and which model provider and storage to start with. If you would rather have a project generated for you, use the [CLI](cli.md); it makes the same choices, and this page explains them.
 
 ## Quickstart
 
@@ -66,7 +66,7 @@ What each step did:
 | --- | --- |
 | To learn what every file and package does, or to try one file quickly | This page |
 | To add Beavory to an application you already have | This page: install the packages and follow [Set up TypeScript](#set-up-typescript) |
-| A ready project with an Agent, and optionally a Controller, Session and storage | [`beavory new`](cli/index.md) |
+| A ready project with an Agent, and optionally a Controller, Session and storage | [`beavory new`](cli.md) |
 
 Both paths end with the same public API, so you can switch later without changing your agent code.
 
@@ -121,7 +121,7 @@ There are two ways to run your TypeScript: let Node run the `.ts` files directly
 
 Node 24 strips type annotations and runs the result. It does not read `tsconfig.json` and does not check types, so add TypeScript to catch mistakes before you run:
 
-```sh
+```npm
 npm install -D typescript @types/node
 ```
 
@@ -242,7 +242,7 @@ Each backend creates its tables or collections the first time it opens. You crea
 | Goal | Start here |
 | --- | --- |
 | Write an agent with a tool, stream it and keep a conversation | [Quick start](quick-start.md) |
-| Generate a project instead | [CLI](cli/index.md) |
+| Generate a project instead | [CLI](cli.md) |
 | Learn how the building blocks fit | [Introduction](index.md) |
 | Keep conversations in a database | [Storage](../integrations/storage.md) |
 | See every package and entry point | [Reference: Packages](../reference/packages.md) |

@@ -12,7 +12,7 @@ It is a standalone client, not a model for an Agent. It needs no Controller or S
 
 Install the packages and set `TYPESAFE_API_KEY` in your `.env` file:
 
-```sh
+```npm
 npm install @beavory/core @beavory/typesafe
 ```
 

@@ -14,7 +14,7 @@ Code Mode is a [plugin](../plugins-and-hooks/index.md). Your tools stay ordinary
 
 Install the package:
 
-```sh
+```npm
 npm install @beavory/code-mode
 ```
 
@@ -131,7 +131,7 @@ Calls inside a script are not separate tool calls of the model, so they behave d
 
 From Beavory's point of view, a script is one tool call: `codemode`. Hooks follow that:
 
-- `tool.prepare`, `tool.before`, `tool.start`, `tool.result` and `tool.end` run for the `codemode` call, not for the tools the script calls. A `tool.before` policy that blocks `sendEmail`, like the ones in [Example plugins](../examples.md), does not stop a script from calling `mail.sendEmail`.
+- `tool.prepare`, `tool.before`, `tool.start`, `tool.result` and `tool.end` run for the `codemode` call, not for the tools the script calls. A `tool.before` policy that blocks `sendEmail`, like the one in [Suspend and resume](../plugins-and-hooks/suspend-and-resume.md), does not stop a script from calling `mail.sendEmail`.
 - A `tool.before` hook can still read the script in `event.payload.arguments.code` and deny the whole `codemode` call.
 - Each inner call that runs is reported as progress of `codemode`, through `tool.progress` events (`toolExecutionId` is the `codemode` call's):
 

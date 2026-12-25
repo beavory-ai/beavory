@@ -317,8 +317,8 @@ message, or a line longer than 64 Mi characters, is killed, and `codemode` rejec
 
 ## Warnings
 
-- **`tool.before` hooks do not see inner calls.** Hooks such as `block-write`
-  and `tool-approval` from the plugin examples run for `codemode` itself, not
+- **`tool.before` hooks do not see inner calls.** Hooks such as
+  `ToolApprovalPlugin` from the plugin guide run for `codemode` itself, not
   for the tools a script calls. A tool that needs approval inside scripts goes
   in `requireApproval`; a tool you must never run from a script does not go in
   `tools`.

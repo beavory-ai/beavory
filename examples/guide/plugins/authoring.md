@@ -89,14 +89,25 @@ Loading and installing run the plugin's code with your host's permissions, and n
 
 You choose the directory; `.beavory` is only an example. `load()` reads:
 
-```text
+```files
 .beavory/
-  plugins/           local plugins
-    greeting.ts      a single-file plugin
-    audit/index.ts   a folder plugin; keep its helper modules in the folder
-  plugins.json       { "packages": ["@beavory/logger"] }, npm plugins to load
-  npm/               npm's package.json and node_modules, managed by install()
+├── plugins/
+│   ├── greeting.ts
+│   └── audit/
+│       ├── index.ts
+│       └── format.ts
+├── plugins.json
+└── npm/
+    ├── package.json
+    └── node_modules/
 ```
+
+| Path | What it is |
+| --- | --- |
+| `plugins/greeting.ts` | A plugin in one file |
+| `plugins/audit/index.ts` | A plugin in a folder, which can hold helper files such as `format.ts` |
+| `plugins.json` | The npm plugins to load, for example `{ "packages": ["@beavory/logger"] }` |
+| `npm/` | npm's own files, managed by `install()` |
 
 - Every top-level file in `plugins/` with a `.mjs`, `.js`, `.cjs`, `.mts`, `.ts` or `.cts` extension is a plugin entry. Declaration files are skipped. So a helper module at the top level would be loaded as a plugin and fail: put helpers inside a folder plugin.
 - A folder is one plugin, entered through its `index` file. A folder with two index files, such as `index.ts` and `index.js`, throws `Ambiguous plugin entry`.
@@ -188,7 +199,7 @@ class BlockToolsPlugin implements Plugin {
 ```
 
 - Raise `version` (default `1`) when a change makes saved interrupts or state unsafe to continue, such as a different meaning for an interrupt's answer.
-- Set `configurationId` from the options that change behavior. Two installations with different blocked tools then cannot continue each other's work. The example `ToolApprovalPlugin` does the same with its tool list.
+- Set `configurationId` from the options that change behavior. Two installations with different blocked tools then cannot continue each other's work. `ToolApprovalPlugin` in [Suspend and resume](plugins-and-hooks/suspend-and-resume.md) does the same with its tool list.
 - Leave both alone for changes that old work can safely continue under, such as better wording in an instruction. Raising them strands every pending interrupt.
 - Plugin state and interruptions carry their own `version`. When you change a state's `schema`, raise the state's `version` and give it a `migrate` function to read data saved by an older version, instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks/state.md).
 
@@ -197,8 +208,8 @@ class BlockToolsPlugin implements Plugin {
 | Goal | Start here |
 | --- | --- |
 | Write the plugin itself | [Plugins and hooks](plugins-and-hooks/index.md) |
-| Generate a plugin file in a project | [CLI](../docs/cli/index.md) |
+| Generate a plugin file in a project | [CLI](../docs/cli.md) |
 | See a published plugin | [Logger](logger.md) |
-| Copy a working plugin | [Example plugins](examples.md) |
+| Write a plugin step by step | [Build a plugin](plugins-and-hooks/build.md) |
 
 Every `PluginManager` method and option is in the [Plugin reference](../reference/plugin.md#pluginmanager).

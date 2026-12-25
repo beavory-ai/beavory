@@ -236,6 +236,119 @@ const support = new Agent({ id: "support", model, tools: { ...catalogTools, get_
 
 When a tool needs per-Agent settings, such as an API client with different credentials, write a function that takes the settings and returns `createTool({ ... })`. To add the same tools to every Agent of an application without listing them, register them from a plugin with `beavory.tools.register(tool)`; see [Plugins and hooks](../../plugins/plugins-and-hooks/index.md).
 
+## Agents as tools
+
+A specialist with its own instructions and tools often does better than one Agent that does everything. The main Agent calls it like any other tool. There is no special API: run the other Agent inside `execute` and return its answer.
+
+```ts
+const summarizer = new Agent({
+  id: "summarizer",
+  model,
+  instructions: "Summarize product reviews in two sentences. Mention recurring complaints.",
+});
+
+const summarizeReviews = createTool({
+  name: "summarize_reviews",
+  description: "Summarize the customer reviews of a product.",
+  inputSchema: z.object({ sku: z.string() }),
+  execute: async ({ sku }, { signal }) => {
+    const reviews = await reviewStore.list(sku); // reviewStore is your data access
+    const result = await summarizer.generate(reviews.join("\n\n"), { signal });
+    if (result.status !== "completed") throw new Error(`The summary ${result.status}.`);
+    return result.messages
+      .flatMap((message) => message.content)
+      .flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join("");
+  },
+});
+```
+
+Pass `signal`, so cancelling the main Agent also cancels the specialist.
+
+> [!NOTE]
+> The two runs are separate. The specialist sees only the text you pass, not the conversation, and its tokens are not in the main result's `usage`. Read the specialist's own `result.usage` to count them.
+
+### Return data and show progress
+
+Ask the specialist for [structured output](structured-output.md) to get checked data instead of text. Stream it to report what it is doing:
+
+```ts
+import { Agent, stream, tool } from "@beavory/core";
+
+const findings = z.object({ summary: z.string(), complaints: z.array(z.string()) });
+
+const analyst = new Agent({
+  id: "review-analyst",
+  model,
+  instructions: "Read the reviews of a product and list what customers complain about.",
+  tools: { read_reviews: readReviews },
+});
+
+const analyzeReviews = createTool({
+  name: "analyze_reviews",
+  description: "Find out what customers say about a product.",
+  inputSchema: z.object({ sku: z.string() }),
+  outputSchema: findings,
+  progressSchema: z.object({ step: z.string() }),
+  execute: async ({ sku }, { signal, progress }) => {
+    for await (const event of analyst.stream(`Analyze the reviews of ${sku}.`, { outputSchema: findings, signal })) {
+      if (event.type === tool.start) progress({ step: event.payload.toolName });
+      if (event.type === stream.end && event.payload.status === "completed" && event.payload.output) return event.payload.output;
+    }
+    throw new Error("The review analysis did not finish.");
+  },
+});
+```
+
+The main stream gets a `tool.progress` event for each step, such as `{ step: "read_reviews" }`, and `tool.end` carries the checked data in `output`.
+
+### When the specialist asks a question
+
+A specialist's own tool can [ask a person](suspend-and-resume.md). Its run then ends as `"suspended"`, and your tool must pass the question on: suspend with the same question, and give the answer to the specialist in `resume`. Here `writer` has a `send_email` tool that asks before it sends:
+
+```ts
+type Question = NonNullable<Awaited<ReturnType<typeof writer.generate>>["interrupt"]>;
+const waiting = new Map<string, Question>();
+
+const writeEmail = createTool({
+  name: "write_email",
+  description: "Write an email to a customer and send it after approval.",
+  inputSchema: z.object({ task: z.string() }),
+  payloadSchema: z.object({ question: z.string() }),
+  responseSchema: z.boolean(),
+  execute: async ({ task }, context) => {
+    const result = await writer.generate(task, { signal: context.signal });
+    if (result.interrupt?.definitionId === "send_email") {
+      waiting.set(context.toolExecutionId, result.interrupt);
+      return context.suspend({ question: result.interrupt.payload?.question ?? "Send the email?" });
+    }
+    return result.status;
+  },
+  resume: async (approved, _input, context) => {
+    const interrupt = waiting.get(context.toolExecutionId);
+    waiting.delete(context.toolExecutionId);
+    if (interrupt?.definitionId !== "send_email") throw new Error("The question is no longer open.");
+    const result = await writer.generate({ resume: { interrupt, value: approved } }, { signal: context.signal });
+    return result.status;
+  },
+});
+```
+
+This keeps the specialist's question in memory, so it is lost when the process stops. If a question must survive a restart, put the tool that asks on the main Agent, and let the specialist only prepare the text.
+
+### When the process stops
+
+The specialist's run is not part of the main Agent's checkpoints. If the process stops while it works, recovery treats it like any tool that was running: the main answer ends as `cancelled` with reason `ToolOutcomeUnknown`. A specialist that only reads and writes text can safely start over, so say so with `recovery`:
+
+```ts
+recovery: {
+  idempotencyKey: (_input, { id }) => id,
+  reconcile: () => ({ status: "safeToRetry" }),
+},
+```
+
+The specialist then runs again from the start, and you pay for its model calls again. See [Recover a tool call](#recover-a-tool-call).
+
 ## Handle errors
 
 Decide for each failure whether the model should work around it or whether the run should stop.
@@ -386,37 +499,6 @@ for await (const event of shop.stream("Import the new supplier feed.")) {
 - A failed or denied tool doesn't end the run: `tool.end` carries the `status` and `error`, and the model receives the failure as the result.
 
 [Streaming](streaming.md) covers the other events, and how to render tool progress from snapshots instead.
-
-## Call another Agent from a tool
-
-A tool can run a second Agent, for example a specialist with its own instructions and tools. Beavory has no special API for this; you call the other Agent inside `execute`:
-
-```ts
-const summarizer = new Agent({
-  id: "summarizer",
-  model,
-  instructions: "Summarize product reviews in two sentences. Mention recurring complaints.",
-});
-
-const summarizeReviews = createTool({
-  name: "summarize_reviews",
-  description: "Summarize the customer reviews of a product.",
-  inputSchema: z.object({ sku: z.string() }),
-  execute: async ({ sku }, { signal }) => {
-    const reviews = await reviewStore.list(sku); // reviewStore is your data access
-    const result = await summarizer.generate(reviews.join("\n\n"), { signal });
-    if (result.status !== "completed") throw new Error(`The summary ${result.status}.`);
-    return result.messages
-      .flatMap((message) => message.content)
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("");
-  },
-});
-```
-
-- Return the inner Agent's text. If you declare an `outputSchema`, parse the inner answer and retry inside `execute`; Beavory's check is the final guard, not a retry loop.
-- Pass `signal` so cancelling the outer execution also cancels the inner one.
-- The inner execution is separate: its events don't appear in the outer stream, and its token usage is not part of the outer `result.usage`. Read the inner `result.usage` if you need it.
 
 ## Run logic around tool calls
 

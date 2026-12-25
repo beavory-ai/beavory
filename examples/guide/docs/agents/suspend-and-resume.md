@@ -130,13 +130,13 @@ To require approval for tools you did not write, such as [workspace tools](../..
 An execution that waits for a person ends with status `"suspended"` and an `interrupt`: a tool that called `context.suspend()` ([Ask the user](#ask-from-a-tool)) or a plugin hook that suspended ([Ask a person before a tool runs](../../plugins/plugins-and-hooks/suspend-and-resume.md#ask-a-person-before-a-tool-runs)). Answer it with `{ resume: { interrupt, value } }`. The interrupt's type lists each tool with a `responseSchema` by its alias, and each declared plugin interruption by its id, so `switch (interrupt.definitionId)` narrows its `payload` and the `value` it takes:
 
 ```ts
-const result = await shop.generate("Cancel order 42, and refund it.");
+const result = await shop.generate("Cancel order 42, and email the customer.");
 switch (result.interrupt?.definitionId) {
   case "cancel_order":
     console.log(result.interrupt.payload?.question);
     await shop.generate({ resume: { interrupt: result.interrupt, value: true } });
     break;
-  case "refund-approval:confirm":
+  case "tool-approval:confirm":
     await shop.generate({ resume: { interrupt: result.interrupt, value: { approved: false } } });
 }
 ```

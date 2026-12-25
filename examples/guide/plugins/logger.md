@@ -13,7 +13,7 @@ It is an ordinary plugin built on notification hooks, so it sees exactly the eve
 
 Install the package:
 
-```sh
+```npm
 npm install @beavory/logger
 ```
 

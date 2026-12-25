@@ -259,6 +259,6 @@ How the pieces work together:
 | Validate results, handle tool errors, ask the user | [Tools](agents/tools.md) |
 | React to tool calls and render a UI | [Streaming](agents/streaming.md) |
 | Keep a conversation going across restarts | [Sessions](sessions/index.md), [Storage](../integrations/storage.md) |
-| Generate a project with the same pieces | [CLI](cli/index.md) |
+| Generate a project with the same pieces | [CLI](cli.md) |
 | Serve the agent over HTTP | [Server](server/index.md) |
 | Look up `generate()` and `stream()` | [Reference: Agent](../reference/agent.md) |

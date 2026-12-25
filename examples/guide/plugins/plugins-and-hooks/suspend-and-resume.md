@@ -9,64 +9,102 @@ A tool can ask a person by itself, but only if you wrote it. A plugin can ask be
 
 ## Ask a person before a tool runs
 
-Instead of refusing, a decision hook can pause the run until a person answers. Define an interruption that says what you ask and what answer you expect, register it, and return `execution.suspend()` from the hook:
+Instead of refusing, a decision hook can pause the run until a person answers. This plugin does it for the tools you name, so you can copy it as it is:
 
 ```ts
+// tool-approval.ts
 import { defineInterruption, tool, ToolDecision, type Plugin, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 
-const MAX_REFUND = 100;
+const PLUGIN_ID = "tool-approval";
+const APPROVAL_ID = `${PLUGIN_ID}:confirm`;
+const INTERRUPTION_VERSION = 1;
+const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
 
-const RefundApproval = defineInterruption({
-  id: "refund-approval:confirm",
-  version: 1,
-  payloadSchema: z.object({ orderId: z.string(), amount: z.number() }),
-  responseSchema: z.object({ approved: z.boolean() }),
+const approval = defineInterruption({
+  id: APPROVAL_ID,
+  version: INTERRUPTION_VERSION,
+  payloadSchema: z.object({ toolName: z.string(), arguments: z.record(z.string(), z.json()) }),
+  responseSchema: APPROVAL_RESPONSE,
   resolve: response => response.approved
     ? ToolDecision.allow()
-    : ToolDecision.deny("A manager declined the refund."),
+    : ToolDecision.deny("The user declined this action."),
 });
 
-class RefundApprovalPlugin implements Plugin {
-  readonly id = "refund-approval";
+// Lists the interruption in every typed Agent's interrupts, so `resume` takes `{ approved }` for it.
+declare module "@beavory/core" {
+  interface InterruptionMap {
+    [APPROVAL_ID]: typeof approval;
+  }
+}
+
+export class ToolApprovalPlugin implements Plugin {
+  readonly id = PLUGIN_ID;
+  readonly configurationId: string;
+  private readonly tools: ReadonlySet<string>;
+
+  constructor(toolNames: readonly string[]) {
+    this.tools = new Set(toolNames);
+    this.configurationId = JSON.stringify([...this.tools].sort());
+  }
 
   setup(beavory: PluginContext): void {
-    beavory.interruptions.register(RefundApproval);
+    beavory.interruptions.register(approval);
     beavory.hook(tool.before, (event, execution) => {
-      const { tool: called, arguments: args } = event.payload;
-      if (called.name !== "issue_refund" || Number(args.amount) <= MAX_REFUND) return;
-      return execution.suspend(RefundApproval, { orderId: String(args.orderId), amount: Number(args.amount) });
+      if (!this.tools.has(event.payload.tool.name)) return;
+      return execution.suspend(approval, {
+        toolName: event.payload.tool.name,
+        arguments: event.payload.arguments as Record<string, z.core.util.JSONType>,
+      });
     });
   }
 }
 ```
 
-Then answer it from your app:
+It defines an interruption, which says what you ask and what answer you accept, registers it, and returns `execution.suspend()` from the hook. Use it on tools that act on the outside world, then answer from your app:
 
 ```ts
-const outcome = await agent.generate("Please refund $250 on order 42.");
-if (outcome.status === "suspended" && outcome.interrupt?.definitionId === "refund-approval:confirm") {
-  console.log(outcome.interrupt.payload); // { orderId: "42", amount: 250 }
-  for await (const event of agent.stream({ resume: { interrupt: outcome.interrupt, value: { approved: true } } })) {
-    if (event.type === "stream.end") console.log(event.payload.status); // "completed"
-  }
+const controller = new Controller({
+  id: "mail",
+  agent,
+  plugins: [new ToolApprovalPlugin(["send_email", "delete_document"])],
+});
+await controller.initialize();
+
+const outcome = await agent.generate("Email Ana to say hi.");
+if (outcome.interrupt?.definitionId === "tool-approval:confirm") {
+  console.log(outcome.interrupt.payload); // { toolName: "send_email", arguments: { to: "ana@example.com", body: "Hi!" } }
+  const approved = true; // from your UI
+  const done = await agent.generate({ resume: { interrupt: outcome.interrupt, value: { approved } } });
+  console.log(done.status); // "completed"
 }
 ```
 
 What happens:
 
 1. `suspend()` checks the payload against `payloadSchema` and saves a pending interrupt with it (without `payloadSchema` the payload is `null` and `suspend(definition)` takes none). The interrupt also carries `responseJsonSchema`, the JSON Schema of the answer, so a client can build a form without knowing your plugin. The execution ends with status `"suspended"` and nothing has run.
-2. `{ resume }` checks the answer against `responseSchema` and passes it to `resolve`, which turns it into the decision the hook would have returned. Here, `allow` runs the refund and `deny` gives the model the reason.
+2. `{ resume }` checks the answer against `responseSchema` and passes it to `resolve`, which turns it into the decision the hook would have returned. Here, `allow` runs the tool and `deny` gives the model the reason.
 3. The decision chain continues with the next handler. The handler that suspended does not run again for this call.
 
 Things to know:
 
+- Collect the answer from a person. A model that can approve its own calls makes the approval useless.
+- The plugin sets `configurationId` from its tool list. If you restart with another list, questions asked under the old one fail to resume with `ResumeIncompatible`, so change the list when nothing is pending.
+- The hook does not see tools called inside a Code Mode script. Use Code Mode's [`requireApproval`](../code-mode/suspend-and-resume.md#require-approval-for-some-calls) for those.
 - In a Session, answer with `session.resume({ interrupt, value })`. An answer that fails `responseSchema` is rejected with `InvalidData` and the interrupt stays pending, so the person can try again. Answering twice throws `AlreadyResumed`.
 - `resolve` must be deterministic and must not return `suspend`; a `resolve` that throws rejects the answer with `InvalidData`.
 - Pending interrupts survive a restart when the Controller has persistent [storage](../../integrations/storage.md). Keep the interruption's `id` and `version`, and the plugin's `id`, unchanged while interrupts are pending; resuming under another version fails with `ResumeIncompatible`.
 - `stream.before`, `turn.decision`, `model.select` and `model.recover` can suspend the same way.
 
-A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../../docs/agents/tools.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](../examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
+A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../../docs/agents/tools.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does.
+
+### Make it your own
+
+| You want to | Change |
+| --- | --- |
+| Ask only above an amount | Check `event.payload.arguments` before `suspend()`, as in [Build a plugin](build.md#5-ask-a-manager) |
+| Let the person give a reason | Add `reason: z.string().optional()` to `responseSchema`, and put it in the text of `deny()` |
+| Ask before the whole run starts | Suspend from `stream.before` instead of `tool.before` |
 
 ### Type plugin tools and interruptions
 
@@ -75,7 +113,7 @@ An Agent's types list its own tools; tools and interruptions that a plugin regis
 ```ts
 declare module "@beavory/core" {
   interface InterruptionMap {
-    "refund-approval:confirm": typeof RefundApproval; // the interruption's id
+    "tool-approval:confirm": typeof approval; // the interruption's id
   }
   interface ToolMap {
     lookup_order: typeof lookupOrder; // the name the plugin registers the tool under

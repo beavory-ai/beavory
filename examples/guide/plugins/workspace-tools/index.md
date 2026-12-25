@@ -12,7 +12,7 @@ Where those tools act is your most important decision. With a [sandbox](../sandb
 
 Install the plugin, and the sandbox package if you will use one:
 
-```sh
+```npm
 npm install @beavory/workspace @beavory/sandbox
 ```
 

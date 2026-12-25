@@ -11,7 +11,7 @@ description: Serve Beavory's HTTP and SSE routes from an existing Hono app with 
 
 Start from the runtime in `src/index.ts`, as in [Serve agents over HTTP](index.md#quickstart). This example serves Hono on Node with `@hono/node-server`; use whatever server your project already has.
 
-```sh
+```npm
 npm install @beavory/server hono @hono/node-server
 ```
 

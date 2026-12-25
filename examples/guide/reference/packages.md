@@ -14,7 +14,7 @@ Install only what your application uses. Core stays minimal; everything else is 
 | `@beavory/core` | Agents, Controllers, Sessions, messages, tools, hooks, state, checkpoints and in-memory storage. | `.`, `./tool`, `./plugin` (Node plugin discovery and npm management), `./testing`, `./testing/storage-conformance` |
 | `@beavory/server` | Runtime registration, HTTP and SSE APIs, and application adapters. See [HTTP API](http-api.md). | `.`, `./fastify`, `./express`, `./hono` |
 | `@beavory/client` | Typed HTTP and SSE client for browsers and Node.js. See [Call a server from a client](../docs/client/index.md). | `.` |
-| `@beavory/cli` | `beavory new`, `beavory generate` and `beavory graph`. See [Scaffold a project with the CLI](../docs/cli/index.md). | binary |
+| `@beavory/cli` | `beavory new`, `beavory generate` and `beavory graph`. See [Scaffold a project with the CLI](../docs/cli.md). | binary |
 
 ## Models and tools
 

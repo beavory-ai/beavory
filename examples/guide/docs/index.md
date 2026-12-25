@@ -295,7 +295,7 @@ Read the guide in this order the first time:
 9. [Graphs](graph/index.md), [RAG](rag/index.md) and [TypeSafe](typesafe/index.md): workflows, your documents and typed decisions.
 10. [Server](server/index.md) and [Client](client/index.md): call your agents over HTTP.
 
-The [CLI](cli/index.md) can generate a project and files that follow the same layout at any point.
+The [CLI](cli.md) can generate a project and files that follow the same layout at any point.
 
 ## Where to go next
 
@@ -303,7 +303,7 @@ The [CLI](cli/index.md) can generate a project and files that follow the same la
 | --- | --- |
 | Set up a project by hand | [Installation](installation.md) |
 | Run your first agent with a tool | [Quick start](quick-start.md) |
-| Generate a project and files | [CLI](cli/index.md) |
+| Generate a project and files | [CLI](cli.md) |
 | Configure an Agent: instructions, limits, models | [Agents](agents/index.md) |
 | Give the model functions to call | [Tools](agents/tools.md) |
 | Show output as it arrives | [Streaming](agents/streaming.md) |

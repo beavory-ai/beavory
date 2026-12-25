@@ -12,7 +12,7 @@ Nothing is sent to a model automatically. You decide how the passages reach an A
 
 Install the packages:
 
-```sh
+```npm
 npm install @beavory/core @beavory/rag @beavory/openai @beavory/libsql libsql@0.5.29
 ```
 

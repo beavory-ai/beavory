@@ -134,7 +134,7 @@ const readOnly: Plugin = {
 };
 ```
 
-There is no base class to extend. Pass instances in the Controller's `plugins` option.
+There is no base class to extend. Pass instances in the Controller's `plugins` option. To write a complete plugin step by step, follow [Build a plugin](build.md).
 
 ### Setup and cleanup
 
@@ -171,11 +171,12 @@ Everything goes through the `beavory` argument of `setup()`:
 | `beavory.interruptions.register(definition)` | A question a decision hook can ask a person | [Ask a person before a tool runs](suspend-and-resume.md#ask-a-person-before-a-tool-runs) |
 | `beavory.state.define(definition)` | JSON state saved with the conversation's checkpoints | [Keep state between turns](state.md) |
 | `beavory.effects.register(definition)` | External work that runs at most once per key within a Thread, even across restarts | [Run external work once](state.md#effects) |
-| `beavory.models.register(provider)` | A model provider the Agent or a hook can select | [Model provider](../../reference/model-provider.md) |
-| `beavory.storage.register(backend)` | The Controller's storage backend. Only one per Controller. | [Storage](../../integrations/storage.md) |
-| `beavory.storage.records` | Independent JSON records on that backend, outside conversation history, typed by `defineRecord` definitions | [Plugin reference](../../reference/plugin.md#storagerecords) |
-| `beavory.agent.register(agent)` | Another Agent the plugin owns, for example a subagent | [Plugin reference](../../reference/plugin.md#agentregister) |
-| `beavory.emit(event, payload)` | Dispatches an event, including your own custom events | [Custom events](../../reference/plugin.md#custom-events) |
+| `beavory.models.register(provider)` | A model provider the Agent or a hook can select | [Bring a model provider](extend.md#bring-a-model-provider) |
+| `beavory.storage.register(backend)` | The Controller's storage backend. Only one per Controller. | [Bring a database](extend.md#bring-a-database) |
+| `beavory.storage.records` | Independent JSON records on that backend, outside conversation history, typed by `defineRecord` definitions | [Remember facts across conversations](state.md#remember-facts-across-conversations) |
+| `beavory.agent.register(agent)` | Another Agent the plugin owns, for example a subagent | [Bring another Agent](extend.md#bring-another-agent) |
+| `beavory.emit(event, payload)` | Dispatches an event, including your own custom events | [Announce that something happened](extend.md#announce-that-something-happened) |
+| `beavory.registry.register(kind, id, value)` | A service other plugins can use | [Share a service](extend.md#share-a-service) |
 | `beavory.defer(cleanup)` | Work to run when the plugin is disposed | Above |
 
 Every registration has a kind and an ID: the tool name, the interruption ID, the plugin ID and so on. Registering the same kind and ID twice, from one plugin or two, throws `RegistrationConflict`. The Agent's own tools count too, so a plugin cannot register a tool named like one of the Agent's. Prefix IDs with your plugin ID (`support-policy:limit`) to avoid clashes.
@@ -219,19 +220,20 @@ Pass a `MockModel` from `@beavory/core/testing` as your Agent's model, as the [q
 
 | Page | What it covers |
 | --- | --- |
+| [Build a plugin](build.md) | Write a real plugin step by step, with tests. |
 | [Hooks](hooks.md) | Change prompts, block tool calls, control the loop and guard Sessions. |
 | [Suspend and resume](suspend-and-resume.md) | Ask a person before any tool runs, from a hook. |
 | [State and effects](state.md) | Let a plugin remember values, and run outside work only once. |
+| [Agents, models and storage](extend.md) | Bring an Agent, a model provider or a database in a plugin, and let plugins work together. |
 
 ## Related
 
 | Goal | Start here |
 | --- | --- |
-| Copy a working plugin: environment context, tool approval, blocking a tool | [Example plugins](../examples.md) |
 | Log every run | [Logger](../logger.md) |
 | Load plugins from a directory or npm, or publish one | [Package and load plugins](../authoring.md) |
 | See every event, its payload and its kind | [Events and hooks](../../reference/events-and-hooks.md) |
 | See every decision value and the merge rule | [Decisions](../../reference/decisions.md) |
-| Generate a plugin file | [CLI](../../docs/cli/index.md) |
+| Generate a plugin file | [CLI](../../docs/cli.md) |
 
 The full plugin API, including the setup context, hook contexts, effects, custom events and `PluginManager`, is in the [Plugin reference](../../reference/plugin.md).

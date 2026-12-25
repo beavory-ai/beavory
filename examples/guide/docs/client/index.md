@@ -10,7 +10,7 @@ description: "Call your Beavory server from a browser or Node.js."
 
 Start a server first, for example the [standalone host](../server/standalone.md) on its default address with the `assistant` Agent from [Serve agents over HTTP](../server/index.md#quickstart). Then install the client:
 
-```sh
+```npm
 npm install @beavory/client zod
 ```
 

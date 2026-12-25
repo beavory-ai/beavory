@@ -38,6 +38,19 @@ Payloads are frozen. A transformation returns a new object, usually by spreading
 
 During a run, Beavory awaits every handler, notifications included. A notification that writes to a slow destination slows the run by that much on every event. Queue or batch slow work yourself, as a log shipper would.
 
+### The hooks most plugins need
+
+| Hook | Runs | Use it to |
+| --- | --- | --- |
+| `input.prepare` | Once, before new input is stored | Rewrite input, answer it without the model, or reject it |
+| `context.prepare` | Before every model request, so once per turn | Add instructions, hide tools, trim what the model sees |
+| `tool.prepare` | Before each tool call is checked | Fill in or clamp arguments |
+| `tool.before` | Before each tool call runs | Block, stop, or ask a person |
+| `tool.result` | After each tool call, before the result is stored | Redact or shorten what the model reads |
+| `tool.end`, `model.end`, `stream.end` | After the fact | Log, measure, notify |
+| `turn.decision` | After each turn | Force another turn, or stop the loop |
+| `model.recover` | After a failed model call | Retry on errors you know are temporary |
+
 ### Hook points in a run
 
 A run that calls one tool passes these points, in this order. Notifications are left out except where they help you place the others:
@@ -64,19 +77,6 @@ stream.end
 ```
 
 When a model call fails, `model.error` and then `model.recover` run, and `model.recover` may retry. Session and Thread operations have their own gates: `session.model.before-change`, `session.thread.before-switch`, `thread.before-fork`, `thread.before-rename` and `thread.before-delete`. A fork runs `thread.prepare` with `{ id?, scope, metadata? }`, then `thread.started` for the new Thread and `thread.forked`; its `thread.prepare` may set `id` (when none was given) and `metadata`. The handler cannot tell a fork from a create, so `title`, `instructions` and `messages` it returns are dropped on a fork, which keeps its source's: a plugin that sets a default title at create does not break forks. A changed `scope` fails with `ThreadScopeMismatch`; a changed supplied `id` or any other key fails with `InvalidConfiguration`. Every event, its payload and its context are listed in [Events and hooks](../../reference/events-and-hooks.md).
-
-The hooks most plugins need:
-
-| Hook | Runs | Use it to |
-| --- | --- | --- |
-| `input.prepare` | Once, before new input is stored | Rewrite input, answer it without the model, or reject it |
-| `context.prepare` | Before every model request, so once per turn | Add instructions, hide tools, trim what the model sees |
-| `tool.prepare` | Before each tool call is checked | Fill in or clamp arguments |
-| `tool.before` | Before each tool call runs | Block, stop, or ask a person |
-| `tool.result` | After each tool call, before the result is stored | Redact or shorten what the model reads |
-| `tool.end`, `model.end`, `stream.end` | After the fact | Log, measure, notify |
-| `turn.decision` | After each turn | Force another turn, or stop the loop |
-| `model.recover` | After a failed model call | Retry on errors you know are temporary |
 
 ## Order between plugins
 
@@ -118,6 +118,50 @@ Hooks can change what goes to the model, without a change to the Agent.
 #### Add instructions
 
 `buildInstruction()` takes sections and sorts them by `order`, lowest first, with a missing `order` counted as 0 and ties broken by ID. Position therefore does not depend on which plugin registered first. Put stable text low and text that changes on every request high, so providers that cache the start of a prompt can reuse it. Section IDs must be unique across the final instruction, and `buildInstruction()` throws `InvalidConfiguration` on a duplicate, so prefix them with your plugin ID.
+
+#### Give the model the current time and environment
+
+A model does not know today's date or which machine it runs on. This plugin adds both to every request:
+
+```ts
+// environment-context.ts
+import { arch, platform, release } from "node:os";
+import { buildInstruction, context, type Plugin, type PluginContext } from "@beavory/core";
+
+const ENVIRONMENT_ORDER = 1000;
+
+export class EnvironmentContextPlugin implements Plugin {
+  readonly id = "environment-context";
+
+  setup(beavory: PluginContext): void {
+    beavory.hook(context.prepare, event => ({
+      ...event.payload,
+      instructions: buildInstruction([
+        ...event.payload.instructions.sections,
+        {
+          id: this.id,
+          order: ENVIRONMENT_ORDER,
+          content: [
+            '<environment-context>',
+            `Current time (UTC): ${new Date().toISOString()}`,
+            `Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
+            `Operating system: ${platform()} ${release()}`,
+            `Architecture: ${arch()}`,
+            `Node.js: ${process.version}`,
+            `Working directory: ${process.cwd()}`,
+            `</environment-context>`
+          ].join("\n"),
+        },
+      ]),
+    }));
+  }
+}
+```
+
+- The time stays current through a long conversation, and old times do not pile up in the history.
+- The values describe the machine that runs Beavory. On a server, that is not the user's device; for the user's time zone, pass it in `context` and read `execution.context`, as shown below.
+- `order` 1000 puts the section last. Keep text that changes on every request at the end, so providers can cache the start of the prompt.
+- Everything in the section goes to the model provider. Do not add environment variables or credentials.
 
 #### Hide tools for some requests
 
@@ -247,6 +291,61 @@ Unlike `context.prepare`, this changes the stored history: the model and every l
 
 To only observe results, use the `tool.end` notification. It carries `status` (`succeeded`, `failed` or `denied`), the result and, for a failure, `error`.
 
+### Keep an audit log of tool calls
+
+`tool.end` runs after each tool call, with its status and times. This plugin writes one line of JSON per call to a file:
+
+```ts
+// audit-log.ts
+import { open } from "node:fs/promises";
+import { tool, type Plugin, type PluginContext } from "@beavory/core";
+
+export class AuditLogPlugin implements Plugin {
+  readonly id = "audit-log";
+  private readonly path: string;
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  async setup(beavory: PluginContext): Promise<() => Promise<void>> {
+    // Opened here, so a path that cannot be written fails at startup, not at the first tool call.
+    const file = await open(this.path, "a");
+
+    beavory.hook(tool.end, async event => {
+      const { toolName, toolExecutionId, status, startedAt, endedAt, error } = event.payload;
+      await file.appendFile(JSON.stringify({
+        time: event.timestamp,
+        scope: event.scope ?? {},
+        threadId: event.threadId,
+        toolExecutionId,
+        toolName,
+        status,
+        durationMs: startedAt && endedAt ? Date.parse(endedAt) - Date.parse(startedAt) : null,
+        error: error?.message ?? null,
+      }) + "\n");
+    });
+
+    return () => file.close();
+  }
+}
+```
+
+```ts
+new AuditLogPlugin("./tool-calls.jsonl")
+```
+
+```json
+{"time":"2026-12-25T09:12:03.120Z","scope":{"userId":"u1"},"threadId":"t-42","toolExecutionId":"…","toolName":"issue_refund","status":"succeeded","durationMs":184,"error":null}
+```
+
+- `setup()` is `async` and opens the file, so a wrong path stops the application at startup. The function it returns closes the file when the Controller is disposed, after running answers have finished.
+- `tool.end` is a notification: if writing fails, the run goes on and the error is reported as a `diagnostic` event.
+- The log has no arguments and no results, because they can hold personal data. Add only the fields you may keep.
+- After a crash, the line of a call that was running can be missing. For a complete record, read the [stored tool executions](../../reference/thread.md).
+
+For logs of the whole run, not only tools, use the [Logger](../logger.md) plugin.
+
 ## Control the loop
 
 The Agent normally decides when it is done. A plugin can overrule it.
@@ -285,6 +384,16 @@ Decide from `error.code`, `error.source` and `error.details` (for an HTTP error 
 ### Choose the model with model.select
 
 `model.select` runs before each model request with `{ model }`, the model the execution would use. Return `{ decision: "select", model: { providerId, modelId } }` to use another model from a provider registered on the Controller, for example a cheaper model for short follow-up turns. The selected model becomes the execution's model from that request on: `context.prepare` sees it, and later `model.select` calls receive it as `model`.
+
+## Make it your own
+
+| You want to | Start from | Change |
+| --- | --- | --- |
+| Tell the model who the customer is and what they bought | `EnvironmentContextPlugin` | Load the customer with an ID from `execution.context` |
+| Hide internal tools from some users | [Hide tools](#hide-tools-for-some-requests) | Check a role instead of a plan, and refuse the call in `tool.before` as well |
+| Keep card numbers out of the history | [Rewrite results](#rewrite-results-with-toolresult) | Replace the pattern |
+| Send failed tools to your alert channel | `AuditLogPlugin` | Check `status === "failed"` and call your service instead of writing a file |
+| Make the model check its answer once | [`turn.decision`](#run-another-turn-or-stop-with-turndecision) | Continue once, and count it in [plugin state](state.md) |
 
 ## Session gates
 

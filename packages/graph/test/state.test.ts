@@ -124,3 +124,17 @@ describe("graph state from schemas", () => {
     expect(graph().describe().inputJsonSchema).toMatchObject({ type: "object", required: ["q"], additionalProperties: false });
   });
 });
+
+it("a field with a default keeps its value when a node does not write it", () => {
+  const state = {
+    confidence: last(z.number().default(0)),
+    region: last(z.string().catch("eu")),
+    tries: reduce(z.number().default(5), sum, 0),
+    result: last(z.string().optional()),
+    note: last(z.string().optional()),
+  };
+  const before = { confidence: 0.97, region: "us", tries: 1, result: undefined, note: undefined };
+  expect(mergeStep(state, before, [["refund", { result: "opened", confidence: undefined }], ["notify", { note: "sent" }]]))
+    .toEqual({ confidence: 0.97, region: "us", tries: 1, result: "opened", note: "sent" });
+  expect(mergeStep(state, before, [["classify", { confidence: 0.5 }]])).toMatchObject({ confidence: 0.5, region: "us" });
+});

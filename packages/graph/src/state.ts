@@ -113,8 +113,12 @@ export function checkStep(
   updates: readonly (readonly [node: string, update: object])[],
 ): (readonly [node: string, update: Record<string, unknown>])[] {
   const schema = stateSchemas(reducers).update;
-  const parsed = updates.map(([node, update]) =>
-    [node, parseData(schema, definedFields(update), DATA_TARGET.UPDATE, { node }) as Record<string, unknown>] as const);
+  const parsed = updates.map(([node, update]) => {
+    const written = definedFields(update) as Record<string, unknown>;
+    const fields = parseData(schema, written, DATA_TARGET.UPDATE, { node }) as Record<string, unknown>;
+    // A schema with a default fills in a field the node left out, which is not a write.
+    return [node, Object.fromEntries(Object.entries(fields).filter(([key]) => Object.hasOwn(written, key)))] as const;
+  });
   const writers = new Map<string, string>();
   for (const [node, update] of parsed)
     for (const key of Object.keys(update)) {

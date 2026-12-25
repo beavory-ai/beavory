@@ -330,6 +330,7 @@ export class PluginHost {
       if (!captured) await lease.release();
     }
   }
+  /** @internal Whether an attached plugin handles this event. */
   handles(definition: AnyEvent): boolean {
     return this.slots.some((slot) => !slot.detached && slot.handlers.some((handler) => handler.name === definition));
   }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Agent, Controller, defineTool, TessarError, type Plugin } from "../src/index.js";
@@ -341,8 +342,9 @@ describe("session.abort()", () => {
     }
   });
 
-  it.each([0, 30])("runs all input sent while it looks at an execution that another Session ended (%s ms)", async (delay) => {
-    const { backend, controller } = await start([ASK, { text: "one", gate: pause(150) }, { text: "two" }]);
+  it.each(["while it reads", "as its read is answered"] as const)("runs all input sent while it looks at an execution that another Session ended (%s)", async (when) => {
+    const read = Promise.withResolvers<void>(), reading = Promise.withResolvers<void>(), sent = Promise.withResolvers<void>();
+    const { backend, controller } = await start([ASK, { text: "one", gate: sent.promise }, { text: "two" }]);
     try {
       const { session, threadId } = await waiting(controller), other = await controller.createSession(), answered: string[] = [];
       await session.followUp("dropped");
@@ -354,22 +356,31 @@ describe("session.abort()", () => {
       backend.threads.get = async (...args) => {
         const wait = slow;
         slow = false;
-        if (wait) await pause(30);
+        if (wait) {
+          reading.resolve();
+          await read.promise;
+        }
         return get(...args);
       };
       const changed = vi.fn();
       session.subscribe("state.changed", ({ payload }) => { changed(payload.state.status); });
       session.subscribe((event) => { if (event.type === "stream.end") answered.push(event.payload.status); });
       const aborting = session.abort();
-      await pause(5 + delay);
+      await reading.promise;
+      if (when === "as its read is answered") read.resolve();
       await session.followUp("one");
       await session.followUp("two");
+      if (when === "while it reads") expect(session.queue.count()).toBe(2);
+      read.resolve();
       await aborting;
+      sent.resolve();
       await vi.waitFor(() => expect(answered).toEqual(["completed", "completed"]));
       expect(session.isIdle()).toBe(true);
       expect(session.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(3);
       expect(changed.mock.calls.flat()).toContain("idle");
     } finally {
+      read.resolve();
+      sent.resolve();
       await controller.dispose();
     }
   });
@@ -564,6 +575,94 @@ describe("session.abort()", () => {
       expect(discarded).toHaveBeenCalledTimes(1);
       expect(session.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(2);
     } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["same", "another"] as const)("does not end the next input's execution when the second abort finds it late (%s Session)", async (by) => {
+    const [storing, store, reading, read, answer] = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+    const { backend, calls, controller, stored } = await start([ASK, { text: "next", gate: answer!.promise }]);
+    try {
+      const { session, threadId, streamId } = await waiting(controller), other = await controller.createSession();
+      await other.thread.switch(threadId);
+      const get = backend.threads.get.bind(backend.threads);
+      let late = false;
+      backend.threads.get = async (...args) => {
+        const wait = late;
+        late = false;
+        if (wait) {
+          reading!.resolve();
+          await read!.promise;
+        }
+        return get(...args);
+      };
+      whileStoring(backend, "cancelled", () => {
+        storing!.resolve();
+        return store!.promise;
+      });
+      const first = session.abort({ reason: "first" });
+      await storing!.promise;
+      late = true;
+      const second = (by === "same" ? session : other).abort({ reason: "second" });
+      await reading!.promise;
+      store!.resolve();
+      await first;
+      const next = await session.followUp("next");
+      await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
+      read!.resolve();
+      // Asks for the end of the next execution, if it is wrong, before that one can complete.
+      await nextMacrotask();
+      answer!.resolve();
+      await second;
+      await becomes(session, "completed");
+      expect([await stored(threadId, streamId), await stored(threadId, next.streamId)]).toEqual(["cancelled:first", "completed:null"]);
+    } finally {
+      for (const gate of [store, read, answer]) gate!.resolve();
+      await controller.dispose();
+    }
+  });
+
+  it.each([
+    ["cancelled, in a hook", ASK, "hook", "late"], ["cancelled, before the release", ASK, "release", "late"],
+    ["cancelled, in a hook, selected before it began", ASK, "hook", "early"], ["completed, in a hook, selected before it began", { text: "first" }, "hook", "early"],
+  ] as const)("runs input for a Thread whose execution another Session ended but still holds (%s)", async (_name, script, where, selects) => {
+    const open = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+    let holds = false;
+    const hold = async () => {
+      if (!holds) return;
+      holds = false;
+      held.resolve();
+      await open.promise;
+    };
+    const { backend, controller, stored } = await start([script, { text: "next" }], (tessar) => { tessar.hook("stream.end", () => where === "hook" ? hold() : undefined); });
+    const release = backend.ownership.release.bind(backend.ownership);
+    backend.ownership.release = async (lease) => {
+      if (where === "release") await hold();
+      return release(lease);
+    };
+    try {
+      const session = await controller.createSession(), { id: threadId } = await session.thread.create(), other = await controller.createSession();
+      const errors = vi.fn();
+      other.subscribe("stream.error", ({ payload }) => { errors(payload.error.code); });
+      if (selects === "early") await other.thread.switch(threadId);
+      if (script === ASK) {
+        await session.followUp("question");
+        await becomes(session, "suspended");
+      }
+      if (selects === "late") await other.thread.switch(threadId);
+      holds = true;
+      const ending = script === ASK ? session.abort() : session.followUp("question");
+      await held.promise;
+      const next = await other.followUp("next");
+      // The memory backend needs no timers: input that does not wait has been refused by now.
+      await nextMacrotask();
+      expect([errors.mock.calls, other.queue.count()]).toEqual([[], 1]);
+      open.resolve();
+      await ending;
+      await becomes(other, "completed");
+      expect(await stored(threadId, next.streamId)).toBe("completed:null");
+    } finally {
+      open.resolve();
       await controller.dispose();
     }
   });

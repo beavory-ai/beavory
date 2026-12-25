@@ -852,6 +852,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       this.blocked.has(this.queued[0]!.thread.id)
     )
       return;
+    const held = this.agent.held(this.queued[0]!.thread.id), again = () => this.pump();
+    if (held) return void held.then(again, again);
     const entry = this.queued.shift()!;
     entry.release();
     entry.detach();
@@ -1048,15 +1050,23 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     const reason = requireCancelReason(options.reason);
     this.selected();
     const thread = this.selection!;
-    return this.accepted(this.end({ reason, thread, queued: [...this.queued] }), thread.id);
+    return this.track(this.end({ reason, thread, queued: [...this.queued] }), thread.id);
   }
   /** Another Session may have ended what this one's input waits for. An abort in progress decides that itself. */
   private async checkBlocked(threadId: string): Promise<void> {
     const { activeStreamId } = await this.controller.queries.requireThread(threadId, { scope: this.scope() });
-    if (!activeStreamId && !this.aborting.has(threadId)) this.blocked.delete(threadId);
+    if (activeStreamId || this.aborting.has(threadId)) return;
+    // Another Session's cancel holds the Thread until its last hooks have run, also after the end is stored.
+    const canceling = this.agent.canceling.get(threadId);
+    if (!canceling) {
+      this.blocked.delete(threadId);
+      return;
+    }
+    const again = () => this.checkBlocked(threadId).then(() => this.pump(), (error) => this.controller.report(errorInfo(error)));
+    void canceling.done.then(again, again);
   }
   /** close() waits for an accepted abort, also for what follows one that a hook asked for. */
-  private accepted(abort: Promise<void>, threadId: string): Promise<void> {
+  private track(abort: Promise<void>, threadId: string): Promise<void> {
     const ended = Promise.allSettled([this.aborting.get(threadId), abort]).then(([, { status }]) => {
       if (this.aborting.get(threadId) !== ended) return;
       this.aborting.delete(threadId);
@@ -1071,7 +1081,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private later(abort: SessionAbort, rest: Promise<void>): void {
     abort.accepted = true;
     abort.queued = [...this.queued];
-    void this.accepted(rest, abort.thread.id).catch((error) => this.controller.report(errorInfo(error)));
+    void this.track(rest, abort.thread.id).catch((error) => this.controller.report(errorInfo(error)));
   }
   private async end(abort: SessionAbort): Promise<void> {
     // The Session may run input for another Thread by now.
@@ -1101,6 +1111,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     const { thread, reason } = abort, { id } = thread;
     // Nothing waits for an answer here, so the queue would run next.
     if (!this.blocked.has(id)) this.discard(DISCARD_CAUSE.CANCELLED, abort.queued);
+    // A cancel in progress is of the execution this Session shows; a slow read may already find the next one.
+    if (this.agent.canceling.has(id))
+      abort.streamId ??= this.agent.running(id) ?? (this.selection === thread ? this.view.get().streamId : undefined);
     // Not through the Thread handle: an accepted abort also ends its execution while the Controller is shutting down.
     // An execution whose end is stored still holds the Thread until its last hooks have run.
     const find = async () => {

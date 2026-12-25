@@ -599,6 +599,13 @@ export class Agent<
   running(threadId: string): string | undefined {
     return [...this.active.values()].find((frame) => frame.request.threadId === threadId)?.stream.id;
   }
+  /** @internal A run or cancel whose end may be stored but that holds this Thread until its last hooks have run; settles once it is released. */
+  held(threadId: string): Promise<unknown> | undefined {
+    const ended = [...this.active.values()].find((frame) => frame.request.threadId === threadId && frame.stream.endedAt);
+    // Not without a hook: a cancel whose release is only unanswered holds nothing.
+    const canceling = this.hooksRunning.has(threadId) ? this.canceling.get(threadId) : undefined;
+    return canceling?.done ?? (ended && this.outcomes.get(ended.sink.stream));
+  }
   /** @internal Tells what waits in `outlast` that a hook may be waiting for it. */
   askAgain(): void {
     this.askedAgain.resolve();

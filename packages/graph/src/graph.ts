@@ -226,10 +226,6 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     return this as unknown as Graph<R, N, I | D, P, C, Id>;
   }
 
-  nodes(): readonly string[] {
-    return [...this.#nodes.keys()];
-  }
-
   describe(): GraphDescription {
     return {
       id: this.id,

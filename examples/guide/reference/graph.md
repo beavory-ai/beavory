@@ -123,14 +123,6 @@ interruption(definition: NodeInterruption): Graph
 
 Registers an [interruption](#definenodeinterruption) that nodes may suspend with and that a resume can answer, and adds it to the graph's type. Its `resolve` must return an update of this graph's state. Throws `GraphInvalid` if the same `id` and `version` is already registered.
 
-### nodes()
-
-```ts
-nodes(): readonly string[]
-```
-
-Node names in the order they were added. Updates of one step merge in this order.
-
 ### describe()
 
 ```ts
@@ -142,7 +134,7 @@ What a client needs to show, start and answer the graph:
 | Field | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | Graph ID. |
-| `nodes` | `string[]` | Node names, in order. |
+| `nodes` | `string[]` | Node names in the order they were added. Updates of one step merge in this order. |
 | `mermaid` | `string` | The output of `toMermaid()`. |
 | `inputJsonSchema` | `JsonObject` | The composed state schema's input side as JSON Schema: the run input. |
 | `contextJsonSchema` | `JsonObject \| null` | `contextSchema`'s input side as JSON Schema, or `null` without one. |

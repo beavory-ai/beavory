@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { Agent, Controller, EventEnvelope, type Agent as AgentType, type PluginContext, type Stream, type StreamEvent } from "../../src/index.js";
+import { jsonSnapshots } from "../../src/helpers/json-snapshot.js";
 import { PluginHost } from "../../src/plugins/host.js";
+import { StateView } from "../../src/runtime-state.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 import type { ModelChunk } from "../../src/models/contract.js";
 
@@ -50,6 +52,29 @@ it("dispatches nothing per delta when no handler listens", async () => {
     dispatch.mockRestore();
     capture.mockRestore();
   }
+});
+
+it("checks as much per delta after a long conversation as after a short one", () => {
+  const has = vi.spyOn(jsonSnapshots, "has");
+  try {
+    const checks = [0, 200].map((length) => {
+      const view = new StateView();
+      view.update({
+        messages: Array.from({ length }, (_, index) => ({
+          schemaVersion: 1 as const, id: "m" + index, role: "user" as const, content: [{ type: "text" as const, text: "hi" }],
+        })),
+      });
+      const part = { messageId: "answer", partId: "text", partIndex: 0, attemptId: "a", purpose: "primary" };
+      view.consume(new EventEnvelope("text.start", part) as never);
+      has.mockClear();
+      const state = view.consume(new EventEnvelope("text.delta", { ...part, delta: "x" }) as never)!;
+      const calls = has.mock.calls.length;
+      expect(state.messages).toHaveLength(length + 1);
+      expect([state, state.messages, state.currentMessage!, state.currentMessage!.content].every((value) => Object.isFrozen(value) && jsonSnapshots.has(value))).toBe(true);
+      return calls;
+    });
+    expect(checks[1]).toBe(checks[0]);
+  } finally { has.mockRestore(); }
 });
 
 it("gives every event of a delta the same frozen envelope fields, number and time", async () => {

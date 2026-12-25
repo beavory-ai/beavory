@@ -1,7 +1,7 @@
 import { stream as streamEvents, input as inputEvents, model as modelEvents, text as textEvents, reasoning as reasoningEvents, tool as toolEvents, message as messageEvents } from "./events/type.js";
 import type { ErrorInfo } from "./errors.js";
 import { immutable, type JsonValue } from "./helpers/json.js";
-import { freezeSnapshot, jsonSnapshots } from "./helpers/json-snapshot.js";
+import { freezeSnapshot, isProven, jsonSnapshots, proveSnapshot } from "./helpers/json-snapshot.js";
 import { parsePartialJson } from "./helpers/partial-json.js";
 import type { ContentPart } from "./messages/parts.js";
 import type { MessageData } from "./messages/message.js";
@@ -157,19 +157,26 @@ export class StateView {
     if (!jsonSnapshots.has(this.value))
       return (this.value = immutable({ ...this.value, ...patch }));
     const next: Record<string, unknown> = { ...this.value, ...patch };
-    for (const key of Object.keys(patch)) next[key] = owned(next[key]);
-    return (this.value = freezeSnapshot(next, true) as unknown as RuntimeState);
+    let proven = true;
+    for (const key of Object.keys(patch)) {
+      next[key] = owned(next[key]);
+      proven &&= isProven(next[key]);
+    }
+    return (this.value = (proven ? proveSnapshot(next) : freezeSnapshot(next, true)) as unknown as RuntimeState);
   }
   private upsert(
     message: MessageData | RuntimeMessage,
   ): readonly RuntimeMessage[] {
     message = owned(message);
-    const messages = this.value.messages.some((value) => value.id === message.id)
-      ? this.value.messages.map((value) =>
-        value.id === message.id ? message : value,
-      )
-      : [...this.value.messages, message];
-    return freezeSnapshot(messages, true);
+    const messages = this.value.messages.slice();
+    let found = false;
+    for (let index = 0; index < messages.length; index++)
+      if (messages[index]!.id === message.id) {
+        messages[index] = message;
+        found = true;
+      }
+    if (!found) messages.push(message);
+    return isProven(this.value.messages) && isProven(message) ? proveSnapshot(messages) : freezeSnapshot(messages, true);
   }
   /** Ends this execution's usage tracking and returns the outcome's fields, which replace the running values. */
   private endExecution(payload: StreamOutcome): Partial<RuntimeState> {
@@ -277,10 +284,15 @@ export class StateView {
           };
         }
         // Only the changed part is copied; unchanged parts stay shared frozen snapshots.
-        part = immutable(part);
+        // A streamed text's part ID equals its proven predecessor's, so three checks replace the walk; a handler or a plugin can have changed the rest.
+        part = previous && isProven(previous) && part.status === "streaming" && "text" in part && typeof part.text === "string" && Number.isFinite(part.partIndex)
+          ? proveSnapshot(part)
+          : immutable(part);
         if (index < 0) content.push(part);
         else content[index] = part;
-        draft = freezeSnapshot({ ...draft, content }, true);
+        draft = isProven(draft) && isProven(part)
+          ? proveSnapshot({ ...draft, content: proveSnapshot(content) })
+          : freezeSnapshot({ ...draft, content }, true);
         return this.update({
           currentMessage: draft,
           messages: this.upsert(draft),

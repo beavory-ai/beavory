@@ -9,7 +9,7 @@ import { defineTool, type ToolExecutionContext } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
 import { LEASE_TTL_MS } from "../../src/state/threads.js";
-import { Agent, Controller, buildInstruction, defineInterruption } from "../../src/index.js";
+import { Agent, Controller, buildInstruction, defineInterruption, ToolDecision } from "../../src/index.js";
 import { defineEffect } from "../../src/engine/tracked-effects.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 
@@ -53,6 +53,48 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
   } finally {
     await h.dispose();
   }
+});
+
+it.each([true, false])("recovers with a new context without asking a hook again whose decision is stored (%s)", async (stored) => {
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
+  let lost = false, recovering = false;
+  backend.commits.commit = async (batch, lease) => {
+    // The tool is about to start: what tool.before returned was stored by the commit before, if it returned anything.
+    if (batch.records.some((record) => record.kind === "tool_executions" && record.data.status === "running") && !recovering) lost = true;
+    if (lost) throw new TessarError("StorageUnavailable", "lost");
+    return commit(batch, lease);
+  };
+  const asked: unknown[] = [], started: unknown[] = [], ran: string[] = [];
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ toolCalls: [{ name: "work", input: {} }] }, { text: "done" }],
+    tools: { work: defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => { ran.push("work"); return "ok"; } }) },
+    plugins: [{
+      id: "policy",
+      setup(tessar) {
+        tessar.hook("tool.before", (_event, context) => {
+          asked.push(context.context);
+          if (stored) return context.context?.role === "admin" ? ToolDecision.allow() : ToolDecision.deny("not an admin");
+        });
+        tessar.hook("tool.start", (_event, context) => { started.push(context.context); });
+      },
+    }],
+  });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref, context: { role: "admin" }, input: [MessageCodec.encode(new HumanMessage("ask"))],
+    });
+    await h.collect(stream).catch(() => { });
+    expect([asked, ran]).toEqual([[{ role: "admin" }], []]);
+    lost = false;
+    recovering = true;
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id!, context: { role: "guest" } }));
+    expect((await h.records(stream.id!)).stream.status).toBe("completed");
+    // The approval given under the old context stays; a hook that decided nothing is asked with the new one.
+    expect(asked).toEqual(stored ? [{ role: "admin" }] : [{ role: "admin" }, { role: "guest" }]);
+    expect(ran).toEqual(["work"]);
+    expect(started.at(-1)).toEqual({ role: "guest" });
+  } finally { await h.dispose(); }
 });
 
 it.each(["plugin state", "an effect", "an auxiliary call", "a signal"])("prepares a tool call once when tool.before commits %s and the process is lost twice", async (commits) => {

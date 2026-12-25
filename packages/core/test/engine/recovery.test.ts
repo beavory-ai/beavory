@@ -869,3 +869,47 @@ it.each(["Agent", "Session"] as const)(
     }
   },
 );
+
+it.each((["model.error", "model.recover"] as const).flatMap((lostIn) => [true, false].map((policy) => ({ lostIn, policy }))))("gives model.recover the stored failure of a call that failed before the process was lost in $lostIn (retries it: $policy)", async ({ lostIn, policy }) => {
+  const backend = createMemoryBackend(), { commit } = backend.commits, asked: unknown[] = [];
+  let lost = false, recovering = false;
+  backend.commits.commit = async (batch, lease) => {
+    if (lost) throw new TessarError("StorageUnavailable", "process lost");
+    return commit(batch, lease);
+  };
+  const lose = (name: string) => { if (!recovering && name === lostIn) lost = true; };
+  const harness = await MockRuntime.create({
+    backend,
+    plugins: [{
+      id: "policy",
+      setup(tessar) {
+        tessar.hook(modelHooks.error, () => lose("model.error"));
+        tessar.hook(modelHooks.recover, ({ payload }) => {
+          lose("model.recover");
+          if (!recovering) return;
+          asked.push(payload);
+          if (payload.error.code === (policy ? "InvalidKey" : "InterruptedModelCall")) return { decision: "retry" as const };
+        });
+      },
+    }],
+    modelScripts: [{ error: new TessarError("InvalidKey", "invalid api key") }, { text: "done" }],
+  });
+  try {
+    const thread = await harness.createThread();
+    const first = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: { providerId: "mock", modelId: "test" } });
+    await expect(harness.collect(first)).rejects.toThrow();
+    const [stored] = (await harness.records(first.id!)).attempts;
+    expect(stored).toMatchObject({ status: "failed", error: { code: "InvalidKey" } });
+    lost = false;
+    recovering = true;
+    const recovered = harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId: first.id! }));
+    if (policy) await recovered;
+    else await expect(recovered).rejects.toMatchObject({ code: "RecoveryRequired" });
+    expect(asked).toEqual([{ attemptId: stored!.id, error: stored!.error }]);
+    const { attempts, stream } = await harness.records(first.id!);
+    expect(attempts.find(({ id }) => id === stored!.id)).toEqual(stored);
+    expect([stream.status, attempts.length]).toEqual(policy ? ["completed", 2] : ["interrupted", 1]);
+  } finally {
+    await harness.dispose();
+  }
+});

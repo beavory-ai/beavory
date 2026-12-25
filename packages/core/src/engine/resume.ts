@@ -332,7 +332,8 @@ export async function prepareRecovery(
     bindSignals(execution, frame);
     // A retried attempt keeps its recorded failure; the caller's retry is the recovery decision.
     if (plan.kind === "model" && !retry) {
-      const error = interruptAttempt(execution, plan.attempt);
+      // A call that failed before the process was lost keeps its stored error: only one without an outcome was interrupted.
+      const error = plan.attempt.error ?? interruptAttempt(execution, plan.attempt);
       await execution.commit(frame, EXECUTION_TRANSITION);
       const decision = await execution.hook(frame, modelHooks.recover, {
         attemptId: plan.attempt.id,

@@ -11,6 +11,23 @@ A step can wait for a person: approve the summary, pick a supplier, correct a nu
 
 A node pauses the run by returning `ctx.suspend(definition, payload)`. The definition says what the person sees, what the answer looks like and how it becomes a state update. Add an approval step to `report`:
 
+```mermaid
+%% The report graph with an approve step after analyze.
+%% run Example
+%% step research | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1 | The researcher adds its notes.
+%% step analyze | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | ready is true, so the route picks approve.
+%% pause approve | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | approve returns ctx.suspend(). The run stops here, for a minute or a week, and nothing is running.
+%% answer approve | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true; approved = true | You call run() with the answer. approve does not run again: resolve() turns the answer into its update.
+%% end done | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true; approved = true | The fixed edge leads to END, and the run is completed.
+flowchart TD
+  start(["start"]) --> research
+  research --> analyze
+  analyze -. "needs more notes" .-> research
+  analyze -. "ready" .-> approve
+  analyze -. "3 rounds, not ready" .-> done(["end"])
+  approve --> done
+```
+
 ```ts
 // src/approval.ts
 import { defineNodeInterruption } from "@beavory/graph";
@@ -79,6 +96,20 @@ export const report = new Graph({ id: "report", state })
 ```
 
 ## Answer and continue
+
+```mermaid
+%% Your app runs the graph, gets a suspended outcome, asks a person and resumes the run with the answer.
+sequenceDiagram
+  participant App as Your app
+  participant Graph
+  participant Person
+  App->>Graph: run(input)
+  Graph-->>App: suspended
+  App->>Person: show the summary
+  Person-->>App: approved
+  App->>Graph: run(resume)
+  Graph-->>App: completed
+```
 
 `run()` resolves with `status: "suspended"` once the summary is ready. Answer each interrupt with `{ resume }` as the first argument of `run()` or `stream()`:
 

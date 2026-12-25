@@ -22,7 +22,21 @@ for await (const event of report.stream({ topic: "solid-state batteries" })) {
 }
 ```
 
-The run starts with `graph.started`, then each step yields these events, in this order:
+The run starts with `graph.started`, then each step yields its events in this order:
+
+```mermaid
+%% The order of events: graph.started, then step.start, node.progress, node.end and step.end for each step, then graph.end.
+flowchart TD
+  started(["graph.started"]) --> stepStart["step.start"]
+  stepStart --> progress["node.progress, one per ctx.progress()"]
+  progress --> nodeEnd["node.end, one per node"]
+  nodeEnd --> stepEnd["step.end"]
+  nodeEnd -->|"a node asks a person"| suspended(["graph.suspended"])
+  stepEnd -->|"next step"| stepStart
+  stepEnd -->|"no node is left"| graphEnd(["graph.end"])
+```
+
+Each event carries its own data:
 
 ```ts
 // { type: "graph.started", graphId: "report", runId: "…", startedAt: "…" }   once

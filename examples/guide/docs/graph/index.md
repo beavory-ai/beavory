@@ -10,7 +10,30 @@ A graph runs a workflow as a set of steps, called nodes, that share one typed st
 
 ## Quickstart
 
-This graph, `report`, researches a topic with one Agent and summarizes the notes with a second one. If the notes are too thin, it goes back to research. Install the package in a project created with `npx @beavory/cli new` (see [Installation](../installation.md)):
+This graph, `report`, researches a topic with one Agent and summarizes the notes with a second one. If the notes are too thin, it goes back to research:
+
+```mermaid
+%% The report graph: research, then analyze, which goes back to research or ends.
+%% run One round too few
+%% step research | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1 | The researcher adds its first notes.
+%% step analyze | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "NEED MORE"; ready = false | The notes are too thin. ready is false and rounds is 1, so the route picks research again.
+%% step research | topic = "batteries"; notes = ["facts, round 1", "facts, round 2"]; rounds = 2; summary = "NEED MORE"; ready = false | A new step runs the same node. append() keeps the first notes and adds the new ones.
+%% step analyze | topic = "batteries"; notes = ["facts, round 1", "facts, round 2"]; rounds = 2; summary = "Solid-state batteries…"; ready = true | Now the notes are enough. The route returns END.
+%% end done | topic = "batteries"; notes = ["facts, round 1", "facts, round 2"]; rounds = 2; summary = "Solid-state batteries…"; ready = true | No node is left to run, so the run is completed.
+%% run Enough at once
+%% step research | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1 | The researcher adds its first notes.
+%% step analyze | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | The notes are enough. ready is true, so the route returns END.
+%% end done | topic = "batteries"; notes = ["facts, round 1"]; rounds = 1; summary = "Solid-state batteries…"; ready = true | The run is completed after two steps.
+flowchart TD
+  start(["start"]) --> research
+  research --> analyze
+  analyze -. "needs more notes" .-> research
+  analyze -. "ready, or 3 rounds" .-> done(["end"])
+```
+
+A solid arrow always runs. A dashed arrow is a choice your code makes from the state. The diagrams on these pages all read this way. On the Beavory website, press **Next step** under a graph to follow an example run: which nodes run together, which way it goes and what the state holds after each step.
+
+Install the package in a project created with `npx @beavory/cli new` (see [Installation](../installation.md)):
 
 ```npm
 npm install @beavory/graph
@@ -206,6 +229,20 @@ The two work together: each node that needs a model calls an Agent, and the grap
 Read this part when you need to know exactly what runs when, for example to understand a trace or a stored run.
 
 ### Step by step
+
+```mermaid
+%% How a run executes: each step runs its nodes, merges their updates and picks the next nodes, until none is left.
+flowchart TD
+  input["Input and context are checked"] --> begin["Start a step"]
+  begin --> nodes["Run its nodes together"]
+  nodes -->|"all finished"| merge["Merge their updates into the state"]
+  merge --> next["Edges and routes pick the next nodes"]
+  next -->|"there are nodes"| begin
+  next -->|"no node is left"| completed(["completed"])
+  begin -->|"maxSteps used"| stopped(["stopped"])
+  nodes -->|"a node asks a person"| suspended(["suspended"])
+  nodes -->|"a node throws"| failed(["failed"])
+```
 
 1. **Before anything runs.** `run()` and `stream()` check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge), the options and the `signal`, then parse the input and the [context](#pass-run-context). A resume checks its checkpoint and answers instead of the input. Any error here rejects `run()`, and `stream()` throws when you call it, except for a resume by `runId`: it reads the stored run when iteration starts, so `stream()` throws the store's and the answers' errors on the first iteration.
 2. **Initial state.** Each input field is the schema's output. Every other field starts at its reducer's initial value.

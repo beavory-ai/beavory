@@ -7,6 +7,16 @@ description: "What happens when a node fails, and how to retry a failed run."
 
 A node can fail like any other code. The graph tells you which one it was and keeps what the steps before it did.
 
+```mermaid
+%% A node that catches its error lets a route pick a fallback; one that does not ends the run as failed, and a stored run can be recovered.
+flowchart TD
+  problem["Something goes wrong in a node"] --> caught["Does the node catch it?"]
+  caught -->|"yes"| write["It writes the error to the state"]
+  write --> fallback["A route picks a fallback node"]
+  caught -->|"no"| failed(["The run ends as failed"])
+  failed -->|"stored run"| recover["recover runs that step again"]
+```
+
 ## Handle failures
 
 A failure while the run executes does not reject `run()`: it resolves with `status: "failed"`, and the outcome's `error` says why. The error keeps the `step` it happened in, the `node` when a node caused it, and the thrown error as `details.cause`:

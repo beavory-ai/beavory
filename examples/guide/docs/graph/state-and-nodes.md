@@ -52,6 +52,18 @@ The simplest graph is a line: load the ticket, write the reply, save it.
 
 Use a fixed edge, `.edge(from, to)`, when one node always runs after another.
 
+```mermaid
+%% Two steps in a line: trim, then split.
+%% run Example
+%% step trim | text = "hello graph world"; words = []; count = 0 | trim returns only text. The other fields keep their start values.
+%% step split | text = "hello graph world"; words = ["hello", "graph", "world"]; count = 3 | split reads the trimmed text, because the update of trim was merged first.
+%% end done | text = "hello graph world"; words = ["hello", "graph", "world"]; count = 3 | END: no node is left, so the run is completed.
+flowchart LR
+  start(["start"]) --> trim
+  trim --> split
+  split --> done(["end"])
+```
+
 ```ts
 import { append, END, Graph, last, reduce } from "@beavory/graph";
 import { z } from "zod";
@@ -110,6 +122,25 @@ Many workflows split: a large refund needs a manager, a small one does not. A ro
 
 Use a route when the next node depends on the state: an amount over a limit, a classifier's answer, a check that failed.
 
+```mermaid
+%% After price, a large order goes to review first; a small one goes straight to ship.
+%% run Large order: 250
+%% step price | amount = 250; log = ["priced"] | 250 is over 100, so the route picks review.
+%% step review | amount = 250; log = ["priced", "reviewed"] | A fixed edge leads from review to ship.
+%% step ship | amount = 250; log = ["priced", "reviewed", "shipped"] | A fixed edge leads from ship to END.
+%% end done | amount = 250; log = ["priced", "reviewed", "shipped"] | Three steps ran.
+%% run Small order: 40
+%% step price | amount = 40; log = ["priced"] | 40 is not over 100, so the route picks ship. review never runs.
+%% step ship | amount = 40; log = ["priced", "shipped"] | A fixed edge leads from ship to END.
+%% end done | amount = 40; log = ["priced", "shipped"] | Two steps ran.
+flowchart LR
+  start(["start"]) --> price
+  price -. "amount over 100" .-> review
+  price -. "100 or less" .-> ship
+  review --> ship
+  ship --> done(["end"])
+```
+
 ```ts
 import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
@@ -153,6 +184,19 @@ const small = await order.run({ amount: 40 });
 Research that is too thin should go back for another round. A loop does that, and a counter keeps it from running forever.
 
 A route that returns an earlier node makes a loop. Keep a counter in state and stop at a limit, as the [quickstart](index.md#quickstart) does with `rounds`:
+
+```mermaid
+%% Improve runs again until the draft is good enough or it has tried 5 times.
+%% run Example
+%% step improve | quality = 1; attempts = 1 | Quality 1 is below 3, so the route returns improve.
+%% step improve | quality = 2; attempts = 2 | Still below 3. The same node runs again in a new step.
+%% step improve | quality = 3; attempts = 3 | Quality 3 is good enough, so the route returns END.
+%% end done | quality = 3; attempts = 3 | The loop ended after three steps, before the limit of 5.
+flowchart LR
+  start(["start"]) --> improve
+  improve -. "not good enough" .-> improve
+  improve -. "good, or 5 tries" .-> done(["end"])
+```
 
 ```ts
 import { END, Graph, last, reduce } from "@beavory/graph";
@@ -200,6 +244,25 @@ Steps that don't need each other's results can run together, which makes the who
 
 An edge to an array of nodes runs them in the same step. An edge from an array, called a fan-in, waits for all of them:
 
+```mermaid
+%% Two checks run at the same time; decide runs once both have finished.
+%% run Text with an ID number
+%% step checkPii, checkLength | text = "Call me at 123-45-6789"; findings = ["pii"] | Fan-out: both start at once and read the same state. Their updates merge when both have finished.
+%% step decide | text = "Call me at 123-45-6789"; findings = ["pii"]; verdict = "reject" | Fan-in: both checks are done, so decide runs once and sees every finding.
+%% end done | text = "Call me at 123-45-6789"; findings = ["pii"]; verdict = "reject" | Three nodes ran in two steps.
+%% run Clean text
+%% step checkPii, checkLength | text = "Hello"; findings = [] | Fan-out: both start at once. Neither finds a problem.
+%% step decide | text = "Hello"; findings = []; verdict = "accept" | Fan-in: decide runs once, with no findings.
+%% end done | text = "Hello"; findings = []; verdict = "accept" | Three nodes ran in two steps.
+flowchart TD
+  start(["start"]) --> checkPii
+  start --> checkLength
+  checkPii --> join(["both finished"])
+  checkLength --> join
+  join --> decide
+  decide --> done(["end"])
+```
+
 ```ts
 import { append, END, Graph, last } from "@beavory/graph";
 import { z } from "zod";
@@ -235,6 +298,50 @@ const outcome = await checks.run({ text: "Call me at 123-45-6789" });
 - **Shared fields.** Two nodes that write the same `last()` field in one step fail the run with `GraphStateConflict`. Use `append()` or `reduce()` for fields that parallel nodes share, as `findings` does.
 - **Order.** Updates merge in the order the nodes were added, so `findings` has the same order on every run, however fast each check is.
 - **One run per step.** If two nodes both lead to the same node, it runs once in the next step.
+
+### Branches of different lengths
+
+A branch can take more steps than another. The fan-in waits for the longest one:
+
+```mermaid
+%% Translate and review run in one branch, spellcheck in the other; publish waits for both.
+%% run Example
+%% step load | text = "Hello"; log = ["loaded"] | The edge leads to two nodes, so both run in the next step.
+%% step translate, spellcheck | text = "Hello"; log = ["loaded", "translated", "spelling ok"] | Fan-out: both run together. The short branch is now finished.
+%% step review | text = "Hello"; log = ["loaded", "translated", "spelling ok", "reviewed"] | Only the long branch has work left. The fan-in waits, and publish does not start yet.
+%% step publish | text = "Hello"; log = ["loaded", "translated", "spelling ok", "reviewed", "published"] | Fan-in: both branches are done, so publish runs once.
+%% end done | text = "Hello"; log = ["loaded", "translated", "spelling ok", "reviewed", "published"] | Five nodes ran in four steps.
+flowchart LR
+  start(["start"]) --> load
+  load --> translate
+  load --> spellcheck
+  translate --> review
+  review --> join(["both finished"])
+  spellcheck --> join
+  join --> publish
+  publish --> done(["end"])
+```
+
+```ts
+import { append, END, Graph, last } from "@beavory/graph";
+import { z } from "zod";
+
+const publishing = new Graph({ id: "publishing", state: { text: last(z.string()), log: append(z.string()) } })
+  .node("load", () => ({ log: "loaded" }))
+  .node("translate", () => ({ log: "translated" }))
+  .node("review", () => ({ log: "reviewed" }))
+  .node("spellcheck", () => ({ log: "spelling ok" }))
+  .node("publish", () => ({ log: "published" }))
+  .start("load")
+  .edge("load", ["translate", "spellcheck"])
+  .edge("translate", "review")
+  .edge(["review", "spellcheck"], "publish")
+  .edge("publish", END);
+
+const outcome = await publishing.run({ text: "Hello" });
+```
+
+`.edge(["review", "spellcheck"], "publish")` is one fan-in with two sources. Two separate edges, `.edge("review", "publish")` and `.edge("spellcheck", "publish")`, would not wait: `publish` would run once after `spellcheck` and again after `review`.
 
 ## Agents in a graph
 

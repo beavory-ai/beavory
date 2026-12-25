@@ -33,6 +33,19 @@ if (run?.status === "suspended") {
 
 The outcome is the same as without a store, and `graph.started` carries the stored run's `runId` and its `createdAt` as `startedAt`. A stored run's `interrupts` are untyped, so the answer names `definitionId: approval.id` to get the typed `value`. A stored run has a status:
 
+```mermaid
+%% How the status of a stored run changes: running becomes completed, suspended, failed, stopped or cancelled; resume and recover make it running again.
+stateDiagram-v2
+  [*] --> running
+  running --> completed: no node is left
+  running --> suspended: asks a person
+  suspended --> running: resume
+  running --> failed: a node fails
+  failed --> running: recover
+  running --> stopped: maxSteps
+  running --> cancelled: abort
+```
+
 | Status | Meaning |
 | --- | --- |
 | `running` | Created, claimed by a resume or recover, or between steps |

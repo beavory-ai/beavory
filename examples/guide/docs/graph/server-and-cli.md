@@ -20,7 +20,23 @@ import { store } from "./store.js";
 export default new Beavory({ graphs: [{ graph: report, store }] });
 ```
 
-This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../../reference/http-api.md#graphs) lists every route. From [`@beavory/client`](../client/index.md):
+This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../../reference/http-api.md#graphs) lists every route.
+
+```mermaid
+%% A client calls the server, the server runs the graph, and the graph saves every step in the store.
+sequenceDiagram
+  participant Client
+  participant Server
+  participant Graph
+  participant Store
+  Client->>Server: run or stream
+  Server->>Graph: start the run
+  Graph->>Store: save each step
+  Graph-->>Server: outcome
+  Server-->>Client: outcome
+```
+
+From [`@beavory/client`](../client/index.md):
 
 ```ts
 // src/client.ts

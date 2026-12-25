@@ -1,7 +1,9 @@
+import { TessarError } from "../errors.js";
 import { hasUnstorableText } from "../helpers/json.js";
 import { checkStorable, DATA_TARGET } from "../helpers/schema-data.js";
 
 const REASON_PATH = "reason";
+const CANCELLED_CODE = "Cancelled";
 
 /** The reason recorded when a cancellation gives no string reason: Agent, Session and Graph alike. */
 export const DEFAULT_CANCEL_REASON = "Cancelled";
@@ -15,6 +17,11 @@ export function cancelReasonOf(reason: unknown): string {
 export function requireCancelReason(reason: unknown): string {
   if (typeof reason === "string") checkStorable(reason, DATA_TARGET.RECORD, undefined, REASON_PATH);
   return cancelReasonOf(reason);
+}
+
+/** Throws once the execution was cancelled. Checked last before a question is stored: from then on only abort() ends it. */
+export function checkCancelled(signal: AbortSignal): void {
+  if (signal.aborted) throw new TessarError(CANCELLED_CODE, "Execution cancelled");
 }
 
 export async function abortable<T>(

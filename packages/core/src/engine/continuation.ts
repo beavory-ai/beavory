@@ -28,7 +28,6 @@ interface AttachmentState {
   abortReason?: string;
   /** Aborted before a resume was on its way: the resume cannot take the suspended handle over. */
   abortedFirst?: boolean;
-  unsubscribe?: () => void;
 }
 interface Continuation {
   runtime: ExecutionRuntime;
@@ -54,8 +53,6 @@ async function dispose(
     try {
       await entry.runtime.hooks.dispose();
     } finally {
-      entry.current?.unsubscribe?.();
-      entry.owner?.unsubscribe?.();
       await entry.runtime.backend.close();
       if (runtimes.get(agent)?.get(threadId) === entry)
         runtimes.get(agent)!.delete(threadId);
@@ -134,12 +131,11 @@ export function retainStandalone(
   return {
     ready,
     admitted(): void {
-      retained.owner?.unsubscribe?.();
       retained.owner = state;
       state.admitted = true;
       take();
     },
-    bind(stream: Stream, signal?: AbortSignal): Stream {
+    bind(stream: Stream): Stream {
       const abort = stream.abort.bind(stream);
       stream.abort = (given) => {
         const reason = cancelReasonOf(given);
@@ -150,19 +146,12 @@ export function retainStandalone(
           abort(reason);
         }
       };
-      if (signal) {
-        const cancel = () => stream.abort(cancelReasonOf(signal.reason));
-        state.unsubscribe = () => signal.removeEventListener("abort", cancel);
-        if (signal.aborted) cancel();
-        else signal.addEventListener("abort", cancel, { once: true });
-      }
       return stream;
     },
     async cleanup(outcome?: StreamOutcome): Promise<void> {
       try {
         if (retained.disposal) return;
         if (!state.admitted) {
-          state.unsubscribe?.();
           if (!retained.owner) await dispose(agent, threadId, retained);
           return;
         }
@@ -238,7 +227,7 @@ export function resumeAgent(
       lifecycle?.cleanup,
       lifecycle?.admitted,
     );
-    return lifecycle?.bind(stream, options.signal) ?? stream;
+    return lifecycle?.bind(stream) ?? stream;
   } catch (error) {
     void lifecycle
       ?.cleanup()

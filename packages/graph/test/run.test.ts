@@ -273,7 +273,7 @@ describe("call options", () => {
       };
       return { store, signal: control.signal };
     };
-    it("cancels the run, as an Agent's does", async () => {
+    it("cancels the run", async () => {
       const { store, signal } = aborting();
       const outcome = await approvalGraph().run({}, { store, signal, runId: "r1" });
       expect(outcome).toMatchObject({ status: "cancelled", reason: "stop", interrupts: [], checkpoint: null, error: null });

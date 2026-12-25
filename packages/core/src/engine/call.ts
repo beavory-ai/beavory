@@ -119,7 +119,7 @@ export function callAgent(
       lifecycle?.cleanup,
       lifecycle?.admitted,
     );
-    return lifecycle?.bind(stream, options.signal) ?? stream;
+    return lifecycle?.bind(stream) ?? stream;
   } catch (error) {
     // No async resources are started before admission. Discard the empty host/backend.
     if (lifecycle) {

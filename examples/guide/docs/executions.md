@@ -307,7 +307,9 @@ if (draft.status === "cancelled") return; // the request was closed
 
 A `signal` that is already aborted when you call `generate()` starts nothing: the call rejects with `Cancelled`.
 
-The handle and the `signal` keep this power while the execution is [waiting for a person](tools.md#ask-the-user-before-continuing), with or without a Controller: aborting either one cancels the waiting execution with your reason, like `agent.abort()`. Once the execution is resumed, the handle that `stream({ resume })` returned takes over, and the old handle and `signal` do nothing.
+A `signal` stops only what is running. Once the execution stores a question [for a person](tools.md#ask-the-user-before-continuing), the signal of the call does nothing, with or without a Controller and in a Session too, so a timeout such as `AbortSignal.timeout(30_000)` never takes the question away from the person who still has to answer. To give up on a question, call `agent.abort()`, or `session.abort()` in a Session. The answer takes its own `signal`, which counts for the resumed run; the first call's does not come back.
+
+The handle can also cancel a waiting execution: `run.abort(reason)` works like `agent.abort()` until the execution is resumed. Then the handle that `stream({ resume })` returned takes over, and the old one does nothing.
 
 Leaving a `for await` loop early does not cancel anything: it only stops your reading, and the execution keeps running and spending tokens. Call `abort()` when you mean to stop it.
 
@@ -369,7 +371,7 @@ console.log(answer.status);
 | --- | --- | --- | --- |
 | `agent.abort(id, { reason })` | Anywhere in the process that knows the ID; with storage, also another process once the execution waits or its process is gone | Ends `"cancelled"`; the call is marked interrupted | Yes |
 | `run.abort(reason)` | Code that holds the `stream()` handle | Ends `"cancelled"`; the call is marked interrupted | Yes |
-| `signal` option | Whatever owns the `AbortController`, such as a request | Ends `"cancelled"`; the call is marked interrupted | Yes, when the reason is a string |
+| `signal` option | Whatever owns the `AbortController`, such as a request; only while the execution runs, not while it waits for a person | Ends `"cancelled"`; the call is marked interrupted | Yes, when the reason is a string |
 | `session.abort()` | The Session, for executions it started | See the [Session reference](../reference/session.md#abort) | |
 | Leaving the `for await` loop | Nothing; the execution keeps running | | |
 

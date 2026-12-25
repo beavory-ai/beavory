@@ -1,6 +1,7 @@
 import { ExecutionPhase } from "../state/schema.js";
 import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as turnHooks } from "../events/type.js";
 import { fail } from "../errors.js";
+import { checkCancelled } from "./abort.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import { parsePayload } from "../helpers/schema-data.js";
 import {
@@ -197,6 +198,7 @@ async function suspend(
 ): Promise<never> {
   if (decision.decision !== "suspend")
     fail("InvalidTransition", "Expected suspension decision");
+  checkCancelled(frame.sink.controller.signal);
   const binding = frame.registry.find<{
     definition: InterruptionDefinition;
     pluginId: string;

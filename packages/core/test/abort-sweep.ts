@@ -4,7 +4,7 @@ import { z } from "zod";
 import { Agent, Controller, defineTool, TessarError, type InterruptRecord, type ModelAdapter, type Plugin, type Stream } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
-import type { StorageBackend } from "../src/state/storage-ports.js";
+import type { CommitBatch, StorageBackend } from "../src/state/storage-ports.js";
 
 /**
  * Ends executions at every point where they wait: before and after each storage call, in each model call and tool, and
@@ -58,6 +58,8 @@ export class Cell {
   private stopped = Promise.withResolvers<boolean>();
   private open = Promise.withResolvers<void>();
   private fault?: Fault;
+  /** Since `arm()`, the execution started to store a question: from here on a call's signal does nothing. */
+  asking = false;
   private calls = 0;
   /** The storage calls that failed. */
   readonly failed: string[] = [];
@@ -115,6 +117,7 @@ export class Cell {
         port[method] = async (...args) => {
           const { fault } = this, call = fault && this.calls++, failing = fault && call! >= fault.at && call! < fault.at + fault.times;
           if (failing) this.failed.push(`${name}.${method}`);
+          if (method === "commit" && (args[0] as CommitBatch).checkpoint.cause === "Suspended") this.asking = true;
           await this.gate();
           if (failing && !fault!.after) throw new Error("storage down");
           const value = await original.apply(port, args);
@@ -133,7 +136,7 @@ export class Cell {
     this.stopped.resolve(true);
     await this.open.promise;
   }
-  arm(at: number): void { this.passed = 0; this.stopAt = at; }
+  arm(at: number): void { this.asking = false; this.passed = 0; this.stopAt = at; }
   /** Whether the execution reached the gate before `work` ended. */
   reached(work: Promise<unknown>): Promise<boolean> { return Promise.race([this.stopped.promise, work.then(() => false, () => false)]); }
   release(): void { this.stopAt = Infinity; this.open.resolve(); }
@@ -177,7 +180,7 @@ async function begin(cell: Cell) {
     threadId = (await session.thread.create()).id;
     other = await cell.controller!.createSession();
     await other.thread.switch(threadId);
-    const input = async () => { ({ streamId } = await session!.followUp("question")); await cell.idle(); };
+    const input = async () => { ({ streamId } = await session!.followUp("question", phase === "waiting" ? { signal: signal.signal } : {})); await cell.idle(); };
     if (phase !== "start") await input();
     const interrupt = session.state.get().interrupt!;
     run = phase === "start" ? input : atRest(phase) ? async () => { }
@@ -218,7 +221,7 @@ async function begin(cell: Cell) {
 }
 
 /** What a finished cell must look like; answers what is wrong. */
-async function check(cell: Cell, started: Awaited<ReturnType<typeof begin>>, actions: readonly Action[], results: readonly string[], toolsAtAnswer: number, awaitedInHook: boolean): Promise<string[]> {
+async function check(cell: Cell, started: Awaited<ReturnType<typeof begin>>, actions: readonly Action[], results: readonly string[], toolsAtAnswer: number, awaitedInHook: boolean, late = false): Promise<string[]> {
   const wrong: string[] = [], { threadId, streamId } = started.ids(), shut = actions.includes("shutdown");
   await settled(cell.idle());
   // A standalone Agent stores nothing before its execution suspends.
@@ -231,10 +234,11 @@ async function check(cell: Cell, started: Awaited<ReturnType<typeof begin>>, act
     if (!accepted && !["AlreadyTerminal", "StreamNotFound"].includes(results[0]!)) wrong.push("rejects with " + results[0]);
     if (!accepted && stored && !ended) wrong.push("refused, but stored " + stored);
   }
+  if (late && actions.length === 1 && stored !== "suspended:null") wrong.push("ends the question, stored " + stored);
   // Aborted before a continuation is admitted, the handle ends only that call.
-  if ((first === "handle" || first === "signal") && actions.length === 1 && stored && !ended && !started.outcomes.includes("Cancelled")) wrong.push("lost, stored " + stored);
+  if ((first === "handle" || first === "signal") && actions.length === 1 && !late && stored && !ended && !started.outcomes.includes("Cancelled")) wrong.push("lost, stored " + stored);
   // Of two that look in storage first, the one that reaches the execution first gives the reason.
-  if (stored?.startsWith("cancelled") && first !== "shutdown" && !actions.includes("other") && cell.phase !== "interrupted" && !started.outcomes.includes("Cancelled") && !stored.endsWith(":first")) wrong.push("records " + stored);
+  if (stored?.startsWith("cancelled") && first !== "shutdown" && !actions.includes("other") && cell.phase !== "interrupted" && !started.outcomes.includes("Cancelled") && !stored.endsWith(late ? ":second" : ":first")) wrong.push("records " + stored);
   const left = cell.left(stored && ended ? streamId : null);
   if (left) wrong.push("leaves " + left);
   if (stored && stored !== "none") {
@@ -251,13 +255,13 @@ const PAIRS: Action[][] = [
   ["abort", "abort"], ["abort", "other"], ["other", "abort"], ["abort", "handle"], ["handle", "abort"], ["abort", "signal"], ["signal", "abort"], ["abort", "shutdown"],
 ];
 const NAMES = ["first", "second"] as const;
-/** What the signal of a Session's call does to a waiting execution is not decided. Another Session finds nothing to abort before the execution is active. */
+/** Another Session finds nothing to abort before the execution is active. */
 function allowed(mode: Mode, phase: Phase, actions: readonly Action[]): boolean {
   // Stays stored as waiting, so there is nothing to end.
   if (atRest(phase) && mode !== "standalone" && actions[0] === "shutdown") return false;
   // Its call is over: the handle and the signal end nothing.
   if (phase === "interrupted" && (actions.includes("handle") || actions.includes("signal"))) return false;
-  return actions.every((action) => action === "abort" || action === "shutdown" || (action === "other" ? mode !== "standalone" && (phase === "resume" || atRest(phase)) : mode !== "session"));
+  return actions.every((action) => action === "abort" || action === "shutdown" || (action === "other" ? mode !== "standalone" && (phase === "resume" || atRest(phase)) : mode !== "session" || (action === "signal" && phase === "waiting")));
 }
 const ANSWERED = /^(completed|suspended)/;
 
@@ -266,13 +270,26 @@ export const cases = (mode: Mode, phases: readonly Phase[]) => phases.flatMap((p
   [...SINGLE, ...PAIRS].filter((actions) => allowed(mode, phase, actions)).map((actions) => ({ phase, actions, by: actions.join("+") })));
 
 /** Acts at every gate of the execution; one that waits has none, so the second action comes at every gate of the first. */
-export async function endsAtEveryGate(mode: Mode, phase: Phase, actions: readonly Action[]): Promise<void> {
+export async function endsAtEveryGate(mode: Mode, phase: Phase, given: readonly Action[]): Promise<void> {
+  // The signal of a call does nothing to the question it left, so what follows it ends the execution as if it came first.
+  const ignored = phase === "waiting" && given[0] === "signal", actions = ignored ? given.slice(1) : given;
+  if (ignored) {
+    const cell = new Cell(mode, phase), started = await begin(cell);
+    await started.act("signal", "ignored");
+    await cell.idle();
+    const { threadId, streamId } = started.ids();
+    expect(await cell.stored(threadId, streamId)).toBe("suspended:null");
+    expect(cell.controller?.diagnostics ?? []).toEqual([]);
+    await (cell.controller?.dispose() ?? cell.agent.shutdown());
+    if (!actions.length) return;
+  }
   const wrong: string[] = [];
   let cells = 0;
   for (let at = 0; ; at++) {
     const cell = new Cell(mode, phase), started = await begin(cell);
     let tools = 0;
     const act = (action: Action, index: number) => settled(started.act(action, NAMES[index]!).finally(() => { if (!index) tools = cell.tools(started.ids().streamId); }));
+    if (ignored) await started.act("signal", "ignored");
     cell.arm(at);
     const results = atRest(phase) ? [act(actions[0]!, 0)] : [];
     const running = atRest(phase) ? results[0]!.then(() => cell.idle()) : started.run();
@@ -289,6 +306,7 @@ export async function endsAtEveryGate(mode: Mode, phase: Phase, actions: readonl
       await cell.controller!.dispose();
       continue;
     }
+    const late = cell.asking && actions[0] === "signal";
     actions.slice(results.length).forEach((action) => results.push(act(action, results.length)));
     for (let turn = 0; turn < 3; turn++) await null;
     cell.release();
@@ -298,7 +316,7 @@ export async function endsAtEveryGate(mode: Mode, phase: Phase, actions: readonl
     await settled(cell.idle());
     const sent = await next?.();
     if (sent && !ANSWERED.test(sent)) wrong.push(`${name}: the next input ends ${sent}`);
-    for (const problem of await check(cell, started, actions, answers, tools, false)) wrong.push(`${name}: ${problem} (${answers})`);
+    for (const problem of await check(cell, started, actions, answers, tools, false, late)) wrong.push(`${name}: ${problem} (${answers})`);
     cells++;
   }
   expect(wrong).toEqual([]);

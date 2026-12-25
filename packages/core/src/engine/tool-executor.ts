@@ -21,7 +21,7 @@ import {
 } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { isTransportFailure } from "../helpers/transport-failure.js";
-import { abortable } from "./abort.js";
+import { abortable, checkCancelled } from "./abort.js";
 import { isSuspension } from "./interrupt.js";
 import { ToolSuspension } from "../tools/suspension.js";
 import { waitForTool, suspendWaitingTool } from "./tool-suspension.js";
@@ -474,8 +474,7 @@ export async function callTools(
     await context.commit(frame, EXECUTION_TRANSITION);
     throw failure.error;
   }
-  if (frame.sink.controller.signal.aborted)
-    throw new TessarError(ERROR_CODE.CANCELLED, "Execution cancelled");
+  checkCancelled(frame.sink.controller.signal);
   await publishResults(frame, context);
   await suspendWaitingTool(frame, context);
   position.phase = position.pendingToolExecutionIds.length

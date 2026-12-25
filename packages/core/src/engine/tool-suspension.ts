@@ -1,6 +1,7 @@
 import { ExecutionPhase } from "../state/schema.js";
 import { stream } from "../events/type.js";
 import { fail } from "../errors.js";
+import { checkCancelled } from "./abort.js";
 import { canonicalJson } from "../state/commit.js";
 import type { InterruptRecord } from "../state/schema.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
@@ -70,6 +71,7 @@ export async function suspendWaitingTool(
         r.actionRef?.toolExecutionId === first.id,
     );
   if (!request) fail("InvalidTransition", "Waiting tool request is missing");
+  checkCancelled(frame.sink.controller.signal);
   frame.cp.execution!.pendingInterruptId = request.id;
   frame.cp.execution!.phase = ExecutionPhase.Suspended;
   frame.stream.status = "suspended";

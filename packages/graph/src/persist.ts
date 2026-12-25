@@ -177,7 +177,7 @@ export async function* persist(
           };
           return;
         }
-        // Aborted while the suspension was written: cancel the waiting run, as an Agent does.
+        // Aborted while the suspension was written: cancel the waiting run. An Agent and a Session keep their question then.
         if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED && options.signal?.aborted) {
           const reason = cancelReasonOf(options.signal.reason);
           await write(() => store.claim(graphId, runId, version));

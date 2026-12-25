@@ -137,6 +137,17 @@ interface QueuedInput {
   /** Stops listening to the signal once the entry leaves the queue. */
   detach: () => void;
 }
+/** One session.abort(): the Session may select another Thread, or take input, before it is done. */
+interface SessionAbort {
+  reason: string;
+  thread: Thread;
+  /** The inputs it drops: those queued before the execution ended or, if earlier, before the abort resolved. */
+  queued: readonly QueuedInput[];
+  /** Resolved before the end, because a hook runs. */
+  accepted?: boolean;
+  /** The execution it ends: the Session's own, or the one found first. A later one is not its to end. */
+  streamId?: string | null;
+}
 interface Foreground {
   thread: Thread;
   stream?: Stream;
@@ -150,7 +161,7 @@ interface Foreground {
   /** A resume or recover, not new input. */
   continues: boolean;
   /** Set by session.abort(), which drops the queue; a call's own signal cancels only its execution. */
-  abortedBySession?: boolean;
+  abort?: SessionAbort;
   /** Set once its failed admission was reported as stream.error: a later abort cannot also report it as cancelled. */
   failureReported?: boolean;
 }
@@ -169,12 +180,13 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   /** @internal Hydrate once on selection/restoration; state.get() never reads storage. */
   async restoreState(): Promise<void> {
     const empty = new StateView().get();
-    if (!this.selection) {
+    const { selection } = this;
+    if (!selection) {
       this.view.update(empty);
       return;
     }
-    const snapshot = await this.selection.readSnapshot();
-    const records = { threadId: this.selection.id, atCheckpointId: snapshot.currentCheckpointId };
+    const snapshot = await selection.readSnapshot();
+    const records = { threadId: selection.id, atCheckpointId: snapshot.currentCheckpointId };
     // Without active work, a failed execution stays visible while recover can still retry it.
     const streamId = snapshot.activeStreamId
       ?? (await retryPosition(this.controller.backend, snapshot))?.execution?.streamId;
@@ -188,7 +200,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     if (stream) {
       let cursor: string | undefined;
       do {
-        const page = await this.controller.backend.executions.page(RECORD_KIND.TOOLS, this.selection.id, {
+        const page = await this.controller.backend.executions.page(RECORD_KIND.TOOLS, selection.id, {
           streamId: stream.id, atCheckpointId: snapshot.currentCheckpointId,
           limit: HYDRATION_PAGE_SIZE, cursor,
         });
@@ -196,22 +208,25 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
     }
+    const interrupt = interruptId
+      ? await this.controller.backend.executions.get(RECORD_KIND.INTERRUPTS, interruptId, records)
+      : null;
+    // The Session selected another Thread meanwhile, which hydrates by itself.
+    if (this.selection !== selection) return;
     this.view.update({
       ...empty,
-      threadId: this.selection.id,
+      threadId: selection.id,
       streamId: failed ? stream!.id : snapshot.activeStreamId,
       usage: stream?.directUsage ?? empty.usage,
       ...(failed ? { error: stream!.error, reason: stream!.reason } : {}),
       messages: snapshot.state.messages,
       status: stream?.status ?? "idle",
-      interrupt: interruptId
-        ? await this.controller.backend.executions.get(RECORD_KIND.INTERRUPTS, interruptId, records)
-        : null,
+      interrupt,
       tools,
       queuedInputs: this.queued.length,
     });
-    if (snapshot.activeStreamId) this.blocked.add(this.selection.id);
-    else this.blocked.delete(this.selection.id);
+    if (snapshot.activeStreamId) this.blocked.add(selection.id);
+    else this.blocked.delete(selection.id);
   }
   private publishState(patch: Partial<RuntimeState> = {}): void {
     this.notify(stateChanged, {
@@ -241,11 +256,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private controlPending = false;
   /** While a resume or recover is on its way: settles once it is admitted or failed. */
   private continuing?: Promise<void>;
-  /** Settles once the aborts this Session accepted have ended. */
-  private aborting: Promise<void> = Promise.resolve();
-  private abortingThreadId?: string;
-  /** The Thread whose waiting execution this Session is cancelling; its next input waits until the lease is released. */
-  private canceling?: string;
+  /** Per Thread, settles once the aborts this Session accepted have ended; the Thread's next input waits for that. */
+  private readonly aborting = new Map<string, Promise<void>>();
   private signalAdmission?: Promise<void>;
   private pendingAdmissions = 0;
   /** @internal */ selectsSignalThread(threadId: string): boolean {
@@ -531,6 +543,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private emit(event: EventEnvelope): void {
     if (event.type === stateChanged) {
       const snapshot = event.payload.state as RuntimeState;
+      // An abort still ends the Thread that was selected before.
+      if (event.threadId !== this.selection?.id) return;
       if (snapshot !== this.view.get())
         this.view.update({ ...snapshot, queuedInputs: this.queued.length });
       event = new EventEnvelope(
@@ -771,11 +785,10 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
       const selected = this.selection;
       if (this.blocked.has(selected.id)) {
-        const head = await this.controller.queries.requireThread(selected.id, { scope: selected.scope() });
+        await this.checkBlocked(selected.id);
         this.check();
         if (this.controlPending || this.selection !== selected)
           fail(ERROR_CODE.SESSION_BUSY, "Session selection changed while checking Thread activity");
-        if (!head.activeStreamId && this.canceling !== selected.id) this.blocked.delete(selected.id);
       }
       if (signal?.aborted) fail(ERROR_CODE.CANCELLED, "Follow-up cancelled before it was queued");
       const receipt = immutable({
@@ -888,12 +901,13 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     let discardQueued = true;
     // The inputs queued when the foreground's end was observed; input sent after it, even from its listener, still runs.
     let queuedAtEnd: readonly QueuedInput[] | undefined;
+    const queuedBefore = () => foreground.abort?.accepted ? foreground.abort.queued : queuedAtEnd;
     return new Promise((resolve, reject) => {
       const rejected = (error: ErrorInfo) => {
         reject(errorFromInfo(error));
       };
       const cancelledBeforeAdmission = () => !foreground.admitted && !foreground.failureReported &&
-        !!(foreground.abortedBySession || (receipt && options.signal?.aborted));
+        !!(foreground.abort || (receipt && options.signal?.aborted));
       const closed = () => {
         foreground.closed = true;
         foreground.close();
@@ -905,7 +919,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         if (cancelledBeforeAdmission()) {
           if (this.foreground === foreground) this.foreground = previous;
           if (receipt) this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
-          if (foreground.abortedBySession) this.discard(DISCARD_CAUSE.CANCELLED);
+          if (foreground.abort) this.discard(DISCARD_CAUSE.CANCELLED, queuedBefore());
           const { status, interrupt, error, streamId, usage, reason } = before;
           this.publishState({ status, interrupt, error, streamId, usage, reason });
           queueMicrotask(() => this.pump());
@@ -920,8 +934,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
           else {
             this.foreground = undefined;
             // An abort that came too late to cancel the execution still drops the queue.
-            if ((foreground.abortedBySession || foreground.status !== "completed") && discardQueued)
-              this.discard(foreground.abortedBySession ? DISCARD_CAUSE.CANCELLED : discardCause(foreground.status), queuedAtEnd);
+            if ((foreground.abort || foreground.status !== "completed") && discardQueued)
+              this.discard(foreground.abort ? DISCARD_CAUSE.CANCELLED : discardCause(foreground.status), queuedBefore());
           }
         }
         queueMicrotask(() => this.pump());
@@ -943,7 +957,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
               if (event.type === streamHooks.end) {
                 foreground.status = event.payload.status;
                 discardQueued = (!options.recover || event.payload.reason !== TOOL_OUTCOME_UNKNOWN) &&
-                  !(event.payload.status === "cancelled" && options.signal?.aborted && !foreground.abortedBySession);
+                  !(event.payload.status === "cancelled" && options.signal?.aborted && !foreground.abort);
               }
               if (event.type === streamHooks.suspended)
                 foreground.status = "suspended";
@@ -1031,55 +1045,75 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   async abort(options: { reason?: string } = {}): Promise<void> {
     this.check();
-    const reason = requireCancelReason(options.reason), threadId = this.selected();
-    return this.accepted(this.end(reason), threadId);
+    const reason = requireCancelReason(options.reason);
+    this.selected();
+    const thread = this.selection!;
+    return this.accepted(this.end({ reason, thread, queued: [...this.queued] }), thread.id);
+  }
+  /** Another Session may have ended what this one's input waits for. An abort in progress decides that itself. */
+  private async checkBlocked(threadId: string): Promise<void> {
+    const { activeStreamId } = await this.controller.queries.requireThread(threadId, { scope: this.scope() });
+    if (!activeStreamId && !this.aborting.has(threadId)) this.blocked.delete(threadId);
   }
   /** close() waits for an accepted abort, also for what follows one that a hook asked for. */
   private accepted(abort: Promise<void>, threadId: string): Promise<void> {
-    this.abortingThreadId = threadId;
-    this.aborting = Promise.allSettled([this.aborting, abort]).then(() => { });
+    const ended = Promise.allSettled([this.aborting.get(threadId), abort]).then(([, { status }]) => {
+      if (this.aborting.get(threadId) !== ended) return;
+      this.aborting.delete(threadId);
+      // Input sent during an abort that failed relied on it.
+      if (status === "rejected" && this.queued.length && this.blocked.has(threadId))
+        return this.checkBlocked(threadId).then(() => this.pump(), (error) => this.controller.report(errorInfo(error)));
+    });
+    this.aborting.set(threadId, ended);
     return abort;
   }
-  /** `thread` and `queued` are as they were when the abort was asked: the Session may select another Thread, or take input, meanwhile. */
-  private async end(reason: string, thread = this.selection!, queued: readonly QueuedInput[] = [...this.queued]): Promise<void> {
-    const foreground = this.foreground;
+  /** Goes on with an abort that resolves now: input sent after it is not its to drop. */
+  private later(abort: SessionAbort, rest: Promise<void>): void {
+    abort.accepted = true;
+    abort.queued = [...this.queued];
+    void this.accepted(rest, abort.thread.id).catch((error) => this.controller.report(errorInfo(error)));
+  }
+  private async end(abort: SessionAbort): Promise<void> {
+    // The Session may run input for another Thread by now.
+    const foreground = this.foreground?.thread.id === abort.thread.id ? this.foreground : undefined;
     if (foreground?.status === "running") {
-      foreground.abortedBySession = true;
+      foreground.abort = abort;
       // Before admit() returns, as from an observer of the running state or a stream.error hook of a synchronously failed admission, wait for its stream.
       if (!foreground.stream) await foreground.admitting;
-      const ended = !foreground.stream || await this.agent.abortSessionStream(foreground.stream, reason);
+      abort.streamId = foreground.stream?.id;
+      const ended = !foreground.stream || await this.agent.abortSessionStream(foreground.stream, abort.reason);
       // A continuation that was not admitted leaves its execution waiting. Its stream.error hooks may await this abort, so do not wait for it to close.
-      const rest = async () => foreground.status === "suspended" ? this.end(reason, thread, queued)
-        : foreground.continues && !foreground.admitted ? this.cancelWaiting(reason, thread, queued) : undefined;
+      const rest = async () => foreground.status === "suspended" ? this.end(abort)
+        : foreground.continues && !foreground.admitted ? this.cancelWaiting(abort) : undefined;
       if (ended) return rest();
       // The caller may be a hook that this execution waits for.
-      void this.accepted(foreground.done.then(rest).catch((error) => this.controller.report(errorInfo(error))), thread.id);
-      return;
+      return this.later(abort, foreground.done.then(rest));
     }
     if (this.continuing) {
       await this.continuing;
-      return this.end(reason, thread, queued);
+      return this.end(abort);
     }
     // Not even a microtask without one: the next queued input would start.
     if (foreground) await foreground.done;
-    return this.cancelWaiting(reason, thread, queued);
+    return this.cancelWaiting(abort);
   }
-  private async cancelWaiting(reason: string, thread: Thread, queued: readonly QueuedInput[]): Promise<void> {
-    const { id } = thread;
+  private async cancelWaiting(abort: SessionAbort): Promise<void> {
+    const { thread, reason } = abort, { id } = thread;
     // Nothing waits for an answer here, so the queue would run next.
-    if (!this.blocked.has(id)) this.discard(DISCARD_CAUSE.CANCELLED, queued);
+    if (!this.blocked.has(id)) this.discard(DISCARD_CAUSE.CANCELLED, abort.queued);
     // Not through the Thread handle: an accepted abort also ends its execution while the Controller is shutting down.
-    const find = async () => (await this.controller.queries.requireThread(id, { scope: this.scope() })).activeStreamId;
-    const settled = (discarded: readonly QueuedInput[]) => {
-      this.blocked.delete(id);
-      if (this.foreground?.closed && this.foreground.thread.id === id) this.foreground = undefined;
-      this.discard(DISCARD_CAUSE.CANCELLED, discarded);
-      queueMicrotask(() => this.pump());
+    // An execution whose end is stored still holds the Thread until its last hooks have run.
+    const find = async () => {
+      const found = (await this.controller.queries.requireThread(id, { scope: this.scope() })).activeStreamId ?? this.agent.running(id);
+      abort.streamId ??= found;
+      return found === abort.streamId ? found : null;
     };
+    let own = false;
     await this.agent.cancelOnce(id, find, async (activeStreamId) => {
       if (!activeStreamId) return;
+      own = true;
       this.blocked.add(id);
-      this.canceling = id;
+      let seen = false;
       await this.agent.cancel(
         id,
         activeStreamId,
@@ -1087,21 +1121,44 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         {
           kind: "observer",
           observe: (event) => {
-            // Input sent after the end, even from its listener, still runs.
-            if (event.type === streamHooks.end) queued = [...this.queued];
+            if (event.type === streamHooks.end) {
+              seen = true;
+              // Input sent after the end, even from its listener, still runs.
+              if (!abort.accepted) abort.queued = [...this.queued];
+            }
             this.emit(event);
           },
         },
         { session: this, thread },
-      ).finally(() => { this.canceling = undefined; });
-      settled(queued);
+      );
+      await this.unblock(abort, !seen);
     });
-    // Another caller cancelled it, without this Session's events. A cancel still in progress waits for the hook that asks.
-    if (!this.blocked.has(id) || this.agent.canceling.has(id)) return;
-    settled(queued);
-    if (this.selection !== thread) return;
-    await this.restoreState();
-    this.publishState();
+    const canceling = this.agent.canceling.get(id);
+    // The cancel reports its own failure once it was accepted.
+    if (own) return canceling && this.later(abort, canceling.done.catch(() => { }));
+    // Another caller ended it, without this Session's events.
+    if (!canceling) return this.unblock(abort, true);
+    // Its cancel waits for the hook that asks.
+    this.discard(DISCARD_CAUSE.CANCELLED, abort.queued);
+    this.blocked.add(id);
+    const refresh = () => this.unblock(abort, true);
+    this.later(abort, canceling.done.then(refresh, refresh));
+  }
+  /** Nothing waits on the abort's Thread any more: drops its inputs and starts the next one. */
+  private async unblock(abort: SessionAbort, refresh: boolean): Promise<void> {
+    const { thread } = abort, { id } = thread;
+    if (!this.blocked.has(id)) return;
+    if (this.foreground?.closed && this.foreground.thread.id === id) this.foreground = undefined;
+    this.discard(DISCARD_CAUSE.CANCELLED, abort.queued);
+    // Before the queue starts: a run that began meanwhile would block the Thread again.
+    if (refresh && this.selection === thread)
+      await this.restoreState().then(() => this.publishState(), (error) => {
+        // The end is stored all the same.
+        this.blocked.delete(id);
+        this.controller.report(errorInfo(error));
+      });
+    else this.blocked.delete(id);
+    queueMicrotask(() => this.pump());
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;
@@ -1125,7 +1182,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     this.disposal = (async () => {
       try {
         await this.foreground?.done;
-        if (this.abortingThreadId) await this.agent.outlast(this.abortingThreadId, this.aborting);
+        for (const [threadId, abort] of this.aborting) await this.agent.outlast(threadId, abort);
         this.discard(DISCARD_CAUSE.CLOSED);
         this.disposed = true;
         this.publishState({ status: "closed" });

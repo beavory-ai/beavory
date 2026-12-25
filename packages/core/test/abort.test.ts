@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, type Plugin } from "../src/index.js";
+import { Agent, Controller, defineTool, TessarError, type Plugin } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
-/** Cancels in one place each; `abort-sweep.test.ts` covers every point where an execution waits. */
+/** Cancels in one place each; the `abort-sweep` tests cover every point where an execution waits. */
 const ASK: MockModelScript = { toolCalls: [{ name: "ask", input: {} }] };
 /** Longer than any microtask of the code under test. */
 const RELEASE_MS = 10;
@@ -35,14 +35,19 @@ async function waiting(controller: Controller) {
   await becomes(session, "suspended");
   return { session, threadId, streamId };
 }
-/** Calls `act` once, while the commit that stores this status is on its way. */
-function whileStoring(backend: ReturnType<typeof createMemoryBackend>, status: string, act: () => void) {
+const answer = (session: Session) => session.resume({ interrupt: session.state.get().interrupt!, value: { a: 1 } });
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Never waits longer for what a deadlock would hold for good. */
+const ends = (work: Promise<unknown> | undefined) => Promise.race([Promise.resolve(work).then(() => "ended"), pause(1000).then(() => "hangs")]);
+/** Calls `act` once, while the commit that stores this status is on its way; the commit waits for what it returns. */
+function whileStoring(backend: ReturnType<typeof createMemoryBackend>, status: string, act: () => void | Promise<void>) {
   const commit = backend.commits.commit.bind(backend.commits);
   let done = false;
   backend.commits.commit = (batch, lease) => {
     if (!done && batch.records.some(({ kind, data }) => kind === "streams" && (data as { status?: string }).status === status)) {
       done = true;
-      act();
+      const ready = act();
+      if (ready) return ready.then(() => commit(batch, lease));
     }
     return commit(batch, lease);
   };
@@ -50,7 +55,7 @@ function whileStoring(backend: ReturnType<typeof createMemoryBackend>, status: s
 function slowRelease(backend: ReturnType<typeof createMemoryBackend>) {
   const release = backend.ownership.release.bind(backend.ownership);
   backend.ownership.release = async (lease) => {
-    await new Promise((resolve) => setTimeout(resolve, RELEASE_MS));
+    await pause(RELEASE_MS);
     return release(lease);
   };
 }
@@ -148,6 +153,17 @@ describe("session.abort()", () => {
     }
   });
 
+  it("keeps showing how the waiting execution it cancels ended", async () => {
+    const { controller } = await start([ASK]);
+    try {
+      const { session, streamId } = await waiting(controller);
+      await session.abort({ reason: "stop" });
+      expect(session.state.get()).toMatchObject({ status: "cancelled", streamId, reason: "stop", interrupt: null });
+    } finally {
+      await controller.dispose();
+    }
+  });
+
   it("runs input sent from the end of the waiting execution it cancels", async () => {
     const { backend, controller } = await start([ASK, { text: "next" }]);
     try {
@@ -169,10 +185,401 @@ describe("session.abort()", () => {
     try {
       const { session, threadId, streamId } = await waiting(controller), other = await controller.createSession();
       await other.thread.switch(threadId);
-      await session.resume({ interrupt: session.state.get().interrupt!, value: { a: 1 } });
+      await answer(session);
       await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
       await other.abort({ reason: "stop" });
       expect(await stored(threadId, streamId)).toBe("cancelled:stop");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("ends another handle's execution that suspends while the abort waits for it", async () => {
+    const { agent, backend, controller, stored } = await start([ASK]);
+    const session = await controller.createSession(), streamId = randomUUID(), stream = agent.stream("question", { id: streamId });
+    let aborting: Promise<void> | undefined;
+    whileStoring(backend, "suspended", async () => {
+      await session.thread.switch(stream.threadId);
+      aborting = session.abort({ reason: "stop" });
+    });
+    for await (const _event of stream);
+    expect(await ends(aborting)).toBe("ended");
+    expect(await stored(stream.threadId, streamId)).toBe("cancelled:stop");
+    expect(await ends(controller.dispose())).toBe("ended");
+  });
+
+  it("ends the Thread it was asked for when input for another one starts before the abort reaches it", async () => {
+    const { backend, controller, stored } = await start([ASK, { text: "answer" }]);
+    try {
+      const session = await controller.createSession(), other = await session.thread.create(), thread = await session.thread.create();
+      slowRelease(backend);
+      let aborting: Promise<void> | undefined, next: Promise<{ streamId: string }> | undefined;
+      whileStoring(backend, "suspended", () => { aborting = session.abort({ reason: "stop" }); });
+      session.subscribe((event) => {
+        if (event.type === "stream.suspended") next ??= session.thread.switch(other.id).then(() => session.followUp("other"));
+      });
+      const { streamId } = await session.followUp("question");
+      await vi.waitFor(() => expect(next).toBeDefined());
+      await aborting;
+      expect(await stored(thread.id, streamId)).toBe("cancelled:stop");
+      await becomes(session, "completed");
+      expect(await stored(other.id, (await next!).streamId)).toBe("completed:null");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("ends the Thread of a recover that was refused, also when the Session switched while it closed", async () => {
+    let refused: (() => Promise<void>) | undefined;
+    const { backend, controller, stored } = await start([{ text: "unused" }], (tessar) => {
+      tessar.hook("model.recover", async () => { await refused?.(); });
+    });
+    try {
+      const session = await controller.createSession(), other = await session.thread.create(), thread = await session.thread.create(), { commit } = backend.commits;
+      backend.commits.commit = async (batch, lease) => {
+        const receipt = await commit(batch, lease);
+        if (batch.records.some(({ kind }) => kind === "model_attempts")) backend.commits.commit = async () => { throw new Error("storage down"); };
+        return receipt;
+      };
+      const { streamId } = await session.followUp("question");
+      await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+      expect(await stored(thread.id, streamId)).toBe("running:null");
+      backend.commits.commit = commit;
+      // Its disposer keeps the refused call from closing.
+      await controller.plugins.attach({ id: "slow", setup: (tessar) => { tessar.defer(async () => { await pause(60); }); } });
+      refused = async () => {
+        await session.abort({ reason: "stop" });
+        void controller.plugins.detach("slow");
+      };
+      await expect(session.recover({ streamId })).rejects.toThrow();
+      await session.thread.switch(other.id);
+      await vi.waitFor(async () => expect(await stored(thread.id, streamId)).toBe("cancelled:stop"));
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["agent", "session"] as const)("rejects when the end is not stored, whatever error the storage gives (%s)", async (kind) => {
+    for (const code of ["OwnershipLost", "CommitConflict", "StorageUnavailable"] as const) {
+      const { agent, backend, controller, calls, stored } = await start([{ text: "unused", gate: new Promise(() => { }) }]);
+      try {
+        const session = await controller.createSession(), { id: threadId } = await session.thread.create(), direct = randomUUID();
+        const stream = kind === "agent" ? agent.stream("question", { id: direct }) : undefined;
+        const { streamId } = stream ? { streamId: direct } : await session.followUp("question");
+        await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1));
+        backend.commits.commit = async () => { throw new TessarError(code, "not stored"); };
+        await expect(stream ? agent.abort(streamId) : session.abort()).rejects.toMatchObject({ code });
+        expect(await stored(stream?.threadId ?? threadId, streamId)).toBe("running:null");
+      } finally {
+        await controller.dispose();
+      }
+    }
+  });
+
+  it("reports an end that is not stored after a hook asked for it", async () => {
+    let abort: (() => Promise<void>) | undefined;
+    const { backend, controller } = await start([{ text: "unused" }], (tessar) => { tessar.hook("turn.start", () => abort?.()); });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const session = await controller.createSession();
+      await session.thread.create();
+      abort = async () => {
+        await session.abort();
+        backend.commits.commit = async () => { throw new Error("storage down"); };
+      };
+      await session.followUp("question");
+      await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+      await pause(RELEASE_MS);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      await controller.dispose();
+    }
+  });
+
+  it("shows the selected Thread when the Session switches during the abort", async () => {
+    const { backend, controller } = await start([{ text: "answer" }, ASK]);
+    try {
+      const session = await controller.createSession(), other = await session.thread.create();
+      await session.followUp("question");
+      await becomes(session, "completed");
+      await session.thread.create();
+      await session.followUp("question");
+      await becomes(session, "suspended");
+      const commit = backend.commits.commit.bind(backend.commits);
+      backend.commits.commit = async (batch, lease) => { await pause(8); return commit(batch, lease); };
+      await Promise.all([session.abort({ reason: "stop" }), session.thread.switch(other.id)]);
+      expect(session.state.get()).toMatchObject({ threadId: other.id, status: "idle", messages: [{ role: "user" }, { role: "assistant" }] });
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("hydrates only the selected Thread when the Session switches while the abort reads the other one", async () => {
+    const { backend, controller } = await start([ASK, { text: "next" }]);
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession();
+      const target = await session.thread.create();
+      await session.thread.switch(threadId);
+      await other.thread.switch(threadId);
+      await other.abort();
+      const get = backend.checkpoints.get.bind(backend.checkpoints);
+      let aborting: Promise<void> | undefined, slow = true;
+      backend.checkpoints.get = async (id) => {
+        const found = await get(id);
+        if (slow && found?.threadId === threadId) { slow = false; await pause(20); }
+        return found;
+      };
+      aborting = session.abort();
+      await pause(5);
+      await session.thread.switch(target.id);
+      await aborting;
+      expect(session.state.get()).toMatchObject({ threadId: target.id, messages: [] });
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each([0, 30])("runs all input sent while it looks at an execution that another Session ended (%s ms)", async (delay) => {
+    const { backend, controller } = await start([ASK, { text: "one", gate: pause(150) }, { text: "two" }]);
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession(), answered: string[] = [];
+      await session.followUp("dropped");
+      await other.thread.switch(threadId);
+      await other.abort({ reason: "other" });
+      const get = backend.threads.get.bind(backend.threads), restore = session.restoreState.bind(session);
+      let slow = false;
+      session.restoreState = () => { slow = true; return restore(); };
+      backend.threads.get = async (...args) => {
+        const wait = slow;
+        slow = false;
+        if (wait) await pause(30);
+        return get(...args);
+      };
+      const changed = vi.fn();
+      session.subscribe("state.changed", ({ payload }) => { changed(payload.state.status); });
+      session.subscribe((event) => { if (event.type === "stream.end") answered.push(event.payload.status); });
+      const aborting = session.abort();
+      await pause(5 + delay);
+      await session.followUp("one");
+      await session.followUp("two");
+      await aborting;
+      await vi.waitFor(() => expect(answered).toEqual(["completed", "completed"]));
+      expect(session.isIdle()).toBe(true);
+      expect(session.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(3);
+      expect(changed.mock.calls.flat()).toContain("idle");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("runs input sent during an abort that fails, when nothing waits on the Thread any more", async () => {
+    const { backend, controller } = await start([ASK, { text: "next" }]);
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession();
+      await other.thread.switch(threadId);
+      await other.abort();
+      const get = backend.threads.get.bind(backend.threads);
+      backend.threads.get = async () => {
+        backend.threads.get = get;
+        await pause(20);
+        throw new Error("storage down");
+      };
+      const failing = expect(session.abort()).rejects.toThrow("storage down");
+      await session.followUp("next");
+      await failing;
+      await becomes(session, "completed");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("unblocks its input when the Thread cannot be read after the end", async () => {
+    const { controller } = await start([ASK, { text: "next" }]);
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession();
+      await other.thread.switch(threadId);
+      await other.abort();
+      session.restoreState = async () => { throw new Error("storage down"); };
+      const aborting = session.abort();
+      await session.followUp("next");
+      await aborting;
+      await becomes(session, "completed");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("runs input sent after it once the execution that another Session runs has ended", async () => {
+    let inHook: (() => void) | undefined;
+    const { controller, stored } = await start([ASK, { text: "first" }, { text: "next" }], (tessar) => {
+      tessar.hook("model.end", async () => {
+        if (!inHook) return;
+        inHook();
+        inHook = undefined;
+        await pause(60);
+      });
+    });
+    try {
+      const { session, threadId, streamId } = await waiting(controller), other = await controller.createSession();
+      await other.thread.switch(threadId);
+      await other.followUp("dropped");
+      const entered = new Promise<void>((resolve) => { inHook = resolve; });
+      await answer(session);
+      await entered;
+      await other.abort({ reason: "stop" });
+      expect(await stored(threadId, streamId)).toBe("running:null");
+      const next = await other.followUp("next");
+      await becomes(other, "completed");
+      expect(await stored(threadId, streamId)).toBe("cancelled:stop");
+      expect(await stored(threadId, next.streamId)).toBe("completed:null");
+      expect(other.queue.count()).toBe(0);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("runs input sent after an abort that joined another Session's cancel in one of its hooks", async () => {
+    let inHook: (() => Promise<void>) | undefined;
+    const { controller } = await start([ASK, { text: "next" }], (tessar) => { tessar.hook("stream.cancel", () => inHook?.()); });
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession();
+      await other.thread.switch(threadId);
+      await other.followUp("dropped");
+      inHook = async () => {
+        await other.abort();
+        await other.followUp("next");
+      };
+      await session.abort();
+      await becomes(other, "completed");
+      expect(other.queue.count()).toBe(0);
+      expect(other.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(2);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it.each(["running", "suspending"] as const)("runs input sent after an abort that a hook's execution delays (%s)", async (phase) => {
+    let entered: (() => void) | undefined;
+    const { controller, stored } = await start([phase === "running" ? { text: "first" } : ASK, { text: "next" }], (tessar) => {
+      tessar.hook(phase === "running" ? "model.end" : "stream.suspended", async () => {
+        entered?.();
+        entered = undefined;
+        await pause(30);
+      });
+    });
+    try {
+      const session = await controller.createSession(), { id: threadId } = await session.thread.create();
+      const hook = new Promise<void>((resolve) => { entered = resolve; });
+      const first = await session.followUp("question");
+      await hook;
+      await session.followUp("dropped");
+      await session.abort({ reason: "stop" });
+      const next = await session.followUp("next");
+      await vi.waitFor(async () => expect(await stored(threadId, next.streamId)).toBe("completed:null"));
+      expect(await stored(threadId, first.streamId)).toBe("cancelled:stop");
+      expect(session.queue.count()).toBe(0);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("does not end the next input's execution when a hook asks twice and storage answers the second one late", async () => {
+    let ask: (() => Promise<void>) | undefined;
+    const { backend, controller, stored } = await start([ASK, { text: "next", gate: pause(100) }], (tessar) => { tessar.hook("stream.suspended", () => ask?.()); });
+    try {
+      const session = await controller.createSession(), { id: threadId } = await session.thread.create();
+      let next: { streamId: string } | undefined;
+      ask = async () => {
+        ask = undefined;
+        await Promise.all([session.abort({ reason: "stop" }), session.abort({ reason: "again" })]);
+        next = await session.followUp("next");
+        const get = backend.threads.get.bind(backend.threads);
+        let reads = 0;
+        backend.threads.get = async (...args) => {
+          if (++reads === 2) await pause(50);
+          return get(...args);
+        };
+      };
+      const first = await session.followUp("question");
+      await vi.waitFor(async () => expect(await stored(threadId, next!.streamId)).toBe("completed:null"));
+      expect(await stored(threadId, first.streamId)).toBe("cancelled:stop");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("drops input sent while an abort looks for the execution, although a hook lets it resolve early", async () => {
+    let entered: (() => void) | undefined;
+    const { backend, controller } = await start([ASK, { text: "first" }, { text: "next" }], (tessar) => {
+      tessar.hook("model.end", async () => {
+        entered?.();
+        if (entered) await pause(60);
+        entered = undefined;
+      });
+    });
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession(), discarded = vi.fn();
+      await other.thread.switch(threadId);
+      const hook = new Promise<void>((resolve) => { entered = resolve; });
+      await answer(session);
+      await hook;
+      const get = backend.threads.get.bind(backend.threads);
+      let slow = true;
+      backend.threads.get = async (...args) => {
+        const wait = slow;
+        slow = false;
+        if (wait) await pause(20);
+        return get(...args);
+      };
+      other.subscribe("session.input.discarded", discarded);
+      const aborting = other.abort();
+      await other.followUp("dropped");
+      await aborting;
+      await other.followUp("next");
+      await becomes(other, "completed");
+      expect(discarded).toHaveBeenCalledTimes(1);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("drops what was sent before it when a hook of the Session's own cancel asks again", async () => {
+    let ask: (() => Promise<void>) | undefined;
+    const { controller } = await start([ASK, { text: "next" }], (tessar) => {
+      tessar.hook("state.changed", async ({ payload }) => { if (payload.state.status === "cancelled") await ask?.(); });
+    });
+    try {
+      const { session } = await waiting(controller), discarded = vi.fn();
+      session.subscribe("session.input.discarded", discarded);
+      ask = async () => {
+        ask = undefined;
+        await session.followUp("dropped");
+        await session.abort();
+        await session.followUp("next");
+      };
+      await session.abort();
+      await becomes(session, "completed");
+      expect(discarded).toHaveBeenCalledTimes(1);
+      expect(session.state.get().messages.filter(({ role }) => role === "user")).toHaveLength(2);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("shows the end of an execution that another Session ran", async () => {
+    const { controller, calls } = await start([ASK, { text: "unused", gate: new Promise(() => { }) }]);
+    try {
+      const { session, threadId } = await waiting(controller), other = await controller.createSession();
+      await other.thread.switch(threadId);
+      await answer(session);
+      await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(2));
+      const changed = vi.fn();
+      other.subscribe("state.changed", ({ payload }) => { changed(payload.state.status); });
+      await other.abort({ reason: "stop" });
+      expect(other.state.get()).toMatchObject({ status: "idle", interrupt: null });
+      expect(changed).toHaveBeenLastCalledWith("idle");
     } finally {
       await controller.dispose();
     }
@@ -192,6 +599,27 @@ describe("agent.abort()", () => {
       await expect(agent.generate({ resume: { interrupt: { id: interrupt, threadId }, value: { a: "wrong" } } } as never)).rejects.toThrow();
       await agent.abort(streamId, { reason: "again" });
       expect(await stored(threadId, streamId)).toBe("cancelled:again");
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("tries once more when the handle's cancel of the suspending execution was not stored", async () => {
+    const { agent, backend, controller, stored } = await start([ASK]);
+    try {
+      const streamId = randomUUID(), stream = agent.stream("question", { id: streamId }), { commit } = backend.commits;
+      let aborting: Promise<void> | undefined;
+      whileStoring(backend, "suspended", () => {
+        aborting = agent.abort(streamId, { reason: "stop" });
+        backend.commits.commit = async (batch, lease) => {
+          if (!batch.records.some(({ data }) => (data as { status?: string }).status === "cancelled")) return commit(batch, lease);
+          backend.commits.commit = commit;
+          throw new Error("storage down");
+        };
+      });
+      for await (const _event of stream);
+      await aborting;
+      expect(await stored(stream.threadId, streamId)).toBe("cancelled:stop");
     } finally {
       await controller.dispose();
     }
@@ -246,4 +674,46 @@ describe("a dispose awaited in a hook of a cancel that an earlier dispose alread
     expect(inside).toBe(true);
     expect(await stored(threadId, streamId)).toBe("cancelled:stop");
   });
+});
+
+it("a dispose awaited in a hook of one abort does not wait for it when the Session aborts on another Thread too", async () => {
+  let dispose: (() => Promise<void>) | undefined;
+  const { controller, stored } = await start([ASK, ASK], (tessar) => {
+    tessar.hook("stream.cancel", async () => {
+      const first = dispose;
+      dispose = undefined;
+      if (!first) return;
+      await pause(20);
+      await first();
+    });
+  });
+  const { session, threadId, streamId } = await waiting(controller), other = await session.thread.create(), second = await session.followUp("question");
+  await becomes(session, "suspended");
+  dispose = () => session.dispose();
+  const aborting = [session.abort({ reason: "stop" })];
+  await session.thread.switch(threadId);
+  aborting.push(session.abort({ reason: "stop" }));
+  expect(await ends(Promise.all(aborting))).toBe("ended");
+  expect(await ends(controller.dispose())).toBe("ended");
+  expect(await stored(threadId, streamId)).toBe("cancelled:stop");
+  expect(await stored(other.id, second.streamId)).toBe("cancelled:stop");
+});
+
+it("session.dispose() waits for the Session's aborts on every Thread", async () => {
+  const { backend, controller, stored } = await start([ASK, ASK]);
+  try {
+    const { session, threadId, streamId } = await waiting(controller), other = await session.thread.create(), second = await session.followUp("question");
+    await becomes(session, "suspended");
+    const commit = backend.commits.commit.bind(backend.commits);
+    // The first abort takes longer than the second one.
+    backend.commits.commit = async (batch, lease) => { await pause(batch.checkpoint.threadId === other.id ? 40 : 5); return commit(batch, lease); };
+    const aborting = [session.abort({ reason: "stop" })];
+    await session.thread.switch(threadId);
+    aborting.push(session.abort({ reason: "stop" }));
+    await session.dispose();
+    expect([await stored(threadId, streamId), await stored(other.id, second.streamId)]).toEqual(["cancelled:stop", "cancelled:stop"]);
+    await Promise.all(aborting);
+  } finally {
+    await controller.dispose();
+  }
 });

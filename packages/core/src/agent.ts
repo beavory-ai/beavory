@@ -582,12 +582,22 @@ export class Agent<
       return same() ? canceling.done : this.cancelOnce(threadId, find, cancel);
     }
     const started: { streamId?: string | null; done: Promise<void> } = { done: Promise.resolve() };
+    const { promise: accepted, resolve: accept } = Promise.withResolvers<void>();
     this.canceling.set(threadId, started);
     started.done = (async () => {
       started.streamId = await find();
+      // Another Session runs or resumes it, and one of its hooks may be what asks: that hook cannot wait for the end it delays.
+      if (this.hooksRunning.has(threadId)) {
+        void started.done.catch((error) => this.runtime().report(errorInfo(error)));
+        accept();
+      }
       await cancel(started.streamId);
     })().finally(() => this.canceling.delete(threadId));
-    return started.done;
+    return Promise.race([started.done, accepted]);
+  }
+  /** @internal The execution that runs on this Thread, until its lease is released. */
+  running(threadId: string): string | undefined {
+    return [...this.active.values()].find((frame) => frame.request.threadId === threadId)?.stream.id;
   }
   /** @internal Tells what waits in `outlast` that a hook may be waiting for it. */
   askAgain(): void {
@@ -977,20 +987,25 @@ export class Agent<
   async abortSessionStream(stream: Stream, reason: string): Promise<boolean> {
     const ended = this.endStream(stream, reason);
     // A handler of this execution's awaited hooks cannot wait for the end it delays (shortcut: any running hook skips the wait, so an abort from another caller then resolves once accepted).
-    if (this.hooksRunning.has(stream.threadId)) return false;
+    if (this.hooksRunning.has(stream.threadId)) {
+      void ended.catch((error) => this.runtime().report(errorInfo(error)));
+      return false;
+    }
     await ended;
     return true;
   }
-  /** Cancel a running stream; resolves once the cancel is committed, and rejects when storage did not take the end. */
+  /** Cancel a running stream; resolves once the cancel is committed, and rejects when it was not. */
   private async endStream(stream: Stream, reason: string): Promise<void> {
-    stream.abort(reason);
-    // The cancel is committed once the outcome settles, and for a stream that ended suspended once its held cancel does.
-    const outcome = await Promise.race([this.outcomes.get(stream)?.catch((error) => {
-      if (errorInfo(error).source === "storage") throw error;
-    }), this.admissionFailures.get(stream)]);
-    // Not cancelled: storage failed while a tool ran, so it needs a recover.
-    if (outcome?.status === INTERRUPTED_STATUS && outcome.error) throw errorFromInfo(outcome.error);
+    await this.stop(stream, reason);
+    // One that ended suspended is cancelled through its handle.
     await this.cancellations.get(stream);
+  }
+  private async stop(stream: Stream, reason: string): Promise<void> {
+    stream.abort(reason);
+    // The cancel is committed once the outcome settles. A failed admission leaves nothing to end.
+    const outcome = await Promise.race([this.admissionFailures.get(stream), this.outcomes.get(stream)]);
+    // Not cancelled: storage failed while a tool ran, so it needs a recover.
+    if (outcome && outcome.status === INTERRUPTED_STATUS && outcome.error) throw errorFromInfo(outcome.error);
   }
   /** @internal */ async cancel(
     threadId: string,
@@ -1000,10 +1015,11 @@ export class Agent<
     context: Pick<ExecutionRequest, "session" | "thread"> = {},
   ): Promise<void> {
     const running = this.active.get(streamId);
-    // Another Session runs it: end that run, and cancel what it leaves waiting.
-    if (running)
-      return this.unlessInHook({ threadId, runtime: this.runtime() }, this.endStream(running.sink.stream, reason).then(() =>
-        running.stream.status === SUSPENDED_STATUS ? this.cancel(threadId, streamId, reason, target, context) : undefined));
+    // Another Session runs it: end that run, and cancel what it leaves waiting. Its handle's own cancel would wait for this one.
+    if (running) {
+      await this.stop(running.sink.stream, reason);
+      return running.stream.status === SUSPENDED_STATUS ? this.cancel(threadId, streamId, reason, target, context) : undefined;
+    }
     return cancelRetained(this, threadId, reason, (runtime) =>
       cancel(
         this.executionContext(runtime ?? this.runtime()),
@@ -1017,6 +1033,10 @@ export class Agent<
       this.releaseSuspended(streamId);
       this.reservedStreamIds.delete(streamId);
       releaseSignals(this, streamId, { status: "cancelled" });
+    }, (error) => {
+      // Another Session's continuation was on its way and has taken it over.
+      if (this.active.has(streamId)) return this.cancel(threadId, streamId, reason, target, context);
+      throw error;
     });
   }
   async shutdown(): Promise<void> {

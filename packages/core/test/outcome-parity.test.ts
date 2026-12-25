@@ -1313,7 +1313,7 @@ describe("an abort that is accepted is not lost", () => {
       const session = await controller.createSession();
       await session.thread.create();
       await session.abort();
-      expect(await (session as unknown as { aborting: Promise<unknown> }).aborting).toBeUndefined();
+      await vi.waitFor(() => expect((session as unknown as { aborting: Map<string, unknown> }).aborting.size).toBe(0));
     } finally {
       await controller.dispose();
     }

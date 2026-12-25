@@ -7,7 +7,7 @@ description: Store Sessions, threads, checkpoints and records in libSQL, Postgre
 
 Goal: restore a Session after the process restarts, then inspect what was stored.
 
-Prerequisites: [Sessions and threads](../docs/sessions-and-threads.md) and [State and checkpoints](../docs/state-and-checkpoints.md). A Controller keeps state in memory by default; a storage plugin moves it to a database. Register exactly one backend per Controller, before `initialize()`.
+Prerequisites: [Sessions](../docs/sessions/index.md) and [State and recovery](../docs/state/index.md). A Controller keeps state in memory by default; a storage plugin moves it to a database. Register exactly one backend per Controller, before `initialize()`.
 
 ## 1. Install a backend
 
@@ -17,7 +17,7 @@ npm install @beavory/core @beavory/libsql libsql@0.5.29
 
 On Windows (x64), the native `libsql` 0.5.29 driver can end the whole process when many databases are open and are closed together: in our runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close each when you no longer need it.
 
-The root entry covers state and checkpoints. Vector storage lives in `@beavory/libsql/vector` and needs `@beavory/rag`; see [Retrieve with RAG](../docs/rag.md).
+The root entry covers state and checkpoints. Vector storage lives in `@beavory/libsql/vector` and needs `@beavory/rag`; see [Retrieve with RAG](../docs/rag/index.md).
 
 ## 2. Save and restore a Session
 
@@ -182,13 +182,13 @@ try {
 }
 ```
 
-`createRecords` puts the typed facade over the backend's untyped `records` port: `append` validates `data` with the schema, and reads parse each row again (`InvalidData`, `details.target: "record"`). Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, `define` the record in `setup()` and use `beavory.storage.records` after the `ready` hook fires; see [Store independent records](../docs/state-and-checkpoints.md#store-independent-records).
+`createRecords` puts the typed facade over the backend's untyped `records` port: `append` validates `data` with the schema, and reads parse each row again (`InvalidData`, `details.target: "record"`). Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, `define` the record in `setup()` and use `beavory.storage.records` after the `ready` hook fires; see [Store independent records](../docs/state/records.md#store-independent-records).
 
 ## Store graph runs
 
-Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](../docs/graph.md#store-runs).
+Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](../docs/graph/storage.md#use-a-graph-store).
 
 ## Next steps
 
 - [Trace executions](opentelemetry.md) and keep turn numbering across restarts with a storage backend.
-- Store vectors with [RAG](../docs/rag.md).
+- Store vectors with [RAG](../docs/rag/index.md).

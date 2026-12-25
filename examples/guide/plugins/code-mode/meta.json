@@ -1,0 +1,11 @@
+{
+  "title": "Code Mode",
+  "pages": [
+    "index",
+    "tools",
+    "scripts",
+    "suspend-and-resume",
+    "hooks",
+    "without-plugin"
+  ]
+}

@@ -5,7 +5,7 @@ description: Set up a Node.js project for Beavory by hand, choose packages, conf
 
 # Installation
 
-This page sets up a Node.js project that runs Beavory agents, and explains each choice on the way: which packages you need, how TypeScript and ES modules are configured, where credentials go, and which model provider and storage to start with. If you would rather have a project generated for you, use the [CLI](cli.md); it makes the same choices, and this page explains them.
+This page sets up a Node.js project that runs Beavory agents, and explains each choice on the way: which packages you need, how TypeScript and ES modules are configured, where credentials go, and which model provider and storage to start with. If you would rather have a project generated for you, use the [CLI](cli/index.md); it makes the same choices, and this page explains them.
 
 ## Quickstart
 
@@ -66,7 +66,7 @@ What each step did:
 | --- | --- |
 | To learn what every file and package does, or to try one file quickly | This page |
 | To add Beavory to an application you already have | This page: install the packages and follow [Set up TypeScript](#set-up-typescript) |
-| A ready project with an Agent, and optionally a Controller, Session and storage | [`beavory new`](cli.md) |
+| A ready project with an Agent, and optionally a Controller, Session and storage | [`beavory new`](cli/index.md) |
 
 Both paths end with the same public API, so you can switch later without changing your agent code.
 
@@ -226,7 +226,7 @@ For another API, implement `ModelAdapter` yourself: one object that streams the 
 
 ## Choose storage
 
-Storage matters only once you use a [Controller](controller.md). An Agent alone keeps its state in memory, and so does a Controller without a storage plugin. Start there; add a database when conversations must survive a restart or be inspected later.
+Storage matters only once you use a [Controller](controller/index.md). An Agent alone keeps its state in memory, and so does a Controller without a storage plugin. Start there; add a database when conversations must survive a restart or be inspected later.
 
 | Backend | Install | You pass | Use it when |
 | --- | --- | --- | --- |
@@ -242,7 +242,7 @@ Each backend creates its tables or collections the first time it opens. You crea
 | Goal | Start here |
 | --- | --- |
 | Write an agent with a tool, stream it and keep a conversation | [Quick start](quick-start.md) |
-| Generate a project instead | [CLI](cli.md) |
+| Generate a project instead | [CLI](cli/index.md) |
 | Learn how the building blocks fit | [Introduction](index.md) |
 | Keep conversations in a database | [Storage](../integrations/storage.md) |
 | See every package and entry point | [Reference: Packages](../reference/packages.md) |

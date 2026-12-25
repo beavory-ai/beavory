@@ -98,7 +98,7 @@ Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a cont
 sendSignal(options: Omit<SendSignalOptions, "threadId" | "streamId" | "scope">): Promise<void>
 ```
 
-Sends a signal to the selected Thread, like `agent.sendSignal({ threadId })` with this Session's scope: the running execution sees it before its next model request, and an idle Thread starts a new execution with it. Throws `ThreadNotSelected` without a selected Thread. See [Control executions](../docs/executions.md).
+Sends a signal to the selected Thread, like `agent.sendSignal({ threadId })` with this Session's scope: the running execution sees it before its next model request, and an idle Thread starts a new execution with it. Throws `ThreadNotSelected` without a selected Thread. See [Signals](../docs/sessions/signals.md).
 
 ### subscribe()
 
@@ -123,7 +123,7 @@ const off = session.subscribe(stream.end, event => {
 state.get(): AgentState<typeof agent>
 ```
 
-The latest render snapshot. It never reads storage: it is restored once when the Session is created, restored or switches Thread, then updated from events. Every update is also sent as a `state.changed` event (the `stateChanged` constant). See [render from snapshots](../docs/streaming.md#render-from-snapshots).
+The latest render snapshot. It never reads storage: it is restored once when the Session is created, restored or switches Thread, then updated from events. Every update is also sent as a `state.changed` event (the `stateChanged` constant). See [render from snapshots](../docs/agents/streaming.md#render-from-snapshots).
 
 | `RuntimeState` field | Type | Description |
 | --- | --- | --- |
@@ -184,7 +184,7 @@ Continues an execution that was interrupted, for example by a process crash, fro
 | Waiting for a model response | The attempt is marked `interrupted` (`InterruptedModelCall`), unless its failure is already stored, which it keeps, and `model.recover` runs with that error. Only a `retry` decision calls the model again; otherwise `recover()` rejects with `RecoveryRequired`. The handler must have been registered when the execution started. |
 | Running tools | Each unfinished tool with `recovery` runs `reconcile()`: `completed` saves the result, `safeToRetry` runs the tool again in the original call's budget slot. A tool without `recovery`, or an `unknown` result, ends the execution as `cancelled` with reason `ToolOutcomeUnknown`; queued input is kept. |
 | Suspended | `stream.suspended` is emitted again with the pending interrupt. Answer it with `resume()`. |
-| Failed | The execution is retried from its last saved step with the same `streamId`: a failed model request is sent again without asking `model.recover` (only `model.select` and `context.prepare` hooks can still block it), finished tools don't run again, and the input is not added twice. The failed request counts toward the stored limits and the outcome's `usage`. Only while the failure is the Thread's latest work; otherwise rejects with `InvalidTransition`. See [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). |
+| Failed | The execution is retried from its last saved step with the same `streamId`: a failed model request is sent again without asking `model.recover` (only `model.select` and `context.prepare` hooks can still block it), finished tools don't run again, and the input is not added twice. The failed request counts toward the stored limits and the outcome's `usage`. Only while the failure is the Thread's latest work; otherwise rejects with `InvalidTransition`. See [Retry a failed execution](../docs/agents/errors-and-retries.md#retry-a-failed-execution). |
 
 The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that completed, stopped or was cancelled, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered, the `outputSchema` passed differs from the one the execution started with, or a failed execution's last saved step cannot be continued. With the default in-memory backend, a failed execution can be retried only while the process runs.
 
@@ -386,8 +386,8 @@ const page = await session.thread.getHistory({ limit: 20 });
 
 ## Related
 
-- [Sessions and threads guide](../docs/sessions-and-threads.md)
-- [Streaming guide](../docs/streaming.md)
+- [Sessions guide](../docs/sessions/index.md)
+- [Streaming guide](../docs/agents/streaming.md)
 - [Controller](controller.md)
 - [Thread](thread.md)
 - [Events and hooks](events-and-hooks.md)

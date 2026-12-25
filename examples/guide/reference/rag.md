@@ -7,7 +7,7 @@ description: DocumentReader, DocumentSplitter, the EmbeddingModel, VectorStore a
 
 `@beavory/rag` reads sources into text (`DocumentReader`) and splits text into chunks (`DocumentSplitter`). It also defines three contracts that other packages implement: `EmbeddingModel` turns text into vectors, `VectorStore` saves chunks with their vectors and searches them, and `Reranker` reorders candidates. Beavory provides `OpenAIEmbedding` and `OpenAIReranker` in `@beavory/openai` and vector stores for libSQL, PostgreSQL and MongoDB. For another embedding API, database or reranker, implement the contract yourself.
 
-None of it needs an Agent, Controller or Session, and nothing is sent to a model automatically. The [RAG guide](../docs/rag.md) shows the full pipeline.
+None of it needs an Agent, Controller or Session, and nothing is sent to a model automatically. The [RAG guide](../docs/rag/index.md) shows the full pipeline.
 
 ## Usage example
 
@@ -267,7 +267,7 @@ interface Reranker {
 interface RerankResult<T> { document: T; score: number }
 ```
 
-Implement this interface to use another reranking API; no base class is needed. Return the original candidates as `document`, best first, at most `topK` of them, without those below `scoreThreshold`. An aborted `signal` rejects with its reason. The [RAG guide](../docs/rag.md#write-your-own-reranker) shows an implementation.
+Implement this interface to use another reranking API; no base class is needed. Return the original candidates as `document`, best first, at most `topK` of them, without those below `scoreThreshold`. An aborted `signal` rejects with its reason. The [RAG guide](../docs/rag/reranking.md#write-your-own-reranker) shows an implementation.
 
 ## OpenAIReranker
 
@@ -357,7 +357,7 @@ vectorStoreConformance("libsql vector store", async ({ embedding }) => {
 
 ## Related
 
-- [RAG guide](../docs/rag.md)
+- [RAG guide](../docs/rag/index.md)
 - [RAG package README](../../../packages/rag/README.md)
 - [Model providers](model-provider.md): `ModelRef`
 - [Errors](errors.md)

@@ -145,7 +145,7 @@ export default new Beavory({
 
 - **`trustProxy`** makes Fastify read `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-For`. The URL that `server.auth` providers and your hooks see then carries the client's protocol and host, and `request.ip` the client's address. Set it only when a proxy you control is in front, because clients can send those headers too.
 - **Buffering.** A proxy that buffers responses holds SSE events back until the buffer fills, so the client sees nothing for a while and then everything at once. Turn buffering off for the Beavory paths. nginx honors the `X-Accel-Buffering: no` header set above; other proxies have their own setting.
-- **Idle timeouts.** A Session's state stream is silent between turns, and Beavory sends no keep-alive messages. Raise the proxy's read timeout for `/api/` paths, or let clients [reconnect](../client.md#reconnect-a-stream).
+- **Idle timeouts.** A Session's state stream is silent between turns, and Beavory sends no keep-alive messages. Raise the proxy's read timeout for `/api/` paths, or let clients [reconnect](../client/reconnect.md#reconnect-a-stream).
 
 To serve TLS from Node instead, pass `https: { key, cert }` in `fastifyOptions`.
 
@@ -158,7 +158,7 @@ To serve TLS from Node instead, pass `https: { key, cert }` in `fastifyOptions`.
 
 Both parts of step 2 run even if one fails. If any fails, `shutdown()` rejects with an `AggregateError` that holds each error. Calling it again returns the same promise, so two signal handlers do not shut down twice.
 
-Database connections and graph stores you passed in stay open, because they are yours: close them after `shutdown()` resolves. A turn that was still running when the process stopped stays recorded as unfinished in [storage](../../integrations/storage.md). It does not continue by itself after a restart; a client continues it with `recover`, as [State and checkpoints](../state-and-checkpoints.md) explains.
+Database connections and graph stores you passed in stay open, because they are yours: close them after `shutdown()` resolves. A turn that was still running when the process stopped stays recorded as unfinished in [storage](../../integrations/storage.md). It does not continue by itself after a restart; a client continues it with `recover`, as [State and recovery](../state/index.md) explains.
 
 ## Related
 
@@ -166,7 +166,7 @@ Database connections and graph stores you passed in stay open, because they are 
 | --- | --- |
 | Add routes, CORS, rate limits and other Fastify plugins | [Extend the server with Fastify](extend-with-fastify.md) |
 | Require credentials | [Authentication](auth.md) |
-| Call the server from an app | [Client](../client.md) |
+| Call the server from an app | [Client](../client/index.md) |
 | Run several processes | [Run several processes](index.md#run-several-processes) |
 | Add Beavory to an existing app instead | [Fastify](fastify.md), [Express](express.md), [Hono](hono.md) |
 

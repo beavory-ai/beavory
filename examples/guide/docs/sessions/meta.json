@@ -1,0 +1,20 @@
+{
+  "title": "Sessions",
+  "pages": [
+    "index",
+    "messages",
+    "queue",
+    "streaming",
+    "history-and-state",
+    "structured-output",
+    "signals",
+    "threads",
+    "fork",
+    "models",
+    "scopes",
+    "suspend-and-resume",
+    "restore",
+    "errors-and-retries",
+    "stop-and-close"
+  ]
+}

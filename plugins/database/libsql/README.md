@@ -17,7 +17,7 @@ compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@beavory/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@beavory/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
 
 ## Independent vector storage
 

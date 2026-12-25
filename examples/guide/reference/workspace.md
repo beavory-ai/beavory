@@ -5,7 +5,7 @@ description: WorkspacePlugin, its file and command tools, recovery callbacks and
 
 # Workspace
 
-`@beavory/workspace` gives an Agent tools to read and change files and run commands in one project directory. This page lists the API; [Workspace tools](../plugins/workspace-tools.md) in the plugin guides explains how to use it safely.
+`@beavory/workspace` gives an Agent tools to read and change files and run commands in one project directory. This page lists the API; [Workspace tools](../plugins/workspace-tools/index.md) in the plugin guides explains how to use it safely.
 
 ## Usage example
 
@@ -125,5 +125,5 @@ Errors are `BeavoryWorkspaceError`, a [`BeavoryError`](errors.md).
 
 ## Related
 
-- [Workspace tools guide](../plugins/workspace-tools.md)
+- [Workspace tools guide](../plugins/workspace-tools/index.md)
 - [Sandbox](sandbox.md)

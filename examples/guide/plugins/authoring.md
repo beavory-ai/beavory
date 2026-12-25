@@ -5,7 +5,7 @@ description: Ship a plugin as a file or an npm package, let a Node host load and
 
 # Package and load plugins
 
-Most applications build their plugins in code and pass them to the Controller, as in [Plugins and hooks](plugins-and-hooks.md). This page is for the other case: a host, such as a CLI, that loads plugins it does not know at build time. You package a plugin as a module whose default export is the plugin instance, and the host loads it with `PluginManager` from `@beavory/core/plugin`.
+Most applications build their plugins in code and pass them to the Controller, as in [Plugins and hooks](plugins-and-hooks/index.md). This page is for the other case: a host, such as a CLI, that loads plugins it does not know at build time. You package a plugin as a module whose default export is the plugin instance, and the host loads it with `PluginManager` from `@beavory/core/plugin`.
 
 `PluginManager` finds plugin files in a directory you choose, installs plugin packages from npm into that directory, and imports them so that every plugin shares your host's copy of the Beavory SDK. It returns plain plugin objects: the Controller still runs `setup()` and owns their lifecycle.
 
@@ -190,14 +190,14 @@ class BlockToolsPlugin implements Plugin {
 - Raise `version` (default `1`) when a change makes saved interrupts or state unsafe to continue, such as a different meaning for an interrupt's answer.
 - Set `configurationId` from the options that change behavior. Two installations with different blocked tools then cannot continue each other's work. The example `ToolApprovalPlugin` does the same with its tool list.
 - Leave both alone for changes that old work can safely continue under, such as better wording in an instruction. Raising them strands every pending interrupt.
-- Plugin state and interruptions carry their own `version`. When you change a state's `schema`, raise the state's `version` and give it a `migrate` function to read data saved by an older version, instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks.md#keep-state-between-turns).
+- Plugin state and interruptions carry their own `version`. When you change a state's `schema`, raise the state's `version` and give it a `migrate` function to read data saved by an older version, instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks/state-and-effects.md#keep-state-between-turns).
 
 ## Related
 
 | Goal | Start here |
 | --- | --- |
-| Write the plugin itself | [Plugins and hooks](plugins-and-hooks.md) |
-| Generate a plugin file in a project | [CLI](../docs/cli.md) |
+| Write the plugin itself | [Plugins and hooks](plugins-and-hooks/index.md) |
+| Generate a plugin file in a project | [CLI](../docs/cli/index.md) |
 | See a published plugin | [Logger](logger.md) |
 | Copy a working plugin | [Example plugins](examples.md) |
 

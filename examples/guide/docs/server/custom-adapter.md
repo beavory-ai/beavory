@@ -165,7 +165,7 @@ Check the bridge with the cases that break adapters most:
 | Closing a Session's state stream during a turn | The turn goes on; `GET .../sessions/:sessionId/state` later shows it `completed` |
 | Any request after `server.shutdown()` | 503 `Disposed` |
 
-[`@beavory/client`](../client.md) is a convenient driver for these checks, and `MockModel` from `@beavory/core/testing` gives the Agents fixed answers without a model provider.
+[`@beavory/client`](../client/index.md) is a convenient driver for these checks, and `MockModel` from `@beavory/core/testing` gives the Agents fixed answers without a model provider.
 
 ## Related
 
@@ -173,6 +173,6 @@ Check the bridge with the cases that break adapters most:
 | --- | --- |
 | Require credentials on the Beavory routes | [Authentication](auth.md): `server.auth` works in every adapter |
 | See a built-in adapter in use | [Hono](hono.md), [Express](express.md), [Fastify](fastify.md) |
-| Call the routes from an app | [Client](../client.md) |
+| Call the routes from an app | [Client](../client/index.md) |
 
 See [BeavoryServerAdapter](../../reference/server.md#beavoryserveradapter) in the Server API reference.

@@ -55,8 +55,8 @@ Replace `MockModel` with your real model; the logger does not depend on it.
 | Readable JSON for local development and debugging | The logger with the default console transport |
 | Plain JSON logs shipped to a log service | The logger with `FileTransport` or your own transport |
 | Traces with spans, timing and parent-child calls in an observability backend | [OpenTelemetry](../integrations/opentelemetry.md) |
-| One metric or alert, such as a count of denied tools | Your own plugin with a `tool.end` hook; see [Plugins and hooks](plugins-and-hooks.md) |
-| The full stored history of a conversation | The Thread's history, not logs; see [Sessions and threads](../docs/sessions-and-threads.md) |
+| One metric or alert, such as a count of denied tools | Your own plugin with a `tool.end` hook; see [Plugins and hooks](plugins-and-hooks/index.md) |
+| The full stored history of a conversation | The Thread's history, not logs; see [Sessions](../docs/sessions/index.md) |
 
 You can use the logger and OpenTelemetry together. They hook the same events independently.
 
@@ -198,7 +198,7 @@ That default instance logs at `info` to the console. A host cannot pass it optio
 | Goal | Start here |
 | --- | --- |
 | Trace runs in an observability backend | [OpenTelemetry](../integrations/opentelemetry.md) |
-| Write your own hook-based plugin | [Plugins and hooks](plugins-and-hooks.md) |
+| Write your own hook-based plugin | [Plugins and hooks](plugins-and-hooks/index.md) |
 | See what each event carries | [Events and hooks](../reference/events-and-hooks.md) |
 
 The [`@beavory/logger` README](../../../plugins/logger/README.md) has the full API: options, levels per event, file grouping and the `LogTransport` contract.

@@ -1,0 +1,14 @@
+{
+  "title": "Plugins and hooks",
+  "pages": [
+    "index",
+    "hooks",
+    "prompts-and-input",
+    "tool-calls",
+    "suspend-and-resume",
+    "loop-control",
+    "state-and-effects",
+    "session-gates",
+    "manage"
+  ]
+}

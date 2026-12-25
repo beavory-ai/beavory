@@ -1,0 +1,22 @@
+{
+  "title": "Graphs",
+  "pages": [
+    "index",
+    "state-and-nodes",
+    "sequential",
+    "conditional",
+    "loops",
+    "parallel",
+    "agents",
+    "execution",
+    "context-and-input",
+    "streaming",
+    "suspend-and-resume",
+    "errors",
+    "storage",
+    "types",
+    "server-and-cli",
+    "testing",
+    "patterns"
+  ]
+}

@@ -167,7 +167,7 @@ What the loop handles:
 - `text.delta` carries the next piece of the answer in `payload.delta`. Write the pieces as they arrive; together they form the text of the last message.
 - `stream.end` ends the run; only the `state.changed` snapshot it produces follows it. Its payload is the same object a `generate()` result is: `status`, `messages` and `usage`, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
 
-Both ways to call report a failure the same way. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, and `generate()` resolves with that same outcome, so check `result.status` before you use the answer. Only an error that keeps the execution from starting or being recorded arrives as a `stream.error` event, and makes `generate()` throw. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
+Both ways to call report a failure the same way. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, and `generate()` resolves with that same outcome, so check `result.status` before you use the answer. Only an error that keeps the execution from starting or being recorded arrives as a `stream.error` event, and makes `generate()` throw. [Streaming](agents/streaming.md) lists every event and shows how to render them in a UI.
 
 ## 5. Keep a conversation
 
@@ -248,17 +248,17 @@ How the pieces work together:
 | `ERR_PACKAGE_PATH_NOT_EXPORTED` | The file runs as CommonJS. Set `"type": "module"` in `package.json`. |
 | An error from OpenAI, such as 401 or "model not found" | The key or the model ID is wrong, or your account cannot use that model. `generate()` resolves and `stream()` ends with status `failed`; `result.error` holds the provider's error. |
 | The model answers without calling the tool | Make the tool's `description` and the Agent's `instructions` say when to use it. |
-| Status `stopped` with reason `MaxTurns` or `MaxToolCalls` | The model kept calling tools until a limit stopped it. See [Control executions](executions.md). |
+| Status `stopped` with reason `MaxTurns` or `MaxToolCalls` | The model kept calling tools until a limit stopped it. See [Limits](agents/limits.md). |
 
 ## Next
 
 | Goal | Start here |
 | --- | --- |
 | Understand how the building blocks fit | [Introduction](index.md) |
-| Configure instructions, limits and models | [Agents](agents.md) |
-| Validate results, handle tool errors, ask the user | [Tools](tools.md) |
-| React to tool calls and render a UI | [Streaming](streaming.md) |
-| Keep a conversation going across restarts | [Sessions and threads](sessions-and-threads.md), [Storage](../integrations/storage.md) |
-| Generate a project with the same pieces | [CLI](cli.md) |
+| Configure instructions, limits and models | [Agents](agents/index.md) |
+| Validate results, handle tool errors, ask the user | [Tools](agents/tools/index.md) |
+| React to tool calls and render a UI | [Streaming](agents/streaming.md) |
+| Keep a conversation going across restarts | [Sessions](sessions/index.md), [Storage](../integrations/storage.md) |
+| Generate a project with the same pieces | [CLI](cli/index.md) |
 | Serve the agent over HTTP | [Server](server/index.md) |
 | Look up `generate()` and `stream()` | [Reference: Agent](../reference/agent.md) |

@@ -1,0 +1,12 @@
+{
+  "title": "Sandbox",
+  "pages": [
+    "index",
+    "local",
+    "docker",
+    "lifecycle",
+    "access",
+    "errors",
+    "custom"
+  ]
+}

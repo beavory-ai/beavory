@@ -5,13 +5,13 @@ description: Every built-in event with its kind and payload, and the order a run
 
 # Events and hooks
 
-Reference for the built-in events a plugin can hook. For how to write a plugin, read [Plugins and hooks](../plugins/plugins-and-hooks.md); how the four kinds behave is in [Hook kinds](plugin.md#hook-kinds). Decision values are listed in [Decisions](decisions.md).
+Reference for the built-in events a plugin can hook. For how to write a plugin, read [Plugins and hooks](../plugins/plugins-and-hooks/index.md); how the four kinds behave is in [Hook kinds](plugin.md#hook-kinds). Decision values are listed in [Decisions](decisions.md).
 
 Event names are strings. Import the grouped constants (`stream`, `turn`, `model`, `tool`, `thread`, `session` and others) from `@beavory/core` for autocomplete: `thread.beforeDelete === "thread.before-delete"`. Ungrouped names are `ready`, `shutdown`, `diagnostic` and `state.changed`.
 
 Kinds: N is a notification, T a transformation, D a decision, B a barrier. A transformation returns a replacement payload of the same type.
 
-Every event has a `type` and a `payload`, plus a `timestamp` and identity fields such as `streamId` and `threadId`. Execution events also carry `handleId`, and every event carries `sequence` except the `stream.error` sent when an execution fails before it starts. `sequence` never goes down within one handle (`handleId`), but it is not a count or a unique ID: it can skip numbers, because hook-only events use them too, and it can repeat, because `state.changed` shares the number of the event that caused it. The first event you receive need not be 1, and a resume or recover runs on a new handle whose numbers start again. To order events, use `handleId` and `sequence` together with arrival order. Events of a Session itself, such as `session.*`, have no `handleId` and a separate counter per Session. Checking `event.type` narrows `payload` in TypeScript. `agent.stream()` and `session.subscribe()` deliver the same events. For how to consume them, see the [Streaming guide](../docs/streaming.md).
+Every event has a `type` and a `payload`, plus a `timestamp` and identity fields such as `streamId` and `threadId`. Execution events also carry `handleId`, and every event carries `sequence` except the `stream.error` sent when an execution fails before it starts. `sequence` never goes down within one handle (`handleId`), but it is not a count or a unique ID: it can skip numbers, because hook-only events use them too, and it can repeat, because `state.changed` shares the number of the event that caused it. The first event you receive need not be 1, and a resume or recover runs on a new handle whose numbers start again. To order events, use `handleId` and `sequence` together with arrival order. Events of a Session itself, such as `session.*`, have no `handleId` and a separate counter per Session. Checking `event.type` narrows `payload` in TypeScript. `agent.stream()` and `session.subscribe()` deliver the same events. For how to consume them, see the [Streaming guide](../docs/agents/streaming.md).
 
 ## Order of a run
 
@@ -43,7 +43,7 @@ input.prepare -> stream.started -> input.received -> stream.before
 | Not asked again once a decision is stored, also with a new `context` | `stream.before`, `model.select` (unless you pass a `model`), `turn.decision`, `tool.before`, `model.recover` |
 | Can be missing | `stream.started`, `input.received`, `model.start`, `message.committed`, `model.end`, `model.error`, `tool.start`, `tool.end`, `turn.end` of a turn that was cut off, `checkpoint.committed`, `stream.end` |
 
-The table in [Recover after a crash](../docs/state-and-checkpoints.md#recover-after-a-crash) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events. After a lost `stream.end`, read the stored Stream: `recover` rejects an ended answer with `AlreadyTerminal`, unless it `failed`.
+The table in [Recover after a crash](../docs/state/recovery.md#recover-an-answer) shows which hooks follow which checkpoint. For a complete count, read the stored records instead of counting events. After a lost `stream.end`, read the stored Stream: `recover` rejects an ended answer with `AlreadyTerminal`, unless it `failed`.
 
 ## Runtime
 

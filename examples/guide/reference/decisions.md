@@ -5,7 +5,7 @@ description: The values each decision hook accepts, the shape of a suspension, a
 
 # Decisions
 
-A decision hook returns `{ decision, reason? }` or nothing to abstain. Each event accepts a fixed set of values. Anything else fails with `InvalidHookResult`. For when to use them, see [Plugins and hooks](../plugins/plugins-and-hooks.md); for the events themselves, see [Events and hooks](events-and-hooks.md).
+A decision hook returns `{ decision, reason? }` or nothing to abstain. Each event accepts a fixed set of values. Anything else fails with `InvalidHookResult`. For when to use them, see [Plugins and hooks](../plugins/plugins-and-hooks/index.md); for the events themselves, see [Events and hooks](events-and-hooks.md).
 
 ## Allowed values
 
@@ -48,9 +48,9 @@ A decision hook returns `{ decision, reason? }` or nothing to abstain. Each even
 }
 ```
 
-`pluginId` and `definitionId` must be non-empty strings, `definitionVersion` an integer of at least 1, and `payload` JSON. Build it with `context.suspend(definition, payload)` (no payload when the definition has no `payloadSchema`; the stored payload is then `null`) from an interruption your plugin registered; see [`defineInterruption()`](plugin.md#interruptions). Resume with the interrupt record and its answer, `{ resume: { interrupt, value } }`; see [State and checkpoints](../docs/state-and-checkpoints.md#resume-a-paused-answer).
+`pluginId` and `definitionId` must be non-empty strings, `definitionVersion` an integer of at least 1, and `payload` JSON. Build it with `context.suspend(definition, payload)` (no payload when the definition has no `payloadSchema`; the stored payload is then `null`) from an interruption your plugin registered; see [`defineInterruption()`](plugin.md#interruptions). Resume with the interrupt record and its answer, `{ resume: { interrupt, value } }`; see [State and checkpoints](../docs/sessions/suspend-and-resume.md#rules-for-an-answer).
 
-The stored interrupt has `kind: "decision"` and the interruption's id as `definitionId`. When the plugin package declares the interruption in `InterruptionMap` ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)), a typed Agent lists it in `InterruptOf<typeof agent>`, and `switch (interrupt.definitionId)` narrows `payload` and the answer `resume` accepts:
+The stored interrupt has `kind: "decision"` and the interruption's id as `definitionId`. When the plugin package declares the interruption in `InterruptionMap` ([Type plugin tools and interruptions](../plugins/plugins-and-hooks/suspend-and-resume.md#type-plugin-tools-and-interruptions)), a typed Agent lists it in `InterruptOf<typeof agent>`, and `switch (interrupt.definitionId)` narrows `payload` and the answer `resume` accepts:
 
 ```ts
 const { interrupt } = await agent.generate("Delete /tmp/data.");

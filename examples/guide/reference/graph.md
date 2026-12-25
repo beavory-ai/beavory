@@ -5,7 +5,7 @@ description: Every export of @beavory/graph and @beavory/graph/testing, includin
 
 # Graph
 
-`@beavory/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Pass a [`GraphStore`](#graphstore) as the `store` option to keep each run. `@beavory/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph.md) walks through a full example.
+`@beavory/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Pass a [`GraphStore`](#graphstore) as the `store` option to keep each run. `@beavory/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph/index.md) walks through a full example.
 
 ## Usage example
 
@@ -650,7 +650,7 @@ Graph data failures use core's codes, so they read the same as an Agent's:
 
 ## Related
 
-- [Graphs guide](../docs/graph.md)
+- [Graphs guide](../docs/graph/index.md)
 - [HTTP API: graphs](http-api.md#graphs)
 - [Server: graph registration types](server.md#graph-registration-types)
 - [Storage](../integrations/storage.md)

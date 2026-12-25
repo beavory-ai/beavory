@@ -131,7 +131,7 @@ Beavory's own routes validate their bodies in Beavory and are described by the [
 
 ### Call Agents and graphs from your routes
 
-A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph.md) to its end and stores the run in the same store the Beavory routes read:
+A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph/index.md) to its end and stores the run in the same store the Beavory routes read:
 
 ```ts
 import { Beavory } from "@beavory/server";
@@ -196,7 +196,7 @@ export default new Beavory({
 
 - **It reaches the Beavory routes**, because `@fastify/cors` uses `fastify-plugin`. It also answers the browser's preflight `OPTIONS` requests, which Beavory has no routes for.
 - **Preflight happens on every write.** Beavory write routes (`POST`, `PUT`, `PATCH`) accept only `content-type: application/json` (or another `application/*+json` type) and answer 415 `UnsupportedMediaType` to anything else, even when the route ignores its body. A browser sends a JSON content type cross-origin only after a preflight, so a form post or a no-CORS `fetch` from another site never reaches a Beavory route, cookies or not. The client sends that header on every write, and often an `authorization` header too. Allow both headers, as above.
-- **`credentials: true`** is needed when the browser sends cookies (`credentials: "include"` in [`@beavory/client`](../client.md#allow-browser-origins-cors)). A credentialed request needs a specific origin; `*` is refused by browsers.
+- **`credentials: true`** is needed when the browser sends cookies (`credentials: "include"` in [`@beavory/client`](../client/auth-and-cors.md#allow-browser-origins-cors)). A credentialed request needs a specific origin; `*` is refused by browsers.
 - **SSE needs nothing extra.** `@beavory/client` reads streams with `fetch`, so the same CORS rules apply to them.
 
 ### Limit request rates
@@ -229,7 +229,7 @@ export default new Beavory({
 - **It counts requests to the Beavory routes too.** A client over the limit gets 429 from the plugin before Beavory runs, so the model is never called.
 - **A stream counts once**, when it opens, however long it stays open.
 - **Choose the key.** The default key is the client's IP address, which behind a proxy is the proxy's unless you set `trustProxy`. Keying by the `authorization` header, as above, limits each token separately; the plugin runs before Beavory checks the token, so an invalid token still counts.
-- **Model cost is a different limit.** The plugin counts requests, not tokens. Limit what one run may do with the Agent's [execution limits](../executions.md).
+- **Model cost is a different limit.** The plugin counts requests, not tokens. Limit what one run may do with the Agent's [limits](../agents/limits.md).
 
 ### Other plugins
 

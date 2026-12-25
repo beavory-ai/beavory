@@ -206,7 +206,7 @@ Calls a model; usage is recorded as a nested model attempt. The adapter's defaul
 effects.execute(definition: EffectDefinition<I, O>, input: z.input<I>, options: { key: string }): Promise<z.output<O>>
 ```
 
-Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md).
+Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks/index.md).
 
 ### events.emit()
 
@@ -260,7 +260,7 @@ A `Tool` exposes its configuration as read-only properties: `name`, `description
 
 ## Related
 
-- [Tools guide](../docs/tools.md)
+- [Tools guide](../docs/agents/tools/index.md)
 - [Agent](agent.md)
 - [Messages](messages.md)
 - [Events and hooks](events-and-hooks.md)

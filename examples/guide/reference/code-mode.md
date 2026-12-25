@@ -5,7 +5,7 @@ description: CodeModePlugin, createRunCode, tool search, approval payloads and e
 
 # Code Mode
 
-`@beavory/code-mode` gives the model one tool, `codemode`, that runs a JavaScript script calling your other tools. This page lists the API; [Code Mode](../plugins/code-mode.md) in the plugin guides explains when to use it.
+`@beavory/code-mode` gives the model one tool, `codemode`, that runs a JavaScript script calling your other tools. This page lists the API; [Code Mode](../plugins/code-mode/index.md) in the plugin guides explains when to use it.
 
 ## Usage example
 
@@ -136,6 +136,6 @@ Failures of the tool itself are `BeavoryCodeModeError`, a [`BeavoryError`](error
 
 ## Related
 
-- [Code Mode guide](../plugins/code-mode.md)
+- [Code Mode guide](../plugins/code-mode/index.md)
 - [Sandbox](sandbox.md)
 - [defineTool](define-tool.md)

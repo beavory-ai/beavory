@@ -1,0 +1,10 @@
+{
+  "title": "Workspace tools",
+  "pages": [
+    "index",
+    "files",
+    "commands",
+    "configure",
+    "recovery"
+  ]
+}

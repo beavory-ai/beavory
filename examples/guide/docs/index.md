@@ -76,10 +76,10 @@ Use Beavory when a model has to act, not only reply: call your functions, rememb
 | You need | Use |
 | --- | --- |
 | One model request with no tools and no history | Your provider's SDK directly. Beavory adds little here. |
-| A model that calls your functions until the task is done | A Beavory [Agent](agents.md) with [tools](tools.md) |
-| Conversations that continue, survive a restart or pause for an approval | The same Agent inside a [Controller](controller.md), with [Sessions](sessions-and-threads.md) and [storage](../integrations/storage.md) |
-| Steps in an order you fix in code, such as research, then summarize, then approve | A [Graph](graph.md) whose nodes call Agents |
-| Agents that a browser, a mobile app or another service calls | The [server](server/index.md) and the [client](client.md) |
+| A model that calls your functions until the task is done | A Beavory [Agent](agents/index.md) with [tools](agents/tools/index.md) |
+| Conversations that continue, survive a restart or pause for an approval | The same Agent inside a [Controller](controller/index.md), with [Sessions](sessions/index.md) and [storage](../integrations/storage.md) |
+| Steps in an order you fix in code, such as research, then summarize, then approve | A [Graph](graph/index.md) whose nodes call Agents |
+| Agents that a browser, a mobile app or another service calls | The [server](server/index.md) and the [client](client/index.md) |
 
 Beavory does not decide how your agents work together. It runs one Agent per execution; if one agent should hand work to another, write that in your own code, for example a tool whose `execute` calls a second Agent.
 
@@ -103,7 +103,7 @@ An `Agent` holds a model, instructions and tools, and runs executions with `gene
 - **An Agent runs on its own.** It needs no server, database or setup call. Without a Controller, it keeps execution state in process memory, so nothing survives a restart.
 - **Every call starts fresh.** The model sees only the input of this call. To continue a conversation, pass the earlier messages yourself or use a Session.
 - **Its `id` must be unique in the process.** A second Agent with the same `id` throws `RegistrationConflict`. The ID also names the Agent in storage and on the server.
-- **Limits stop runaway runs.** By default an execution stops after 32 turns, 128 tool calls or 64 model attempts, and ends with status `"stopped"`. See [Control executions](executions.md).
+- **Limits stop runaway runs.** By default an execution stops after 32 turns, 128 tool calls or 64 model attempts, and ends with status `"stopped"`. See [Limits](agents/limits.md).
 
 The model is any object that implements `ModelAdapter`. `@beavory/openai` provides `OpenAIChat` for the OpenAI Responses and Chat Completions APIs and for compatible endpoints; for another API, implement the interface yourself (see [Model providers](../reference/model-provider.md)).
 
@@ -111,7 +111,7 @@ The model is any object that implements `ModelAdapter`. `@beavory/openai` provid
 
 A tool is a function the model can ask to call. `defineTool()` from `@beavory/core/tool` takes a `name`, a `description` the model reads to decide when to call it, a zod `inputSchema` and an `execute` function. Optional fields add an `outputSchema`, and a `responseSchema` with `resume` for tools that wait for a person.
 
-When the model's arguments do not match `inputSchema`, `execute` does not run. The model gets the validation error as the tool result and can try again. When `execute` throws, the model gets `Tool failed: <message>` and the run continues, so a failing tool does not fail the execution. [Tools](tools.md) covers results, errors and approvals.
+When the model's arguments do not match `inputSchema`, `execute` does not run. The model gets the validation error as the tool result and can try again. When `execute` throws, the model gets `Tool failed: <message>` and the run continues, so a failing tool does not fail the execution. [Tools](agents/tools/index.md) covers results, errors and approvals.
 
 ### Controller, Session and Thread
 
@@ -146,7 +146,7 @@ try {
 - `initialize()` starts plugins and opens storage. Every other Controller method throws `ControllerNotReady` until it resolves. `dispose()` closes the Sessions, shuts down the Agent and disposes the plugins.
 - `followUp()` resolves when your message is queued, not when the model answers. The answer arrives as events on `session.subscribe()`. Messages sent while the model is still answering wait in the Session's queue.
 - `threadId` creates a Thread with that ID and selects it. Every message to this Session continues that history, so the next question can refer to Alex by name.
-- A Thread also keeps **checkpoints**, written at the points where an execution must be able to continue. That is what lets a run pause for a person and resume later, even in another process. See [State and checkpoints](state-and-checkpoints.md).
+- A Thread also keeps **checkpoints**, written at the points where an execution must be able to continue. That is what lets a run pause for a person and resume later, even in another process. See [Checkpoints](state/checkpoints.md).
 
 Once an Agent belongs to a Controller, its direct `generate()` and `stream()` calls also use the Controller's plugins and storage, so initialize the Controller before you call the Agent.
 
@@ -164,7 +164,7 @@ const storage = new LibsqlStoragePlugin({ database });
 // After controller.dispose(): database.close()
 ```
 
-Beavory ships backends for libSQL (SQLite), PostgreSQL and MongoDB. You create the database connection and pass it in; Beavory never opens or closes it for you. Register one storage backend per Controller. The same packages also provide a vector store for [RAG](rag.md) and a run store for graphs. See [Storage](../integrations/storage.md).
+Beavory ships backends for libSQL (SQLite), PostgreSQL and MongoDB. You create the database connection and pass it in; Beavory never opens or closes it for you. Register one storage backend per Controller. The same packages also provide a vector store for [RAG](rag/index.md) and a run store for graphs. See [Storage](../integrations/storage.md).
 
 ### Plugins and hooks
 
@@ -184,7 +184,7 @@ export class ToolLogPlugin implements Plugin {
 }
 ```
 
-A hook is a function Beavory calls at a named point of a run. Depending on the point, it watches (`tool.start`), changes what passes through (`context.prepare` can add to the instructions of every model request) or decides what happens next (`tool.before` can skip a tool call or stop the run). The logger, the storage backends, OpenTelemetry tracing, workspace tools and Code Mode are all plugins. See [Plugins and hooks](../plugins/plugins-and-hooks.md).
+A hook is a function Beavory calls at a named point of a run. Depending on the point, it watches (`tool.start`), changes what passes through (`context.prepare` can add to the instructions of every model request) or decides what happens next (`tool.before` can skip a tool call or stop the run). The logger, the storage backends, OpenTelemetry tracing, workspace tools and Code Mode are all plugins. See [Plugins and hooks](../plugins/plugins-and-hooks/index.md).
 
 ### Graphs
 
@@ -203,7 +203,7 @@ const done = await report.run({ topic: "solid-state batteries" });
 console.log(done.status); // "completed"
 ```
 
-A graph needs no Controller or Session. Runs can be saved in a graph store after every step, so a paused run can be resumed later, from your code, over HTTP or with `beavory graph resume`. See [Graphs](graph.md).
+A graph needs no Controller or Session. Runs can be saved in a graph store after every step, so a paused run can be resumed later, from your code, over HTTP or with `beavory graph resume`. See [Graphs](graph/index.md).
 
 ### Server and client
 
@@ -222,14 +222,14 @@ const beavory = new Beavory({ agents: [support] });
 const server = await beavory.listen(); // http://127.0.0.1:4117 by default
 ```
 
-`new Beavory()` only registers. It does not open a port until you call `listen()`, and it never creates Controllers or Sessions: register a Controller with `controllers: [...]` to serve Sessions. Every route is open until you add [authentication](server/auth.md). You can also mount the same routes in an Express, Fastify or Hono app. On the other side, `@beavory/client` is a typed client for browsers and Node.js. See [Server](server/index.md) and [Client](client.md).
+`new Beavory()` only registers. It does not open a port until you call `listen()`, and it never creates Controllers or Sessions: register a Controller with `controllers: [...]` to serve Sessions. Every route is open until you add [authentication](server/auth.md). You can also mount the same routes in an Express, Fastify or Hono app. On the other side, `@beavory/client` is a typed client for browsers and Node.js. See [Server](server/index.md) and [Client](client/index.md).
 
 ### RAG and TypeSafe
 
 Two packages solve problems next to the agent loop:
 
-- `@beavory/rag` reads documents (PDF, Word, HTML, Markdown, CSV and Excel files) and splits them into chunks. A vector store from a database package embeds and searches them, and you give the results to the model, usually through a tool. See [RAG](rag.md).
-- `@beavory/typesafe` asks typed questions about your data and returns probabilities instead of free text, for decisions your code branches on: routing a ticket, checking a tool call against a policy. See [TypeSafe](typesafe.md).
+- `@beavory/rag` reads documents (PDF, Word, HTML, Markdown, CSV and Excel files) and splits them into chunks. A vector store from a database package embeds and searches them, and you give the results to the model, usually through a tool. See [RAG](rag/index.md).
+- `@beavory/typesafe` asks typed questions about your data and returns probabilities instead of free text, for decisions your code branches on: routing a ticket, checking a tool call against a policy. See [TypeSafe](typesafe/index.md).
 
 ## How an execution runs
 
@@ -243,7 +243,7 @@ turn.start      model.start  text.start  text.delta …  text.end  model.end   t
 stream.end
 ```
 
-The first turn ends with a tool call, so Beavory runs the tool and starts a second turn with the result. The second turn ends with text and no tool call, so the execution ends. In a [Controller](controller.md), Beavory commits a checkpoint (`checkpoint.committed`) between the steps, which is why a stored execution can continue after a crash. An Agent on its own keeps the steps in memory and commits a checkpoint only when it pauses. [Streaming](streaming.md) explains each event and how to render them; [Events and hooks](../reference/events-and-hooks.md) lists them all.
+The first turn ends with a tool call, so Beavory runs the tool and starts a second turn with the result. The second turn ends with text and no tool call, so the execution ends. In a [Controller](controller/index.md), Beavory commits a checkpoint (`checkpoint.committed`) between the steps, which is why a stored execution can continue after a crash. An Agent on its own keeps the steps in memory and commits a checkpoint only when it pauses. [Streaming](agents/streaming.md) explains each event and how to render them; [Events and hooks](../reference/events-and-hooks.md) lists them all.
 
 An execution ends with one of these statuses on `stream.end` and on the `generate()` result:
 
@@ -286,16 +286,16 @@ Read the guide in this order the first time:
 
 1. [Installation](installation.md): set up Node.js, TypeScript, packages and credentials.
 2. [Quick start](quick-start.md): build an agent with a tool, stream its answer and keep a conversation.
-3. [Agents](agents.md), [Control executions](executions.md) and [Tools](tools.md): instructions, limits, models, results, errors and approvals.
-4. [Streaming](streaming.md): the events of a run and how to render them.
-5. [Controller](controller.md) and [Sessions and threads](sessions-and-threads.md): conversations that continue.
-6. [State and checkpoints](state-and-checkpoints.md): pause for a person and resume later.
+3. [Agents](agents/index.md) and [Tools](agents/tools/index.md): instructions, models, limits, results and errors, then [Suspend and resume](agents/suspend-and-resume.md).
+4. [Streaming](agents/streaming.md): the events of a run and how to render them.
+5. [Controller](controller/index.md) and [Sessions](sessions/index.md): conversations that continue, also after a [pause for a person](sessions/suspend-and-resume.md).
+6. [State and recovery](state/index.md): what is saved, and how to continue after a crash.
 7. [Storage](../integrations/storage.md): keep conversations in a database.
-8. [Plugins and hooks](../plugins/plugins-and-hooks.md): change every run without changing the Agent.
-9. [Graphs](graph.md), [RAG](rag.md) and [TypeSafe](typesafe.md): workflows, your documents and typed decisions.
-10. [Server](server/index.md) and [Client](client.md): call your agents over HTTP.
+8. [Plugins and hooks](../plugins/plugins-and-hooks/index.md): change every run without changing the Agent.
+9. [Graphs](graph/index.md), [RAG](rag/index.md) and [TypeSafe](typesafe/index.md): workflows, your documents and typed decisions.
+10. [Server](server/index.md) and [Client](client/index.md): call your agents over HTTP.
 
-The [CLI](cli.md) can generate a project and files that follow the same layout at any point.
+The [CLI](cli/index.md) can generate a project and files that follow the same layout at any point.
 
 ## Where to go next
 
@@ -303,22 +303,23 @@ The [CLI](cli.md) can generate a project and files that follow the same layout a
 | --- | --- |
 | Set up a project by hand | [Installation](installation.md) |
 | Run your first agent with a tool | [Quick start](quick-start.md) |
-| Generate a project and files | [CLI](cli.md) |
-| Configure an Agent: instructions, limits, models | [Agents](agents.md) |
-| Give the model functions to call | [Tools](tools.md) |
-| Show output as it arrives | [Streaming](streaming.md) |
-| Add plugins and storage to an Agent | [Controller](controller.md) |
-| Hold a conversation that continues | [Sessions and threads](sessions-and-threads.md) |
-| Pause for a person and resume later | [State and checkpoints](state-and-checkpoints.md) |
-| Run a multi-step workflow | [Graphs](graph.md) |
-| Search your documents | [RAG](rag.md) |
-| Classify or route with typed answers | [TypeSafe](typesafe.md) |
+| Generate a project and files | [CLI](cli/index.md) |
+| Configure an Agent: instructions, limits, models | [Agents](agents/index.md) |
+| Give the model functions to call | [Tools](agents/tools/index.md) |
+| Show output as it arrives | [Streaming](agents/streaming.md) |
+| Add plugins and storage to an Agent | [Controller](controller/index.md) |
+| Hold a conversation that continues | [Sessions](sessions/index.md) |
+| Pause for a person and resume later | [Suspend and resume](agents/suspend-and-resume.md), and [in a Session](sessions/suspend-and-resume.md) |
+| Continue after a crash | [State and recovery](state/index.md) |
+| Run a multi-step workflow | [Graphs](graph/index.md) |
+| Search your documents | [RAG](rag/index.md) |
+| Classify or route with typed answers | [TypeSafe](typesafe/index.md) |
 | Serve agents over HTTP | [Server](server/index.md) |
-| Call a server from a browser or Node.js | [Client](client.md) |
-| Write a plugin or hook | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
-| Let an agent read, edit and run commands in a project | [Workspace tools](../plugins/workspace-tools.md) |
-| Let the model call many tools from one script | [Code Mode](../plugins/code-mode.md) |
-| Run commands in a process or container sandbox | [Sandbox](../plugins/sandbox.md) |
+| Call a server from a browser or Node.js | [Client](client/index.md) |
+| Write a plugin or hook | [Plugins and hooks](../plugins/plugins-and-hooks/index.md) |
+| Let an agent read, edit and run commands in a project | [Workspace tools](../plugins/workspace-tools/index.md) |
+| Let the model call many tools from one script | [Code Mode](../plugins/code-mode/index.md) |
+| Run commands in a process or container sandbox | [Sandbox](../plugins/sandbox/index.md) |
 | Log events | [Logger](../plugins/logger.md) |
 | Use OpenAI models | [OpenAI](../integrations/openai.md) |
 | Keep conversations in a database | [Storage](../integrations/storage.md) |

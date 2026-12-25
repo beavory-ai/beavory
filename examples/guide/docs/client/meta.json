@@ -1,0 +1,16 @@
+{
+  "title": "Client",
+  "pages": [
+    "index",
+    "types",
+    "auth-and-cors",
+    "agents",
+    "sessions",
+    "reconnect",
+    "suspend-and-resume",
+    "cancel",
+    "graphs",
+    "records",
+    "errors"
+  ]
+}

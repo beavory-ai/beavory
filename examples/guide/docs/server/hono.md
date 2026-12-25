@@ -129,7 +129,7 @@ A shut-down adapter cannot be initialized again, and an `init()` that failed lea
 | Goal | Start here |
 | --- | --- |
 | Require credentials | [Authentication](auth.md) |
-| Call the routes from an app | [Client](../client.md) |
+| Call the routes from an app | [Client](../client/index.md) |
 | Connect a framework without an adapter | [Custom adapter](custom-adapter.md) |
 | Compare hosts | [Choose a host](index.md#choose-a-host) |
 

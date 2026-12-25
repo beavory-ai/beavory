@@ -3472,7 +3472,7 @@ cleanup completes. Late cancellation does not alter a completed result.
 
 Source variants are exclusive, including in the exported TypeScript types.
 Readers return text/Markdown and actual source provenance, not embedding chunks.
-The [guide](../examples/guide/docs/rag.md) and [package README](../packages/rag/README.md)
+The [guide](../examples/guide/docs/rag/index.md) and [package README](../packages/rag/README.md)
 document format support, MIME selection and extraction limits. There is no OCR,
 model invocation, auto-persistence or retrieval workflow in this increment.
 

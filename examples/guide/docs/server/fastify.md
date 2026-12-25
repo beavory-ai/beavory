@@ -159,7 +159,7 @@ If `init()` fails, for example because a Controller failed to initialize, it rej
 | --- | --- |
 | Require credentials | [Authentication](auth.md) |
 | Add CORS, rate limits, hooks and parsers | [Extend the server with Fastify](extend-with-fastify.md) |
-| Call the routes from an app | [Client](../client.md) |
+| Call the routes from an app | [Client](../client/index.md) |
 | Compare hosts | [Choose a host](index.md#choose-a-host) |
 
 See [Framework adapters](../../reference/server.md#beavoryserver) in the Server API reference.

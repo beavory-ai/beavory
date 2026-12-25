@@ -91,7 +91,7 @@ stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Graph runs
 
-`@beavory/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@beavory/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
 
 ## Independent vector storage
 

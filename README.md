@@ -132,15 +132,15 @@ public SDK and credentials you supply.
 
 | Guide                                                | What it covers                                                     |
 | ---------------------------------------------------- | ------------------------------------------------------------------ |
-| [Agent](examples/guide/docs/agents.md)                     | Generate, messages, instructions and model overrides               |
-| [Streaming](examples/guide/docs/streaming.md)                | Text/reasoning deltas, tools and token usage                       |
-| [Tools and messages](examples/guide/docs/tools.md)        | Zod schemas, tool context and `ToolMessage`                        |
-| [Controller and Session](examples/guide/docs/sessions-and-threads.md) | Conversations, queues, subscriptions and threads                   |
-| [Plugins](examples/guide/plugins/plugins-and-hooks.md)                 | Custom plugins, hooks, logging and loading plugins after packaging |
+| [Agent](examples/guide/docs/agents/index.md)                     | Generate, messages, instructions and model overrides               |
+| [Streaming](examples/guide/docs/agents/streaming.md)                | Text/reasoning deltas, tools and token usage                       |
+| [Tools and messages](examples/guide/docs/agents/tools/index.md)        | Zod schemas, tool context and `ToolMessage`                        |
+| [Controller and Session](examples/guide/docs/sessions/index.md) | Conversations, queues, subscriptions and threads                   |
+| [Plugins](examples/guide/plugins/plugins-and-hooks/index.md)                 | Custom plugins, hooks, logging and loading plugins after packaging |
 | [OpenTelemetry](examples/guide/integrations/opentelemetry.md)    | Trace model calls, tools, retries and resumed executions           |
 | [Storage](examples/guide/integrations/storage.md)                 | SQLite, PostgreSQL, MongoDB and restoring conversations            |
 | [Server](examples/guide/docs/server/index.md)                   | Standalone HTTP APIs, independent Sessions and shared Thread SSE    |
-| [Graphs](examples/guide/docs/graph.md)                    | Workflows with typed state, parallel steps, suspend/resume and stored runs |
+| [Graphs](examples/guide/docs/graph/index.md)                    | Workflows with typed state, parallel steps, suspend/resume and stored runs |
 
 ## Packages
 

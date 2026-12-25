@@ -5,7 +5,7 @@ description: The TypeSafe client, its constructor and generate() options, questi
 
 # TypeSafe
 
-`TypeSafe` from `@beavory/typesafe` calls the TypeSafe API with your application state and named questions, and returns a typed answer for each question. It is a standalone client: it is not a model for an Agent and needs no Controller or Session. It keeps no task state, so one client can serve every purpose. The [TypeSafe guide](../docs/typesafe.md) shows routing and a tool guardrail.
+`TypeSafe` from `@beavory/typesafe` calls the TypeSafe API with your application state and named questions, and returns a typed answer for each question. It is a standalone client: it is not a model for an Agent and needs no Controller or Session. It keeps no task state, so one client can serve every purpose. The [TypeSafe guide](../docs/typesafe/index.md) shows routing and a tool guardrail.
 
 ## Usage example
 
@@ -96,7 +96,7 @@ With `records`, each call appends one record with the exported `typesafeCalls` d
 
 API keys and headers are never recorded. Input rejected locally is not sent and not recorded. The record is written after the call. If the write fails, the provider is not called again: a successful call throws the storage error, and when both fail an `AggregateError` holds both.
 
-Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`. See [State and checkpoints](../docs/state-and-checkpoints.md#store-independent-records).
+Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`. See [State and checkpoints](../docs/state/records.md#store-independent-records).
 
 ## Retries and errors
 
@@ -113,7 +113,7 @@ Both TypeSafe errors extend `BeavoryError` with `source: "provider"`; check them
 
 ## Related
 
-- [TypeSafe guide](../docs/typesafe.md)
+- [TypeSafe guide](../docs/typesafe/index.md)
 - [TypeSafe package README](../../../packages/typesafe/README.md)
 - [Plugin](plugin.md): `storage.records`
 - [Errors](errors.md)

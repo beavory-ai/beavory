@@ -5,7 +5,7 @@ description: The Plugin contract, the setup context and everything a plugin can 
 
 # Plugin
 
-A plugin is an object with an `id` and a `setup(beavory)` method. Pass it to a [Controller](controller.md); `setup()` runs during `controller.initialize()` or `controller.plugins.attach()` and receives a `PluginContext`. Everything the plugin registers through that context is removed again when the plugin is detached or the Controller is disposed. The [plugins and hooks guide](../plugins/plugins-and-hooks.md) explains hook kinds and decisions.
+A plugin is an object with an `id` and a `setup(beavory)` method. Pass it to a [Controller](controller.md); `setup()` runs during `controller.initialize()` or `controller.plugins.attach()` and receives a `PluginContext`. Everything the plugin registers through that context is removed again when the plugin is detached or the Controller is disposed. The [plugins and hooks guide](../plugins/plugins-and-hooks/index.md) explains hook kinds and decisions.
 
 ## Usage example
 
@@ -119,7 +119,7 @@ The `beavory` argument of `setup()`.
 | `hook(name, handler, options?)` | Registers a hook. See [hook()](#hook). |
 | `emit(name, payload)` | Dispatches an event. See [emit()](#emit). |
 | `defer(disposer)` | Runs `disposer` when the plugin is disposed. |
-| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`. |
+| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks/suspend-and-resume.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`. |
 
 Every registration is keyed by kind and ID. Registering a key that already exists, from this plugin or another, throws `RegistrationConflict`. The Controller's own Agent and its tools count as registrations too.
 
@@ -249,7 +249,7 @@ Registers a resumable interruption. See [interruptions](#interruptions).
 registry.register<K extends string>(kind: K, id: string, value: CapabilityOf<K>, version?: number): void
 ```
 
-Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`.
+Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks/suspend-and-resume.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`.
 
 ### defer()
 
@@ -300,7 +300,7 @@ Every event has one kind. The kind sets what a handler may return and how severa
 - `context.prepare` and `provider.request` change what is sent to the model. They never rewrite stored history.
 - Instruction sections from `buildInstruction()` sort by ascending `order` (missing counts as 0), then by ID. Section IDs must be unique, content a string and `order` finite; otherwise `buildInstruction()` throws `InvalidConfiguration`. The final request is normalized after `context.prepare`, so section position does not depend on hook order. Give stable content a low `order` and content that changes often a high one.
 - The final assistant message returned by `message.prepare` decides which tool calls run. The prepared message and its tool records are committed together.
-- After a crash, `recover` runs the hooks since the last checkpoint again; see [Recover after a crash](../docs/state-and-checkpoints.md#recover-after-a-crash). A decision a handler returned is saved at once: only the handlers after it run again.
+- After a crash, `recover` runs the hooks since the last checkpoint again; see [Recover after a crash](../docs/state/recovery.md#recover-an-answer). A decision a handler returned is saved at once: only the handlers after it run again.
 - Recovery applies the initial `stream.before` decision before opening the first turn. If the decision chain has not saved a cursor yet, recovery supplies the initial messages from committed history.
 
 ## Hook contexts
@@ -343,7 +343,7 @@ state.define<S extends z.ZodType>(definition: {
 }): PluginStateDefinition<S>
 ```
 
-Defines a versioned state namespace owned by this plugin and returns its definition. The value's type comes from `schema`: you write `z.input<S>` and read `z.output<S>`. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state-and-checkpoints.md#plugin-state) shows a full plugin.
+Defines a versioned state namespace owned by this plugin and returns its definition. The value's type comes from `schema`: you write `z.input<S>` and read `z.output<S>`. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state/plugin-state.md#define-plugin-state) shows a full plugin.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -586,10 +586,10 @@ Removes the import hooks. Call it after the Controller is disposed. Later calls 
 
 ## Related
 
-- [Plugins and hooks guide](../plugins/plugins-and-hooks.md)
+- [Plugins and hooks guide](../plugins/plugins-and-hooks/index.md)
 - [Package and load plugins](../plugins/authoring.md)
 - [Events and hooks](events-and-hooks.md)
 - [Decisions](decisions.md)
-- [State and checkpoints guide](../docs/state-and-checkpoints.md)
+- [State and recovery guide](../docs/state/index.md)
 - [Controller](controller.md)
 - [Storage](storage.md)

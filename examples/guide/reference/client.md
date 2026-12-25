@@ -5,7 +5,7 @@ description: The TypeScript API of @beavory/client — BeavoryClient and its Age
 
 # Client API
 
-`@beavory/client` is a typed HTTP and SSE client for a Beavory server, for browsers and Node.js. Its only dependency is a `zod` peer for `outputSchema`, never imported at run time, and it returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client.md) guide.
+`@beavory/client` is a typed HTTP and SSE client for a Beavory server, for browsers and Node.js. Its only dependency is a `zod` peer for `outputSchema`, never imported at run time, and it returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client/index.md) guide.
 
 ## Usage example
 
@@ -105,7 +105,7 @@ declare module "@beavory/client" {
 }
 ```
 
-An empty interface that an application augments once with its server's `Beavory` type; see [Types from your server](../docs/client.md#types-from-your-server). The client reads the `Beavory`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Beavory` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle. `AgentTypes` and `GraphTypes` are the constraints of those type parameters, exported so a generic helper can take any handle: `function label<A extends AgentTypes>(agent: AgentClient<A>) { ... }`.
+An empty interface that an application augments once with its server's `Beavory` type; see [Types from your server](../docs/client/types.md#import-the-servers-type). The client reads the `Beavory`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Beavory` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle. `AgentTypes` and `GraphTypes` are the constraints of those type parameters, exported so a generic helper can take any handle: `function label<A extends AgentTypes>(agent: AgentClient<A>) { ... }`.
 
 ## AgentClient
 
@@ -201,7 +201,7 @@ Like `agent.generate()` in core, `generate()` and `stream()` take one of three i
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. With a [`Register`](#register), the Agent's `contextSchema` input. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
-| `outputSchema` | `z.ZodType` | A Zod schema the final answer must match, as in core. The client sends its output side as JSON Schema (`outputJsonSchema` on the wire), without the `default` values and without the `pattern` of a string format the server checks, such as `z.email()`'s (it checks the `format`; any other `pattern` is sent and refused), and parses a completed `output` with it, so `output` is `CallOutput<S>`: the schema's output, or `JsonValue` without a schema; a partial `output` while `stream()` runs is the JSON as sent. A completed `output` that fails the schema rejects with `InvalidResponse`; a schema JSON Schema cannot represent rejects with `InvalidConfiguration` before any request. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). |
+| `outputSchema` | `z.ZodType` | A Zod schema the final answer must match, as in core. The client sends its output side as JSON Schema (`outputJsonSchema` on the wire), without the `default` values and without the `pattern` of a string format the server checks, such as `z.email()`'s (it checks the `format`; any other `pattern` is sent and refused), and parses a completed `output` with it, so `output` is `CallOutput<S>`: the schema's output, or `JsonValue` without a schema; a partial `output` while `stream()` runs is the JSON as sent. A completed `output` that fails the schema rejects with `InvalidResponse`; a schema JSON Schema cannot represent rejects with `InvalidConfiguration` before any request. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/agents/structured-output.md#over-http-and-the-client). |
 
 ### Cancellation
 
@@ -344,7 +344,7 @@ recover(input: RecoverInput, options?: SessionContinuationOptions): Promise<Exec
 
 Continues an unfinished execution. Takes `{ streamId }` and returns `{ streamId, threadId }`. An input that is not an object rejects with `InvalidConfiguration` before any request.
 
-It also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution).
+It also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/agents/errors-and-retries.md#retry-a-failed-execution).
 
 Route: `POST /recover`.
 
@@ -878,5 +878,5 @@ The package does not export the other helper shapes these types use, such as `Me
 
 - [HTTP API](http-api.md): the routes these methods call.
 - [Server API](server.md): the server side.
-- [Client](../docs/client.md) guide, [Streaming](../docs/streaming.md), [Sessions and threads](../docs/sessions-and-threads.md).
+- [Client](../docs/client/index.md) guide, [Streaming](../docs/agents/streaming.md), [Sessions](../docs/sessions/index.md).
 - [Errors](errors.md).

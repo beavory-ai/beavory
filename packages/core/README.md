@@ -38,7 +38,7 @@ response becomes the tool result. Standalone callers continue through
 returns a new event stream for the same execution. Session callers use `session.resume()` and their existing
 subscription. `recover` continues work a stopped process left unfinished and retries a `failed` execution that is
 still the Thread's latest work: `agent.stream({ recover: { threadId, streamId } })` on a Controller-bound Agent, or
-`session.recover({ streamId })`. It keeps the same stream ID and does not add the input again. See the [tool guide](../../examples/guide/docs/tools.md) for user questions,
+`session.recover({ streamId })`. It keeps the same stream ID and does not add the input again. See the [tool guide](../../examples/guide/docs/agents/tools/index.md) for user questions,
 conditional approval, UI integration and persistence boundaries.
 
 With only the stream ID, call `await agent.abort(streamId, { reason, scope })`
@@ -157,7 +157,7 @@ connections.
 
 Node applications can import `PluginManager` from `@beavory/core/plugin` to
 discover local plugins and manage npm plugins. See the
-[plugin guide](../../examples/guide/plugins/plugins-and-hooks.md).
+[plugin guide](../../examples/guide/plugins/plugins-and-hooks/index.md).
 
 All hooks share `beavory.hook` and one typed EventMap. Import event groups directly:
 

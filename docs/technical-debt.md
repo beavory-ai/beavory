@@ -44,7 +44,7 @@ are insufficient evidence for closing this debt.
 
 The standalone server API and HTTP mapping are documented in the
 [server guide](../examples/guide/docs/server/index.md) and [package README](../packages/server/README.md).
-Existing-server integration and the [client SDK](../examples/guide/docs/client.md)
+Existing-server integration and the [client SDK](../examples/guide/docs/client/index.md)
 are implemented. Browser UI end-to-end verification is still outstanding.
 Independent Agents are exposed without implicit
 Controllers; Session/Thread operations use explicitly registered Controllers.

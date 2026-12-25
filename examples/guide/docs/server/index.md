@@ -5,7 +5,7 @@ description: What @beavory/server exposes for registered Agents, Controllers and
 
 # Serve agents over HTTP
 
-`@beavory/server` lets a browser, a mobile app or another service call your Agents over HTTP. You register Agents, [Controllers](../controller.md) and [graphs](../graph.md) on a `Beavory` runtime, then serve it: on its own port, or inside an Express, Fastify or Hono app you already run. Every host serves the same JSON routes, the same server-sent event (SSE) streams and an OpenAPI document, so you write no route for the runtime yourself. Beavory serves what you registered and nothing more: it creates no Controllers or Sessions for you, and who may call what stays your decision.
+`@beavory/server` lets a browser, a mobile app or another service call your Agents over HTTP. You register Agents, [Controllers](../controller/index.md) and [graphs](../graph/index.md) on a `Beavory` runtime, then serve it: on its own port, or inside an Express, Fastify or Hono app you already run. Every host serves the same JSON routes, the same server-sent event (SSE) streams and an OpenAPI document, so you write no route for the runtime yourself. Beavory serves what you registered and nothing more: it creates no Controllers or Sessions for you, and who may call what stays your decision.
 
 ## Quickstart
 
@@ -32,7 +32,7 @@ export const assistant = new Agent({
 });
 ```
 
-Register it in `src/index.ts`. Export the runtime as the default export; the [CLI](../cli.md) and the other server pages import it from here:
+Register it in `src/index.ts`. Export the runtime as the default export; the [CLI](../cli/index.md) and the other server pages import it from here:
 
 ```ts
 import { Beavory } from "@beavory/server";
@@ -83,7 +83,7 @@ Here is what happened:
 
 1. `new Beavory()` checked the registration and started initializing. It never opens a port, and it creates no Controllers or Sessions.
 2. `listen()` started a [Fastify](https://fastify.dev) server on `127.0.0.1:4117`, the default address, so only your machine can reach it.
-3. The request matched `POST /api/agents/:agentId/generate`. The server checked the body, called `generate()` and sent the outcome. `messages` holds every message of the run, as in [Agents](../agents.md#quickstart): read the text parts of the last message to get the answer.
+3. The request matched `POST /api/agents/:agentId/generate`. The server checked the body, called `generate()` and sent the outcome. `messages` holds every message of the run, as in [Agents](../agents/index.md#quickstart): read the text parts of the last message to get the answer.
 
 `GET /api/agents` lists the registered Agents, and the OpenAPI document is at `/openapi.json`. Without [authentication](auth.md), every route is open to anyone who can reach the port.
 
@@ -93,8 +93,8 @@ Use the server when code outside your Node.js process must call the Agent. Insid
 
 | You need | Use |
 | --- | --- |
-| Run the Agent from your own code: a script, a job, a handler you already wrote | The [Agent](../agents.md) or a [Session](../sessions-and-threads.md) directly. No server. |
-| A browser, mobile app or other service that calls your Agents | The server, called with [`@beavory/client`](../client.md) or any HTTP client |
+| Run the Agent from your own code: a script, a job, a handler you already wrote | The [Agent](../agents/index.md) or a [Session](../sessions/index.md) directly. No server. |
+| A browser, mobile app or other service that calls your Agents | The server, called with [`@beavory/client`](../client/index.md) or any HTTP client |
 | A service whose only job is to serve your Agents | The [standalone host](standalone.md), `beavory.listen()` |
 | Beavory routes inside an Express, Fastify or Hono app you already run | A framework adapter: [Express](express.md), [Fastify](fastify.md) or [Hono](hono.md) |
 | Another framework | A [custom adapter](custom-adapter.md) |
@@ -121,7 +121,7 @@ Each registration is checked when you create the runtime. An Agent registered tw
 
 ## Add Sessions with a Controller
 
-Conversations that last need a [Controller](../controller.md), because it owns storage and plugins. Register the Controller instead of the bare Agent:
+Conversations that last need a [Controller](../controller/index.md), because it owns storage and plugins. Register the Controller instead of the bare Agent:
 
 ```ts
 import { Controller } from "@beavory/core";
@@ -135,7 +135,7 @@ export default new Beavory({ controllers: [support] });
 
 - **The Agent keeps its URL**, `/api/agents/assistant`, and gains the Session, Thread and record routes. Its descriptor in `GET /api/agents` now has `links.sessions`, so a client can find out whether an Agent supports Sessions. For an Agent without a Controller, those routes answer 404 `SessionsNotSupported`.
 - **The runtime initializes the Controller for you** before the first request, and disposes it when it shuts down. `listen()` and an adapter's `init()` wait for initialization; if a Controller fails to initialize, they reject.
-- **A conversation runs over two requests.** The client opens the Session's state stream, `GET .../sessions/:sessionId/state/stream`, then sends input with `POST .../follow-up`. The `follow-up` answers 202 at once with a receipt; the answer arrives as state on the stream. The [client](../client.md#hold-a-conversation) does this for you.
+- **A conversation runs over two requests.** The client opens the Session's state stream, `GET .../sessions/:sessionId/state/stream`, then sends input with `POST .../follow-up`. The `follow-up` answers 202 at once with a receipt; the answer arrives as state on the stream. The [client](../client/sessions.md#hold-a-conversation) does this for you.
 - **The Controller keeps Sessions in memory** until you add [storage](../../integrations/storage.md). With storage, a Session survives a restart: the next request for it reopens it from storage.
 
 You can register `agents` and `controllers` together. Independent Agents stay independent: they answer `generate` and `stream`, but never gain a Session, a queue or stored history from the server. If your own code calls a Controller's Agent before `listen()` or an adapter's `init()` has run, await `controller.initialize()` first.
@@ -158,7 +158,7 @@ The stream prints the current state at once, then a `state.changed` event for ea
 
 ## Serve graphs
 
-A [graph](../graph.md) runs over HTTP with a store that records each run:
+A [graph](../graph/index.md) runs over HTTP with a store that records each run:
 
 ```ts
 import { MemoryGraphStore } from "@beavory/graph";
@@ -176,7 +176,7 @@ export default new Beavory({
 - `POST /api/graphs/report/stream` takes the same body, names the run in a `beavory-run-id` header and sends every graph event in order, starting with `graph.started`.
 - The same two routes continue a suspended run, with `{ resume: { runId, answers: [{ interrupt: { id }, value }] } }` instead of `input`, and a failed run, or a crashed run whose lease expired, with `{ recover: { runId } }`.
 - Clients see a run's state and interrupts, never its checkpoint.
-- The store is yours. Beavory never closes it; `MemoryGraphStore` loses its runs when the process exits. See [Graphs: serve graphs over HTTP](../graph.md#serve-graphs-over-http).
+- The store is yours. Beavory never closes it; `MemoryGraphStore` loses its runs when the process exits. See [Graphs: serve graphs over HTTP](../graph/server-and-cli.md#serve-graphs-over-http).
 
 ## How a request flows
 
@@ -195,7 +195,7 @@ Because authentication happens in step 4, a hook in step 1 sees requests that wi
 
 Streaming routes answer `text/event-stream`. Two kinds of stream exist, and they behave differently.
 
-**State streams** carry `state.changed` events. They come from `POST /api/agents/:agentId/stream`, for new input, a `resume` or a `recover`, and from `GET .../sessions/:sessionId/state/stream`. Each event holds the full [runtime state](../streaming.md): status, messages, the message being written, tools, the pending interrupt, token usage, the outcome's reason and the error. A sample frame:
+**State streams** carry `state.changed` events. They come from `POST /api/agents/:agentId/stream`, for new input, a `resume` or a `recover`, and from `GET .../sessions/:sessionId/state/stream`. Each event holds the full [runtime state](../agents/streaming.md): status, messages, the message being written, tools, the pending interrupt, token usage, the outcome's reason and the error. A sample frame:
 
 ```text
 event: state.changed
@@ -213,7 +213,7 @@ id: 3
 For both kinds:
 
 - **Disconnecting only stops viewing.** A client that closes the connection detaches from the stream. The run goes on and is recorded. To stop work, call the abort route: `POST .../streams/:streamId/abort` for an Agent run, `POST .../sessions/:sessionId/abort` for a Session, `POST /api/graphs/:graphId/runs/:runId/abort` for a graph run.
-- **There is no replay.** The `id` field counts events within one connection; the server does not resume from a `Last-Event-ID`. A client that reconnects to a Session's state stream gets the current snapshot, which is all it needs. A direct run or a graph stream cannot be reattached: read the run's result afterwards instead. [Client: reconnect a stream](../client.md#reconnect-a-stream) shows both.
+- **There is no replay.** The `id` field counts events within one connection; the server does not resume from a `Last-Event-ID`. A client that reconnects to a Session's state stream gets the current snapshot, which is all it needs. A direct run or a graph stream cannot be reattached: read the run's result afterwards instead. [Client: reconnect a stream](../client/reconnect.md#reconnect-a-stream) shows both.
 - **There are no keep-alive messages.** A Session's stream is silent between turns. A proxy or load balancer with an idle timeout may close it; raise the timeout for these paths, or let the client reconnect.
 
 ## Errors
@@ -315,7 +315,7 @@ Shut down in this order, so no request reaches a runtime that is already gone:
 | Add your own routes, CORS, rate limits and hooks | [Extend the server with Fastify](extend-with-fastify.md) |
 | Add Beavory to an app you already run | [Fastify](fastify.md), [Express](express.md), [Hono](hono.md), [custom adapter](custom-adapter.md) |
 | Require credentials and keep each user's data separate | [Authentication](auth.md) |
-| Call the server from a browser or Node.js | [Client](../client.md) |
+| Call the server from a browser or Node.js | [Client](../client/index.md) |
 | Keep Sessions across restarts | [Persist conversations](../../integrations/storage.md) |
 | Find a route, its body and its status codes | [HTTP API reference](../../reference/http-api.md) |
 

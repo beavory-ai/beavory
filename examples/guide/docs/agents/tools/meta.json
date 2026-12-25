@@ -1,0 +1,13 @@
+{
+  "title": "Tools",
+  "pages": [
+    "index",
+    "input-and-results",
+    "errors",
+    "concurrency",
+    "agents-as-tools",
+    "cancellation",
+    "hooks",
+    "progress"
+  ]
+}

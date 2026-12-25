@@ -99,7 +99,7 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 
 ## Graph runs
 
-`@beavory/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` collections (prefixed by `namespace`) the first time it opens, with the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@beavory/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` collections (prefixed by `namespace`) the first time it opens, with the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
 
 ## Independent vector storage
 

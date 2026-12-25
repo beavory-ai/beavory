@@ -124,7 +124,7 @@ The adapter never listens, closes your listener or changes `process.exitCode`. A
 | Goal | Start here |
 | --- | --- |
 | Require credentials | [Authentication](auth.md) |
-| Call the routes from an app | [Client](../client.md) |
+| Call the routes from an app | [Client](../client/index.md) |
 | Use Fastify or Hono instead | [Fastify](fastify.md), [Hono](hono.md) |
 | Compare hosts | [Choose a host](index.md#choose-a-host) |
 

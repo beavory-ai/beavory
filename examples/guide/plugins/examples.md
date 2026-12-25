@@ -5,7 +5,7 @@ description: Copy-ready application plugins that add environment context, ask a 
 
 # Example plugins
 
-The repository ships three small plugins in [`examples/plugins/`](../../plugins/). They are not published packages: copy the file you need into your application and change its policy. Each one uses only public `@beavory/core` APIs and shows one pattern from [Plugins and hooks](plugins-and-hooks.md), so they are also a good starting point when you write your own.
+The repository ships three small plugins in [`examples/plugins/`](../../plugins/). They are not published packages: copy the file you need into your application and change its policy. Each one uses only public `@beavory/core` APIs and shows one pattern from [Plugins and hooks](plugins-and-hooks/index.md), so they are also a good starting point when you write your own.
 
 | Plugin | What it does | Pattern |
 | --- | --- | --- |
@@ -75,7 +75,7 @@ The model's request carried an extra instruction section with the environment, a
 | A person to approve some tools, with the same yes/no question for each | Copy `ToolApprovalPlugin` as is |
 | Approval with more context, such as an amount or a reason field | Start from `ToolApprovalPlugin`, add a `payloadSchema` and a richer `responseSchema` |
 | A fixed rule that refuses a tool | Start from `BlockWritePlugin` |
-| Approval for tools called inside Code Mode scripts | Use Code Mode's `requireApproval`; see [Code Mode](code-mode.md#require-approval-for-some-calls) |
+| Approval for tools called inside Code Mode scripts | Use Code Mode's `requireApproval`; see [Code Mode](code-mode/suspend-and-resume.md#require-approval-for-some-calls) |
 
 ## Give the model the current time and environment
 
@@ -92,7 +92,7 @@ Working directory: C:\workspace\app
 
 Because `context.prepare` runs before each request and never writes to the stored history, the time stays current through a long conversation and old timestamps do not pile up in the Thread.
 
-- The values describe the process running Beavory. On a server, that is the server's clock, time zone, operating system and directory, not the user's device. For the user's time zone, pass it per request with `agent.generate(input, { context: { timeZone } })` and read `execution.context` in the hook, as in [Plugins and hooks](plugins-and-hooks.md#pass-request-data-to-hooks).
+- The values describe the process running Beavory. On a server, that is the server's clock, time zone, operating system and directory, not the user's device. For the user's time zone, pass it per request with `agent.generate(input, { context: { timeZone } })` and read `execution.context` in the hook, as in [Plugins and hooks](plugins-and-hooks/prompts-and-input.md#pass-request-data-to-hooks).
 - It reads no environment variables or credentials. Keep it that way if you add lines: everything in the section is sent to the model provider.
 - The section has `order` 1000 (`ENVIRONMENT_ORDER`), after the Agent's instructions. Change it to move the section relative to other sections. Since the text changes on every request, keep it after stable sections so providers can cache the start of the prompt.
 
@@ -114,13 +114,13 @@ What happens next:
 
 Things to keep in mind when you adapt it:
 
-- The file declares its interruption in core's `InterruptionMap` under `tool-approval:confirm`, so a typed Agent lists it in `outcome.interrupt` and `resume` checks the `{ approved }` answer at compile time ([Type plugin tools and interruptions](plugins-and-hooks.md#type-plugin-tools-and-interruptions)). Keep the key equal to the interruption's id if you rename the plugin. When your application declares other interruptions or has tools with a `responseSchema`, check `interrupt.definitionId === "tool-approval:confirm"` before you resume.
+- The file declares its interruption in core's `InterruptionMap` under `tool-approval:confirm`, so a typed Agent lists it in `outcome.interrupt` and `resume` checks the `{ approved }` answer at compile time ([Type plugin tools and interruptions](plugins-and-hooks/suspend-and-resume.md#type-plugin-tools-and-interruptions)). Keep the key equal to the interruption's id if you rename the plugin. When your application declares other interruptions or has tools with a `responseSchema`, check `interrupt.definitionId === "tool-approval:confirm"` before you resume.
 
 - The plugin sets `configurationId` from its sorted tool list. If you restart with a different list, interrupts saved under the old list fail to resume with `ResumeIncompatible`. That is deliberate: an approval asked under one policy should not be answered under another. Change the list when no approvals are pending.
 - Pending approvals survive a restart only with a persistent [storage backend](../integrations/storage.md). With the default in-memory storage they are lost when the process exits.
 - The approval is collected from a person. The plugin never asks the model to approve its own action, and it should not: a model that can approve its own calls makes the approval meaningless.
 - The hook sees every call to a guarded tool, from any source. It does not see tools called inside a Code Mode script, which run under the single `codemode` call.
-- Approval runs before the tool, not around it. If an approved tool has an external effect and the process stops while it runs, the tool needs its own recovery path; see [Tools](../docs/tools.md).
+- Approval runs before the tool, not around it. If an approved tool has an external effect and the process stops while it runs, the tool needs its own recovery path; see [Tools](../docs/agents/tools/index.md).
 
 ## Block one tool
 
@@ -132,9 +132,9 @@ The file also has a default export, `export default new BlockWritePlugin()`, so 
 
 | Goal | Start here |
 | --- | --- |
-| Understand the hooks these plugins use | [Plugins and hooks](plugins-and-hooks.md) |
-| Approve tools inside Code Mode scripts | [Code Mode](code-mode.md#require-approval-for-some-calls) |
+| Understand the hooks these plugins use | [Plugins and hooks](plugins-and-hooks/index.md) |
+| Approve tools inside Code Mode scripts | [Code Mode](code-mode/suspend-and-resume.md#require-approval-for-some-calls) |
 | Load plugins from a folder | [Package and load plugins](authoring.md) |
-| Write tools that ask the user themselves | [Tools](../docs/tools.md) |
+| Write tools that ask the user themselves | [Tools](../docs/agents/tools/index.md) |
 
 The full plugin API is in the [Plugin reference](../reference/plugin.md).

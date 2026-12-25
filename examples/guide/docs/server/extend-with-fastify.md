@@ -68,11 +68,12 @@ The first call answers `{"ok":true}`. The second answers `{"status":"completed",
 
 `listen()` builds the server like this:
 
-```text
-Fastify root            ← fastifyOptions
-└─ scope under prefix   ← configure(app) gets this scope
-   ├─ your routes, hooks and plugins
-   └─ Beavory scope     ← /api/... and the OpenAPI document
+```mermaid
+%% The Fastify root holds the scope under your prefix, which holds your routes and the Beavory scope.
+flowchart TD
+  root["Fastify root, set by fastifyOptions"] --> scope["Scope under prefix, passed to configure(app)"]
+  scope --> yours["Your routes, hooks and plugins"]
+  scope --> beavory["Beavory scope: /api/... and the OpenAPI document"]
 ```
 
 Fastify organizes a server as a tree of scopes; a plugin registered with `app.register()` creates a child scope. Three rules follow from the tree:

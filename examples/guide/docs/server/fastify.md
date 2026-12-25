@@ -56,10 +56,11 @@ The first `curl` answers the Agent list, the second `{"ok":true}`. The Agents ar
 
 The adapter registers a child plugin of the instance you pass:
 
-```text
-your app                ← your hooks, plugins, routes, error handler
-├─ your routes
-└─ Beavory scope        ← under prefix: /api/... and the OpenAPI document
+```mermaid
+%% Your app holds your own routes and the Beavory scope under the prefix.
+flowchart TD
+  app["Your app: hooks, plugins and error handler"] --> yours["Your routes"]
+  app --> beavory["Beavory scope under prefix: /api/... and the OpenAPI document"]
 ```
 
 - **Your hooks reach the Beavory routes.** Hooks on `app`, and plugins wrapped with `fastify-plugin`, such as `@fastify/cors` or `@fastify/rate-limit`, apply to the Beavory routes as to any child. Register them before `init()`, as you would for any plugin.

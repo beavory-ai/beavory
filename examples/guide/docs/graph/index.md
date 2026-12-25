@@ -41,17 +41,27 @@ npm install @beavory/graph
 
 Put each part in its own file, then compose the graph at the end:
 
-```text
+```files
 src/
-  state.ts          state fields and the types nodes use
-  model.ts          the model the Agents share
-  nodes/
-    research.ts     calls an Agent and streams its text
-    analyze.ts      calls an Agent and decides if the notes are enough
-  routes.ts         where the graph goes after analyze
-  graph.ts          new Graph(...) wiring everything together
-  run.ts            runs the graph once
+├── state.ts
+├── model.ts
+├── nodes/
+│   ├── research.ts
+│   └── analyze.ts
+├── routes.ts
+├── graph.ts
+└── run.ts
 ```
+
+| File | What it does |
+| --- | --- |
+| `state.ts` | Declares the state fields and the types nodes use |
+| `model.ts` | Creates the model the Agents share |
+| `nodes/research.ts` | Calls an Agent and streams its text |
+| `nodes/analyze.ts` | Calls an Agent and decides if the notes are enough |
+| `routes.ts` | Decides where the graph goes after `analyze` |
+| `graph.ts` | Wires the nodes together with `new Graph(...)` |
+| `run.ts` | Runs the graph once |
 
 The state lists every field the nodes share. Each field has a reducer, which takes the field's zod schema and says how a node's update merges into it. Derive the types the nodes use from the same object:
 

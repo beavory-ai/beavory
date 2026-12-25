@@ -611,6 +611,22 @@ export function storageConformance(
         expect(await readThread(backend)).toEqual(before);
       } finally { await backend.close(); }
     });
+    it("refuses an unknown kind of execution record, written or read", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = initialBatch(), kind = "unknown" as "streams", refused = { code: "InvalidConfiguration" };
+        await backend.commits.commit(first, lease);
+        const before = await readThread(backend);
+        const batch = nextBatch(first, "next", { keep: 0, append: [], openToolCalls: false });
+        batch.records = [{ ...streamRecord("t1", "s1"), kind } as RecordEntry];
+        await expect(backend.commits.commit(batch, lease)).rejects.toMatchObject(refused);
+        expect(await readThread(backend)).toEqual(before);
+        await expect(backend.executions.get(kind, "s1", { threadId: "t1" })).rejects.toMatchObject(refused);
+        await expect(backend.executions.listRecords(kind, "t1")).rejects.toMatchObject(refused);
+        await expect(backend.executions.page(kind, "t1", {})).rejects.toMatchObject(refused);
+      } finally { await backend.close(); }
+    });
     it("fences an older lease of the same owner token", async () => {
       const backend = await factory();
       try {

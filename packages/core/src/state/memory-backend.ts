@@ -40,6 +40,10 @@ const ERROR_CODE = {
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
 
+const RECORD_KINDS: readonly RecordKind[] = ["streams", "turns", "model_attempts", "tool_executions", "interrupts"];
+function checkKind(kind: RecordKind): void {
+  if (!RECORD_KINDS.includes(kind)) fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
+}
 function equalSnapshot(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (!left || !right || typeof left !== "object" || typeof right !== "object"
@@ -315,6 +319,7 @@ export function createMemoryBackend(
     executions: {
       page: async (kind, threadId, query) => {
         guard();
+        checkKind(kind);
         const cp = snapshots.get(
           query.atCheckpointId ??
           heads.get(threadId)?.currentCheckpointId ??
@@ -339,6 +344,7 @@ export function createMemoryBackend(
         query?: { threadId?: string; atCheckpointId?: string },
       ) => {
         guard();
+        checkKind(kind);
         const entries = query?.threadId
           ? currentRecords(query.threadId, query.atCheckpointId)
           : allRecords(query?.atCheckpointId);
@@ -351,6 +357,7 @@ export function createMemoryBackend(
         query?: { atCheckpointId?: string },
       ) => {
         guard();
+        checkKind(kind);
         return currentRecords(threadId, query?.atCheckpointId)
           .filter((e) => e.kind === kind)
           .map((e) => e.data) as RecordTypes[K][];
@@ -390,6 +397,7 @@ export function createMemoryBackend(
           )
             fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
         }
+        for (const record of batch.records) checkKind(record.kind);
         const saved = currentRecords(batch.threadId);
         const merged = new Map(saved.map((r) => [r.kind + ":" + r.id, r]));
         for (const record of reuseRows(batch.records, saved, row => row.kind + ":" + row.id))

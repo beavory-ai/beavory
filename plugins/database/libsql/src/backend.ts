@@ -19,7 +19,7 @@ import {
 } from "@tessar/core";
 import { initializeSchema, recordTables } from "./schema.js";
 import { createRecordStore } from "./records.js";
-import { transaction } from "./transaction.js";
+import { storageTransaction, transaction } from "./transaction.js";
 import {
   sqlPage,
   scopePredicate,
@@ -320,7 +320,7 @@ export async function createLibsqlBackend(
         validateBatch(batch);
         const fingerprint = await commitFingerprint(batch);
         if (closed) fail(DISPOSED, BACKEND_CLOSED);
-        return transaction(db, () => {
+        return storageTransaction(db, () => {
           // First, and inside the write transaction: a repeated commit finds its receipt before anything can conflict.
           const prior = db
             .prepare(`SELECT body,fingerprint FROM ${db.prefix}commits WHERE id=?`)

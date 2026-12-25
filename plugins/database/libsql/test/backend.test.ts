@@ -13,6 +13,7 @@ import {
   storageConformance,
   initialBatch,
 } from "@tessar/core/testing/storage-conformance";
+import { HumanMessage, MessageCodec } from "@tessar/core";
 import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
 import { CommitCoordinator } from "../../../../packages/core/src/state/commit.js";
 import { createLibsqlBackend } from "../src/backend.js";
@@ -158,6 +159,19 @@ it("rejects calls after Controller disposal closes the backend and reopens over 
   } finally {
     await reopened.close();
   }
+});
+
+it("refuses a message ID the Thread keeps already as a conflict", async () => {
+  const backend = await createLibsqlBackend({ database: createTestDatabase(":memory:") });
+  const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+  const first = initialBatch(), message = MessageCodec.encode(new HumanMessage("one", { id: "m1" })), { checkpoint } = first;
+  first.messages = { keep: 0, append: [message], openToolCalls: false };
+  await backend.commits.commit(first, lease);
+  await expect(backend.commits.commit({
+    ...first, commitId: "again", expectedRevision: 1, messages: { keep: 1, append: [message], openToolCalls: false },
+    checkpoint: { ...checkpoint, id: "cp-again", parentCheckpointId: checkpoint.id, revision: 2 },
+  }, lease)).rejects.toMatchObject({ name: "TessarError", code: "CommitConflict" });
+  expect(await backend.threads.get("t1")).toMatchObject({ revision: 1 });
 });
 
 it("rejects unknown record kinds before using them as table names", async () => {

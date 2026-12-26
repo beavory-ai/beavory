@@ -67,11 +67,7 @@ const agent = new Agent({
 const result = await agent.generate("What's the weather like in Paris?");
 console.log(result.status);
 if (result.error) console.error(result.error.message); // for example, a wrong API key
-for (const message of result.messages) {
-  for (const part of message.content) {
-    if (part.type === "text") console.log(part.text);
-  }
-}
+console.log(result.text);
 ```
 
 The file has three parts.
@@ -105,7 +101,7 @@ Node runs the TypeScript file directly, and `--env-file` loads your credentials.
 1. It sent the instructions, the question and the `get_weather` schema. The model answered with a tool call: `get_weather` with `{ "city": "Paris" }`.
 2. Beavory validated the arguments, ran `execute`, and sent `{ city: "Paris", temperature: 18, conditions: "cloudy" }` back. With the data in hand, the model wrote its answer, and because it asked for no more tools, the execution ended.
 
-`result.messages` holds all the messages the execution produced, not only the answer. That is why the code loops over messages and parts and prints only text. To see everything, replace the loop with `console.dir(result.messages, { depth: null })`:
+`result.text` is the answer. `result.messages` holds all the messages the execution produced; to see them, add `console.dir(result.messages, { depth: null })`:
 
 ```ts
 // result.messages →
@@ -121,6 +117,7 @@ Each message also has an `id` and a `schemaVersion`. Your question is not in `me
 The rest of the result:
 
 - `status` is `"completed"` when the model gave a final answer. It is `"stopped"` when a limit ended the run first (by default 32 turns, 64 model requests or 128 tool calls), and `"suspended"` when a tool is waiting for a person.
+- `tools` lists every tool run with its `toolName`, `arguments`, `status` and `output`.
 - `usage` sums the token counts of every model request in the execution.
 - `threadId` and `streamId` identify the execution; you need them later for storage and resuming.
 

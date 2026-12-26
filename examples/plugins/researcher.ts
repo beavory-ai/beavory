@@ -19,10 +19,7 @@ export class ResearcherPlugin implements Plugin {
       execute: async ({ question }, { signal }) => {
         const result = await this.researcher.generate(question, { signal });
         if (result.status !== "completed") throw new Error(`The research ${result.status}.`);
-        return result.messages
-          .flatMap(message => message.role === "assistant" ? message.content : [])
-          .flatMap(part => part.type === "text" ? [part.text] : [])
-          .join("");
+        return result.text;
       },
     }));
   }

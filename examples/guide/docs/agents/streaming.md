@@ -61,7 +61,7 @@ Stream when someone or something needs the execution's steps, not only its resul
 
 | You need | Use |
 | --- | --- |
-| Only the final answer: a script, a background job, one request in your handler | `agent.generate()`, then read `result.messages` |
+| Only the final answer: a script, a background job, one request in your handler | `agent.generate()`, then read `result.text` |
 | Progress from one execution while it runs | `agent.stream()`, as above |
 | Every answer in a conversation that continues over time | `session.subscribe()` on a [Session](../sessions/index.md), which emits the same events |
 | The answer in a browser, through your server | The [Client](../client/index.md) |
@@ -286,8 +286,8 @@ To show a run in a browser, put the Agent behind the [server](../server/index.md
 | --- | --- | --- | --- |
 | What you get | The result, once | Every step as it happens | The complete state after every change |
 | Good for | Scripts, jobs, API handlers | Logs, terminals, reacting to one event such as `tool.start` | Chat UIs, dashboards |
-| Text | Read `result.messages` | Append `text.delta` yourself | Read `messages`; the draft is included |
-| Tool progress | None | `tool.start`, `tool.progress`, `tool.end` | `tools[].status` and `progress` |
+| Text | Read `result.text` | Append `text.delta` yourself | Read `messages`; the draft is included |
+| Tools | `result.tools`, after the run | `tool.start`, `tool.progress`, `tool.end` | `tools[].status` and `progress` |
 | Failure | Returns `"failed"` or `"interrupted"`; throws only without an outcome | `stream.end` with `error`, or `stream.error` | `status` and `error` |
 | Falling behind | Not possible | Detached with `ConsumerTooSlow` | Older snapshots are skipped |
 

@@ -42,9 +42,9 @@ const schemas: Record<string, Schema> = {
   Outcome: {
     type: "object", properties: {
       threadId: string, streamId: string, status: string, reason: nullableString, startedAt: string, endedAt: nullableString,
-      messages: array(ref("Message")), output: {}, usage: object, interrupt: nullableObject,
+      messages: array(ref("Message")), text: string, tools: array(object), output: {}, usage: object, interrupt: nullableObject,
       error: { anyOf: [ref("ErrorInfo"), { type: "null" }] }
-    }, required: ["threadId", "streamId", "status", "reason", "startedAt", "endedAt", "messages", "output", "usage", "interrupt", "error"],
+    }, required: ["threadId", "streamId", "status", "reason", "startedAt", "endedAt", "messages", "text", "tools", "output", "usage", "interrupt", "error"],
     additionalProperties: true
   },
   GraphOutcome: {

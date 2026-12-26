@@ -10,6 +10,7 @@ import type {
 } from "../models/contract.js";
 import type { ErrorInfo } from "../errors.js";
 import type { ModelUsage, UsageSummary } from "../trace/usage.js";
+import type { StateTool } from "../runtime-state.js";
 import type { StreamOutcomeStatus, StreamStatus, ToolExecutionStatus } from "../trace/records.js";
 import type { InterruptRecord, StructuredOutputMode, ThreadInfo } from "../state/schema.js";
 import type { CreateThreadOptions } from "../state/threads.js";
@@ -75,7 +76,7 @@ export interface ToolPreparation {
   arguments: JsonObject;
 }
 /** What one execution produced: returned by `generate`, carried by `stream.end` and `stream.suspended`. */
-export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> {
+export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord, Tool = StateTool> {
   threadId: string;
   streamId: string;
   status: StreamOutcomeStatus;
@@ -85,6 +86,10 @@ export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> 
   endedAt: string | null;
   /** Messages this execution added to the Thread. */
   messages: readonly MessageData[];
+  /** The text of the last assistant message in `messages`; "" when it has none, such as a call for a tool. */
+  text: string;
+  /** Every tool run of this execution, as `RuntimeState.tools`; `progress` is live only, so it is null here. */
+  tools: readonly Tool[];
   /** The validated structured output of a completed execution with an `outputSchema`; null otherwise. */
   output: Output | null;
   usage: UsageSummary;

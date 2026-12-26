@@ -54,11 +54,7 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("What can an agent do with tools?");
-for (const message of result.messages) {
-  for (const part of message.content) {
-    if (part.type === "text") console.log(part.text);
-  }
-}
+console.log(result.text);
 ```
 
 ```sh

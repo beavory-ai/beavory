@@ -14,7 +14,7 @@ let server: Awaited<ReturnType<typeof start>>["server"] | undefined;
 afterEach(async () => { await server?.shutdown(); server = undefined; });
 
 // Ids first, so an outcome's own thread and stream are #0 and #1.
-const OUTCOME_FIELDS = ["threadId", "streamId", "status", "reason", "output", "usage", "interrupt"] as const;
+const OUTCOME_FIELDS = ["threadId", "streamId", "status", "reason", "output", "tools", "usage", "interrupt"] as const;
 const ID_KEYS = new Set(["id", "threadId", "streamId", "runId", "graphId", "checkpointId", "toolExecutionId", "toolCallId", "pluginId"]);
 const TIMESTAMP_KEYS = new Set(["startedAt", "endedAt", "createdAt", "resolvedAt"]);
 const GENERATED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -38,14 +38,15 @@ function normalize(value: unknown, label: (id: string) => string, key?: string):
 }
 /**
  * The client's serialized form of each outcome or final state of one side, with ids labelled across all of them; the
- * wire hides error messages, so errors compare by code.
+ * wire hides error messages, so errors compare by code. Tools compare without their live-only progress.
  */
 function comparable(values: readonly object[], own: string, fields: readonly string[] = OUTCOME_FIELDS) {
   const label = idLabels(own);
   return values.map((value) => {
     const wire = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
-    const error = wire.error as { code: string } | null;
-    return normalize({ ...Object.fromEntries(fields.map((field) => [field, wire[field]])), error: error && error.code }, label);
+    const code = (error: unknown) => (error as { code: string } | null) && (error as { code: string }).code;
+    const tools = (wire.tools as { error: unknown }[] | undefined)?.map((tool) => ({ ...tool, error: code(tool.error), progress: null }));
+    return normalize({ ...Object.fromEntries(fields.map((field) => [field, wire[field]])), ...(tools ? { tools } : {}), error: code(wire.error) }, label);
   });
 }
 async function final(stream: StateStream): Promise<StateEvent> {
@@ -64,7 +65,8 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   const boom = createTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new BeavoryError("PluginError", "tool exploded"); } });
   const call = (toolName: string, toolCallId = "call"): MockModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId, arguments: {} }])) } });
   const hold: MockModelScript = { text: "never", gate: new Promise<void>(() => { }) };
-  const tools = { ask, boom };
+  const flaky = createTool({ name: "flaky", description: "Fails and is reported", inputSchema: z.object({}), execute: () => { throw new Error("carrier offline"); } });
+  const tools = { ask, boom, flaky };
   let agents = 0;
 
   type Outcome = { threadId: string | null; streamId: string | null; interrupt: { id: string; threadId: string } | null } & object;
@@ -120,6 +122,14 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   test("failed (a tool throws)", async () => {
     const [failed] = expectParity(await across([call("boom")], async (run) => [await run("explode")]));
     expect(failed).toMatchObject({ status: "failed", error: "PluginError" });
+  });
+
+  test("a tool's error is listed, its message hidden on the wire", async () => {
+    const runs = await across([call("flaky"), { text: '{"n":1}' }], async (run) => [await run("ship")]);
+    const [completed] = expectParity(runs);
+    expect(completed).toMatchObject({ status: "completed", tools: [{ toolName: "flaky", arguments: {}, status: "failed" }] });
+    const errors = [...runs.generated, ...runs.streamed].map((outcome) => (outcome as Outcome & { tools: { error: { message: string } }[] }).tools[0]!.error.message);
+    expect(errors).toEqual(["Runtime request failed", "Runtime request failed"]);
   });
 
   test("cancelled (signal)", async () => {

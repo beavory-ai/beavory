@@ -133,7 +133,7 @@ export type State<A extends AgentTypes = UntypedAgent, Output = JsonValue> =
   WithOutput<Serialized<RuntimeState<JsonValue, ToolStateOf<A["tools"]>, A["interrupt"]>>, JsonValue | Output>;
 export type StateEvent<A extends AgentTypes = UntypedAgent, Output = JsonValue> = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State<A, Output> } };
 /** `output` is the call's `Output` (see CallOutput). */
-export type GenerateResult<A extends AgentTypes = UntypedAgent, Output = JsonValue> = WithOutput<Serialized<StreamOutcome<JsonValue, A["interrupt"]>>, Output>;
+export type GenerateResult<A extends AgentTypes = UntypedAgent, Output = JsonValue> = WithOutput<Serialized<StreamOutcome<JsonValue, A["interrupt"], ToolStateOf<A["tools"]>>>, Output>;
 export type SessionData = Serialized<SessionRecord>;
 export type ThreadData = Serialized<ThreadInfo>;
 export type CheckpointData = Serialized<Checkpoint>;

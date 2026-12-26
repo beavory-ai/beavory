@@ -41,11 +41,7 @@ const support = new Agent({
 
 const result = await support.generate("Where is order 42?");
 if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
-for (const message of result.messages) {
-  for (const part of message.content) {
-    if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
-  }
-}
+console.log(result.text); // "Order 42 has shipped and should arrive on Friday."
 ```
 
 [Installation](installation.md) sets up a folder that runs this file with `node --env-file=.env agent.ts`, and the [quick start](quick-start.md) builds a similar agent step by step.
@@ -67,7 +63,7 @@ Each model request, together with the tools it asked for, is a **turn**. The who
 // ]
 ```
 
-There is no single answer string on the result: read the text parts, as the loop above does. The input question is not part of `messages`.
+`result.text` is the text of the last assistant message, and `result.tools` lists the tool runs with their arguments and results. The input question is not part of `messages`.
 
 ## When to use Beavory
 

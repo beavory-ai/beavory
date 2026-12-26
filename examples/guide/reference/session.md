@@ -131,7 +131,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `streamId` | `string \| null` | The current or last execution; after a restore, the Thread's active execution or `null`. |
 | `messages` | `readonly RuntimeMessage[]` | Committed messages and the current draft, in conversation order. |
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
-| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. Narrowed by `toolName`, with `progress` and `output` typed from the tool's schemas. |
+| `tools` | `readonly StateTool[]` | Tool runs of the current execution, in the order the model called them: `id` (`toolExecutionId` in tool events), `toolCallId`, `toolName`, `arguments`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. Narrowed by `toolName`, with `progress` and `output` typed from the tool's schemas. |
 | `interrupt` | `InterruptOf<typeof agent> \| null` | The pending interrupt while suspended. |
 | `output` | `JsonValue \| null` | With an `outputSchema`: the answer's JSON parsed so far while it streams (not validated, `null` again at each model request), then the outcome's validated `output` when the execution completes; `null` for every other status and without an `outputSchema`. |
 | `usage` | `UsageSummary` | Token usage of the current execution, summed after each model call; the outcome's exact `usage` when it ends or suspends. |

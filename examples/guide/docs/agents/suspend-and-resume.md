@@ -47,7 +47,7 @@ while (result.status === "suspended" && result.interrupt?.definitionId === "canc
 }
 
 console.log(result.status); // "completed"
-for (const part of result.messages.at(-1)?.content ?? []) if (part.type === "text") console.log(part.text);
+console.log(result.text);
 ```
 
 Run it with `node --env-file=.env cancel.ts` in a project set up as in [Installation](../installation.md).
@@ -62,7 +62,7 @@ generate({ resume: { interrupt, value: true } })
   -> status "completed"
 ```
 
-It is one run in two calls. `result.messages` of the second call holds the whole run, also the messages from before the pause.
+It is one run in two calls. `result.messages` and `result.tools` of the second call hold the whole run, also what happened before the pause.
 
 ## Two places to ask
 

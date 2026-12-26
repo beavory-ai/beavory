@@ -245,17 +245,18 @@ type CallPartial<S> = [S] extends [undefined] ? never : KnownSchema<S, PartialOu
  * What one execution of the Agent produced: `generate`'s result and the `stream.end` payload. `Output` is the call's
  * structured output; any JSON by default, because the outcome of an Agent does not know which call made it.
  */
-export type AgentOutcome<A, Output = JsonValue> = StreamOutcome<Output, InterruptOf<A>>;
+export type AgentOutcome<A, Output = JsonValue> = StreamOutcome<Output, InterruptOf<A>, AgentToolState<A>>;
 type StateToolOf<E> = E extends [infer K, Tool<any, any, any, infer S, any, infer P, any>]
   ? StateTool<K, SchemaOutput<P, never>, SchemaOutput<S, JsonValue>>
   : never;
+type AgentToolState<A> = string extends ToolNameOf<A> ? StateTool : StateToolOf<ToolEntry<A>>;
 /**
  * The rendering state of the Agent's executions; `tools` narrowed by `toolName`. For a call, `output` is its `Partial`
  * value while the answer streams, then its validated `Output`.
  */
 export type AgentState<A, Output = JsonValue, Partial = never> = RuntimeState<
   Partial | Output,
-  string extends ToolNameOf<A> ? StateTool : StateToolOf<ToolEntry<A>>,
+  AgentToolState<A>,
   InterruptOf<A>
 >;
 type ToolProgressOf<E> = E extends [infer K, Tool<any, any, any, any, any, infer P, any>]

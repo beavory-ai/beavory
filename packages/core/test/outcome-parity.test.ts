@@ -33,7 +33,7 @@ import { findSignalTarget } from "../src/engine/signal-delivery.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { ThreadService } from "../src/state/threads.js";
 
-const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
+const OUTCOME_FIELDS = ["status", "reason", "tools", "usage", "interrupt", "error"] as const;
 const VOLATILE_KEYS = new Set([
   "id", "threadId", "streamId", "checkpointId", "toolExecutionId", "pluginId",
   "startedAt", "endedAt", "createdAt", "resolvedAt",

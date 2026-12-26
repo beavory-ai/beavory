@@ -1,9 +1,11 @@
 import type { StreamOutcome } from "../events/type.js";
 import { immutable } from "../helpers/json.js";
 import { fail } from "../errors.js";
+import { stateTools } from "../runtime-state.js";
 import type { InterruptRecord } from "../state/schema.js";
 import { STREAM_OUTCOME_STATUS, type StreamOutcomeStatus, type StreamStatus } from "../trace/records.js";
 import type { ExecutionFrame } from "./frame.js";
+import { finalText } from "./output.js";
 
 const INVALID_TRANSITION = "InvalidTransition";
 const OUTCOME_STATUSES: readonly string[] = Object.values(STREAM_OUTCOME_STATUS);
@@ -20,6 +22,9 @@ export function streamOutcome(
   const { stream } = frame;
   if (!isOutcomeStatus(status))
     fail(INVALID_TRANSITION, "A " + status + " stream has no outcome");
+  const messages = frame.cp.state.messages.filter((message) =>
+    stream.outputMessageIds.includes(message.id),
+  );
   return immutable({
     threadId: frame.cp.threadId,
     streamId: stream.id,
@@ -27,8 +32,12 @@ export function streamOutcome(
     reason: stream.reason,
     startedAt: stream.startedAt,
     endedAt: stream.endedAt,
-    messages: frame.cp.state.messages.filter((message) =>
-      stream.outputMessageIds.includes(message.id),
+    messages,
+    text: finalText(messages),
+    tools: stateTools(
+      [...frame.records.values()].flatMap((record) => (record.kind === "tool_executions" ? [record.data] : [])),
+      stream.id,
+      messages,
     ),
     output: status === STREAM_OUTCOME_STATUS.COMPLETED ? stream.output : null,
     usage: stream.directUsage,

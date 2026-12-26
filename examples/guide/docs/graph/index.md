@@ -242,11 +242,7 @@ const analyst = new Agent({
 export async function analyze(state: Readonly<State>, ctx: NodeContext): Promise<Update> {
   const result = await analyst.generate(state.notes.join("\n"), { signal: ctx.signal });
   if (result.status !== "completed") throw new Error(`analyst ${result.status}: ${result.error?.message ?? ""}`);
-  const summary = result.messages
-    .flatMap((message) => message.content)
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
-    .join("");
-  return { summary, ready: !summary.includes(NEED_MORE) };
+  return { summary: result.text, ready: !result.text.includes(NEED_MORE) };
 }
 ```
 

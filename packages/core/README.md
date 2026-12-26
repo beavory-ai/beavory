@@ -69,7 +69,8 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("What is 1 + 2?");
-console.log(result.messages);
+console.log(result.text);
+for (const tool of result.tools) console.log(tool.toolName, tool.arguments, tool.output);
 ```
 
 `inputSchema` validates the model's arguments. An optional `outputSchema`

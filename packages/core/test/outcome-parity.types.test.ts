@@ -31,6 +31,7 @@ test("RuntimeState carries each outcome field once, flat", () => {
   expectTypeOf<RuntimeState["reason"]>().toEqualTypeOf<StreamOutcome["reason"]>();
   expectTypeOf<RuntimeState["interrupt"]>().toEqualTypeOf<StreamOutcome["interrupt"]>();
   expectTypeOf<RuntimeState["error"]>().toEqualTypeOf<StreamOutcome["error"]>();
+  expectTypeOf<RuntimeState["tools"]>().toEqualTypeOf<StreamOutcome["tools"]>();
   expectTypeOf<StreamOutcome["status"]>().toExtend<RuntimeState["status"]>();
 });
 

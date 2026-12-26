@@ -20,7 +20,7 @@ const client = new BeavoryClient({
 const agents = await client.listAgents();
 const agent = client.getAgent(agents[0]!.id);
 const result = await agent.generate("Say hello.");
-console.log(result.status, result.messages);
+console.log(result.status, result.text);
 
 const session = await agent.sessions.create();
 await session.thread.create({ title: "Support" });

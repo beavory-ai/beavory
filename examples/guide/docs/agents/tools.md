@@ -42,10 +42,7 @@ const shop = new Agent({
 
 const result = await shop.generate("Do you have the rain jacket RJ-10?");
 if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
-for (const message of result.messages) {
-  if (message.role !== "assistant") continue;
-  for (const part of message.content) if (part.type === "text") console.log(part.text);
-}
+console.log(result.text);
 // "Sorry, the rain jacket RJ-10 is out of stock right now."
 ```
 
@@ -68,7 +65,14 @@ Here is what happens when it runs:
 // ]
 ```
 
-The loop in the quickstart skips the first two messages and prints only the assistant's text.
+`result.text` is the text of the last one. To see which tools ran, read `result.tools`:
+
+```ts
+for (const tool of result.tools) console.log(tool.toolName, tool.arguments, tool.status, tool.output);
+// check_stock { sku: "RJ-10" } succeeded { name: "Rain jacket", inStock: 0 }
+```
+
+[Read the output](index.md#read-the-output) lists the fields.
 
 ## When to use a tool
 
@@ -255,10 +259,7 @@ const summarizeReviews = createTool({
     const reviews = await reviewStore.list(sku); // reviewStore is your data access
     const result = await summarizer.generate(reviews.join("\n\n"), { signal });
     if (result.status !== "completed") throw new Error(`The summary ${result.status}.`);
-    return result.messages
-      .flatMap((message) => message.content)
-      .flatMap((part) => (part.type === "text" ? [part.text] : []))
-      .join("");
+    return result.text;
   },
 });
 ```

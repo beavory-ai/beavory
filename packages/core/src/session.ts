@@ -5,7 +5,7 @@ import {
   stream as streamHooks,
   stateChanged,
 } from "./events/type.js";
-import { StateView, stateTool, statusAfterError, type RuntimeState, type StateTool } from "./runtime-state.js";
+import { StateView, stateTools, statusAfterError, type RuntimeState } from "./runtime-state.js";
 import type { Controller } from "./controller.js";
 import { Thread, type AgentThread, type ThreadStreamOptions } from "./thread.js";
 
@@ -35,7 +35,7 @@ import {
   type StartInput,
 } from "./agent.js";
 import type { SendSignalOptions } from "./signal.js";
-import type { StreamStatus } from "./trace/records.js";
+import type { StreamStatus, ToolExecutionRecord } from "./trace/records.js";
 import {
   errorInfo,
   errorFromInfo,
@@ -205,7 +205,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     const failed = !snapshot.activeStreamId && found?.status === STREAM_STATUS.FAILED;
     const stream = snapshot.activeStreamId || failed ? found : null;
     const interruptId = snapshot.execution?.pendingInterruptId;
-    const tools: StateTool[] = [];
+    const tools: ToolExecutionRecord[] = [];
     if (stream) {
       let cursor: string | undefined;
       do {
@@ -213,7 +213,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
           streamId: stream.id, atCheckpointId: snapshot.currentCheckpointId,
           limit: HYDRATION_PAGE_SIZE, cursor,
         });
-        tools.push(...page.items.map(stateTool));
+        tools.push(...page.items);
         cursor = page.nextCursor ?? undefined;
       } while (cursor);
     }
@@ -231,7 +231,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       messages: snapshot.state.messages,
       status: stream?.status ?? "idle",
       interrupt,
-      tools,
+      tools: stream ? stateTools(tools, stream.id, snapshot.state.messages) : [],
       queuedInputs: this.queued.length,
     });
     if (snapshot.activeStreamId) this.blocked.add(selection.id);

@@ -96,6 +96,7 @@ test("outcome, events and state carry the Agent's types", () => {
     const agent = typed();
     expectTypeOf<Awaited<ReturnType<typeof agent.generate>>>().toEqualTypeOf<AgentOutcome<Typed>>();
     expectTypeOf<Extract<AgentEvent<Typed>, { type: "stream.end" }>["payload"]>().toEqualTypeOf<AgentOutcome<Typed>>();
+    expectTypeOf<AgentOutcome<Typed>["tools"]>().toEqualTypeOf<AgentState<Typed>["tools"]>();
     expectTypeOf<AgentState<Typed>["tools"][number]["toolName"]>().toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
     expectTypeOf<Extract<AgentEvent<Typed>, { type: "tool.end" }>["payload"]["toolName"]>().toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
     expectTypeOf<Extract<AgentEvent<Typed>, { type: "state.changed" }>["payload"]["state"]>().toEqualTypeOf<AgentState<Typed>>();

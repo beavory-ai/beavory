@@ -1,6 +1,6 @@
 import { stream as streamEvents, input as inputEvents, model as modelEvents, text as textEvents, reasoning as reasoningEvents, tool as toolEvents, message as messageEvents } from "./events/type.js";
 import type { ErrorInfo } from "./errors.js";
-import { immutable, type JsonValue } from "./helpers/json.js";
+import { immutable, type JsonObject, type JsonValue } from "./helpers/json.js";
 import { freezeSnapshot, isProven, jsonSnapshots, proveSnapshot } from "./helpers/json-snapshot.js";
 import { parsePartialJson } from "./helpers/partial-json.js";
 import type { ContentPart } from "./messages/parts.js";
@@ -17,7 +17,7 @@ export type RuntimePart = {
       readonly type: "tool-call";
       readonly toolCallId: string;
       readonly toolName: string;
-      readonly arguments?: import("./helpers/json.js").JsonObject;
+      readonly arguments?: JsonObject;
     }
   );
 export type RuntimeDraft = Omit<MessageData, "content"> & {
@@ -40,6 +40,7 @@ export interface StateTool<Name = string, Progress = JsonValue, Output = JsonVal
   readonly id: string;
   readonly toolCallId: string;
   readonly toolName: Name;
+  readonly arguments: JsonObject;
   readonly status: ToolExecutionStatus;
   readonly progress: Progress | null;
   readonly result: MessageData | null;
@@ -80,7 +81,6 @@ export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = 
   readonly error: ErrorInfo | null;
 }
 
-/** @internal Restore renderable tool fields from committed records. */
 /**
  * Status to show after `stream.error`. A stream left `pending` or `running` in storage stopped
  * here with an unknown outcome, so it reads `interrupted` (recover or abort it), not running.
@@ -91,17 +91,28 @@ export function statusAfterError(persisted: StreamStatus | null): StreamStatus {
     ? "interrupted"
     : persisted;
 }
-export function stateTool(record: ToolExecutionRecord): StateTool {
+function stateTool(record: ToolExecutionRecord): StateTool {
   return {
     id: record.id,
     toolCallId: record.toolCallId,
     toolName: record.toolName,
+    arguments: record.arguments,
     status: record.status,
     progress: null,
     result: record.result,
     output: record.output,
     error: record.error,
   };
+}
+
+/** @internal The Stream's tool runs in the order the model called them; storage returns records in no such order. */
+export function stateTools(records: readonly ToolExecutionRecord[], streamId: string, messages: readonly MessageData[]): StateTool[] {
+  const order = new Map<string, number>();
+  for (const message of messages)
+    for (const part of message.content)
+      if (part.type === "tool-call") order.set(part.toolCallId, order.size);
+  const position = (tool: StateTool) => order.get(tool.toolCallId) ?? -1;
+  return records.filter((record) => record.streamId === streamId).map(stateTool).sort((a, b) => position(a) - position(b));
 }
 
 function draftText(draft: RuntimeDraft): string {
@@ -183,7 +194,10 @@ export class StateView {
     this.usageBase = undefined;
     this.attemptUsage.clear();
     const { status, threadId, streamId, reason, output, usage, interrupt, error } = payload;
-    return { status, threadId, streamId, reason, output, usage, interrupt, error };
+    // The outcome also lists tools that never started, such as a denied one; only the view knows the last progress.
+    const progress = new Map(this.value.tools.map((tool) => [tool.id, tool.progress]));
+    const tools = payload.tools.map((tool) => ({ ...tool, progress: progress.get(tool.id) ?? null }));
+    return { status, threadId, streamId, reason, tools, output, usage, interrupt, error };
   }
   consume(event: StreamEvent): RuntimeState | null {
     switch (event.type) {
@@ -315,11 +329,12 @@ export class StateView {
         return this.update({ messages: this.upsert(message) });
       }
       case toolEvents.start: {
-        const { toolExecutionId, toolCallId, toolName } = event.payload;
+        const { toolExecutionId, toolCallId, toolName, arguments: args } = event.payload;
         const tool: StateTool = {
           id: toolExecutionId,
           toolCallId,
           toolName,
+          arguments: args,
           status: "running",
           progress: null,
           result: null,
@@ -366,17 +381,8 @@ export class StateView {
       case modelEvents.error:
         if (event.payload.purpose === "auxiliary") return null;
         return this.update({ error: event.payload.error });
-      case streamEvents.suspended: {
-        const interrupt = event.payload.interrupt;
-        return this.update({
-          ...this.endExecution(event.payload),
-          tools: this.value.tools.map((tool) =>
-            tool.id === interrupt?.actionRef?.toolExecutionId
-              ? { ...tool, status: "suspended" }
-              : tool,
-          ),
-        });
-      }
+      case streamEvents.suspended:
+        return this.update(this.endExecution(event.payload));
       case streamEvents.end: {
         let messages = this.value.messages;
         for (const message of event.payload.messages)

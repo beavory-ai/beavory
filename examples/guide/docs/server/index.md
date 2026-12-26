@@ -72,6 +72,8 @@ The server prints `Beavory listening at http://127.0.0.1:4117`. The `curl` call 
   "startedAt": "2026-…",
   "endedAt": "2026-…",
   "messages": [ …the tool call, the tool result, then the answer… ],
+  "text": "Order 42 has shipped and should arrive on Friday.",
+  "tools": [ { "toolName": "get_order", "arguments": { "orderId": "42" }, "status": "succeeded", … } ],
   "output": null,
   "usage": { … },
   "interrupt": null,
@@ -83,7 +85,7 @@ Here is what happened:
 
 1. `new Beavory()` checked the registration and started initializing. It never opens a port, and it creates no Controllers or Sessions.
 2. `listen()` started a [Fastify](https://fastify.dev) server on `127.0.0.1:4117`, the default address, so only your machine can reach it.
-3. The request matched `POST /api/agents/:agentId/generate`. The server checked the body, called `generate()` and sent the outcome. `messages` holds every message of the run, as in [Agents](../agents/index.md#quickstart): read the text parts of the last message to get the answer.
+3. The request matched `POST /api/agents/:agentId/generate`. The server checked the body, called `generate()` and sent the outcome. `text` is the answer, `tools` lists the tool runs and `messages` holds every message of the run, as in [Agents](../agents/index.md#read-the-output).
 
 `GET /api/agents` lists the registered Agents, and the OpenAPI document is at `/openapi.json`. Without [authentication](auth.md), every route is open to anyone who can reach the port.
 

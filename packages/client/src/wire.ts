@@ -109,6 +109,7 @@ export interface StateTool<Name = string, Progress = JsonValue, Output = JsonVal
   readonly id: string;
   readonly toolCallId: string;
   readonly toolName: Name;
+  readonly arguments: JsonObject;
   readonly status: ToolExecutionStatus;
   readonly progress: Progress | null;
   readonly result: MessageData | null;
@@ -167,7 +168,7 @@ export interface EventContext {
   checkpointRevision?: number;
 }
 
-export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> {
+export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord, Tool = StateTool> {
   threadId: string;
   streamId: string;
   status: StreamOutcomeStatus;
@@ -175,6 +176,10 @@ export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> 
   startedAt: string;
   endedAt: string | null;
   messages: readonly MessageData[];
+  /** The text of the last assistant message in `messages`; "" when it has none, such as a call for a tool. */
+  text: string;
+  /** Every tool run of this execution, as `RuntimeState.tools`; `progress` is live only, so it is null here. */
+  tools: readonly Tool[];
   output: Output | null;
   usage: UsageSummary;
   interrupt: Interrupt | null;

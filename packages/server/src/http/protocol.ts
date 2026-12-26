@@ -271,8 +271,9 @@ export function safeError(info: ErrorInfo | null, exposeMessage = false): ErrorI
     toolName: info.toolName, backendId: info.backendId, details: details && Object.keys(details).length ? details : undefined
   };
 }
-export function safeState(state: RuntimeState): RuntimeState {
-  return { ...state, error: safeError(state.error), tools: state.tools.map(tool => ({ ...tool, error: safeError(tool.error) })) };
+/** A state or an outcome with its error and its tools' errors made safe to send. */
+export function safeResult<T extends Pick<RuntimeState, "error" | "tools">>(result: T): T {
+  return { ...result, error: safeError(result.error), tools: result.tools.map(tool => ({ ...tool, error: safeError(tool.error) })) };
 }
 
 export function wireModel(model: unknown, allowId = false) {

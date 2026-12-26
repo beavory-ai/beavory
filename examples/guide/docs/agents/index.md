@@ -35,16 +35,14 @@ export const support = new Agent({
 
 const result = await support.generate("Where is order 42?");
 if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
-for (const message of result.messages)
-  for (const part of message.content)
-    if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
+console.log(result.text); // "Order 42 has shipped and should arrive on Friday."
 ```
 
 Run it with `node --env-file=.env agent.ts` in a project set up as in [Installation](../installation.md).
 
 When `generate()` runs, Beavory sends the model your instructions, the question and a description of `get_order`. The model can't look the order up itself, so it answers with a request to call `get_order` with `{ "orderId": "42" }`. Beavory checks those arguments against `inputSchema`, runs `execute`, and sends the model the result. Now the model has what it needs and answers in text. A response without tool calls ends the execution, and `generate()` returns.
 
-- `result.messages` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
+- `result.text` is the answer, `result.tools` lists the tool runs, and `result.messages` holds every message the execution produced. See [Read the output](#read-the-output).
 - `result.status` says how the execution ended: `"completed"` here. See [How an execution runs](#how-an-execution-runs) for the others.
 - The model sees each tool under its key in `tools` (here `get_order`), with its `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
 
@@ -337,7 +335,31 @@ Every run returns the same result object, whether you wait for it with `generate
 
 ### Read the output
 
-`result.messages` is an array of messages, in the order the execution produced them. Each message has a `role` and a `content` array of parts:
+`result.text` is the answer: the text of the last assistant message. `result.tools` lists what the Agent did to get there, one entry per tool run, in the order the model called them:
+
+```ts
+const result = await support.generate("Where is order 42?");
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+
+for (const tool of result.tools)
+  console.log(tool.toolName, tool.arguments, tool.status, tool.output);
+// get_order { orderId: "42" } succeeded { orderId: "42", status: "shipped", eta: "Friday" }
+
+console.log(result.text); // "Order 42 has shipped and should arrive on Friday."
+```
+
+Check `status` before you use `text` as an answer. An execution that stopped or paused at a tool call has only what the model wrote next to that call, often `""`.
+
+Each entry of `tools` has these fields:
+
+- `id` identifies the run; tool events call it `toolExecutionId`. `toolCallId` is the ID the model gave the call.
+- `toolName` and `arguments` say what the model called.
+- `status` is `"succeeded"`, `"failed"`, `"denied"` (a hook refused it), `"suspended"` (it waits for a person), `"cancelled"` or `"interrupted"` (it is not known whether it finished).
+- `output` is the value the tool returned, typed by `toolName` when the tool has an `outputSchema`. `result` is the message the model reads. `error` describes a failure.
+
+An execution you resume keeps its tool runs: the final result lists those from before the pause too, with the same IDs.
+
+`result.messages` is the full record, in the order the execution produced it. Each message has a `role` and a `content` array of parts:
 
 ```ts
 // [
@@ -347,19 +369,7 @@ Every run returns the same result object, whether you wait for it with `generate
 // ]
 ```
 
-There is no single `text` field, because an execution can produce text in several messages: a short note before a tool call, then the answer. To get the answer, read the text parts of the last assistant message:
-
-```ts
-import type { StreamOutcome } from "@beavory/core";
-
-function answerText(result: StreamOutcome): string {
-  const last = result.messages.at(-1);
-  if (last?.role !== "assistant") return "";
-  return last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
-}
-```
-
-This helper reads only the last message, which holds the answer of a completed execution. It returns an empty string when the execution stopped or paused after a tool call, because then the last message is a tool result or a tool call, not an answer.
+Read it when you need more than the answer, for example a note the model wrote before a tool call, or to [continue the conversation](#continue-a-conversation).
 
 The other fields of the result:
 
@@ -424,7 +434,7 @@ export async function handleAsk(request: Request): Promise<Response> {
       console.error(result.status, result.error); // provider failures arrive here; keep details out of the response
       return Response.json({ error: `The agent ${result.status}.` }, { status: HTTP_BAD_GATEWAY });
     }
-    return Response.json({ answer: answerText(result) });
+    return Response.json({ answer: result.text });
   } catch (error) {
     console.error(error); // the execution could not start or be recorded
     return Response.json({ error: "The agent is unavailable." }, { status: HTTP_BAD_GATEWAY });

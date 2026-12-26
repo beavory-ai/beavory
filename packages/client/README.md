@@ -19,6 +19,7 @@ const agents = await client.listAgents();
 const agent = client.getAgent(agents[0]!.id);
 const result = await agent.generate("Hello");
 if (result.status !== "completed") console.error(result.status, result.error);
+else console.log(result.text);
 
 for await (const event of await agent.stream("Explain the result")) {
   console.log(event.payload.state);

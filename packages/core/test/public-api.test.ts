@@ -96,7 +96,7 @@ it("keeps runtime construction helpers out of the package entrypoint", () => {
     "normalizeToolOutput",
     "hookKinds",
     "StateView",
-    "stateTool",
+    "stateTools",
     "ProfileResolver",
   ])
     expect(core).not.toHaveProperty(name);

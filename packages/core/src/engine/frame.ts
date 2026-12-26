@@ -12,7 +12,7 @@ import {
 import type { Lease } from "../state/storage-ports.js";
 import type { Checkpoint, ExecutionOutput, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
 import type { StreamRecord } from "../trace/records.js";
-import { stateTool } from "../runtime-state.js";
+import { stateTools } from "../runtime-state.js";
 import { freezeSnapshot } from "../helpers/json-snapshot.js";
 import type { LoopContext } from "../loop.js";
 import type { Attachment } from "./delivery.js";
@@ -241,11 +241,10 @@ export function createFrame(
     usage: options.stream.directUsage,
     messages: options.cp.state.messages,
     status: options.stream.status,
-    tools: [...options.records.values()].flatMap((record) =>
-      record.kind === "tool_executions" &&
-        record.data.streamId === options.stream.id
-        ? [stateTool(record.data)]
-        : [],
+    tools: stateTools(
+      [...options.records.values()].flatMap((record) => (record.kind === "tool_executions" ? [record.data] : [])),
+      options.stream.id,
+      options.cp.state.messages,
     ),
     interrupt: interruptId
       ? ((options.records.get("interrupts:" + interruptId)

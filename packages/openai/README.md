@@ -21,7 +21,7 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("Hello");
-console.log(result.messages);
+console.log(result.text);
 
 const stream = agent.stream("Explain briefly", {
   modelOptions: { reasoning: { effort: "low" }, max_output_tokens: 2048 },

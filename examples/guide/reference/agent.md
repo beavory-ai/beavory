@@ -25,7 +25,7 @@ const agent = new Agent({
 
 const result = await agent.generate("Explain what an agent loop does.");
 if (result.status !== "completed") throw new Error(`${result.status}: ${result.error?.message}`);
-console.log(result.messages);
+console.log(result.text);
 ```
 
 ## Constructor
@@ -314,6 +314,8 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 | `startedAt` | `string` | When the execution started. |
 | `endedAt` | `string \| null` | When it ended; `null` while suspended. |
 | `messages` | `readonly MessageData[]` | Messages produced by this execution. |
+| `text` | `string` | The text of the last assistant message in `messages`; `""` when it has none, such as a call for a tool. |
+| `tools` | `readonly StateTool[]` | Every tool run of this execution, in the order the model called them, with the fields of [`state.tools`](session.md#stateget). `progress` is `null` here: it is live only. Narrowed by `toolName`. |
 | `output` | `JsonValue \| null` | The parsed structured output of a `"completed"` execution with an `outputSchema`; `null` without one and for every other status. |
 | `usage` | `UsageSummary` | Token usage as `{ metrics }`. See [UsageSummary](#usagesummary). |
 | `interrupt` | `InterruptRecord \| null` | The pending request when `status` is `"suspended"`. |

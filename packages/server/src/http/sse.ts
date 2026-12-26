@@ -1,5 +1,5 @@
 import { stateChanged, type EventEnvelope, type RuntimeState } from "@beavory/core";
-import { safeState } from "./protocol.js";
+import { safeResult } from "./protocol.js";
 
 export type StateEvent = EventEnvelope<{ state: RuntimeState }>;
 export type StateSubscription = (push: (event: StateEvent) => void, end: () => void) => () => void;
@@ -77,7 +77,7 @@ export class SseTransport {
   private closed = false;
   open(subscribe: StateSubscription, disconnect?: () => void): ReadableStream<Uint8Array> {
     return this.connect(subscribe, disconnect, write => new LatestStateWriter(event =>
-      write(stateChanged, JSON.stringify({ ...event, payload: { state: safeState(event.payload.state) } }))));
+      write(stateChanged, JSON.stringify({ ...event, payload: { state: safeResult(event.payload.state) } }))));
   }
   /** Every event is sent in order, as `event: <type>` with the event itself as JSON data. */
   openEvents(subscribe: EventSubscription, disconnect?: () => void): ReadableStream<Uint8Array> {

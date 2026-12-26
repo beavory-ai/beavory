@@ -26,9 +26,7 @@ console.log(agents.map((agent) => agent.id));
 
 const result = await client.getAgent("assistant").generate("Where is order 42?");
 if (result.status !== "completed") throw new Error(result.error?.code ?? result.status);
-const answer = result.messages.at(-1);
-const text = answer?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
-console.log(result.status, text);
+console.log(result.status, result.text);
 ```
 
 Build and run it with `npm run build && node dist/client.js`. It prints something like:
@@ -43,7 +41,7 @@ Here is what happened:
 1. `new BeavoryClient()` checked `baseURL` and made no request.
 2. `listAgents()` sent `GET /api/agents` and returned the descriptors: `id`, model, instructions, limits and `links`.
 3. `getAgent("assistant")` built a handle without a request. Its `generate()` sent `POST /api/agents/assistant/generate` and waited for the whole run, tool calls included.
-4. `result` is the run's outcome as JSON: `status`, `threadId`, `streamId`, `usage` and every message of the run in `messages`. The answer is the text of the last message.
+4. `result` is the run's outcome as JSON: `status`, `threadId`, `streamId`, `usage`, the answer in `text`, the tool runs in `tools` and every message of the run in `messages`.
 
 ## When to use the client
 

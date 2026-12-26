@@ -30,9 +30,7 @@ const beavory = new Beavory({
           request.log.error(result.error, `summary ${result.status}`); // provider failures arrive here; keep details out of the response
           return reply.code(HTTP_BAD_GATEWAY).send({ error: `The summary ${result.status}.` });
         }
-        const answer = result.messages.at(-1);
-        const summary = answer?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
-        return { status: result.status, summary };
+        return { status: result.status, summary: result.text };
       });
     },
   },

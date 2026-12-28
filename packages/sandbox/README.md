@@ -29,6 +29,7 @@ host) and `location` (whether commands see the host's project directory).
 | none | no sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | - | - | any OS; commands run with your operating-system permissions |
 | process | `LocalSandbox` | `"process"` | `"local"` | Linux (bubblewrap), macOS (`sandbox-exec`, untested) |
 | container | `DockerSandbox` | `"container"` | `"local"` | any OS with a running Docker Engine (Docker Desktop on Windows and macOS) |
+| container | `DockerSandboxes`, one per name | `"container"` | `"remote"` | any OS with a running Docker Engine |
 | microVM | not yet ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)) | `"microvm"` | | Linux with KVM |
 
 There is no sandbox class for "no isolation": leave the sandbox out instead.
@@ -41,7 +42,8 @@ run your application inside WSL and use `LocalSandbox` there.
 | --- | --- |
 | The `Sandbox` interface and its contract | Sandboxes Beavory does not ship (other container engines, remote services, in-house runners) |
 | `LocalSandbox` (process level) and `DockerSandbox` (container level) | Images with the tools your commands need |
-| The conformance suite, `sandboxConformance` | Creating, sharing and closing sandboxes; one per user or thread if you need it |
+| `DockerSandboxes`: named sandboxes on one Docker Engine, with limits and automatic stop | Sandboxes on several machines or in a cloud (implement `SandboxProvider`), and disk limits |
+| The conformance suites, `sandboxConformance` and `sandboxProviderConformance` | Which name each user gets, and closing the sandboxes you construct |
 | Workspace and Code Mode support for any conforming sandbox | Access control and policy (`tool.before`, approvals) |
 
 ## Lifecycle
@@ -311,8 +313,8 @@ directly; it needs neither the Docker CLI nor an SDK.
   commands then report an exit (`exitCode: null`) and `kill()` resolves while
   they may still run, so restart the sandbox after a dockerd restart too.
 - **Leftovers after a crash.** `close()` removes everything; an application
-  that crashes or is stopped (Ctrl+C) before `close()` leaves its containers
-  and network behind. Every one carries the `beavory.sandbox` label, so remove
+  that crashes or is stopped (Ctrl+C) before `close()` ends its containers and
+  their commands, but leaves them stopped, with their network. Every one carries the `beavory.sandbox` label, so remove
   them with:
 
   ```sh
@@ -329,6 +331,39 @@ If the engine cannot be reached or the image cannot be pulled, `start()` (and so
 `controller.initialize()`) rejects with `SandboxUnavailable` naming the socket.
 A failing engine call after start rejects with `SandboxEngineFailed`.
 
+## DockerSandboxes
+
+```ts
+const sandboxes = new DockerSandboxes({ image?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, socketPath? });
+const sandbox = await sandboxes.get("user-42"); // also stop(name), remove(name) and list({ limit?, cursor? })
+```
+
+One container per name on one Docker Engine, for servers with many users. Any
+process that reaches the engine gets the same sandbox for a name. Docker is the
+only record of them, so servers need no state or coordination.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `cpus` | no limit | Processors each sandbox may use. |
+| `maxRunning` | 20 | Most sandboxes running at once on this engine. When full, `get()` stops the one unused longest. |
+| `waitMs` | 60 s | How long `get()` waits while all are in use, before it rejects with `SandboxCapacity`. |
+| `idleMs` | 5 min | An unused sandbox stops after this, keeping its files; at least 10 s. `false` keeps it running. |
+
+The other options are those of `DockerSandbox`.
+
+- **Signs of life.** While a command or file operation runs, the process using
+  the sandbox tells it so at least every 10 seconds. A sandbox that hears nothing
+  for `idleMs` stops itself, so a crashed server leaves nothing running.
+- **Users.** Commands run as uid 1000 in `/home/user`; only root in the
+  container reaches the sandbox's own bookkeeping.
+- **Network.** With `allowedDomains`, each running sandbox has its own internal
+  network whose only exit is a proxy container, shared by the sandboxes with the
+  same rules. Sandboxes cannot reach each other. Changed rules apply at the next
+  `get()`; a sandbox created without network cannot get one and must be removed.
+- **Limits.** Servers that start sandboxes at the same moment can pass
+  `maxRunning` by one each. Disk use is not limited. Containers carry the
+  `beavory.machine` label.
+
 ## Errors
 
 Errors are `BeavorySandboxError` (a `BeavoryError`) with these codes:
@@ -339,6 +374,7 @@ Errors are `BeavorySandboxError` (a `BeavoryError`) with these codes:
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started, or `DockerSandbox` `kill()` could not end the command. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
+| `SandboxCapacity` | `DockerSandboxes`: `maxRunning` sandboxes are in use and none became free within `waitMs`. |
 | `SandboxClosed` | `start()` or `spawn()` after `close()` (before any other check). |
 
 ## Write your own sandbox
@@ -352,7 +388,7 @@ interface Sandbox {
   readonly location: "local" | "remote";
   readonly root: string;          // the project directory as commands see it
   readonly hostRoot?: string;     // the same directory on the host; required when local
-  readonly files?: SandboxFiles;  // read(path) and write(path, data); required when remote
+  readonly files?: SandboxFiles;  // stat, read and write; required when remote
   start(): Promise<void>;         // idempotent; concurrent calls share one start
   // cwd inside root (links followed) and a directory commands can enter, file not starting with -, else InvalidConfiguration; a missing program exits 127
   spawn(file: string, options?: { args?: readonly string[]; cwd?: string; env?: Readonly<Record<string, string>> }): Promise<SandboxProcess>;
@@ -400,12 +436,15 @@ command:
 - exits with 127 when the program does not exist, and that a program name
   starting with `-` rejects with `InvalidConfiguration`;
 - gets `env` on top of a base environment that keeps `PATH`;
-- has two-way stdin, and its output keeps flowing after stdin closes;
+- has two-way stdin, takes 1 MiB of input, and its output keeps flowing after
+  stdin closes, also when it ends without reading its input;
 - finds a file it wrote to the temporary directory (`$TMPDIR`, else `/tmp`) in
   the next command;
 - writes files visible at the same relative path (on the host, or through
   `files` for a remote sandbox) and nothing in the parent of `root` or the
   home directory;
+- sees the files `files` writes, whose `stat`, `read` ranges and one-step `write`
+  behave as documented (skipped for a local sandbox without `files`);
 - cannot reach a server on the host's loopback or external address;
 - reaches a host listed in `allowedDomains` through the proxy, but not a host
   that is not listed;
@@ -431,6 +470,17 @@ The probes need `sh`, `mkdir` and `ln` (the `cwd` check) and, for the network ch
 `wget` or `node` for the `allowedDomains` and `deniedDomains` checks); a case
 with none of them fails rather than passing untested. Each case allows 120
 seconds, so a sandbox can pull an image in `start()`.
+
+A `SandboxProvider` has its own suite; run `sandboxConformance` on what its
+`get()` returns too. A remote sandbox skips the `.env` and `.git` cases, which
+protect files of the host.
+
+```ts
+import { sandboxProviderConformance } from "@beavory/sandbox/testing";
+
+// Each call returns a separate client of the same sandboxes.
+sandboxProviderConformance("MySandboxes", () => new MySandboxes());
+```
 
 ## Tests
 

@@ -6,7 +6,7 @@ description: "Run commands of an Agent in isolation, on your machine or in Docke
 
 A sandbox runs the commands an agent starts away from the rest of your machine. When a model writes shell commands or scripts, it can make mistakes, and the text it reads (a web page, an issue, a file) can tell it to do things you did not ask for. A sandbox limits what such a command can reach: it can read and write the project directory, it has no network unless you allow hosts, and it cannot read your credentials.
 
-`@beavory/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. [Workspace tools](workspace-tools/index.md) run `exec_command` through a sandbox, and [Code Mode](code-mode/index.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
+`@beavory/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. For a server with many users, [`DockerSandboxes`](#dockersandboxes) gives each user a sandbox of their own. [Workspace tools](workspace-tools/index.md) run `exec_command` through a sandbox, and [Code Mode](code-mode/index.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
 
 ## Quickstart
 
@@ -58,6 +58,7 @@ Use a sandbox whenever the model decides which commands run. Skip it only when y
 | Linux | `LocalSandbox` | bubblewrap: a read-only view of the host, a private network namespace, hidden credential paths. Install `bubblewrap` if `bwrap` is missing. |
 | macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI, and not a boundary against hostile commands (see [LocalSandbox](#localsandbox)). |
 | Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox. Only the project directory is mounted; the rest of the host is out of reach. |
+| A server with many users, such as a chatbot | [`DockerSandboxes`](#dockersandboxes) | One container per user, with its own files. Nothing of the host is mounted. |
 | Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
 | A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | Nothing. Commands run with your operating-system permissions. |
 
@@ -73,7 +74,7 @@ There is no "no isolation" sandbox class: leave the sandbox out. `LocalSandbox` 
 | Network | None, or the hosts you open through a proxy | None, or the hosts you open through a proxy container | Unrestricted |
 | New `.env*` after start | Hidden from the next command | `SandboxRestartRequired` | Readable |
 | Start cost | Small, per command | One container per sandbox, plus an image pull the first time | None |
-| Left behind after a crash | Temporary directories, only if Node was killed by a signal | Labeled containers and networks | Nothing |
+| Left behind after a crash | Temporary directories, only if Node was killed by a signal | Stopped, labeled containers and networks | Nothing |
 
 ## Start, use and close
 
@@ -125,7 +126,7 @@ try {
 
 Every command shares the sandbox's temporary directory, caches and (for Docker) container. To keep users or conversations apart, create one sandbox per Controller and close each yourself.
 
-If your process ends before `close()`, `LocalSandbox` still removes its temporary directories, as long as Node runs its `exit` event: an uncaught error or `process.exit()` does, but a kill signal such as an unhandled Ctrl+C does not. `DockerSandbox` leaves its containers and network behind. They carry the `beavory.sandbox` label, so you can remove them:
+If your process ends before `close()`, `LocalSandbox` still removes its temporary directories, as long as Node runs its `exit` event: an uncaught error or `process.exit()` does, but a kill signal such as an unhandled Ctrl+C does not. With `DockerSandbox` the container and its commands end too, but the stopped container and its network stay behind. They carry the `beavory.sandbox` label, so you can remove them:
 
 ```sh
 docker rm -f $(docker ps -aq --filter label=beavory.sandbox)
@@ -198,6 +199,80 @@ Some behavior to plan for:
 - If Docker stops the container (Docker Desktop restarted, say), the next `spawn()` starts it again once and retries. If that fails, `spawn()` rejects with `SandboxEngineFailed`: close the sandbox and create a new one. With `allowedDomains`, the proxy container is not restarted, so restart the sandbox after Docker restarts. With dockerd's `live-restore`, processes survive a daemon restart but their connections do not: running commands then report an exit (`exitCode: null`) and `kill()` resolves while they may still run, so restart the sandbox after a daemon restart too.
 - `kill()` ends the command's process group and every process that inherited its marker variable, and resolves once its kill script found nothing left and Docker reports the command gone, or the container itself is gone. It tries 3 times, waiting up to 4 seconds each and pausing 500 ms between attempts so a short engine hiccup does not use them all; if it still cannot confirm that, it rejects with `SandboxEngineFailed`. A process that leaves the group and also scrubs its environment survives until `close()`.
 - Docker stops relaying an exec's output about two seconds after its main process exits, so output that background children write after that may be cut off.
+
+## DockerSandboxes
+
+`DockerSandbox` works on a project directory of the machine it runs on. A chatbot has no such directory: each user sends files, the agent runs commands on them, and the results must still be there tomorrow, whichever server answers. `DockerSandboxes` keeps one sandbox per name for that, usually one per user:
+
+```ts
+import { DockerSandboxes } from "@beavory/sandbox";
+
+const sandboxes = new DockerSandboxes({
+  maxRunning: 50,
+  memoryBytes: 512 * 1024 ** 2,
+  cpus: 0.5,
+});
+
+/** Totals a CSV file the user sent, in that user's own sandbox. */
+export async function totalSales(userId: string, csv: Uint8Array): Promise<string> {
+  const sandbox = await sandboxes.get(userId);
+  await sandbox.files!.write("uploads/sales.csv", csv);
+  const child = await sandbox.spawn("awk", {
+    args: ["-F,", "NR > 1 { total += $2 } END { print total }", "uploads/sales.csv"],
+  });
+  await child.stdin.close();
+  const [total] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  return total.trim();
+}
+```
+
+What happens to the sandbox of a user:
+
+1. **The first `get("user-42")` creates it.** Later calls return the same one, from any server that uses the same Docker. Two servers asking at the same moment share it too.
+2. **Unused, it stops by itself** after `idleMs` (5 minutes by default). Its files and the software installed in it stay on disk, and it uses no memory.
+3. **The next use starts it again.** A sandbox you already hold works on after a stop: `spawn()` and `files` start it when needed.
+4. **`remove("user-42")` deletes it** with everything in it, for example when the user deletes their account.
+
+Your servers hold no state about this. When one crashes, the others go on, and a sandbox only it was using stops after `idleMs`, along with commands that still ran in it.
+
+Use one name per user, not per chat: a user's chats then share files, and a hundred chats cost one sandbox. The name can be any string of up to 256 characters.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `maxRunning` | 20 | Most sandboxes running at once on this Docker, counted over all servers. When it is reached, `get()` stops the sandbox unused longest. |
+| `waitMs` | 60 seconds | How long `get()` waits while all of them are in use, before it rejects with `SandboxCapacity`. |
+| `idleMs` | 5 minutes | When an unused sandbox stops, at least 10 seconds. `false` keeps it running, also after Docker restarts. |
+| `cpus` | no limit | Processors each sandbox may use, such as `0.5`. |
+
+`image`, `memoryBytes`, `pidsLimit`, `allowedDomains`, `deniedDomains` and `socketPath` work as in `DockerSandbox`. A changed `image` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
+
+`list()` returns the sandboxes a page at a time, with their status and when they last ran. This removes those unused for 30 days:
+
+```ts
+import { DockerSandboxes } from "@beavory/sandbox";
+
+const sandboxes = new DockerSandboxes();
+const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString();
+let cursor: string | undefined;
+do {
+  const page = await sandboxes.list({ cursor });
+  for (const { name, lastUsedAt } of page.items) {
+    if (lastUsedAt < cutoff) await sandboxes.remove(name);
+  }
+  cursor = page.nextCursor;
+} while (cursor);
+```
+
+Some behavior to plan for:
+
+- **Files are separate from your server.** Commands run as an ordinary user in `/home/user`, and `files` reads and writes there. Workspace's file tools work on a directory of your server, so `WorkspacePlugin` does not accept these sandboxes yet.
+- **`close()` ends only the commands you started through that sandbox object.** The sandbox stays for its other users. You do not need to call it for the sandbox to stop when unused.
+- **One Docker is one machine.** All sandboxes run on the Docker Engine behind `socketPath`, and their files live on its disk. There is no limit on disk use, and removing Docker's data removes the files.
+- **Applications share names.** Two applications on the same Docker that use the same name get the same sandbox. Put the application in the name, such as `shop:user-42`.
+- **A container shares the host's kernel.** For users you do not trust, keep Docker on a machine of its own, away from your servers and their credentials.
+- **`maxRunning` can be passed briefly** by servers that start sandboxes at the same moment, by one each.
+
+To keep sandboxes somewhere else, such as a cloud service, implement `SandboxProvider` (see [Write your own](#write-your-own)).
 
 ## Network and secrets
 
@@ -291,6 +366,7 @@ Sandbox errors are `BeavorySandboxError`, a `BeavoryError` with a `code`:
 - `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
 - `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started, or `kill()` could not end the command. Close the sandbox and create a new one.
 - `SandboxRestartRequired`: `DockerSandbox` only, see [Start, use and close](#start-use-and-close).
+- `SandboxCapacity`: `DockerSandboxes` only. `maxRunning` sandboxes are in use and none became free within `waitMs`. Try again later, or raise `maxRunning`.
 - `SandboxClosed`: `start()` or `spawn()` after `close()`.
 
 When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A program that is not on the sandbox's `PATH` exits with 127, as in a shell. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
@@ -337,7 +413,7 @@ export class MySandbox implements Sandbox {
 }
 ```
 
-A sandbox with `location: "remote"` has its own filesystem instead of `hostRoot` and must provide `files` with `read(path)` and `write(path, data)`. Workspace accepts only `location: "local"` sandboxes, because its file tools work on the project directory on the host. Code Mode needs only `spawn`, with `node` on the sandbox's `PATH` and two-way stdio. Throw `InvalidConfiguration` from the constructor when your sandbox cannot keep the contract on this machine.
+A sandbox with `location: "remote"` has its own filesystem instead of `hostRoot` and must provide `files` with `stat(path)`, `read(path, range?)` and `write(path, data, options?)`. Workspace accepts only `location: "local"` sandboxes, because its file tools work on the project directory on the host. Code Mode needs only `spawn`, with `node` on the sandbox's `PATH` and two-way stdio. Throw `InvalidConfiguration` from the constructor when your sandbox cannot keep the contract on this machine.
 
 Then run the same conformance suite the built-in sandboxes pass. Save this as `my-sandbox.test.ts` and run it with Vitest:
 
@@ -351,6 +427,19 @@ sandboxConformance("MySandbox", (options) => new MySandbox(options));
 The suite gives your factory a fresh project directory, the paths to deny and the hosts to allow and to refuse (empty lists except in the `allowedDomains` and `deniedDomains` cases), then checks that commands start in the root and report output and exit codes, run in a `cwd` inside the root (also through a link to a directory inside it) while one outside, missing or reached through a link leading out of the root is rejected with `InvalidConfiguration`, exit with 127 for a missing program while a name starting with `-` is rejected with `InvalidConfiguration`, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, reach a host listed in `allowedDomains` through the proxy but not another host, are refused a host in `deniedDomains` and, with `"*"`, your machine, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start, and that `close()` kills a running command within 5 seconds, can be called twice and makes `start()`, `spawn()` (even with a bad `cwd` or program name) and, for a remote sandbox, `files` reject with `SandboxClosed`. Every probe needs `sh`, and the `cwd` check also `mkdir` and `ln`. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested.
 
 A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandbox without allow-listing, which skips the `allowedDomains` and `deniedDomains` cases. The suite serves the allowed host from your machine, so pass `hostName` when commands inside the sandbox name your machine by something other than `localhost`: `DockerSandbox` passes `{ hostName: "host.docker.internal" }`. Each case allows 120 seconds, so your `start()` can pull an image.
+
+### Your own provider
+
+`DockerSandboxes` implements `SandboxProvider`: `get(name)`, `stop(name)`, `remove(name)` and `list()`. Implement the same four methods to keep named sandboxes in a cloud service, and check them with the suite `DockerSandboxes` passes. `MySandboxes` stands for your class:
+
+```ts
+import { sandboxProviderConformance } from "@beavory/sandbox/testing";
+import { MySandboxes } from "./my-sandboxes.js";
+
+sandboxProviderConformance("MySandboxes", () => new MySandboxes());
+```
+
+Each call of the function must return a separate client of the same sandboxes, as another server would be.
 
 ## Related
 

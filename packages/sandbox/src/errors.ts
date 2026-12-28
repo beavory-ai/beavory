@@ -6,7 +6,7 @@ const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SANDBOX_CLOSED = "SandboxClosed";
 const SANDBOX_UNAVAILABLE = "SandboxUnavailable";
 const SANDBOX_RESTART_REQUIRED = "SandboxRestartRequired";
-const SANDBOX_ENGINE_FAILED = "SandboxEngineFailed";
+export const SANDBOX_ENGINE_FAILED = "SandboxEngineFailed";
 
 export function invalidConfiguration(message: string, cause?: unknown): never {
   throw new BeavorySandboxError(INVALID_CONFIGURATION, message, { cause });

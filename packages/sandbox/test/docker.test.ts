@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +23,21 @@ const SERVER_ERROR = 500;
 const GONE_DEADLINE_MS = 2_000;
 // Answers an exec attach; the output then ends at once.
 const UPGRADED = "HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n";
+const ATTACH = /\/attach\?/;
+/** Accepts the connections that hold a container's input open, and closes them with the engine's others. */
+function acceptAttach(engine: Server): void {
+  const attached: Socket[] = [];
+  engine.on("upgrade", (incoming, socket: Socket) => {
+    if (!ATTACH.test(incoming.url ?? "")) return;
+    attached.push(socket);
+    socket.on("error", () => undefined).resume().write(UPGRADED);
+  });
+  const closeOthers = engine.closeAllConnections.bind(engine);
+  engine.closeAllConnections = () => {
+    closeOthers();
+    for (const socket of attached) socket.destroy();
+  };
+}
 let root: string;
 let sandbox: DockerSandbox | undefined;
 
@@ -60,7 +75,7 @@ it("describes a local container sandbox", () => {
   expect(sandbox.location).toBe("local");
   expect(sandbox.hostRoot).toBe(realpathSync(root));
   expect(sandbox.root).toBe(process.platform === "win32" ? "/workspace" : realpathSync(root));
-  expect("files" in sandbox).toBe(false);
+  expect(sandbox.files).toBeDefined();
 });
 
 it("rejects start() quickly with SandboxUnavailable naming Docker when no engine listens", async () => {
@@ -74,6 +89,7 @@ it("rejects start() quickly with SandboxUnavailable naming Docker when no engine
 it("reports an engine reply that is not JSON as SandboxUnavailable", async () => {
   const socketPath = nowhere();
   const engine = createServer((incoming, outgoing) => outgoing.end(incoming.url === "/_ping" ? "OK" : "not json"));
+  acceptAttach(engine);
   await new Promise<void>((done) => engine.listen(socketPath, done));
   try {
     sandbox = new DockerSandbox({ root, socketPath });
@@ -116,6 +132,7 @@ it("asks for a new sandbox when its stopped container cannot start again", async
       outgoing.end("{}");
     });
   });
+  acceptAttach(engine);
   await new Promise<void>((done) => engine.listen(socketPath, done));
   try {
     sandbox = new DockerSandbox({ root, socketPath });
@@ -171,6 +188,7 @@ async function execEngine(running: (execs: number) => boolean, { failedKills = 0
     });
   });
   engine.on("upgrade", (incoming, socket: Socket) => {
+    if (ATTACH.test(incoming.url ?? "")) return;
     if (incoming.url === "/exec/exec-0/start") return socket.end(UPGRADED);
     state.killSockets.push(socket);
     // Like Docker, end the connection once the client ends or drops it.
@@ -178,6 +196,7 @@ async function execEngine(running: (execs: number) => boolean, { failedKills = 0
     if (hangKills) socket.write(UPGRADED);
     else socket.end(UPGRADED);
   });
+  acceptAttach(engine);
   await new Promise<void>((done) => engine.listen(socketPath, done));
   const stop = async () => {
     state.gone = true;
@@ -319,6 +338,7 @@ it("pins .git and mounts its hooks, config and info read-only", async () => {
       outgoing.end("{}");
     });
   });
+  acceptAttach(engine);
   await new Promise<void>((done) => engine.listen(socketPath, done));
   try {
     sandbox = new DockerSandbox({ root, socketPath });

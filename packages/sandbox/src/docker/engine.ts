@@ -1,5 +1,6 @@
 import { request } from "node:http";
 import type { Socket } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import { engineFailed } from "../errors.js";
 
 const JSON_TYPE = "application/json";
@@ -8,6 +9,8 @@ const NOT_FOUND = 404;
 const DEFAULT_TAG = "latest";
 const NAMED_PIPE = /^[\\/]{2}\.[\\/]pipe[\\/]/i;
 const END_OF_INPUT = Buffer.alloc(0);
+const END_FIRST_REPEAT_MS = 50;
+const END_MAX_REPEAT_MS = 1_000;
 // Every call is bounded, so a hung engine fails instead of blocking start(), spawn() or close().
 const REQUEST_TIMEOUT_MS = 30_000;
 // A pull downloads the image in one request.
@@ -20,6 +23,9 @@ export interface EngineReply {
 
 /** A small Docker Engine API client over a Unix socket or a Windows named pipe; every failure is `SandboxEngineFailed`. */
 export class Engine {
+  /** Why writing to a connection failed, for those where it did. */
+  readonly #broken = new WeakMap<Socket, Error>();
+
   constructor(readonly socketPath: string) { }
 
   /** Sends one request and returns the reply whatever its status; rejects only when the engine does not answer in time. */
@@ -66,8 +72,8 @@ export class Engine {
     if (error !== undefined) throw engineFailed(`Docker could not pull ${image}: ${error}`);
   }
 
-  /** Starts an exec with an HTTP upgrade and returns the raw connection: stdin one way, the multiplexed output the other. */
-  upgrade(path: string, body: unknown): Promise<Socket> {
+  /** Starts an exec, or attaches to a container, with an HTTP upgrade and returns the raw connection: stdin one way, the multiplexed output the other. */
+  upgrade(path: string, body?: unknown): Promise<Socket> {
     return new Promise((done, fail) => {
       const outgoing = request({ socketPath: this.socketPath, method: "POST", path, headers: { "Content-Type": JSON_TYPE, Connection: "Upgrade", Upgrade: "tcp" } });
       // Bounds only the wait for the upgrade; the connection then lives as long as the command.
@@ -75,6 +81,7 @@ export class Engine {
       outgoing.on("upgrade", (_incoming, socket, head) => {
         clearTimeout(timer);
         if (head.length) socket.unshift(head);
+        this.#keepReading(socket);
         done(socket);
       });
       outgoing.on("response", (incoming) => {
@@ -91,9 +98,48 @@ export class Engine {
     });
   }
 
-  /** Ends the stdin half of an upgraded connection, keeping its output. A named pipe has no half-close: Docker reads a zero-length message as the end of input. */
-  closeWrite(socket: Socket): Promise<void> {
-    return new Promise((done) => NAMED_PIPE.test(this.socketPath) ? socket.write(END_OF_INPUT, () => done()) : socket.end(done));
+  /**
+   * Node destroys a socket when a write fails, and with it output not read yet. Docker closes the connection when a
+   * command ends, so input the command left unread would lose its output: keep write errors for `write()` instead.
+   */
+  #keepReading(socket: Socket): void {
+    const settle = (done: (error?: Error | null) => void) => (error?: Error | null) => {
+      if (error) this.#broken.set(socket, error);
+      done();
+    };
+    const write = socket._write.bind(socket);
+    const writev = socket._writev?.bind(socket);
+    socket._write = (chunk, encoding, done) => write(chunk, encoding, settle(done));
+    if (writev) socket._writev = (chunks, done) => writev(chunks, settle(done));
+  }
+
+  /** Writes to the stdin half of an upgraded connection; rejects when the command no longer takes input. */
+  write(socket: Socket, chunk: Uint8Array): Promise<void> {
+    return new Promise((done, fail) => socket.write(chunk, (error) => {
+      const failure = error ?? this.#broken.get(socket);
+      if (failure) fail(failure);
+      else done();
+    }));
+  }
+
+  /**
+   * Ends the stdin half of an upgraded connection, keeping its output. A named pipe has no half-close: Docker reads a
+   * zero-length message as the end of input, but can lose it while earlier input is still under way. After input, pass
+   * `reading`, whether the command still runs: the message is then repeated until it does not.
+   */
+  async closeWrite(socket: Socket, reading?: () => Promise<boolean>): Promise<void> {
+    if (!NAMED_PIPE.test(this.socketPath)) return new Promise((done) => socket.end(done));
+    const end = () => new Promise<void>((done) => socket.write(END_OF_INPUT, () => done()));
+    await end();
+    if (!reading) return;
+    void (async () => {
+      for (let delay = END_FIRST_REPEAT_MS; ; delay = Math.min(delay * 2, END_MAX_REPEAT_MS)) {
+        await sleep(delay, undefined, { ref: false });
+        // Writing to a command that ended would break the connection and lose output not read yet.
+        if (socket.destroyed || !await reading()) return;
+        await end();
+      }
+    })();
   }
 
   #parse<T>(method: string, path: string, text: string): T {

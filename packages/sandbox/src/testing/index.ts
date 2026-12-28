@@ -5,7 +5,7 @@ import { createServer as createSocketServer } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Sandbox, SandboxProcess } from "../types.js";
+import type { Sandbox, SandboxProcess, SandboxProvider } from "../types.js";
 
 export type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[]; deniedDomains: string[] }) => Sandbox | Promise<Sandbox>;
 
@@ -52,8 +52,14 @@ const SIGKILL_EXIT = 137;
 const SIGTERM_EXIT = 143;
 const RESTART_REQUIRED = "SandboxRestartRequired";
 const SANDBOX_CLOSED = "SandboxClosed";
+const SANDBOX_UNAVAILABLE = "SandboxUnavailable";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const NOT_FOUND = "ENOENT";
+const FILE = "a dir/one file";
+const ISO_TIME = /^\d{4}-\d\d-\d\dT/;
+// More than one buffer of a pipe or socket.
+const BINARY_BYTES = 300_000;
+const INPUT_BYTES = 1024 * 1024;
 const GIT_HOOKS = ".git/hooks";
 const GIT_INFO = ".git/info";
 const GIT_CONFIG = ".git/config";
@@ -117,6 +123,34 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       expect(stdout.trim().split("\n")).toEqual([current.root, "out"]);
       expect(stderr.trim()).toBe("err");
       expect(exit).toEqual({ exitCode: 3, signal: null });
+    }, CASE_TIMEOUT_MS);
+
+    it("passes all input to a command, however large, and its end", async () => {
+      const current = await open();
+      const input = new Uint8Array(INPUT_BYTES).fill(1);
+      // More than one, since losing the end of input depends on timing.
+      const counts = await Promise.all([INPUT_BYTES, INPUT_BYTES / 4, INPUT_BYTES / 16].map(async (size) => {
+        const child = await current.spawn("wc", { args: ["-c"] });
+        const writer = child.stdin.getWriter();
+        for (let start = 0; start < INPUT_BYTES; start += size) await writer.write(input.subarray(start, start + size));
+        await writer.close();
+        return Number(await new Response(child.stdout).text());
+      }));
+      expect(counts).toEqual([INPUT_BYTES, INPUT_BYTES, INPUT_BYTES]);
+    }, CASE_TIMEOUT_MS);
+
+    it("keeps the output of a command that ends without reading its input", async () => {
+      const current = await open();
+      const outputs = await Promise.all(Array.from({ length: 5 }, async () => {
+        const child = await current.spawn("sh", { args: ["-c", "head -c 100000 /dev/zero | tr '\\0' x"] });
+        const writer = child.stdin.getWriter();
+        // Fails or not, depending on when the command ends.
+        const written = writer.write(new Uint8Array(INPUT_BYTES)).then(() => writer.close()).catch(() => undefined);
+        const text = await new Response(child.stdout).text().catch((error: unknown) => String(error));
+        await Promise.all([written, child.exited]);
+        return text.length;
+      }));
+      expect(outputs).toEqual(outputs.map(() => 100_000));
     }, CASE_TIMEOUT_MS);
 
     it("runs in a cwd inside root and rejects one outside or missing, also through a link", async () => {
@@ -303,11 +337,49 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       }
     }, CASE_TIMEOUT_MS);
 
-    it("hides .env files and denied paths, including ones created after start", async () => {
+    it("stat, read and write work on the files commands see", async () => {
+      const { files, ...current } = await open().then((opened) => ({ files: opened.files, spawn: opened.spawn.bind(opened), root: opened.root, location: opened.location }));
+      // Optional for a local sandbox, whose files are on the host.
+      if (!files) return expect(current.location).toBe("local");
+      const text = (data: Uint8Array) => new TextDecoder().decode(data);
+      const bytes = (value: string) => new TextEncoder().encode(value);
+      const run = async (command: string) => (await output(await current.spawn("sh", { args: ["-c", command] }))).stdout;
+      expect(await files.stat(FILE)).toBeUndefined();
+      await files.write(FILE, bytes("hello"));
+      expect(await run(`cat '${FILE}'`)).toBe("hello");
+      expect(await files.stat(FILE)).toMatchObject({ path: posix.join(current.root, FILE), type: "file", size: 5, modified: expect.stringMatching(ISO_TIME) });
+      expect(await files.stat(posix.dirname(FILE))).toMatchObject({ type: "directory" });
+      // Relative and absolute paths name the same file.
+      expect(text(await files.read(posix.join(current.root, FILE)))).toBe("hello");
+      expect(text(await files.read(FILE, { offset: 1, length: 3 }))).toBe("ell");
+      expect(text(await files.read(FILE, { offset: 4, length: 100 }))).toBe("o");
+      expect(text(await files.read(FILE, { offset: 9, length: 1 }))).toBe("");
+      await run(`chmod 750 '${FILE}'; ln -s '${posix.join(current.root, FILE)}' link`);
+      // Through a link: the file it names changes, keeps its permissions, and the link stays.
+      await files.write("link", bytes("new"));
+      expect(await run(`stat -c %a '${FILE}'; cat '${FILE}'; [ -L link ] && echo linked; ls -A '${posix.dirname(FILE)}' | wc -l`)).toMatch(/^750\nnewlinked\n\s*1\n$/);
+      expect((await files.stat("link"))?.path).toBe(posix.join(current.root, FILE));
+      const binary = Uint8Array.from({ length: BINARY_BYTES }, (_value, index) => index % 251);
+      await files.write("binary", binary);
+      expect(Buffer.compare(await files.read("binary"), binary)).toBe(0);
+      await files.write("empty", new Uint8Array());
+      expect((await files.stat("empty"))?.size).toBe(0);
+      await files.write("created", bytes("first"), { create: true });
+      await expect(files.write("created", binary, { create: true })).rejects.toMatchObject({ code: "EEXIST" });
+      expect(text(await files.read("created"))).toBe("first");
+      const created = await Promise.allSettled(["a", "b", "c"].map((value) => files.write("race", bytes(value), { create: true })));
+      expect(created.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      await expect(files.read(MISSING_DIRECTORY)).rejects.toMatchObject({ code: NOT_FOUND });
+      await expect(files.read(".")).rejects.toMatchObject({ code: "EISDIR" });
+      await expect(files.write(posix.dirname(FILE), binary)).rejects.toMatchObject({ code: "EISDIR" });
+    }, CASE_TIMEOUT_MS);
+
+    it("hides .env files and denied paths, including ones created after start", async ({ skip }) => {
       await writeFile(join(root, ".env"), `TOKEN=${SECRET}`);
       await mkdir(join(root, DENIED_DIRECTORY));
       await writeFile(join(root, DENIED_DIRECTORY, "key"), `${SECRET} key`);
       const current = await open();
+      if (current.location === "remote") skip("A remote sandbox has no files of the host to hide");
       const early = await output(await shell(current, `cat .env ${DENIED_DIRECTORY}/key; ls ${DENIED_DIRECTORY}`));
       expect(early.stdout).not.toContain(SECRET);
       expect(early.stdout).not.toContain("key");
@@ -317,10 +389,11 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       else expect(late.stdout).not.toContain(SECRET);
     }, CASE_TIMEOUT_MS);
 
-    it("keeps git hooks, config and info read-only and .git in place, but the rest of .git writable", async () => {
+    it("keeps git hooks, config and info read-only and .git in place, but the rest of .git writable", async ({ skip }) => {
       for (const directory of [GIT_HOOKS, GIT_INFO]) await mkdir(join(root, directory), { recursive: true });
       await writeFile(join(root, GIT_CONFIG), GIT_CONFIG_TEXT);
       const current = await open();
+      if (current.location === "remote") skip("The host's git never runs in a remote sandbox's files");
       await output(await shell(current, [
         `echo planted > ${GIT_HOOKS}/post-checkout`, `echo planted >> ${GIT_CONFIG}`, `echo planted > ${GIT_INFO}/attributes`,
         `rm -rf ${GIT_HOOKS} ${GIT_CONFIG}`, "mv .git .git-moved",
@@ -384,5 +457,100 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       await Promise.all([current.start(), current.start()]);
       expect((await output(await shell(current, "exit 0"))).exit.exitCode).toBe(0);
     }, CASE_TIMEOUT_MS);
+  });
+}
+
+/**
+ * Registers the Vitest cases every SandboxProvider must pass. `create` gives a provider that is a separate client of
+ * the same machines on each call, as another process would be. Run `sandboxConformance` on what get() returns too.
+ */
+export function sandboxProviderConformance(name: string, create: () => SandboxProvider | Promise<SandboxProvider>): void {
+  describe(name, () => {
+    let provider: SandboxProvider, other: SandboxProvider;
+    const names: string[] = [];
+    const fresh = () => {
+      const value = `conformance ${randomUUID()}`;
+      names.push(value);
+      return value;
+    };
+    const run = async (sandbox: Sandbox, command: string) => output(await sandbox.spawn("sh", { args: ["-c", command] }));
+
+    beforeEach(async () => {
+      [provider, other] = [await create(), await create()];
+    });
+
+    afterEach(async () => {
+      await Promise.all(names.splice(0).map((value) => provider.remove(value)));
+    }, CASE_TIMEOUT_MS);
+
+    it("gives everyone asking for a name at once the same sandbox", async () => {
+      const value = fresh();
+      const sandboxes = await Promise.all([provider.get(value), other.get(value), provider.get(value), other.get(value)]);
+      await run(sandboxes[0]!, "echo shared > file");
+      for (const sandbox of sandboxes) expect((await run(sandbox, "cat file")).stdout).toBe("shared\n");
+    }, CASE_TIMEOUT_MS);
+
+    it("keeps names apart, whatever characters they hold", async () => {
+      const base = fresh();
+      const values = [base, base.toUpperCase(), `${base}/../x`, `${base} é|"'$(id)`];
+      names.push(...values);
+      const sandboxes = await Promise.all(values.map((value) => provider.get(value)));
+      await run(sandboxes[0]!, "echo secret > file; echo secret > /tmp/file");
+      for (const sandbox of sandboxes.slice(1)) expect((await run(sandbox, "cat file /tmp/file")).stdout).toBe("");
+      const listed: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await other.list({ limit: 2, ...(cursor === undefined ? {} : { cursor }) });
+        expect(page.items.length).toBeLessThanOrEqual(2);
+        listed.push(...page.items.map((item) => item.name));
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      expect(listed.filter((value) => values.includes(value)).toSorted()).toEqual(values.toSorted());
+    }, CASE_TIMEOUT_MS);
+
+    it("close() ends only its own commands and leaves the sandbox to others", async () => {
+      const value = fresh();
+      const [mine, theirs] = [await provider.get(value), await other.get(value)];
+      const [ending, staying] = [await mine.spawn("sleep", { args: ["60"] }), await theirs.spawn("sh", { args: ["-c", "sleep 3; echo done"] })];
+      await mine.close();
+      expect(await ending.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
+      expect((await output(staying)).stdout).toBe("done\n");
+      await expect(mine.spawn("true")).rejects.toMatchObject({ code: SANDBOX_CLOSED });
+    }, CASE_TIMEOUT_MS);
+
+    it("stop() keeps files, and using the sandbox again starts it", async () => {
+      const value = fresh();
+      const sandbox = await provider.get(value);
+      await run(sandbox, "echo kept > file");
+      const command = await sandbox.spawn("sleep", { args: ["60"] });
+      await other.stop(value);
+      expect((await command.exited).exitCode).not.toBe(0);
+      const find = async () => (await provider.list({ limit: 200 })).items.find((item) => item.name === value);
+      expect(await find()).toMatchObject({ status: "stopped", lastUsedAt: expect.stringMatching(ISO_TIME) });
+      // The handle from before the stop still works.
+      expect((await run(sandbox, "cat file")).stdout).toBe("kept\n");
+      expect(await find()).toMatchObject({ status: "running" });
+    }, CASE_TIMEOUT_MS);
+
+    it("remove() deletes everything, and the name starts over", async () => {
+      const value = fresh();
+      const before = await provider.get(value);
+      await run(before, "echo old > file");
+      await other.remove(value);
+      await expect(before.spawn("true")).rejects.toMatchObject({ code: SANDBOX_UNAVAILABLE });
+      expect((await run(await provider.get(value), "cat file")).stdout).toBe("");
+      const unknown = fresh();
+      await provider.stop(unknown);
+      await provider.remove(unknown);
+      await provider.get(unknown);
+      await Promise.all([provider.remove(unknown), other.remove(unknown)]);
+    }, CASE_TIMEOUT_MS);
+
+    it("rejects a name that is not a usable string", async () => {
+      for (const value of ["", "a\0b", undefined, 5]) {
+        await expect(provider.get(value as string)).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
+        await expect(provider.remove(value as string)).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
+      }
+    });
   });
 }

@@ -288,6 +288,12 @@ awaits `sandbox.start()` during `controller.initialize()`, so an unavailable
 sandbox fails there. `createRunCode({ tools, sandbox })` used without the plugin
 starts it on the first run. Neither closes the sandbox: you own it.
 
+To serve several users, pass a function instead:
+`sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId) })` gives
+each Session scope a sandbox of its own, started by its first script and closed
+by the plugin with the last Session that used it. A scope without the field
+fails the call. `createRunCode()` takes one sandbox, not a function.
+
 A sandbox works with Code Mode when:
 
 - `node` (24.22.1 or newer, for `--permission`) is on the sandbox's PATH. The

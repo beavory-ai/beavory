@@ -86,7 +86,7 @@ A sandbox moves through three steps:
 2. **Start.** `start()` prepares the sandbox. `LocalSandbox` creates its temporary directory (and the proxy if you allowed hosts). `DockerSandbox` checks the engine, builds its image the first time and creates the container. `start()` is idempotent and concurrent calls share one start; `spawn()` calls it for you.
 3. **Close.** `close()` kills running commands and removes what the sandbox created: the temporary directory, the container, the proxy and the network. Files written in the project stay, and so does a sandbox with a `name`. `start()` and `spawn()` after `close()` reject with `SandboxClosed`, so a closed sandbox cannot be reused.
 
-**You own the sandbox.** Workspace and Code Mode call `start()` in their `setup()`, so a sandbox that cannot start (Docker not running, say) fails `controller.initialize()` with `SandboxUnavailable` instead of failing the model's first command. They never call `close()`, so one instance can serve several plugins, and you close it after the Controller:
+**You own the sandbox.** Workspace and Code Mode call `start()` in their `setup()`, so a sandbox that cannot start (Docker not running, say) fails `controller.initialize()` with `SandboxUnavailable` instead of failing the model's first command. (If you pass a [function](workspace-tools/index.md#give-every-user-their-own-computer) instead, they open and close a sandbox for each user.) They never call `close()` on a sandbox you pass, so one instance can serve several plugins, and you close it after the Controller:
 
 ```ts
 import { Agent, Controller } from "@beavory/core";

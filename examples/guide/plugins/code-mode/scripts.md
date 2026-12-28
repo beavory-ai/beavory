@@ -126,6 +126,33 @@ try {
 - **Startup.** The plugin starts the sandbox during `controller.initialize()`, so an unavailable sandbox fails there, not on the first script. The host then waits up to 30 seconds for each new process to answer; the run's `timeoutMs` still applies.
 - **You own the sandbox.** The plugin starts it but never closes it. Close it after the Controller.
 
+### A sandbox for each user
+
+When one server serves many users, pass a function. Each user's scripts then run in that user's sandbox. Workspace takes the same function, and because `DockerSandbox` finds a sandbox by its `name`, both plugins work in the same one:
+
+```ts
+import { CodeModePlugin } from "@beavory/code-mode";
+import { DockerSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
+
+const plugins = [
+  new WorkspacePlugin({
+    sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId) }),
+  }),
+  new CodeModePlugin({
+    tools: { calendar: [listEvents, createEvent] },
+    sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId) }),
+  }),
+];
+```
+
+`scope` is the scope of the Session; see [Give every user their own computer](../workspace-tools/index.md#give-every-user-their-own-computer) for where it comes from.
+
+- **Nothing starts until a user's first script.** The time a sandbox takes to start does not count against `timeoutMs`.
+- **The plugin closes these sandboxes**, once the last Session that used one closes, so return a new object each time.
+- **A missing field is an error.** If a Session has no `userId` in its scope, the `codemode` call fails and says so.
+- **A paused script continues in the same user's sandbox.** `resume` opens it again if it was closed while a person decided.
+
 A sandbox you write yourself works with Code Mode when its processes have two-way stdio: `stdin` reaches the process and `stdout` comes back while it runs. See [Sandbox](../sandbox.md).
 
 The host kills the script's process on a timeout, an oversized value, a pending approval, or when the run is cancelled. If the host process itself dies while a script loops, the child can keep running until something outside stops it.

@@ -1,13 +1,15 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createTool } from "@beavory/core";
+import { Agent, Controller, createTool, stream } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import type { ToolExecutionContext } from "@beavory/core/tool";
 import { DockerSandbox } from "@beavory/sandbox";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createRunCode } from "../src/index.js";
+import { CodeModePlugin, createRunCode } from "../src/index.js";
 
 const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 const PING_TIMEOUT_MS = 2_000;
@@ -48,6 +50,45 @@ describe.runIf(REACHABLE)("Code Mode in DockerSandbox", () => {
     } finally {
       await sandbox.close();
       await rm(root, { recursive: true, force: true });
+    }
+  }, CASE_TIMEOUT_MS);
+
+  it("runs the scripts of two users at once, each in a container of their own", async () => {
+    const run = randomUUID();
+    const users = ["ann", "bob"].map((user) => `${user} ${run}`);
+    const names: string[] = [];
+    const script = { toolCalls: [{ name: "codemode", input: { code: "return await math.double({ n: 21 });" } }] };
+    const controller = new Controller({
+      id: "chat",
+      agent: new Agent({ id: "chat", model: new MockModel([script, script, { text: "done" }, { text: "done" }]) }),
+      plugins: [new CodeModePlugin({
+        tools: { math: [double] },
+        sandbox: ({ scope }) => {
+          names.push(String(scope.userId));
+          return new DockerSandbox({ name: String(scope.userId) });
+        },
+      })],
+    });
+    try {
+      await controller.initialize();
+      const results = await Promise.all(users.map(async (userId) => {
+        const session = await controller.createSession({ scope: { userId } });
+        await session.thread.create();
+        const ended = Promise.withResolvers<void>();
+        let result: unknown;
+        session.subscribe((event) => {
+          if (event.type === "message.committed" && event.payload.message.role === "tool") result = event.payload.message.content[0];
+          if (event.type === stream.end) ended.resolve();
+        });
+        await session.followUp("Go");
+        await ended.promise;
+        return result;
+      }));
+      expect(results).toEqual(users.map(() => ({ type: "data", data: { result: 42, logs: [] } })));
+      expect(names.toSorted()).toEqual(users);
+    } finally {
+      await controller.dispose();
+      await Promise.all(users.map((name) => new DockerSandbox({ name }).remove()));
     }
   }, CASE_TIMEOUT_MS);
 });

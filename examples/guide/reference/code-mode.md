@@ -42,7 +42,7 @@ Registers the `codemode` tool. One per Controller: a second one, or another tool
 | `search` | `ToolSearch` | a new `KeywordToolSearch` | Ranks tools for `codemode.search()`. |
 | `timeoutMs` | `number` | `60000` | Time for one run of a script; each replay has its own. |
 | `transformResult` | `(result: JsonValue) => JsonValue` | none | Changes a script's result before the model reads it, for example with [`truncateResult()`](#truncateresult). |
-| `sandbox` | [`Sandbox`](sandbox.md) | none | Runs scripts with this sandbox's `node`. Without one they run in a Node child process on the host. |
+| `sandbox` | [`Sandbox`](sandbox.md) or `({ scope }) => Sandbox` | none | Runs scripts with this sandbox's `node`. Without one they run in a Node child process on the host. A function gives each Session scope, such as a user, its own sandbox, which the plugin closes. |
 
 ## createRunCode()
 
@@ -50,7 +50,7 @@ Registers the `codemode` tool. One per Controller: a second one, or another tool
 createRunCode(options: CodeModeOptions): Tool
 ```
 
-The same tool without the plugin, for `Agent.tools`. It cannot pause: `requireApproval` throws `InvalidConfiguration`, and a call to a tool that suspends rejects inside the script.
+The same tool without the plugin, for `Agent.tools`. It takes one `sandbox`, not a function, and it cannot pause: a function and `requireApproval` throw `InvalidConfiguration`, and a call to a tool that suspends rejects inside the script.
 
 ## Script API
 

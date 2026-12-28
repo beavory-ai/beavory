@@ -7,6 +7,7 @@ import { IDENTIFIER, renderNamespaceDeclaration, renderToolDeclaration, runCodeD
 import { invalidConfiguration, BeavoryCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
 import { spawnNode } from "./host-process.js";
+import type { SandboxForScope, ScopedSandboxes } from "./scoped-sandboxes.js";
 import { KeywordToolSearch, type ToolSearch, type ToolSearchEntry } from "./search.js";
 import { StdioExecutor } from "./stdio-executor.js";
 
@@ -80,8 +81,8 @@ export interface CodeModeOptions {
   search?: ToolSearch;
   timeoutMs?: number;
   transformResult?: (result: JsonValue) => JsonValue;
-  /** Runs scripts with this sandbox's `node`; without one they run in a Node child on the host. */
-  sandbox?: Sandbox;
+  /** Runs scripts with this sandbox's `node`; without one they run in a Node child on the host. A function gives each scope, such as a user, a sandbox of its own; the plugin closes those. */
+  sandbox?: Sandbox | SandboxForScope;
 }
 
 /** Runs inner calls through core's tracked effects so a run can pause for approval and replay (CodeModePlugin). */
@@ -265,11 +266,13 @@ function discoveryFunctions(tools: CodeModeOptions["tools"], byPath: ReadonlyMap
 export function createRunCode(options: CodeModeOptions): Tool {
   if (options.requireApproval !== undefined && options.requireApproval.length > 0)
     invalidConfiguration("requireApproval needs CodeModePlugin, which journals calls so a run can pause and replay");
+  if (typeof options.sandbox === "function")
+    invalidConfiguration("A sandbox function needs CodeModePlugin, which knows whose call it is; pass one sandbox");
   return buildRunCode(options);
 }
 
-/** `executor` replaces the Node child in tests. */
-export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor) {
+/** `executor` replaces the Node child in tests; `sandboxes` serves a `sandbox` function. */
+export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor, sandboxes?: ScopedSandboxes) {
   const { tools, requireApproval = [], pinned = [], search = new KeywordToolSearch(), timeoutMs = DEFAULT_TIMEOUT_MS, transformResult } = options;
   const byPath = toolsByPath(tools);
   for (const path of requireApproval)
@@ -281,16 +284,18 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     invalidConfiguration(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
   if ("executor" in options) invalidConfiguration("executor was removed; pass sandbox to run scripts in a sandbox");
   const { sandbox } = options;
-  if (sandbox !== undefined && typeof sandbox?.spawn !== "function") invalidConfiguration("sandbox must have a spawn function");
-  const runner = executor ?? new StdioExecutor(sandbox === undefined
-    ? async (args) => spawnNode(args)
-    : (args) => sandbox.spawn(NODE, { args }));
+  if (sandbox !== undefined && typeof sandbox !== "function" && typeof sandbox?.spawn !== "function")
+    invalidConfiguration("sandbox must have a spawn function");
+  const inSandbox = (sandbox: Sandbox) => new StdioExecutor((args) => sandbox.spawn(NODE, { args }));
+  const runner = executor ?? (sandbox === undefined || typeof sandbox === "function"
+    ? new StdioExecutor(async (args) => spawnNode(args))
+    : inSandbox(sandbox));
   const approval = new Set(requireApproval);
   const canPause = approval.size > 0 || [...byPath.values()].some((tool) => tool.resume !== undefined || tool.responseSchema !== undefined);
   const discovery = discoveryFunctions(tools, byPath, approval, search);
 
   /** Runs the script; `response` answers the call the previous run stopped at. */
-  async function run(code: string, context: ToolExecutionContext<typeof EXECUTION_CONTEXT>, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
+  async function run(runner: CodeExecutor, code: string, context: ToolExecutionContext<typeof EXECUTION_CONTEXT>, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
     if (size(code) > MAX_VALUE_LENGTH) return failure(tooLarge("The code"), []);
     // Only runs that can pause pay for two storage writes per call. A resume always replays its journal, even when the
     // configuration changed since the pause and no tool can pause any more, so completed calls do not run again.
@@ -477,6 +482,12 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     }
   }
 
+  // The sandbox of a scope starts before the run, so its start does not count against timeoutMs.
+  const start = (code: string, context: ToolExecutionContext<typeof EXECUTION_CONTEXT>, response?: { value: JsonValue }) =>
+    sandboxes
+      ? sandboxes.use(context.toolExecutionId, context.signal, (sandbox) => run(inSandbox(sandbox), code, context, response))
+      : run(runner, code, context, response);
+
   return createTool({
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
@@ -487,8 +498,8 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     payloadSchema: PENDING,
     // Whatever the paused call's own responseSchema accepts; the journal checks it against that call.
     responseSchema: z.json(),
-    execute: ({ code }, context) => run(code, context),
+    execute: ({ code }, context) => start(code, context),
     // Core passes the raw response, not the payload; the journal finds the call it answers.
-    resume: (response, { code }, context) => run(code, context, { value: response }),
+    resume: (response, { code }, context) => start(code, context, { value: response }),
   });
 }

@@ -137,3 +137,15 @@ export function gitMetadata(root: string): { pinned: string[]; readOnly: { path:
   if (!git || git.path === root || !isInside(root, git.path)) return { pinned: [], readOnly: [] };
   return git.directory ? { pinned: [git.path], readOnly: hostPaths(git.path, GIT_PROTECTED) } : { pinned: [], readOnly: [git] };
 }
+
+export function positiveInteger(value: number | undefined, fallback: number, name: string): number {
+  if (value === undefined) return fallback;
+  if (!Number.isSafeInteger(value) || value <= 0) invalidConfiguration(`sandbox.${name} must be a positive integer`);
+  return value;
+}
+
+export function nonEmptyString(value: string | undefined, fallback: string, name: string): string {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !value.trim()) invalidConfiguration(`sandbox.${name} must be a non-empty string`);
+  return value;
+}

@@ -8,7 +8,7 @@ import { BeavorySandboxError, sandboxUnavailable } from "../errors.js";
 import type { domainRules } from "../options.js";
 import type { Engine } from "./engine.js";
 
-/** The image DockerSandbox uses by default, and the proxy always, so the proxy has a Node that strips types. */
+/** What the image of sandboxes starts from, and the image of the proxy, which needs a Node that strips types. */
 export const DEFAULT_IMAGE = "node:24-slim";
 /** Docker's network mode for a container without network. */
 export const NO_NETWORK = "none";

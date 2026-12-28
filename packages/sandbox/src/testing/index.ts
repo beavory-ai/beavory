@@ -5,7 +5,7 @@ import { createServer as createSocketServer } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Sandbox, SandboxProcess, SandboxProvider } from "../types.js";
+import type { Sandbox, SandboxProcess } from "../types.js";
 
 export type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[]; deniedDomains: string[] }) => Sandbox | Promise<Sandbox>;
 
@@ -457,100 +457,5 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       await Promise.all([current.start(), current.start()]);
       expect((await output(await shell(current, "exit 0"))).exit.exitCode).toBe(0);
     }, CASE_TIMEOUT_MS);
-  });
-}
-
-/**
- * Registers the Vitest cases every SandboxProvider must pass. `create` gives a provider that is a separate client of
- * the same machines on each call, as another process would be. Run `sandboxConformance` on what get() returns too.
- */
-export function sandboxProviderConformance(name: string, create: () => SandboxProvider | Promise<SandboxProvider>): void {
-  describe(name, () => {
-    let provider: SandboxProvider, other: SandboxProvider;
-    const names: string[] = [];
-    const fresh = () => {
-      const value = `conformance ${randomUUID()}`;
-      names.push(value);
-      return value;
-    };
-    const run = async (sandbox: Sandbox, command: string) => output(await sandbox.spawn("sh", { args: ["-c", command] }));
-
-    beforeEach(async () => {
-      [provider, other] = [await create(), await create()];
-    });
-
-    afterEach(async () => {
-      await Promise.all(names.splice(0).map((value) => provider.remove(value)));
-    }, CASE_TIMEOUT_MS);
-
-    it("gives everyone asking for a name at once the same sandbox", async () => {
-      const value = fresh();
-      const sandboxes = await Promise.all([provider.get(value), other.get(value), provider.get(value), other.get(value)]);
-      await run(sandboxes[0]!, "echo shared > file");
-      for (const sandbox of sandboxes) expect((await run(sandbox, "cat file")).stdout).toBe("shared\n");
-    }, CASE_TIMEOUT_MS);
-
-    it("keeps names apart, whatever characters they hold", async () => {
-      const base = fresh();
-      const values = [base, base.toUpperCase(), `${base}/../x`, `${base} é|"'$(id)`];
-      names.push(...values);
-      const sandboxes = await Promise.all(values.map((value) => provider.get(value)));
-      await run(sandboxes[0]!, "echo secret > file; echo secret > /tmp/file");
-      for (const sandbox of sandboxes.slice(1)) expect((await run(sandbox, "cat file /tmp/file")).stdout).toBe("");
-      const listed: string[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await other.list({ limit: 2, ...(cursor === undefined ? {} : { cursor }) });
-        expect(page.items.length).toBeLessThanOrEqual(2);
-        listed.push(...page.items.map((item) => item.name));
-        cursor = page.nextCursor;
-      } while (cursor !== undefined);
-      expect(listed.filter((value) => values.includes(value)).toSorted()).toEqual(values.toSorted());
-    }, CASE_TIMEOUT_MS);
-
-    it("close() ends only its own commands and leaves the sandbox to others", async () => {
-      const value = fresh();
-      const [mine, theirs] = [await provider.get(value), await other.get(value)];
-      const [ending, staying] = [await mine.spawn("sleep", { args: ["60"] }), await theirs.spawn("sh", { args: ["-c", "sleep 3; echo done"] })];
-      await mine.close();
-      expect(await ending.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
-      expect((await output(staying)).stdout).toBe("done\n");
-      await expect(mine.spawn("true")).rejects.toMatchObject({ code: SANDBOX_CLOSED });
-    }, CASE_TIMEOUT_MS);
-
-    it("stop() keeps files, and using the sandbox again starts it", async () => {
-      const value = fresh();
-      const sandbox = await provider.get(value);
-      await run(sandbox, "echo kept > file");
-      const command = await sandbox.spawn("sleep", { args: ["60"] });
-      await other.stop(value);
-      expect((await command.exited).exitCode).not.toBe(0);
-      const find = async () => (await provider.list({ limit: 200 })).items.find((item) => item.name === value);
-      expect(await find()).toMatchObject({ status: "stopped", lastUsedAt: expect.stringMatching(ISO_TIME) });
-      // The handle from before the stop still works.
-      expect((await run(sandbox, "cat file")).stdout).toBe("kept\n");
-      expect(await find()).toMatchObject({ status: "running" });
-    }, CASE_TIMEOUT_MS);
-
-    it("remove() deletes everything, and the name starts over", async () => {
-      const value = fresh();
-      const before = await provider.get(value);
-      await run(before, "echo old > file");
-      await other.remove(value);
-      await expect(before.spawn("true")).rejects.toMatchObject({ code: SANDBOX_UNAVAILABLE });
-      expect((await run(await provider.get(value), "cat file")).stdout).toBe("");
-      const unknown = fresh();
-      await provider.stop(unknown);
-      await provider.remove(unknown);
-      await provider.get(unknown);
-      await Promise.all([provider.remove(unknown), other.remove(unknown)]);
-    }, CASE_TIMEOUT_MS);
-
-    it("rejects a name that is not a usable string", async () => {
-      for (const value of ["", "a\0b", undefined, 5]) {
-        await expect(provider.get(value as string)).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
-        await expect(provider.remove(value as string)).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
-      }
-    });
   });
 }

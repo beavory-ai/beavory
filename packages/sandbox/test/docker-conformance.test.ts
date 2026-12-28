@@ -2,13 +2,16 @@ import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type Server } from "node:http";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Engine } from "../src/docker/engine.js";
+import { prepareImage } from "../src/docker/image.js";
 import { DockerSandbox, type SandboxProcess } from "../src/index.js";
 import { sandboxConformance } from "../src/testing/index.js";
 
 const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 const PING_TIMEOUT_MS = 2_000;
 const CASE_TIMEOUT_MS = 120_000;
+const BUILD_TIMEOUT_MS = 600_000;
 const KILL_DEADLINE_MS = 5_000;
 const LABEL = "beavory.sandbox";
 const TEST_LABEL = "beavory.test";
@@ -45,6 +48,11 @@ function engine<T>(path: string, options: { method?: string; body?: unknown; tim
 // DockerSandbox runs Linux images; a Windows-containers engine (as on GitHub's Windows runners) cannot pull them.
 const REACHABLE = await engine<{ Os?: string }>("/version", { timeoutMs: PING_TIMEOUT_MS })
   .then((reply) => reply.status === 200 && reply.json().Os === LINUX, () => false);
+
+// The first build of the image takes longer than one case may.
+beforeAll(async () => {
+  if (REACHABLE) await prepareImage(new Engine(SOCKET));
+}, BUILD_TIMEOUT_MS);
 
 describe.runIf(REACHABLE)("DockerSandbox conformance", () => {
   sandboxConformance("DockerSandbox", (options) => new DockerSandbox(options), { hostName: HOST_NAME });
@@ -166,6 +174,13 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
     expect((await run(await sandbox.spawn("sh", { args: ["-c", 'echo "$HOME"'], env: { HOME: OTHER_HOME } }))).stdout).toBe(OTHER_HOME);
   }, CASE_TIMEOUT_MS);
 
+  it("has Python, Node.js and git, installs tools without network, and applies setup and env", async () => {
+    sandbox = new DockerSandbox({ root: directory, setup: "echo prepared > /etc/setup-ran", env: { LEVEL: "all" } });
+    const script = `set -e; git --version > /dev/null; cc --version > /dev/null; python --version | cut -d' ' -f1; cat /etc/setup-ran; echo $LEVEL
+mkdir tool; cd tool; echo '{"name":"tool","version":"1.0.0","bin":"tool.js"}' > package.json; printf '#!/usr/bin/env node\\nconsole.log("installed")' > tool.js; npm install -g . > /dev/null; tool`;
+    expect((await run(await sandbox.spawn("sh", { args: ["-c", script] }))).stdout.trim()).toBe("Python\nprepared\nall\ninstalled");
+  }, CASE_TIMEOUT_MS);
+
   it("rejects a cwd that is a file, resolved in the container", async () => {
     await writeFile(join(directory, "file"), "");
     sandbox = new DockerSandbox({ root: directory });
@@ -205,7 +220,7 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
 const viaProxy = (url) => new Promise((done) => require("node:http").get({ host: proxy.hostname, port: proxy.port, path: url }, (reply) => done(reply.statusCode)).on("error", (error) => done(error.code)));
 const direct = (url) => fetch(url, { signal: AbortSignal.timeout(${PROBE_TIMEOUT_MS}) }).then((reply) => reply.status, (error) => error.cause?.code ?? error.name);
 Promise.all([viaProxy(\`http://localhost:\${proxy.port}/\`), viaProxy("http://example.org/"), direct("http://example.org/")]).then((results) => console.log(results.join(" ")));`;
-    const [allowed, refused, direct] = (await run(await sandbox.spawn("node", { args: ["-e", script] }))).stdout.split(" ");
+    const [allowed, refused, direct] = (await run(await sandbox.spawn("node", { args: ["-e", script], env: { NODE_USE_ENV_PROXY: "0" } }))).stdout.split(" ");
     // The proxy forwarded the allowed request to itself, which rejects a request without an absolute URL.
     expect(allowed).toBe(String(BAD_REQUEST));
     expect(refused).toBe(String(FORBIDDEN));

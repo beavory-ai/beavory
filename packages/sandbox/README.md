@@ -28,8 +28,8 @@ host) and `location` (whether commands see the host's project directory).
 | --- | --- | --- | --- | --- |
 | none | no sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | - | - | any OS; commands run with your operating-system permissions |
 | process | `LocalSandbox` | `"process"` | `"local"` | Linux (bubblewrap), macOS (`sandbox-exec`, untested) |
-| container | `DockerSandbox` | `"container"` | `"local"` | any OS with a running Docker Engine (Docker Desktop on Windows and macOS) |
-| container | `DockerSandboxes`, one per name | `"container"` | `"remote"` | any OS with a running Docker Engine |
+| container | `DockerSandbox` with `root` | `"container"` | `"local"` | any OS with a running Docker Engine (Docker Desktop on Windows and macOS) |
+| container | `DockerSandbox` with `name` | `"container"` | `"remote"` | any OS with a running Docker Engine |
 | microVM | not yet ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)) | `"microvm"` | | Linux with KVM |
 
 There is no sandbox class for "no isolation": leave the sandbox out instead.
@@ -41,17 +41,17 @@ run your application inside WSL and use `LocalSandbox` there.
 | Beavory provides | You provide |
 | --- | --- |
 | The `Sandbox` interface and its contract | Sandboxes Beavory does not ship (other container engines, remote services, in-house runners) |
-| `LocalSandbox` (process level) and `DockerSandbox` (container level) | Images with the tools your commands need |
-| `DockerSandboxes`: named sandboxes on one Docker Engine, with limits and automatic stop | Sandboxes on several machines or in a cloud (implement `SandboxProvider`), and disk limits |
-| The conformance suites, `sandboxConformance` and `sandboxProviderConformance` | Which name each user gets, and closing the sandboxes you construct |
+| `LocalSandbox` (process level) and `DockerSandbox` (container level) | `setup` for tools beyond Python, Node.js, git and a C compiler |
+| Named sandboxes on one Docker Engine, with limits and automatic stop | Which name each user gets, spreading sandboxes over several machines, and disk limits |
+| The conformance suite, `sandboxConformance` | Closing the sandboxes you construct |
 | Workspace and Code Mode support for any conforming sandbox | Access control and policy (`tool.before`, approvals) |
 
 ## Lifecycle
 
 Constructors check options and the platform and throw `InvalidConfiguration`
 when the sandbox cannot work here (for example `LocalSandbox` on Windows).
-`start()` prepares the sandbox (`DockerSandbox` checks the engine, pulls the
-image if missing and creates the container); it is idempotent, and concurrent
+`start()` prepares the sandbox (`DockerSandbox` checks the engine, builds its
+image the first time and creates the container); it is idempotent, and concurrent
 calls share one start. `spawn()` calls `start()` if needed. Workspace and Code
 Mode await `start()` in their plugin setup, so problems surface at
 `controller.initialize()`.
@@ -251,22 +251,33 @@ that may be hostile, use `DockerSandbox`.
 ## DockerSandbox
 
 ```ts
-new DockerSandbox({ root, image?, allowedDomains?, deniedDomains?, denyRead?, memoryBytes?, pidsLimit?, socketPath? })
+// On a directory of this machine, for as long as this process runs
+new DockerSandbox({ root, denyRead?, ...options })
+// With its own files, shared by every process that uses the same Docker
+new DockerSandbox({ name, maxRunning?, waitMs?, idleMs?, host?, port?, ca?, cert?, key?, ...options })
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `root` | required | The project directory on the host, bind-mounted read-write into the container. |
-| `image` | `node:24-slim` | The container image. It needs `sh`; Code Mode also needs `node`. |
-| `allowedDomains` | none (no network) | Hosts commands may reach through a proxy container; `*` is every public host. |
+| `root` or `name` | one is required | The project directory on this machine, bind-mounted read-write; or the name of a sandbox with files of its own, such as one per user. |
+| `setup` | none | Shell commands run once as root on each engine, to install more than the Python, Node.js, git and C compiler every sandbox has. The image keeps their text. |
+| `allowedDomains` | none with `root`, `["*"]` with `name` | Hosts commands may reach through a proxy container; `*` is every public host, never private networks. `[]` for no network. |
 | `deniedDomains` | none | Hosts commands may not reach although `allowedDomains` matches them. |
-| `denyRead` | none | Paths under `root` hidden from commands, added to the defaults. |
-| `memoryBytes` | 1 GiB | Container memory limit. |
-| `pidsLimit` | 512 | Most processes the container may run at once. |
+| `env` | none | Environment variables of every command. Commands can read them, so keep secrets out. |
+| `memoryBytes` | 1 GiB | Memory limit. |
+| `pidsLimit` | 512 | Most processes the sandbox may run at once. |
+| `cpus` | no limit | Processors the sandbox may use. |
 | `socketPath` | `/var/run/docker.sock`, or `//./pipe/docker_engine` on Windows | The Docker Engine socket or named pipe. |
 
-There is no CPU limit. `DockerSandbox` talks to the Docker Engine HTTP API
-directly; it needs neither the Docker CLI nor an SDK.
+`DockerSandbox` talks to the Docker Engine HTTP API directly; it needs neither
+the Docker CLI nor an SDK. Its image is built on the engine when it is first
+needed (a minute or two, about 1 GB), and again for each new `setup`. Old
+versions stay until you delete them (`docker rmi`, repository
+`beavory-sandbox`).
+
+### With `root`
+
+`denyRead` lists paths under `root` hidden from commands, added to the defaults.
 
 - **One container per sandbox.** `start()` creates one long-lived container;
   each `spawn` is an exec in it, and `close()` removes the container (and the
@@ -295,8 +306,6 @@ directly; it needs neither the Docker CLI nor an SDK.
   `close()` is final, a new sandbox means new Workspace and Code Mode plugins
   and a new Controller. Create the `.env*` files you need before `start()`, or
   use `LocalSandbox`, which recomputes denied paths for every command.
-- **Images.** `start()` pulls a missing image. Pulls send no registry
-  credentials, so pull private images yourself first.
 - **Limits of `kill()`.** `kill()` ends the command's process group and every
   process that inherited its marker variable, and resolves only once its kill
   script found nothing left and Docker reports the command gone (or the
@@ -327,37 +336,29 @@ directly; it needs neither the Docker CLI nor an SDK.
   exits may be cut off: Docker stops relaying an exec's output about two
   seconds after its main process exits.
 
-If the engine cannot be reached or the image cannot be pulled, `start()` (and so
+If the engine cannot be reached or the image cannot be built, `start()` (and so
 `controller.initialize()`) rejects with `SandboxUnavailable` naming the socket.
 A failing engine call after start rejects with `SandboxEngineFailed`.
 
-## DockerSandboxes
+### With `name`
 
 ```ts
-const sandboxes = new DockerSandboxes({ setup?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, env?, socketPath?, host?, port?, ca?, cert?, key? });
-const sandbox = await sandboxes.get("user-42"); // also stop(name), remove(name) and list({ limit?, cursor? })
+const sandbox = new DockerSandbox({ name: "user-42" });
+await sandbox.stop();   // stops it for everyone, keeping its files
+await sandbox.remove(); // deletes it with everything in it
 ```
 
-One container per name on one Docker Engine, for servers with many users. Any
-process that reaches the engine gets the same sandbox for a name. Docker is the
-only record of them, so servers need no state or coordination.
+For servers with many users. Any process that reaches the engine gets the same
+sandbox for a name. Docker is the only record of them, so servers need no state
+or coordination. `close()` ends only the commands started through the object.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `cpus` | no limit | Processors each sandbox may use. |
-| `maxRunning` | 20 | Most sandboxes running at once on this engine. When full, `get()` stops the one unused longest. |
-| `waitMs` | 60 s | How long `get()` waits while all are in use, before it rejects with `SandboxCapacity`. |
+| `maxRunning` | 20 | Most named sandboxes running at once on this engine. When full, a start stops the one unused longest. |
+| `waitMs` | 60 s | How long a start waits while all are in use, before it rejects with `SandboxCapacity`. |
 | `idleMs` | 5 min | An unused sandbox stops after this, keeping its files; at least 10 s. `false` keeps it running. |
-| `setup` | none | Shell commands run once as root on each engine, to install more than the Python, Node.js, git and C compiler every sandbox has. The image keeps their text. |
-| `allowedDomains` | `["*"]` | Hosts commands may reach: the public internet, never private networks. `[]` for no network. |
-| `env` | none | Environment variables of every command. Commands can read them, so keep secrets out. |
 | `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, over TLS with a client certificate (port 2376 by default). The [guide](../../examples/guide/plugins/sandbox.md#run-sandboxes-on-another-machine) sets one up. |
 
-The other options are those of `DockerSandbox`.
-
-- **Image.** Built on the engine when it is first needed (a minute or two, about
-  1 GB), and again for each new `setup`. Old versions stay until you delete them
-  (`docker rmi`, repository `beavory-sandbox`).
 - **Signs of life.** While a command or file operation runs, the process using
   the sandbox tells it so at least every 10 seconds. A sandbox that hears nothing
   for `idleMs` stops itself, so a crashed server leaves nothing running.
@@ -365,8 +366,8 @@ The other options are those of `DockerSandbox`.
   container reaches the sandbox's own bookkeeping.
 - **Network.** With `allowedDomains`, each running sandbox has its own internal
   network whose only exit is a proxy container, shared by the sandboxes with the
-  same rules. Sandboxes cannot reach each other. Changed rules apply at the next
-  `get()`; a sandbox created without network cannot get one and must be removed.
+  same rules. Sandboxes cannot reach each other. Changed rules apply when a
+  new object opens the sandbox; one created without network cannot get one and must be removed.
 - **Limits.** Servers that start sandboxes at the same moment can pass
   `maxRunning` by one each. Disk use is not limited. Containers carry the
   `beavory.machine` label.
@@ -378,10 +379,10 @@ Errors are `BeavorySandboxError` (a `BeavoryError`) with these codes:
 | Code | When |
 | --- | --- |
 | `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor; `spawn` rejects with it for a `cwd` outside `root` (also through a link) or not an existing directory commands can enter, a `file` that is empty or starts with `-`, and (`LocalSandbox` on Linux) an `env` value containing a NUL byte. |
-| `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
+| `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image build failed, proxy did not start. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started, or `DockerSandbox` `kill()` could not end the command. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
-| `SandboxCapacity` | `DockerSandboxes`: `maxRunning` sandboxes are in use and none became free within `waitMs`. |
+| `SandboxCapacity` | `DockerSandbox` with `name`: `maxRunning` sandboxes are in use and none became free within `waitMs`. |
 | `SandboxClosed` | `start()` or `spawn()` after `close()` (before any other check). |
 
 ## Write your own sandbox
@@ -477,17 +478,7 @@ The probes need `sh`, `mkdir` and `ln` (the `cwd` check) and, for the network ch
 `wget` or `node` for the `allowedDomains` and `deniedDomains` checks); a case
 with none of them fails rather than passing untested. Each case allows 120
 seconds, so a sandbox can pull an image in `start()`.
-
-A `SandboxProvider` has its own suite; run `sandboxConformance` on what its
-`get()` returns too. A remote sandbox skips the `.env` and `.git` cases, which
-protect files of the host.
-
-```ts
-import { sandboxProviderConformance } from "@beavory/sandbox/testing";
-
-// Each call returns a separate client of the same sandboxes.
-sandboxProviderConformance("MySandboxes", () => new MySandboxes());
-```
+A remote sandbox skips the `.env` and `.git` cases, which protect files of the host.
 
 ## Tests
 
@@ -495,7 +486,7 @@ sandboxProviderConformance("MySandboxes", () => new MySandboxes());
 works (or on macOS) and against `DockerSandbox` when Docker Engine answers on
 its default socket; otherwise those suites skip, and skipped suites verify
 nothing. `BEAVORY_TEST_DOCKER_HOST=name:port` with `BEAVORY_TEST_DOCKER_CERTS`, a
-directory with `ca.pem`, `cert.pem` and `key.pem`, runs the `DockerSandboxes`
+directory with `ca.pem`, `cert.pem` and `key.pem`, runs the named-sandbox
 suite on Docker on another machine.
 
 ## Boot runner

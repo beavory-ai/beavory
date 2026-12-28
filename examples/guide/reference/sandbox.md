@@ -1,6 +1,6 @@
 ---
 title: Sandbox
-description: The Sandbox and SandboxProvider interfaces, LocalSandbox, DockerSandbox, DockerSandboxes and the conformance suites of @beavory/sandbox.
+description: The Sandbox interface, LocalSandbox, DockerSandbox and the conformance suite of @beavory/sandbox.
 ---
 
 # Sandbox
@@ -44,90 +44,63 @@ Implements [`Sandbox`](#sandbox) with the operating system's sandbox: bubblewrap
 new DockerSandbox(options: DockerSandboxOptions)
 ```
 
-Implements [`Sandbox`](#sandbox) with one long-lived container per sandbox, through the Docker Engine API; it needs no Docker CLI. The container ends with your process, also when it crashes. `isolation` is `"container"`. On Windows `root` is mounted at `/workspace`, so `root` is `/workspace` and `hostRoot` the Windows path.
+Implements [`Sandbox`](#sandbox) with one container, through the Docker Engine API; it needs no Docker CLI. `isolation` is `"container"`, and it always has `files`. Give `root` or `name`, not both.
+
+- With `root` it works on a directory of this machine and ends with your process, also when it crashes. `location` is `"local"`. On Windows `root` is mounted at `/workspace`, so `root` is `/workspace` and `hostRoot` the Windows path.
+- With `name` it has files of its own and outlives your process: the same name on the same Docker is the same sandbox, for every process. `location` is `"remote"` and `root` is `/home/user`.
 
 | `DockerSandboxOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `root` (required) | `string` | | The project directory on the host, mounted read-write. |
-| `image` | `string` | `"node:24-slim"` | The container image. It needs `sh`; Code Mode also needs `node`. |
-| `allowedDomains` | `readonly string[]` | none, so no network | Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` [every host on the public internet](../plugins/sandbox.md#open-the-internet-except-some-hosts). |
-| `deniedDomains` | `readonly string[]` | none | Hosts commands may not reach although `allowedDomains` matches them. Needs `allowedDomains`. |
-| `denyRead` | `readonly string[]` | none | Paths under `root` hidden from commands, added to the default list. Fixed when the container is created. |
-| `memoryBytes` | `number` | 1 GiB | Container memory limit. |
-| `pidsLimit` | `number` | `512` | Most processes the container may run at once. |
-| `socketPath` | `string` | `/var/run/docker.sock`, or `//./pipe/docker_engine` on Windows | The Docker Engine socket or named pipe. |
-
-## new DockerSandboxes()
-
-```ts
-new DockerSandboxes(options?: DockerSandboxesOptions)
-```
-
-Implements [`SandboxProvider`](#sandboxprovider) with one container per name on one Docker Engine, shared by every process that uses it. The sandboxes it returns have `isolation` `"container"`, `location` `"remote"`, `root` `/home/user` and `files`.
-
-| `DockerSandboxesOptions` field | Type | Default | Description |
-| --- | --- | --- | --- |
+| `root` | `string` | | The project directory on this machine, mounted read-write. |
+| `name` | `string` | | The name of the sandbox, such as the id of a user. At most 256 characters. |
 | `setup` | `string` | none | Shell commands run once as root on each Docker to install more than [every sandbox has](../plugins/sandbox.md#what-is-installed), such as `apt-get update && apt-get install -y ffmpeg`. |
-| `allowedDomains` | `readonly string[]` | `["*"]` | Hosts commands may reach, by default every host on the public internet. `[]` for no network. |
+| `allowedDomains` | `readonly string[]` | none with `root`, `["*"]` with `name` | Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` [every host on the public internet](../plugins/sandbox.md#open-the-internet-except-some-hosts). `[]` for no network. |
 | `deniedDomains` | `readonly string[]` | none | Hosts commands may not reach although `allowedDomains` matches them. |
-| `memoryBytes` | `number` | 1 GiB | Memory limit of each sandbox. |
-| `pidsLimit` | `number` | `512` | Most processes each sandbox may run at once. |
-| `cpus` | `number` | no limit | Processors each sandbox may use, such as `0.5`. |
-| `maxRunning` | `number` | `20` | Most sandboxes running at once on this Docker, over all processes. |
-| `waitMs` | `number` | `60000` | How long `get()` waits for a place before it rejects with `SandboxCapacity`. |
-| `idleMs` | `number \| false` | `300000` | When an unused sandbox stops, at least `10000`. `false` keeps it running. |
 | `env` | `Readonly<Record<string, string>>` | none | Environment variables of every command; those given to `spawn()` override them. |
-| `socketPath` | `string` | as in `DockerSandbox` | The Docker Engine socket or named pipe on this machine. |
-| `host` | `string` | none | [Another machine](../plugins/sandbox.md#run-sandboxes-on-another-machine) whose Docker runs the sandboxes, instead of `socketPath`. Needs `ca`, `cert` and `key`. |
+| `memoryBytes` | `number` | 1 GiB | Memory limit. |
+| `pidsLimit` | `number` | `512` | Most processes the sandbox may run at once. |
+| `cpus` | `number` | no limit | Processors the sandbox may use, such as `0.5`. |
+| `socketPath` | `string` | `/var/run/docker.sock`, or `//./pipe/docker_engine` on Windows | The Docker Engine socket or named pipe on this machine. |
+
+Only with `root`:
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `denyRead` | `readonly string[]` | none | Paths under `root` hidden from commands, added to the default list. Fixed when the container is created. |
+
+Only with `name`:
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `maxRunning` | `number` | `20` | Most named sandboxes running at once on this Docker, over all processes. |
+| `waitMs` | `number` | `60000` | How long a start waits for a place before it rejects with `SandboxCapacity`. |
+| `idleMs` | `number \| false` | `300000` | When an unused sandbox stops, at least `10000`. `false` keeps it running. |
+| `host` | `string` | none | [Another machine](../plugins/sandbox.md#run-sandboxes-on-another-machine) whose Docker runs the sandbox, instead of `socketPath`. Needs `ca`, `cert` and `key`. |
 | `port` | `number` | `2376` | The port of Docker on `host`. |
 | `ca` | `string \| Buffer` | none | Certificate of the authority that signed the certificate of `host`, in PEM format. |
 | `cert`, `key` | `string \| Buffer` | none | This client's certificate and its private key, in PEM format. |
 
-## SandboxProvider
-
-Named sandboxes that outlive the process using them. Implement it for another service, and check it with [`sandboxProviderConformance()`](#sandboxproviderconformance).
-
-### get()
-
-```ts
-get(name: string): Promise<Sandbox>
-```
-
-The sandbox of this name, created or started again when needed. Everyone asking for a name gets the same one. `close()` on it ends the commands started through it and leaves the sandbox to others. After `remove()`, a sandbox object from before rejects with `SandboxUnavailable`.
+`close()` on a sandbox with a `name` ends the commands started through this object and leaves the sandbox to its other users.
 
 ### stop()
 
 ```ts
-stop(name: string): Promise<void>
+stop(): Promise<void>
 ```
 
-Stops it now, ending its commands and keeping its files. Resolves for an unknown name too.
+Stops a sandbox with a `name` now, for everyone, and keeps its files. The next command starts it again. Resolves when it does not exist too. With `root`, the same as `close()`.
 
 ### remove()
 
 ```ts
-remove(name: string): Promise<void>
+remove(): Promise<void>
 ```
 
-Deletes it with everything in it. Resolves for an unknown name too.
-
-### list()
-
-```ts
-list(options?: { limit?: number; cursor?: string }): Promise<{ items: SandboxInfo[]; nextCursor?: string }>
-```
-
-A page of the sandboxes. `DockerSandboxes` returns 50 by default and at most 200.
-
-| `SandboxInfo` field | Type | Description |
-| --- | --- | --- |
-| `name` | `string` | The name given to `get()`. |
-| `status` | `"running" \| "stopped"` | Whether it runs now. |
-| `lastUsedAt` | `string` | When a stopped sandbox was last running, as an ISO time; the current time for a running one. |
+Closes this object and deletes a sandbox with a `name` with everything in it, also when this object never started it. Other objects with the name then reject with `SandboxUnavailable`; a new one starts over with an empty sandbox. With `root`, the same as `close()`: the directory stays.
 
 ## Sandbox
 
-The interface `LocalSandbox` and `DockerSandbox` implement, and what `DockerSandboxes` returns. Implement it yourself for another container engine or a remote service, and check it with [`sandboxConformance()`](#sandboxconformance).
+The interface `LocalSandbox` and `DockerSandbox` implement. Implement it yourself for another container engine or a remote service, and check it with [`sandboxConformance()`](#sandboxconformance).
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -215,16 +188,6 @@ Registers the Vitest cases every `Sandbox` must pass. `create` receives a fresh 
 | `allowedDomains` | `boolean` | `true` | `false` skips the `allowedDomains` and `deniedDomains` cases, for a sandbox without an allow-list. |
 | `hostName` | `string` | `"localhost"` | How a command inside the sandbox names the host machine. |
 
-## sandboxProviderConformance()
-
-```ts
-import { sandboxProviderConformance } from "@beavory/sandbox/testing";
-
-sandboxProviderConformance(name: string, create: () => SandboxProvider | Promise<SandboxProvider>): void
-```
-
-Registers the Vitest cases every `SandboxProvider` must pass. Each call of `create` returns a separate client of the same sandboxes.
-
 ## Errors
 
 Errors are `BeavorySandboxError`, a [`BeavoryError`](errors.md).
@@ -235,7 +198,7 @@ Errors are `BeavorySandboxError`, a [`BeavoryError`](errors.md).
 | `SandboxUnavailable` | `start()` failed. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the start. |
 | `SandboxRestartRequired` | With `DockerSandbox`, a path that must stay hidden appeared or was replaced after the start. Create a new sandbox. |
-| `SandboxCapacity` | With `DockerSandboxes`, `maxRunning` sandboxes are in use and none became free within `waitMs`. |
+| `SandboxCapacity` | With a `name`, `maxRunning` sandboxes are in use and none became free within `waitMs`. |
 | `SandboxClosed` | A call after `close()`. |
 
 ## Related

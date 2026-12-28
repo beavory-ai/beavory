@@ -1,243 +1,167 @@
-import { randomUUID } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
-import { posix, relative, sep } from "node:path";
-import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable } from "../errors.js";
-import { checkProgram, commandDirectory, DEFAULT_DENY_READ, domainRules, gitMetadata, hiddenPaths, isInside, stringList } from "../options.js";
-import type { Sandbox, SandboxFiles, SandboxProcess, SandboxSpawnOptions } from "../types.js";
-import { ContainerCommands } from "./commands.js";
-import { Engine } from "./engine.js";
-import { containerFiles } from "./files.js";
-import { createNetwork, DEFAULT_IMAGE, NO_NETWORK, NO_NEW_PRIVILEGES, proxyEnvironment, startProxyContainer, startTethered, TETHERED } from "./network.js";
+import { createSecureContext } from "node:tls";
+import { invalidConfiguration } from "../errors.js";
+import { domainRules, nonEmptyString, positiveInteger } from "../options.js";
+import type { Sandbox, SandboxFiles, SandboxLocation, SandboxProcess, SandboxSpawnOptions } from "../types.js";
+import { Engine, type RemoteEngine } from "./engine.js";
+import { NamedSandbox } from "./named.js";
+import { ProjectSandbox } from "./project.js";
 
-export interface DockerSandboxOptions {
-  /** The project directory on the host, bind-mounted read-write into the container. */
-  root: string;
-  /** The container image; it needs `sh`. Default `node:24-slim`. */
-  image?: string;
-  /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet. None by default, so no network. */
+interface CommonOptions {
+  /** Shell commands that install more than the Python, Node.js, git and compiler every sandbox has, such as `apt-get update && apt-get install -y ffmpeg`. Each Docker runs them once, as root, and keeps their text, so keep secrets out. */
+  setup?: string;
+  /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet. An empty list means no network. Default none with `root`, `*` with `name`. */
   allowedDomains?: readonly string[];
   /** Hosts commands may not reach although `allowedDomains` matches them; `*.example.com` matches subdomains. */
   deniedDomains?: readonly string[];
-  /** Files and directories under root hidden from commands, added to the defaults. Relative paths start at root. */
-  denyRead?: readonly string[];
-  /** Container memory limit in bytes. Default 1 GiB. */
+  /** Environment variables of every command; those given to spawn() override them. Commands can read them all, so keep secrets out. */
+  env?: Readonly<Record<string, string>>;
+  /** Memory limit in bytes. Default 1 GiB. */
   memoryBytes?: number;
-  /** Most processes the container may run at once. Default 512. */
+  /** Most processes the sandbox may run at once. Default 512. */
   pidsLimit?: number;
+  /** Processors the sandbox may use, such as 0.5. No limit by default. */
+  cpus?: number;
   /** Unix socket path or Windows named pipe; default /var/run/docker.sock, or //./pipe/docker_engine on Windows. */
   socketPath?: string;
 }
 
-interface Hidden {
-  path: string;
-  directory: boolean;
-  /** The path as commands see it. */
-  target: string;
+interface ProjectOptions {
+  /** Work on this directory of the machine running your code, mounted read-write. The sandbox ends with your process. Give `root` or `name`. */
+  root: string;
+  /** Files and directories under root hidden from commands, added to the defaults. Relative paths start at root. */
+  denyRead?: readonly string[];
 }
 
-export const DEFAULT_MEMORY_BYTES = 1024 ** 3;
-export const DEFAULT_PIDS_LIMIT = 512;
-export const DEFAULT_SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
-const WINDOWS_ROOT = "/workspace";
-const LABEL = "beavory.sandbox";
-const NETWORK_PREFIX = "beavory-sandbox-";
-const PING_TIMEOUT_MS = 3_000;
-const PING_REPLY = "OK";
-// Runs until its input ends, which this process holds open (see startTethered).
-const KEEP_ALIVE = ["sh", "-c", "cat > /dev/null"];
-// The host uid on Linux is usually not in the image, whose HOME (/) it cannot write; npm, pnpm and git need a writable one.
-const USER_HOME = "HOME=/tmp";
-// Bound read-only over a denied file: reads see an empty file.
-const EMPTY_FILE = "/dev/null";
-/** Changes when a path is replaced, which detaches a mask from it. */
-function identity(path: string): string {
-  try {
-    const { dev, ino } = statSync(path, { bigint: true });
-    return `${dev}:${ino}`;
-  } catch {
-    return "";
+interface NamedOptions {
+  /** Work in a sandbox of this name with its own files, such as one per user. It outlives your process: the same name on the same Docker is the same sandbox. Give `root` or `name`. */
+  name: string;
+  /** Most named sandboxes running at once on this Docker, over every process that uses it. Default 20. */
+  maxRunning?: number;
+  /** How long a start waits for a place among `maxRunning` before it rejects SandboxCapacity. Default 60 seconds. */
+  waitMs?: number;
+  /** A sandbox nobody used for this long stops, keeping its files and installed software. Default 5 minutes, at least 10 seconds; false keeps it running. */
+  idleMs?: number | false;
+  /** Another machine whose Docker runs the sandbox, instead of `socketPath`. Needs `ca`, `cert` and `key`. */
+  host?: string;
+  /** Port of Docker on `host`. Default 2376. */
+  port?: number;
+  /** Certificate of the authority that signed the certificate of `host`, in PEM format. */
+  ca?: string | Buffer;
+  /** This client's certificate for `host`, in PEM format. */
+  cert?: string | Buffer;
+  /** Private key of `cert`, in PEM format. */
+  key?: string | Buffer;
+}
+
+type Without<T> = { [K in keyof T]?: undefined };
+export type DockerSandboxOptions = CommonOptions & ((ProjectOptions & Without<NamedOptions>) | (NamedOptions & Without<ProjectOptions>));
+
+const DEFAULT_MEMORY_BYTES = 1024 ** 3;
+const DEFAULT_PIDS_LIMIT = 512;
+const DEFAULT_SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
+const DEFAULT_PORT = 2376;
+const MAX_PORT = 65_535;
+const NANO_CPUS = 1e9;
+// Agents install packages and fetch what a task needs; the proxy keeps private networks out.
+const ANY_DOMAIN = ["*"];
+const NAMED_ONLY = ["maxRunning", "waitMs", "idleMs", "host", "port", "ca", "cert", "key"] as const;
+
+/** Where Docker is. Whoever controls it controls its machine, so another machine is reached with certificates only. */
+function engineTarget({ socketPath, host, port, ca, cert, key }: DockerSandboxOptions): string | RemoteEngine {
+  if (host === undefined) {
+    if ([port, ca, cert, key].some((value) => value !== undefined)) invalidConfiguration("sandbox.port, ca, cert and key need a host");
+    return nonEmptyString(socketPath, DEFAULT_SOCKET, "socketPath");
   }
+  if (socketPath !== undefined) invalidConfiguration("Give sandbox.host or sandbox.socketPath, not both");
+  if (!ca || !cert || !key) invalidConfiguration("sandbox.host needs ca, cert and key: Docker without certificates gives its machine to anyone who reaches the port");
+  if (positiveInteger(port, DEFAULT_PORT, "port") > MAX_PORT) invalidConfiguration(`sandbox.port must be at most ${MAX_PORT}`);
+  try {
+    createSecureContext({ ca, cert, key });
+  } catch (error) {
+    invalidConfiguration(`sandbox.ca, cert and key must be a matching certificate and key in PEM format: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { host: nonEmptyString(host, host, "host"), port: port ?? DEFAULT_PORT, ca, cert, key };
 }
 
-export function positiveInteger(value: number | undefined, fallback: number, name: string): number {
-  if (value === undefined) return fallback;
-  if (!Number.isSafeInteger(value) || value <= 0) invalidConfiguration(`sandbox.${name} must be a positive integer`);
-  return value;
+/** What both kinds of sandbox are made of, once checked. */
+export interface ContainerSettings {
+  engine: Engine;
+  setup?: string;
+  domains: ReturnType<typeof domainRules>;
+  env: Readonly<Record<string, string>>;
+  /** Docker's HostConfig fields for memory, processes and processors. */
+  limits: Record<string, unknown>;
 }
 
-export function nonEmptyString(value: string | undefined, fallback: string, name: string): string {
-  if (value === undefined) return fallback;
-  if (typeof value !== "string" || !value.trim()) invalidConfiguration(`sandbox.${name} must be a non-empty string`);
-  return value;
+function containerSettings(options: DockerSandboxOptions): ContainerSettings {
+  const { setup, allowedDomains = options.name === undefined ? undefined : ANY_DOMAIN, deniedDomains, memoryBytes, pidsLimit, cpus, env = {} } = options;
+  if (cpus !== undefined && !(Number.isFinite(cpus) && cpus > 0)) invalidConfiguration("sandbox.cpus must be a positive number");
+  if (env === null || typeof env !== "object" || Object.entries(env).some(([name, value]) => !name || /[=\0]/.test(name) || typeof value !== "string" || value.includes("\0")))
+    invalidConfiguration("sandbox.env must map variable names to strings");
+  return {
+    ...(setup === undefined ? {} : { setup: nonEmptyString(setup, setup, "setup") }),
+    domains: domainRules(allowedDomains, deniedDomains),
+    env: { ...env },
+    limits: {
+      Memory: positiveInteger(memoryBytes, DEFAULT_MEMORY_BYTES, "memoryBytes"),
+      PidsLimit: positiveInteger(pidsLimit, DEFAULT_PIDS_LIMIT, "pidsLimit"),
+      ...(cpus === undefined ? {} : { NanoCpus: Math.ceil(cpus * NANO_CPUS) }),
+    },
+    engine: new Engine(engineTarget(options)),
+  };
 }
 
-/** Runs commands in one long-lived Docker container per sandbox, reached through the Docker Engine API: root mounted read-write, no network but allowed domains, denied paths hidden. */
+/**
+ * Runs commands in a Docker container: with `root` on a directory of this machine, for as long as this process runs;
+ * with `name` in a sandbox that keeps its own files and is shared by every process that uses the same Docker.
+ */
 export class DockerSandbox implements Sandbox {
   readonly isolation = "container" as const;
-  readonly location = "local" as const;
+  /** "local" with `root`, "remote" with `name`. */
+  readonly location: SandboxLocation;
   readonly root: string;
-  readonly hostRoot: string;
-  readonly #engine: Engine;
-  readonly #image: string;
-  readonly #memoryBytes: number;
-  readonly #pidsLimit: number;
-  readonly #domains: ReturnType<typeof domainRules>;
-  readonly #denyRead: readonly string[];
-  readonly #id = randomUUID();
+  /** Only with `root`. */
+  readonly hostRoot?: string;
   readonly files: SandboxFiles;
-  readonly #commands: ContainerCommands;
-  /** Host paths hidden when the container was created, with their identity then. */
-  #masked = new Map<string, string>();
-  #started?: Promise<string>;
-  #closing?: Promise<void>;
-  #closed = false;
+  readonly #sandbox: ProjectSandbox | NamedSandbox;
 
   constructor(options: DockerSandboxOptions) {
-    if (options === null || typeof options !== "object" || Array.isArray(options))
-      invalidConfiguration("DockerSandbox options must be an object");
-    const { root, image, allowedDomains, deniedDomains, denyRead, memoryBytes, pidsLimit, socketPath } = options;
-    if (typeof root !== "string" || !root.trim()) invalidConfiguration("DockerSandbox needs root, the project directory");
-    this.#image = nonEmptyString(image, DEFAULT_IMAGE, "image");
-    this.#memoryBytes = positiveInteger(memoryBytes, DEFAULT_MEMORY_BYTES, "memoryBytes");
-    this.#pidsLimit = positiveInteger(pidsLimit, DEFAULT_PIDS_LIMIT, "pidsLimit");
-    this.#engine = new Engine(nonEmptyString(socketPath, DEFAULT_SOCKET, "socketPath"));
-    this.#domains = domainRules(allowedDomains, deniedDomains);
-    this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
-    try {
-      this.hostRoot = realpathSync(root);
-    } catch (error) {
-      invalidConfiguration(`DockerSandbox root ${root} must be an existing directory`, error);
+    if (options === null || typeof options !== "object" || Array.isArray(options)) invalidConfiguration("DockerSandbox options must be an object");
+    if ((options.root === undefined) === (options.name === undefined))
+      invalidConfiguration("DockerSandbox needs either root, a directory to work on, or name, a sandbox with files of its own");
+    if (options.name === undefined) {
+      const extra = NAMED_ONLY.find((option) => options[option] !== undefined);
+      if (extra) invalidConfiguration(`sandbox.${extra} needs name instead of root${extra === "host" ? ": Docker on another machine cannot reach a directory of this one" : ""}`);
+      const project = new ProjectSandbox(containerSettings(options), options);
+      this.#sandbox = project;
+      this.hostRoot = project.hostRoot;
+    } else {
+      if (options.denyRead !== undefined) invalidConfiguration("sandbox.denyRead needs root instead of name");
+      this.#sandbox = new NamedSandbox(containerSettings(options), options);
     }
-    // Windows paths mean nothing in a Linux container.
-    this.root = process.platform === "win32" ? WINDOWS_ROOT : this.hostRoot;
-    this.#commands = new ContainerCommands({
-      engine: this.#engine, root: this.root,
-      // shortcut: only the command container is started again; with allowedDomains the proxy stays stopped until the sandbox is restarted.
-      restart: (container) => startTethered(this.#engine, container).catch((cause: unknown) => {
-        throw engineFailed(`The sandbox's container stopped and Docker could not start it again; restart the sandbox (close it and create a new one): ${cause instanceof Error ? cause.message : String(cause)}`, cause);
-      }),
-    });
-    this.files = containerFiles(async (command, input) => this.#open((container) => this.#commands.run(container, command, input)));
+    ({ location: this.location, root: this.root, files: this.files } = this.#sandbox);
   }
 
   start(): Promise<void> {
-    return this.#start().then(() => undefined);
+    return this.#sandbox.start();
   }
 
-  async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
-    if (this.#closed) throw sandboxClosed();
-    checkProgram(file);
-    const cwd = commandDirectory(this.root, options.cwd, posix);
-    const handle = await this.#open((container) => this.#commands.spawn(container, file, cwd, options));
-    if (this.#closed) {
-      await handle.kill();
-      throw sandboxClosed();
-    }
-    return handle;
+  spawn(file: string, options?: SandboxSpawnOptions): Promise<SandboxProcess> {
+    return this.#sandbox.spawn(file, options);
   }
 
-  /** Runs `use` with the started container, unless a path that must stay hidden appeared since. */
-  async #open<T>(use: (container: string) => Promise<T>): Promise<T> {
-    const container = await this.#start();
-    if (this.#closed) throw sandboxClosed();
-    // Mounts are fixed when the container is created, and replacing a masked path on the host detaches its mask.
-    const late = this.#hidden().find(({ path }) => this.#masked.get(path) !== identity(path));
-    if (late) throw restartRequired(late.target);
-    try {
-      return await use(container);
-    } catch (error) {
-      // close() removed the container meanwhile.
-      throw this.#closed ? sandboxClosed() : error;
-    }
-  }
-
+  /** Ends the commands started through this object. A named sandbox lives on for its other users and stops once unused. */
   close(): Promise<void> {
-    this.#closed = this.#commands.closed = true;
-    return this.#closing ??= this.#close().catch((error: unknown) => {
-      this.#closing = undefined;
-      throw error;
-    });
+    return this.#sandbox.close();
   }
 
-  async #close(): Promise<void> {
-    const started = await this.#started?.then(() => true, () => false);
-    // Removing the container kills its processes, which ends their streams.
-    if (started) await this.#remove();
-    await Promise.all([...this.#commands.running].map((child) => child.exited));
+  /** Stops a named sandbox for everyone, keeping its files; the next command starts it again. With `root`, the same as close(). */
+  stop(): Promise<void> {
+    return this.#sandbox instanceof NamedSandbox ? this.#sandbox.stop() : this.close();
   }
 
-  #start(): Promise<string> {
-    if (this.#closed) return Promise.reject(sandboxClosed());
-    return this.#started ??= this.#create().catch((error: unknown) => {
-      this.#started = undefined;
-      throw error;
-    });
-  }
-
-  /** Creates and starts the container (and the proxy, if domains are allowed); returns the container id. */
-  async #create(): Promise<string> {
-    const engine = this.#engine;
-    const ping = await engine.send("GET", "/_ping", undefined, PING_TIMEOUT_MS).catch((error: unknown) => {
-      throw asUnavailable(error);
-    });
-    if (ping.text !== PING_REPLY) throw sandboxUnavailable(`Docker Engine at ${engine.address} is not ready: ${ping.status} ${ping.text}`);
-    const labels = { [LABEL]: this.#id };
-    try {
-      await engine.pull(this.#image);
-      let network = NO_NETWORK;
-      let proxy: string[] = [];
-      if (this.#domains.allowed.length) {
-        network = `${NETWORK_PREFIX}${this.#id}`;
-        await createNetwork(engine, network, labels);
-        const id = await startProxyContainer(engine, this.#domains, labels, { network });
-        const { NetworkSettings } = await engine.call<{ NetworkSettings: { Networks: Record<string, { IPAddress: string }> } }>("GET", `/containers/${id}/json`);
-        proxy = proxyEnvironment(NetworkSettings.Networks[network]!.IPAddress);
-      }
-      const hidden = this.#hidden();
-      const git = gitMetadata(this.hostRoot);
-      this.#masked = new Map(hidden.map(({ path }) => [path, identity(path)]));
-      const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
-        Image: this.#image, Entrypoint: KEEP_ALIVE, Cmd: [], WorkingDir: this.root, Labels: labels, ...TETHERED,
-        // Files the commands create stay owned by the developer.
-        ...(process.platform === "linux" ? { User: `${process.getuid!()}:${process.getgid!()}`, Env: [...proxy, USER_HOME] } : { Env: proxy }),
-        HostConfig: {
-          Init: true, NetworkMode: network, Memory: this.#memoryBytes, PidsLimit: this.#pidsLimit, SecurityOpt: [NO_NEW_PRIVILEGES],
-          Mounts: [
-            { Type: "bind", Source: this.hostRoot, Target: this.root },
-            // A mount point cannot be renamed or removed, so commands cannot swap .git for their own.
-            ...this.#inside(git.pinned.map((path) => ({ path, directory: true }))).map(({ path, target }) => ({ Type: "bind", Source: path, Target: target })),
-            ...this.#inside(git.readOnly).map(({ path, target }) => ({ Type: "bind", Source: path, Target: target, ReadOnly: true })),
-            ...hidden.map(({ directory, target }) => directory ? { Type: "tmpfs", Target: target } : { Type: "bind", Source: EMPTY_FILE, Target: target, ReadOnly: true }),
-          ],
-        },
-      });
-      await startTethered(engine, Id);
-      return Id;
-    } catch (error) {
-      await this.#remove().catch(() => undefined);
-      throw asUnavailable(error);
-    }
-  }
-
-  /** Removes every container and network carrying this sandbox's label. */
-  async #remove(): Promise<void> {
-    const filters = encodeURIComponent(JSON.stringify({ label: [`${LABEL}=${this.#id}`] }));
-    const containers = await this.#engine.call<{ Id: string }[]>("GET", `/containers/json?all=true&filters=${filters}`);
-    await Promise.all(containers.map(({ Id }) => this.#engine.remove(`/containers/${Id}?force=true`)));
-    const networks = await this.#engine.call<{ Id: string }[]>("GET", `/networks?filters=${filters}`);
-    await Promise.all(networks.map(({ Id }) => this.#engine.remove(`/networks/${Id}`)));
-  }
-
-  /** Existing denied paths under root; denied paths elsewhere are never mounted. */
-  #hidden(): Hidden[] {
-    return this.#inside(hiddenPaths(this.hostRoot, this.#denyRead));
-  }
-
-  /** The paths under root, with the path commands see them at; paths elsewhere are never mounted. */
-  #inside(paths: readonly { path: string; directory: boolean }[]): Hidden[] {
-    return paths.flatMap(({ path, directory }) => {
-      if (!isInside(this.hostRoot, path)) return [];
-      return [{ path, directory, target: posix.join(this.root, ...relative(this.hostRoot, path).split(sep)) }];
-    });
+  /** Closes this object and deletes a named sandbox with everything in it, also one that never started. With `root`, the same as close(): the directory stays. */
+  remove(): Promise<void> {
+    return this.#sandbox instanceof NamedSandbox ? this.#sandbox.remove() : this.close();
   }
 }

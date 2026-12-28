@@ -22,7 +22,7 @@ const fresh = () => {
   names.push(name);
   return name;
 };
-const provider = (options: DockerSandboxesOptions = {}) => new DockerSandboxes({ maxRunning: PLENTY, ...REMOTE, ...options });
+const provider = (options: DockerSandboxesOptions = {}) => new DockerSandboxes({ maxRunning: PLENTY, allowedDomains: [], ...REMOTE, ...options });
 
 async function run(sandbox: Sandbox, command: string) {
   const child = await sandbox.spawn("sh", { args: ["-c", command] });
@@ -37,7 +37,7 @@ afterAll(async () => {
 }, CASE_TIMEOUT_MS);
 
 it("rejects bad options", () => {
-  for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { image: "" }, { deniedDomains: ["example.com"] }, { env: { A: 1 } }, { env: { "A=B": "c" } }, { port: 2376 }, null])
+  for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { image: "" }, { setup: " " }, { env: { A: 1 } }, { env: { "A=B": "c" } }, { port: 2376 }, null])
     expect(() => new DockerSandboxes(options as DockerSandboxesOptions), JSON.stringify(options)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
@@ -60,6 +60,30 @@ cc -shared -fPIC $(python3-config --includes) native.c -o native.so; python -c '
 echo '{"name":"tool","version":"1.0.0","bin":"tool.js"}' > package.json; printf '#!/usr/bin/env node\\nconsole.log("installed")' > tool.js; npm install -g . >/dev/null; tool`);
     expect({ stdout, exitCode }).toEqual({ stdout: "native\ninstalled", exitCode: 0 });
   }, 5 * CASE_TIMEOUT_MS);
+
+  it("runs setup once as root, for every new sandbox", async () => {
+    // The date differs if it ran again; the odd characters show the script arrives unchanged.
+    const setup = `id -u > /etc/setup-user
+printf '%s' "it's \\"$HOME\\" é" > /etc/setup-text; date +%s%N > /etc/setup-time
+mkdir -p /home/user/tools; touch /home/user/tools/ready`;
+    const machines = provider({ setup });
+    const [one, two] = await Promise.all([machines.get(fresh()), machines.get(fresh())]);
+    const read = "cat /etc/setup-user /etc/setup-text /etc/setup-time; touch ~/tools/ready ~/tools/mine && echo writable";
+    const { stdout } = await run(one, read);
+    expect(stdout).toMatch(/^0\nit's "\/root" é\d+\nwritable$/);
+    expect((await run(two, read)).stdout).toBe(stdout);
+    expect((await run(await provider({ setup }).get(fresh()), read)).stdout).toBe(stdout);
+  }, 5 * CASE_TIMEOUT_MS);
+
+  it("says why setup failed", async () => {
+    await expect(provider({ setup: "echo the reason; false\necho not reached" }).get(fresh())).rejects.toMatchObject({ code: "SandboxUnavailable", message: expect.stringMatching(/the reason(?![^]*\nnot reached)/) });
+  }, CASE_TIMEOUT_MS);
+
+  it("opens the public internet by default, but no private network", async () => {
+    const machine = await provider({ allowedDomains: undefined }).get(fresh());
+    // The proxy's own answer for a host it refuses, without needing the internet here.
+    expect((await run(machine, "curl -s -m 5 -o /dev/null -w '%{http_code}' http://169.254.169.254/; echo; echo $HTTP_PROXY")).stdout).toBe("403\nhttp://beavory-proxy:3128");
+  }, CASE_TIMEOUT_MS);
 
   it("gives every command env, which spawn() can override", async () => {
     const machine = await provider({ env: { LEVEL: "all", REGION: "eu" } }).get(fresh());

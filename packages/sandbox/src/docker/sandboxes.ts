@@ -8,14 +8,16 @@ import type { Sandbox, SandboxFiles, SandboxInfo, SandboxProcess, SandboxProvide
 import { ContainerCommands, PID_DIRECTORY, PID_PREFIX } from "./commands.js";
 import { Engine, type RemoteEngine } from "./engine.js";
 import { containerFiles } from "./files.js";
-import { readyImage } from "./image.js";
+import { HOME, prepareImage, USER } from "./image.js";
 import { CONFLICT, createNetwork, hasStatus, NO_NETWORK, NO_NEW_PRIVILEGES, NOT_FOUND, proxyEnvironment, proxyKey, startProxyContainer } from "./network.js";
 import { DEFAULT_MEMORY_BYTES, DEFAULT_PIDS_LIMIT, DEFAULT_SOCKET, nonEmptyString, positiveInteger } from "./sandbox.js";
 
 export interface DockerSandboxesOptions {
   /** The image of new machines; it needs `sh`. By default one with Python, Node.js, git and a compiler, which is built the first time (about a minute). */
   image?: string;
-  /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet. None by default, so no network. */
+  /** Shell commands run once as root to add to the image, such as `apt-get update && apt-get install -y ffmpeg`. Each Docker runs them when they are new to it; the image keeps their text, so keep secrets out. */
+  setup?: string;
+  /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet, which is the default. An empty list means no network. */
   allowedDomains?: readonly string[];
   /** Hosts commands may not reach although `allowedDomains` matches them; `*.example.com` matches subdomains. */
   deniedDomains?: readonly string[];
@@ -56,6 +58,8 @@ interface Container {
 interface Listed { Id: string; Names: string[]; State: string; Labels: Record<string, string>; Created: number; NetworkSettings: { Networks: Record<string, unknown> } }
 interface Network { Id: string; Name: string; Containers: Record<string, unknown> }
 
+// Agents install packages and fetch what a task needs; the proxy keeps private networks out.
+const ANY_DOMAIN = ["*"];
 const DEFAULT_MAX_RUNNING = 20;
 const DEFAULT_WAIT_MS = 60_000;
 const DEFAULT_IDLE_MS = 5 * 60_000;
@@ -76,9 +80,7 @@ const BEAT_LABEL = "beavory.machine.beat";
 const PROXY_LABEL = "beavory.proxy";
 const PROXY_HOST = "beavory-proxy";
 const RUNNING = "running";
-// Commands run as this user in this directory; only root can reach the machine's own bookkeeping.
-const USER = "1000:1000";
-const HOME = "/home/user";
+// Commands run as another user, so only this one can reach the machine's own bookkeeping.
 const ROOT_USER = "0:0";
 const STATE = "/run/beavory";
 /** Commands show the machine is in use this often, or more often with a short idleMs. */
@@ -142,6 +144,7 @@ export class DockerSandboxes implements SandboxProvider {
   readonly #engine: Engine;
   /** Undefined for the one this package builds. */
   readonly #image?: string;
+  readonly #setup?: string;
   #ready?: Promise<string>;
   readonly #domains: ReturnType<typeof domainRules>;
   readonly #limits: Record<string, unknown>;
@@ -159,8 +162,9 @@ export class DockerSandboxes implements SandboxProvider {
   constructor(options: DockerSandboxesOptions = {}) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("DockerSandboxes options must be an object");
-    const { image, allowedDomains, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, env = {} } = options;
+    const { image, setup, allowedDomains = ANY_DOMAIN, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, env = {} } = options;
     if (image !== undefined) this.#image = nonEmptyString(image, image, "image");
+    if (setup !== undefined) this.#setup = nonEmptyString(setup, setup, "setup");
     this.#domains = domainRules(allowedDomains, deniedDomains);
     if (cpus !== undefined && !(Number.isFinite(cpus) && cpus > 0)) invalidConfiguration("sandbox.cpus must be a positive number");
     this.#limits = {
@@ -294,12 +298,8 @@ export class DockerSandboxes implements SandboxProvider {
   }
 
   async #prepareImage(): Promise<string> {
-    if (this.#image !== undefined) {
-      await this.#engine.pull(this.#image);
-      return this.#image;
-    }
     // One build for all names asked for at once; checked again later, since someone may delete the image.
-    return this.#ready ??= readyImage(this.#engine).finally(() => this.#ready = undefined);
+    return this.#ready ??= prepareImage(this.#engine, this.#image, this.#setup).finally(() => this.#ready = undefined);
   }
 
   /** Starts a stopped machine once there is a place for it. */

@@ -245,10 +245,12 @@ Use one name per user, not per chat: a user's chats then share files, and a hund
 | `waitMs` | 60 seconds | How long `get()` waits while all of them are in use, before it rejects with `SandboxCapacity`. |
 | `idleMs` | 5 minutes | When an unused sandbox stops, at least 10 seconds. `false` keeps it running, also after Docker restarts. |
 | `cpus` | no limit | Processors each sandbox may use, such as `0.5`. |
+| `setup` | none | Shell commands that add to the image, see [What is installed](#what-is-installed). |
+| `allowedDomains` | `["*"]` | Hosts commands may reach. The public internet by default; `[]` for no network. |
 | `env` | none | Environment variables of every command. Commands can read them all, so never put an API key here. |
 | `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, see [Run sandboxes on another machine](#run-sandboxes-on-another-machine). |
 
-`memoryBytes`, `pidsLimit`, `allowedDomains`, `deniedDomains` and `socketPath` work as in `DockerSandbox`; `image` has [its own default](#what-is-installed). A changed `image` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
+`memoryBytes`, `pidsLimit`, `deniedDomains` and `socketPath` work as in `DockerSandbox`; `image` has [its own default](#what-is-installed). A changed `image`, `setup` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
 
 `list()` returns the sandboxes a page at a time, with their status and when they last ran. This removes those unused for 30 days:
 
@@ -280,17 +282,22 @@ Some behavior to plan for:
 
 You do not prepare anything. The first time, `DockerSandboxes` builds an image on that Docker, which takes a minute or two; after that a new sandbox starts in under a second. It has Python 3 with `pip`, Node.js 24 with `npm`, `git`, `curl`, `unzip` and a C compiler.
 
-Nobody can list in advance what every task needs, so commands install the rest themselves: `pip install pandas`, `npm install`, or `git clone` and the setup of that repository. What they install stays in the user's sandbox for the next time. They need the network for it. This opens the public internet but keeps your own network closed:
+Nobody can list in advance what every task needs, so commands install the rest themselves: `pip install pandas`, `npm install`, or `git clone` and the setup of that repository. What they install stays in the user's sandbox for the next time.
+
+Commands are not root, so `apt-get install` fails. Programs that need it go into `setup`:
 
 ```ts
 import { DockerSandboxes } from "@beavory/sandbox";
 
-const sandboxes = new DockerSandboxes({ allowedDomains: ["*"] });
+const sandboxes = new DockerSandboxes({
+  setup: "apt-get update && apt-get install -y ffmpeg",
+});
 ```
 
-- **To allow package installs only**, list the registries instead: `["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]`. See [Open the internet except some hosts](#open-the-internet-except-some-hosts) for what an open network risks.
-- **Commands are not root**, so `apt-get install` fails. `pip` and `npm install -g` work, because they install into the user's home directory.
-- **Check a suspicious repository in a sandbox of its own**, such as `check:user-42`, and `remove()` it afterwards. Its code can read every file in the sandbox it runs in, and send it out when the network is open.
+`setup` runs as root, once on each Docker and not once per user: the result becomes the image of every new sandbox. The first `get()` waits for it, at most 10 minutes. When you change it, it runs again, and new sandboxes get the result. When a command in it fails, `get()` rejects with what the command printed. The image keeps the text of `setup`, so do not put a password in it.
+
+- **The network is open.** Unlike the other sandboxes, these reach the public internet unless you say otherwise, because installing needs it. Your own network, other sandboxes and `169.254.169.254` stay closed. A command can therefore send the files of its user anywhere. When they must not leave, list the hosts you need, such as `allowedDomains: ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]`, or pass `[]` for no network.
+- **Check a suspicious repository in a sandbox of its own**, such as `check:user-42`, and `remove()` it afterwards. Its code can read every file in the sandbox it runs in, and send it out.
 
 To use an image of your own, name it. It needs `sh`, and an image Docker does not have is pulled without credentials:
 
@@ -381,7 +388,7 @@ To keep sandboxes somewhere else, such as a cloud service, implement `SandboxPro
 
 ## Network and secrets
 
-By default a command has no network and cannot read your credentials. Open only what the task needs.
+By default a command has no network (with [`DockerSandboxes`](#dockersandboxes), it has the public internet) and cannot read your credentials. Open only what the task needs.
 
 ### Allow network access to some hosts
 

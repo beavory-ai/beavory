@@ -16,6 +16,8 @@ const END_MAX_REPEAT_MS = 1_000;
 // Every call is bounded, so a hung engine fails instead of blocking start(), spawn() or close().
 const REQUEST_TIMEOUT_MS = 30_000;
 const KEEP_ALIVE_MS = 30_000;
+/** How much of the output of a failed build its error quotes. */
+const BUILD_OUTPUT_LENGTH = 1_000;
 // A pull or build is one request.
 const PULL_TIMEOUT_MS = 600_000;
 
@@ -100,9 +102,11 @@ export class Engine {
   async #prepare(path: string, failure: string, body?: Buffer): Promise<void> {
     const reply = await this.send("POST", path, body, PULL_TIMEOUT_MS);
     // A failed pull or build can still answer 200, with the error in its progress stream.
-    const error = reply.status >= FIRST_HTTP_ERROR ? this.#message(reply)
-      : reply.text.split("\n").filter((line) => line.trim()).map((line) => this.#parse<{ error?: string }>("POST", path, line)).find((event) => event.error)?.error;
-    if (error !== undefined) throw engineFailed(`${failure}: ${error}`);
+    if (reply.status >= FIRST_HTTP_ERROR) throw engineFailed(`${failure}: ${this.#message(reply)}`);
+    const events = reply.text.split("\n").filter((line) => line.trim()).map((line) => this.#parse<{ error?: string; stream?: string }>("POST", path, line));
+    const error = events.find((event) => event.error)?.error;
+    // The error of a build names only the command that failed; what the command printed says why.
+    if (error !== undefined) throw engineFailed(`${failure}: ${error}\n${events.map((event) => event.stream ?? "").join("").slice(-BUILD_OUTPUT_LENGTH)}`.trimEnd());
   }
 
   /** Starts an exec, or attaches to a container, with an HTTP upgrade and returns the raw connection: stdin one way, the multiplexed output the other. */

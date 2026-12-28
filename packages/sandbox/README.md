@@ -334,7 +334,7 @@ A failing engine call after start rejects with `SandboxEngineFailed`.
 ## DockerSandboxes
 
 ```ts
-const sandboxes = new DockerSandboxes({ image?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, env?, socketPath?, host?, port?, ca?, cert?, key? });
+const sandboxes = new DockerSandboxes({ image?, setup?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, env?, socketPath?, host?, port?, ca?, cert?, key? });
 const sandbox = await sandboxes.get("user-42"); // also stop(name), remove(name) and list({ limit?, cursor? })
 ```
 
@@ -349,6 +349,8 @@ only record of them, so servers need no state or coordination.
 | `waitMs` | 60 s | How long `get()` waits while all are in use, before it rejects with `SandboxCapacity`. |
 | `idleMs` | 5 min | An unused sandbox stops after this, keeping its files; at least 10 s. `false` keeps it running. |
 | `image` | built the first time | The image of new sandboxes. The default has Python, Node.js, git and a C compiler, and is built on the engine when it is first needed (a minute or two, about 1 GB). |
+| `setup` | none | Shell commands run once as root on each engine to add to the image. The image keeps their text. |
+| `allowedDomains` | `["*"]` | Hosts commands may reach: the public internet, never private networks. `[]` for no network. |
 | `env` | none | Environment variables of every command. Commands can read them, so keep secrets out. |
 | `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, over TLS with a client certificate (port 2376 by default). The [guide](../../examples/guide/plugins/sandbox.md#run-sandboxes-on-another-machine) sets one up. |
 

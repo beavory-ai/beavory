@@ -250,7 +250,7 @@ Use one name per user, not per chat: a user's chats then share files, and a hund
 | `env` | none | Environment variables of every command. Commands can read them all, so never put an API key here. |
 | `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, see [Run sandboxes on another machine](#run-sandboxes-on-another-machine). |
 
-`memoryBytes`, `pidsLimit`, `deniedDomains` and `socketPath` work as in `DockerSandbox`; `image` has [its own default](#what-is-installed). A changed `image`, `setup` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
+`memoryBytes`, `pidsLimit`, `deniedDomains` and `socketPath` work as in `DockerSandbox`. A changed `setup` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
 
 `list()` returns the sandboxes a page at a time, with their status and when they last ran. This removes those unused for 30 days:
 
@@ -294,20 +294,10 @@ const sandboxes = new DockerSandboxes({
 });
 ```
 
-`setup` runs as root, once on each Docker and not once per user: the result becomes the image of every new sandbox. The first `get()` waits for it, at most 10 minutes. When you change it, it runs again, and new sandboxes get the result. When a command in it fails, `get()` rejects with what the command printed. The image keeps the text of `setup`, so do not put a password in it.
+`setup` runs as root, once on each Docker and not once per user: the result becomes the image of every new sandbox. The first `get()` waits for it, at most 10 minutes. When you change it, it runs again, and new sandboxes get the result; existing ones stay as they are until you `remove()` them, which deletes their files too. Docker keeps the image of each version until you delete it with `docker rmi`. When a command in it fails, `get()` rejects with what the command printed. The image keeps the text of `setup`, so do not put a password in it.
 
 - **The network is open.** Unlike the other sandboxes, these reach the public internet unless you say otherwise, because installing needs it. Your own network, other sandboxes and `169.254.169.254` stay closed. A command can therefore send the files of its user anywhere. When they must not leave, list the hosts you need, such as `allowedDomains: ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]`, or pass `[]` for no network.
 - **Check a suspicious repository in a sandbox of its own**, such as `check:user-42`, and `remove()` it afterwards. Its code can read every file in the sandbox it runs in, and send it out.
-
-To use an image of your own, name it. It needs `sh`, and an image Docker does not have is pulled without credentials:
-
-```ts
-import { DockerSandboxes } from "@beavory/sandbox";
-
-const sandboxes = new DockerSandboxes({ image: "python:3.13-slim" });
-```
-
-A changed image reaches new sandboxes only. Existing ones keep theirs until you `remove()` them, which deletes their files too.
 
 ### Run sandboxes on another machine
 

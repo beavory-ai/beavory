@@ -67,8 +67,7 @@ Implements [`SandboxProvider`](#sandboxprovider) with one container per name on 
 
 | `DockerSandboxesOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `image` | `string` | [built the first time](../plugins/sandbox.md#what-is-installed) | The image of new sandboxes. It needs `sh`. The default has Python, Node.js, git and a C compiler. |
-| `setup` | `string` | none | Shell commands run once as root on each Docker to add to the image, such as `apt-get update && apt-get install -y ffmpeg`. |
+| `setup` | `string` | none | Shell commands run once as root on each Docker to install more than [every sandbox has](../plugins/sandbox.md#what-is-installed), such as `apt-get update && apt-get install -y ffmpeg`. |
 | `allowedDomains` | `readonly string[]` | `["*"]` | Hosts commands may reach, by default every host on the public internet. `[]` for no network. |
 | `deniedDomains` | `readonly string[]` | none | Hosts commands may not reach although `allowedDomains` matches them. |
 | `memoryBytes` | `number` | 1 GiB | Memory limit of each sandbox. |

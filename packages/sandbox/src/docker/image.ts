@@ -33,14 +33,12 @@ async function build(engine: Engine, dockerfile: string): Promise<string> {
   return image;
 }
 
-/** Makes the image of new sandboxes ready on the engine: `image`, or the one above, with `setup` run in it as root. */
-export async function prepareImage(engine: Engine, image: string | undefined, setup: string | undefined): Promise<string> {
-  if (image !== undefined) await engine.pull(image);
-  const base = image ?? await build(engine, DOCKERFILE);
+/** Makes the image of new sandboxes ready on the engine: the one above, with `setup` run in it as root. */
+export async function prepareImage(engine: Engine, setup?: string): Promise<string> {
+  const base = await build(engine, DOCKERFILE);
   if (setup === undefined) return base;
   // As JSON the script reaches the shell unchanged. What it leaves in the home directory belongs to the commands' user.
   return build(engine, `FROM ${base}
-USER 0
 RUN ${JSON.stringify(["sh", "-ec", setup])}
 RUN [ ! -d ${HOME} ] || chown -R ${USER} ${HOME}
 `);

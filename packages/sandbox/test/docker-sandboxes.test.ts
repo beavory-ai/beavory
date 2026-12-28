@@ -37,7 +37,7 @@ afterAll(async () => {
 }, CASE_TIMEOUT_MS);
 
 it("rejects bad options", () => {
-  for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { image: "" }, { setup: " " }, { env: { A: 1 } }, { env: { "A=B": "c" } }, { port: 2376 }, null])
+  for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { setup: " " }, { env: { A: 1 } }, { env: { "A=B": "c" } }, { port: 2376 }, null])
     expect(() => new DockerSandboxes(options as DockerSandboxesOptions), JSON.stringify(options)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 

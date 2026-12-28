@@ -13,9 +13,7 @@ import { CONFLICT, createNetwork, hasStatus, NO_NETWORK, NO_NEW_PRIVILEGES, NOT_
 import { DEFAULT_MEMORY_BYTES, DEFAULT_PIDS_LIMIT, DEFAULT_SOCKET, nonEmptyString, positiveInteger } from "./sandbox.js";
 
 export interface DockerSandboxesOptions {
-  /** The image of new machines; it needs `sh`. By default one with Python, Node.js, git and a compiler, which is built the first time (about a minute). */
-  image?: string;
-  /** Shell commands run once as root to add to the image, such as `apt-get update && apt-get install -y ffmpeg`. Each Docker runs them when they are new to it; the image keeps their text, so keep secrets out. */
+  /** Shell commands that install more than the Python, Node.js, git and compiler every machine has, such as `apt-get update && apt-get install -y ffmpeg`. Each Docker runs them once, as root, and keeps their text, so keep secrets out. */
   setup?: string;
   /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet, which is the default. An empty list means no network. */
   allowedDomains?: readonly string[];
@@ -142,8 +140,6 @@ function containerName(name: string): string {
  */
 export class DockerSandboxes implements SandboxProvider {
   readonly #engine: Engine;
-  /** Undefined for the one this package builds. */
-  readonly #image?: string;
   readonly #setup?: string;
   #ready?: Promise<string>;
   readonly #domains: ReturnType<typeof domainRules>;
@@ -162,8 +158,7 @@ export class DockerSandboxes implements SandboxProvider {
   constructor(options: DockerSandboxesOptions = {}) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("DockerSandboxes options must be an object");
-    const { image, setup, allowedDomains = ANY_DOMAIN, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, env = {} } = options;
-    if (image !== undefined) this.#image = nonEmptyString(image, image, "image");
+    const { setup, allowedDomains = ANY_DOMAIN, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, env = {} } = options;
     if (setup !== undefined) this.#setup = nonEmptyString(setup, setup, "setup");
     this.#domains = domainRules(allowedDomains, deniedDomains);
     if (cpus !== undefined && !(Number.isFinite(cpus) && cpus > 0)) invalidConfiguration("sandbox.cpus must be a positive number");
@@ -299,7 +294,7 @@ export class DockerSandboxes implements SandboxProvider {
 
   async #prepareImage(): Promise<string> {
     // One build for all names asked for at once; checked again later, since someone may delete the image.
-    return this.#ready ??= prepareImage(this.#engine, this.#image, this.#setup).finally(() => this.#ready = undefined);
+    return this.#ready ??= prepareImage(this.#engine, this.#setup).finally(() => this.#ready = undefined);
   }
 
   /** Starts a stopped machine once there is a place for it. */

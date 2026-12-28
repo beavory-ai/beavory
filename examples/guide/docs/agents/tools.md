@@ -599,6 +599,8 @@ const chargeOrder = createTool({
 - `{ status: "safeToRetry" }`: the action did not happen. The tool runs again in the original call's slot, so it does not count as an extra tool call.
 - `{ status: "unknown" }`: you cannot tell either. The answer ends with `ToolOutcomeUnknown`, as without `recovery`.
 
+When the outside system keeps data per user, `reconcile()` also receives `scope`, the scope of the Session or run that made the call, such as `{ userId: "user-17" }`. It is `{}` when none was set, as in an app with one user.
+
 Checkpoints do not make outside actions happen exactly once; your idempotency key and `reconcile()` do. For work that a plugin runs, such as a deploy started from a hook, use an **effect** instead: a registered action that Beavory runs at most once per key within a Thread and reconciles the same way. See [Reference: effects](../../reference/plugin.md#effects).
 
 ## When to move to Code Mode

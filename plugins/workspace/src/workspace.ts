@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import type { Scope } from "@beavory/core";
 import type { Sandbox } from "@beavory/sandbox";
 import { invalidConfiguration } from "./errors.js";
 import type { WorkspaceRoot } from "./files/confine.js";
@@ -71,13 +72,15 @@ export class FileRoot {
   }
 }
 
-/** Gives each call the root it works on: one for all, or that of the sandbox its scope has. */
+/** Gives each call the root it works on: one for all, or that of the sandbox its scope has. Recovery passes the scope, as no `tool.start` told it. */
 export function fileRoots(location: FileLocation, sandboxes?: ScopedSandboxes) {
   if (sandboxes)
-    return <Result>(toolExecutionId: string, signal: AbortSignal | undefined, work: (workspace: FileRoot) => Promise<Result>) =>
-      sandboxes.use(toolExecutionId, signal, (sandbox) => work(new FileRoot({ sandbox, confine: location.confine })));
+    return <Result>(toolExecutionId: string, signal: AbortSignal | undefined, work: (workspace: FileRoot) => Promise<Result>, recovering?: Scope) => {
+      const inSandbox = (sandbox: Sandbox) => work(new FileRoot({ sandbox, confine: location.confine }));
+      return recovering ? sandboxes.useOnce(toolExecutionId, recovering, inSandbox) : sandboxes.use(toolExecutionId, signal, inSandbox);
+    };
   const workspace = new FileRoot(location);
-  return <Result>(_toolExecutionId: string, _signal: AbortSignal | undefined, work: (workspace: FileRoot) => Promise<Result>) => work(workspace);
+  return <Result>(_toolExecutionId: string, _signal: AbortSignal | undefined, work: (workspace: FileRoot) => Promise<Result>, _recovering?: Scope) => work(workspace);
 }
 
 export class FileWriteQueue {

@@ -120,7 +120,7 @@ it.each([
     expect(recovered.tools[0]?.result?.content).toEqual([{ type: "text", text: "Edited orders.ts" }]);
     expect(await readFile(join(root, path), "utf8")).toBe("const status = 'paid';\n");
     expect(reconcileEdit).toHaveBeenCalledTimes(1);
-    expect(reconcileEdit).toHaveBeenCalledWith({ toolExecutionId: record.id, ...input });
+    expect(reconcileEdit).toHaveBeenCalledWith({ toolExecutionId: record.id, ...input, scope: {} });
     expect(executions).toBe(scenario.executions);
   } finally {
     await harness.dispose();
@@ -130,7 +130,7 @@ it.each([
 it("keeps the result unknown when the requested file is missing", async () => {
   const reconcileEdit = vi.fn(() => "completed" as const);
   const tool = createEditFile({ root, reconcileEdit });
-  await expect(tool.recovery!.reconcile({ id: "edit-1", key: "edit-1", input: { ...input, path: "missing.ts" } }))
+  await expect(tool.recovery!.reconcile({ id: "edit-1", key: "edit-1", input: { ...input, path: "missing.ts" }, scope: {} }))
     .resolves.toEqual({ status: "unknown" });
   expect(reconcileEdit).not.toHaveBeenCalled();
 });
@@ -202,7 +202,7 @@ it.each([
     expect(reconcilePatch).not.toHaveBeenCalled();
 
     await harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId }));
-    expect(reconcilePatch).toHaveBeenCalledExactlyOnceWith({ toolExecutionId: record!.id, patch });
+    expect(reconcilePatch).toHaveBeenCalledExactlyOnceWith({ toolExecutionId: record!.id, patch, scope: {} });
     expect(executions).toBe(scenario.effect === "none" ? 2 : 1);
     expect(await readFile(join(root, path), "utf8")).toContain("'paid'");
     const recovered = await harness.records(streamId);
@@ -225,7 +225,7 @@ it("leaves an incomplete completion report unknown", async () => {
   const reconcilePatch = vi.fn((): PatchRecoveryDecision => ({ status: "completed", paths: [path] }));
   const tool = createApplyPatch({ root, reconcilePatch });
   const reconcile = (patch: string) =>
-    tool.recovery?.reconcile({ id: "patch-1", key: "patch-1", input: { patch } });
+    tool.recovery?.reconcile({ id: "patch-1", key: "patch-1", input: { patch }, scope: {} });
   await expect(reconcile(patch)).resolves.toEqual({ status: "unknown" });
   expect(reconcilePatch).toHaveBeenCalledOnce();
 });

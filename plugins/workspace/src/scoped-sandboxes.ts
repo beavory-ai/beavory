@@ -74,6 +74,16 @@ export class ScopedSandboxes {
     }
   }
 
+  /** For a call that recovery asks about: the sandbox closes again unless a Session holds it too. */
+  async useOnce<Result>(toolExecutionId: string, scope: Scope, work: (sandbox: Sandbox) => Promise<Result>): Promise<Result> {
+    this.claim(toolExecutionId, toolExecutionId, scope);
+    try {
+      return await this.use(toolExecutionId, undefined, work);
+    } finally {
+      await this.release(toolExecutionId);
+    }
+  }
+
   async release(holder: string): Promise<void> {
     for (const [id, call] of this.#calls) if (call.holder === holder) this.#calls.delete(id);
     const key = this.#keys.get(holder);

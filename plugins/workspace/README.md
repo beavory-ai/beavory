@@ -58,7 +58,7 @@ in the sandbox you pass. To serve several users, pass a function instead:
 `sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId) })` gives
 each Session scope a sandbox of its own, started by its first tool call and
 closed by the plugin with the last Session that used it. A scope without the
-field fails the call, and `reconcile` cannot be used.
+field fails the call.
 
 | Setting | Without a sandbox | With a sandbox |
 | --- | --- | --- |
@@ -300,7 +300,7 @@ The OpenAI adapter sends `apply_patch` as a Beavory function tool.
 Set `tools.apply_patch.reconcile` on `WorkspacePlugin` or pass
 `reconcilePatch` to `createApplyPatch`. On recovery,
 Beavory validates the patch targets in the workspace and calls the callback
-with the original `patch` and `toolExecutionId`. The callback can return one
+with the original `patch`, the `toolExecutionId` and the `scope` of the Session. The callback can return one
 of three decisions.
 
 | Decision | Result |
@@ -347,8 +347,8 @@ When the application restores a persisted Session and calls
 `session.recover({ streamId })`, it can reconcile an unconfirmed `edit_file`
 call through `tools.edit_file.reconcile` on `WorkspacePlugin` or
 `reconcileEdit` on `createEditFile`. The callback receives the existing
-`toolExecutionId`, a validated `path`, and the requested
-`edits`. It returns one of these decisions.
+`toolExecutionId`, a validated `path`, the requested
+`edits` and the `scope` of the Session. It returns one of these decisions.
 
 | Decision | Meaning |
 | --- | --- |

@@ -579,7 +579,7 @@ ToolExecutionContext có `signal`, `threadId`, `streamId`, `turnId`,
 `context.suspend()` trong tool khác decision-context suspend: tool không cần tự
 đăng ký InterruptionDefinition. `resumeSchema` validate câu trả lời; `resume()`
 xử lý câu trả lời đó. ToolRecovery có `idempotencyKey(input, { toolExecutionId })`
-và `reconcile({ id, input, key })`, trả completed/result, safeToRetry hoặc unknown.
+và `reconcile({ id, input, key, scope })`, trả completed/result, safeToRetry hoặc unknown.
 Xem ví dụ chạy thật trong [tool guide](../examples/guide/docs/agents/tools.md).
 
 Provider đăng ký qua `beavory.models.register()` có `id`,

@@ -99,9 +99,6 @@ export class WorkspacePlugin implements Plugin {
     // An unsandboxed shell reaches any file the host user can, so confining a file tool beside one would mislead.
     if (!options.sandbox && exec !== false && [tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined))
       invalidConfiguration("A confined file tool beside exec_command needs a sandbox, or commands reach files outside root: pass sandbox or disable tools.exec_command");
-    // Recovery asks before the Session is known, so there is no telling whose files to look at.
-    if (scoped && [tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some((tool) => tool && tool.reconcile !== undefined))
-      invalidConfiguration("reconcile needs one sandbox for all: it cannot know whose sandbox an interrupted write was in");
     const patch = configureTool(tools?.[APPLY_PATCH], (options) =>
       createApplyPatch({ ...location, confine: options?.confine, reconcilePatch: options?.reconcile }, scoped));
     const edit = configureTool(tools?.[EDIT_FILE], (options) =>

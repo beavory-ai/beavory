@@ -508,6 +508,7 @@ export async function recoverTools(
             id: record.id,
             input: tool.inputSchema.parse(record.arguments),
             key: record.idempotencyKey,
+            scope: record.scope,
           })
           : { status: "unknown" as const };
       if (outcome.status === "unknown") return false;

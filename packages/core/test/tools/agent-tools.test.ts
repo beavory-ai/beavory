@@ -16,6 +16,7 @@ import { createTool } from "../../src/tools/tool.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { BeavoryError } from "../../src/errors.js";
+import type { Scope } from "../../src/state/schema.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
 
 const response = (count: number) => ({
@@ -346,7 +347,8 @@ it("suspends preparation before dispatch and resumes the right tool without repe
 
 it("recovers every dispatched tool and preserves completed siblings without redispatch", async () => {
   const executions: number[] = [],
-    reconciled: number[] = [];
+    reconciled: number[] = [],
+    scopes: Scope[] = [];
   const work = createTool({
     name: "work",
     description: "Work",
@@ -359,8 +361,9 @@ it("recovers every dispatched tool and preserves completed siblings without redi
     },
     recovery: {
       idempotencyKey: (_, identity) => identity.id,
-      reconcile: async ({ input }) => {
+      reconcile: async ({ input, scope }) => {
         reconciled.push(input.index);
+        scopes.push(scope);
         return { status: "completed", output: "reconciled " + input.index };
       },
     },
@@ -384,6 +387,7 @@ it("recovers every dispatched tool and preserves completed siblings without redi
     );
     expect(executions.sort()).toEqual([0, 1, 2]);
     expect(reconciled.sort()).toEqual([0, 2]);
+    expect(scopes).toEqual([{}, {}]);
     const records = await harness.records(stream.id!);
     expect(records.tools.map((tool) => tool.status)).toEqual([
       "succeeded",

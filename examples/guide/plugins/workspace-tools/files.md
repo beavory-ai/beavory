@@ -119,7 +119,7 @@ const { activeStreamId } = await thread!.snapshot();
 if (activeStreamId) await session.recover({ streamId: activeStreamId });
 ```
 
-The `edit_file` callback receives `{ toolExecutionId, path, edits }`, and the `apply_patch` callback `{ toolExecutionId, patch }`. Before calling it, the tool checks that the target files can still be resolved; if not, the outcome is `unknown` without asking. What each answer does:
+The `edit_file` callback receives `{ toolExecutionId, path, edits, scope }`, and the `apply_patch` callback `{ toolExecutionId, patch, scope }`. `scope` is that of the Session, so with [a sandbox per user](index.md#give-every-user-their-own-computer) it tells whose file it was; ignore it when your app has one user. Before calling it, the tool checks that the target files can still be resolved; if not, the outcome is `unknown` without asking. What each answer does:
 
 | Answer | Effect |
 | --- | --- |

@@ -11,6 +11,7 @@ import { ToolMessage, withWellFormedText } from "../messages/message.js";
 import type { TrackedServices } from "../engine/tracked-effects.js";
 import { ToolSuspension } from "./suspension.js";
 import { canonicalJson } from "../state/commit.js";
+import type { Scope } from "../state/schema.js";
 import { jsonSchema } from "./json-schema.js";
 export { ToolSuspension } from "./suspension.js";
 
@@ -74,6 +75,8 @@ export interface ToolRecovery<I> {
     id: string;
     input: I;
     key: string;
+    /** The scope of the Session or run that made the call, such as its user; `{}` without one. */
+    scope: Scope;
   }): Promise<ReconcileResult>;
 }
 export interface ToolRetryOptions {

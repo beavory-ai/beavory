@@ -1,3 +1,4 @@
+import type { Scope } from "@beavory/core";
 import { createTool, type ReconcileResult } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPath } from "./errors.js";
@@ -20,6 +21,8 @@ export interface EditFileOptions extends FileLocation {
     readonly toolExecutionId: string;
     readonly path: string;
     readonly edits: readonly Readonly<Replacement>[];
+    /** The scope of the Session or run that made the call, such as its user; `{}` without one. */
+    readonly scope: Scope;
   }) => EditRecoveryDecision | Promise<EditRecoveryDecision>;
 }
 
@@ -49,13 +52,13 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions, 
     },
     recovery: {
       idempotencyKey: (_input, { id }) => id,
-      async reconcile({ id, input: { path, edits } }) {
+      async reconcile({ id, input: { path, edits }, scope }) {
         if (!reconcileEdit || !path.isWellFormed()) return { status: RECOVERY.UNKNOWN };
         const paths = await withRoot(id, undefined, (workspace) =>
-          new FileWriteQueue(workspace).run(undefined, (root) => findEditTarget(root, workspace.toHost(path)))).catch(() => []);
+          new FileWriteQueue(workspace).run(undefined, (root) => findEditTarget(root, workspace.toHost(path))), scope).catch(() => []);
         const [existing] = paths;
         if (!existing) return { status: RECOVERY.UNKNOWN };
-        const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits });
+        const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits, scope });
         if (status === RECOVERY.COMPLETED) return { status, output: editResult(existing) };
         return { status: status === RECOVERY.SAFE_TO_RETRY ? status : RECOVERY.UNKNOWN };
       },

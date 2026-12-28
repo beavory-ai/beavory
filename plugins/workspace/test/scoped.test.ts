@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BeavoryError, stream, type JsonObject, type Scope, type Session } from "@beavory/core";
+import { BeavoryError, stream, type JsonObject, type PluginContext, type Scope, type Session } from "@beavory/core";
+import type { Tool } from "@beavory/core/tool";
 import type { MockModelScript } from "@beavory/core/testing";
 import type { Sandbox, SandboxProcess } from "@beavory/sandbox";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -160,11 +161,72 @@ it("runs background commands in the user's sandbox and stops them with the Sessi
   });
 });
 
+it("recovers an interrupted edit in the sandbox of the user who made it", async () => {
+  const reconcile = vi.fn(() => "safeToRetry" as const);
+  let lost = false;
+  const interrupted = new WorkspacePlugin({
+    sandbox: ({ scope }) => {
+      const sandbox = userSandbox(String(scope.userId));
+      const start = sandbox.start;
+      // The second start is the edit's; storage failing there leaves its outcome unknown.
+      let starts = 0;
+      sandbox.start = async () => {
+        await start();
+        if (scope.userId === "bob" && ++starts === 2 && !lost) {
+          lost = true;
+          throw new BeavoryError("StorageUnavailable", "Lost");
+        }
+      };
+      return sandbox;
+    },
+    tools: { edit_file: { reconcile } },
+  });
+  const edits = [{ oldText: "pending", newText: "paid" }];
+  await runs([interrupted], [
+    add("a.txt", "ann pending"), { text: "ok" }, add("a.txt", "bob pending"), call("edit_file", { path: "a.txt", edits }), { text: "ok" },
+  ], async (harness) => {
+    await say(await session(harness, { userId: "ann" }));
+    const bob = await session(harness, { userId: "bob" });
+    let streamId = "";
+    bob.subscribe(stream.end, (event) => { streamId = event.streamId!; });
+    await say(bob);
+    expect(lost).toBe(true);
+    expect(await readFile(join(directory, "bob", "a.txt"), "utf8")).toBe("bob pending\n");
+    await bob.recover({ streamId });
+    await vi.waitFor(async () => expect(await readFile(join(directory, "bob", "a.txt"), "utf8")).toBe("bob paid\n"));
+    await vi.waitFor(() => expect(bob.isIdle()).toBe(true));
+    expect(reconcile).toHaveBeenCalledExactlyOnceWith({ toolExecutionId: expect.any(String), path: "a.txt", edits, scope: { userId: "bob" } });
+    expect(await readFile(join(directory, "ann", "a.txt"), "utf8")).toBe("ann pending\n");
+  });
+});
+
+it("closes a sandbox that only recovery opened, and does not guess without a user", async () => {
+  const edit = vi.fn(() => "completed" as const);
+  const patch = vi.fn(() => ({ status: "completed" as const, paths: ["a.txt"] }));
+  const tools = new Map<string, Tool>();
+  await new WorkspacePlugin({
+    sandbox: ({ scope }) => userSandbox(String(scope.userId)),
+    tools: { edit_file: { reconcile: edit }, apply_patch: { reconcile: patch } },
+  }).setup({ tools: { register: (tool: Tool) => tools.set(tool.name, tool) }, hook: () => { }, defer: () => { } } as unknown as PluginContext);
+  await mkdir(join(directory, "ann"));
+  await writeFile(join(directory, "ann", "a.txt"), "paid");
+  const ask = (name: string, input: object, scope: Scope) => tools.get(name)!.recovery!.reconcile({ id: "call", key: "call", input, scope });
+  const edited = { path: "a.txt", edits: [{ oldText: "pending", newText: "paid" }] };
+  const patched = { patch: "*** Begin Patch\n*** Add File: a.txt\n+paid\n*** End Patch" };
+  expect(await ask("edit_file", edited, { userId: "ann" })).toEqual({ status: "completed", output: "Edited a.txt" });
+  expect(await ask("apply_patch", patched, { userId: "ann" })).toEqual({ status: "completed", output: { paths: ["a.txt"] } });
+  expect(opened).toHaveLength(2);
+  for (const { sandbox } of opened) expect(sandbox.close).toHaveBeenCalledOnce();
+  expect(await ask("edit_file", edited, {})).toEqual({ status: "unknown" });
+  expect(await ask("apply_patch", patched, { projectId: "p1" })).toEqual({ status: "unknown" });
+  expect(edit).toHaveBeenCalledOnce();
+  expect(patch).toHaveBeenCalledOnce();
+  expect(opened).toHaveLength(2);
+});
+
 it("refuses what it cannot keep, and has one identity whoever calls", () => {
   const sandbox = () => userSandbox("ann");
   expect(() => new WorkspacePlugin({ sandbox, root: directory })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
-  expect(() => new WorkspacePlugin({ sandbox, tools: { edit_file: { reconcile: () => "completed" } } }))
-    .toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining("reconcile") }));
   expect(new WorkspacePlugin({ sandbox }).configurationId).toBe(JSON.stringify({
     tools: ["apply_patch", "edit_file"], confined: ["apply_patch", "edit_file"], sandbox: { per: "scope" },
   }));

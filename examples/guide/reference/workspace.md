@@ -33,7 +33,7 @@ Registers the [tools](#tools) below. Initialization starts a sandbox passed as a
 | `WorkspaceOptions` field | Type | Description |
 | --- | --- | --- |
 | `root` | `string` | Runs every tool on the host, with your application's permissions. |
-| `sandbox` | [`Sandbox`](sandbox.md) or `({ scope }) => Sandbox` | Runs commands in this sandbox; file tools work on its `hostRoot`, or through its `files` when its `location` is `"remote"`. A function gives each Session scope, such as a user, its own sandbox: it is called on the first tool call, and the plugin closes the sandbox with the last Session that used it. Reading a field the scope lacks throws. It cannot be combined with `reconcile`. |
+| `sandbox` | [`Sandbox`](sandbox.md) or `({ scope }) => Sandbox` | Runs commands in this sandbox; file tools work on its `hostRoot`, or through its `files` when its `location` is `"remote"`. A function gives each Session scope, such as a user, its own sandbox: it is called on the first tool call, and the plugin closes the sandbox with the last Session that used it. Reading a field the scope lacks throws. |
 | `tools` | object | Options per tool, by its default name. |
 
 Set exactly one of `root` and `sandbox`. In `tools`, `false` disables a tool (`exec_command: false` also removes `stop_command` and `command_output`) and `name` renames it for the model:
@@ -75,7 +75,7 @@ The `read_file` tool for `Agent.tools`, without the plugin. Like every factory b
 createEditFile(options: EditFileOptions): Tool
 ```
 
-The `edit_file` tool. `EditFileOptions` adds `reconcileEdit` to the location. It is called when a run is recovered after a crash during an edit, with `{ toolExecutionId, path, edits }`, and returns an `EditRecoveryDecision`:
+The `edit_file` tool. `EditFileOptions` adds `reconcileEdit` to the location. It is called when a run is recovered after a crash during an edit, with `{ toolExecutionId, path, edits, scope }`, and returns an `EditRecoveryDecision`:
 
 | Decision | Meaning |
 | --- | --- |
@@ -89,7 +89,7 @@ The `edit_file` tool. `EditFileOptions` adds `reconcileEdit` to the location. It
 createApplyPatch(options: ApplyPatchOptions): Tool
 ```
 
-The `apply_patch` tool. `ApplyPatchOptions` adds `reconcilePatch`, called with `{ toolExecutionId, patch }`. It returns a `PatchRecoveryDecision`: `{ status: "completed", paths }` with every path of the patch, `{ status: "safeToRetry" }` or `{ status: "unknown" }`.
+The `apply_patch` tool. `ApplyPatchOptions` adds `reconcilePatch`, called with `{ toolExecutionId, patch, scope }`. It returns a `PatchRecoveryDecision`: `{ status: "completed", paths }` with every path of the patch, `{ status: "safeToRetry" }` or `{ status: "unknown" }`.
 
 ## createExecCommand()
 

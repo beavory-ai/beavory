@@ -175,7 +175,7 @@ export default new Beavory({
 - **All chats of a user share one sandbox**, also at the same time.
 - **The plugin closes these sandboxes**, once the last Session that used one closes, so return a new object each time. Files stay, because `DockerSandbox` with `name` keeps them.
 - **A missing field is an error.** If a Session has no `userId` in its scope, the tool fails and says so. Users never end up together in a sandbox called `undefined`.
-- **`reconcile` is not available** for `edit_file` and `apply_patch`, because recovery cannot tell whose sandbox an interrupted write was in.
+- **Recovery finds the right sandbox.** The [`reconcile`](files.md#recover-an-edit) callbacks receive the `scope` of the interrupted write.
 
 ## Where the tools can reach
 

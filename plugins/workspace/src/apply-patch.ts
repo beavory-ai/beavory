@@ -1,3 +1,4 @@
+import type { Scope } from "@beavory/core";
 import { createTool, type ReconcileResult } from "@beavory/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPatch } from "./errors.js";
@@ -22,6 +23,8 @@ export interface ApplyPatchOptions extends FileLocation {
   reconcilePatch?: (request: {
     readonly toolExecutionId: string;
     readonly patch: string;
+    /** The scope of the Session or run that made the call, such as its user; `{}` without one. */
+    readonly scope: Scope;
   }) => PatchRecoveryDecision | Promise<PatchRecoveryDecision>;
 }
 
@@ -47,12 +50,12 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
     },
     recovery: {
       idempotencyKey: (_input, { id }) => id,
-      async reconcile({ id, input: { patch } }) {
+      async reconcile({ id, input: { patch }, scope }) {
         if (!reconcilePatch || !patch.isWellFormed()) return { status: RECOVERY.UNKNOWN };
         const paths = await withRoot(id, undefined, (workspace) =>
-          new FileWriteQueue(workspace).run(undefined, (root) => findPatchTargets(root, hostPatch(workspace, patch)))).catch(() => []);
+          new FileWriteQueue(workspace).run(undefined, (root) => findPatchTargets(root, hostPatch(workspace, patch))), scope).catch(() => []);
         if (!paths.length) return { status: RECOVERY.UNKNOWN };
-        const decision = await reconcilePatch({ toolExecutionId: id, patch });
+        const decision = await reconcilePatch({ toolExecutionId: id, patch, scope });
         if (decision?.status === RECOVERY.SAFE_TO_RETRY) return { status: RECOVERY.SAFE_TO_RETRY };
         if (
           decision?.status === RECOVERY.COMPLETED &&

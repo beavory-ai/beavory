@@ -10,7 +10,7 @@ import { containerFiles } from "./files.js";
 import { CONFLICT, createNetwork, DEFAULT_IMAGE, hasStatus, NO_NETWORK, NO_NEW_PRIVILEGES, NOT_FOUND, proxyEnvironment, proxyKey, startProxyContainer } from "./network.js";
 import { DEFAULT_MEMORY_BYTES, DEFAULT_PIDS_LIMIT, DEFAULT_SOCKET, nonEmptyString, positiveInteger } from "./sandbox.js";
 
-export interface DockerSandboxProviderOptions {
+export interface DockerSandboxesOptions {
   /** The image of new machines; it needs `sh`. Default `node:24-slim`. */
   image?: string;
   /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet. None by default, so no network. */
@@ -105,7 +105,7 @@ function containerName(name: string): string {
  * Named machines on one Docker Engine, shared by every process that can reach it. Docker is the only record of them, so
  * processes need no coordination: a name belongs to one container, and an unused machine stops by itself.
  */
-export class DockerSandboxProvider implements SandboxProvider {
+export class DockerSandboxes implements SandboxProvider {
   readonly #engine: Engine;
   readonly #image: string;
   readonly #domains: ReturnType<typeof domainRules>;
@@ -120,9 +120,9 @@ export class DockerSandboxProvider implements SandboxProvider {
   #admission: Promise<unknown> = Promise.resolve();
   #swept = 0;
 
-  constructor(options: DockerSandboxProviderOptions = {}) {
+  constructor(options: DockerSandboxesOptions = {}) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
-      invalidConfiguration("DockerSandboxProvider options must be an object");
+      invalidConfiguration("DockerSandboxes options must be an object");
     const { image, allowedDomains, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, socketPath } = options;
     this.#image = nonEmptyString(image, DEFAULT_IMAGE, "image");
     this.#domains = domainRules(allowedDomains, deniedDomains);

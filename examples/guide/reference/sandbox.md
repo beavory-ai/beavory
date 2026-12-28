@@ -1,6 +1,6 @@
 ---
 title: Sandbox
-description: The Sandbox and SandboxProvider interfaces, LocalSandbox, DockerSandbox, DockerSandboxProvider and the conformance suites of @beavory/sandbox.
+description: The Sandbox and SandboxProvider interfaces, LocalSandbox, DockerSandbox, DockerSandboxes and the conformance suites of @beavory/sandbox.
 ---
 
 # Sandbox
@@ -57,15 +57,15 @@ Implements [`Sandbox`](#sandbox) with one long-lived container per sandbox, thro
 | `pidsLimit` | `number` | `512` | Most processes the container may run at once. |
 | `socketPath` | `string` | `/var/run/docker.sock`, or `//./pipe/docker_engine` on Windows | The Docker Engine socket or named pipe. |
 
-## new DockerSandboxProvider()
+## new DockerSandboxes()
 
 ```ts
-new DockerSandboxProvider(options?: DockerSandboxProviderOptions)
+new DockerSandboxes(options?: DockerSandboxesOptions)
 ```
 
 Implements [`SandboxProvider`](#sandboxprovider) with one container per name on one Docker Engine, shared by every process that uses it. The sandboxes it returns have `isolation` `"container"`, `location` `"remote"`, `root` `/home/user` and `files`.
 
-| `DockerSandboxProviderOptions` field | Type | Default | Description |
+| `DockerSandboxesOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `image` | `string` | `"node:24-slim"` | The image of new sandboxes. It needs `sh`. |
 | `allowedDomains`, `deniedDomains` | `readonly string[]` | none, so no network | As in [`DockerSandbox`](#new-dockersandbox). |
@@ -111,7 +111,7 @@ Deletes it with everything in it. Resolves for an unknown name too.
 list(options?: { limit?: number; cursor?: string }): Promise<{ items: SandboxInfo[]; nextCursor?: string }>
 ```
 
-A page of the sandboxes. `DockerSandboxProvider` returns 50 by default and at most 200.
+A page of the sandboxes. `DockerSandboxes` returns 50 by default and at most 200.
 
 | `SandboxInfo` field | Type | Description |
 | --- | --- | --- |
@@ -121,7 +121,7 @@ A page of the sandboxes. `DockerSandboxProvider` returns 50 by default and at mo
 
 ## Sandbox
 
-The interface `LocalSandbox` and `DockerSandbox` implement, and what `DockerSandboxProvider` returns. Implement it yourself for another container engine or a remote service, and check it with [`sandboxConformance()`](#sandboxconformance).
+The interface `LocalSandbox` and `DockerSandbox` implement, and what `DockerSandboxes` returns. Implement it yourself for another container engine or a remote service, and check it with [`sandboxConformance()`](#sandboxconformance).
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -229,7 +229,7 @@ Errors are `BeavorySandboxError`, a [`BeavoryError`](errors.md).
 | `SandboxUnavailable` | `start()` failed. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the start. |
 | `SandboxRestartRequired` | With `DockerSandbox`, a path that must stay hidden appeared or was replaced after the start. Create a new sandbox. |
-| `SandboxCapacity` | With `DockerSandboxProvider`, `maxRunning` sandboxes are in use and none became free within `waitMs`. |
+| `SandboxCapacity` | With `DockerSandboxes`, `maxRunning` sandboxes are in use and none became free within `waitMs`. |
 | `SandboxClosed` | A call after `close()`. |
 
 ## Related

@@ -29,7 +29,7 @@ host) and `location` (whether commands see the host's project directory).
 | none | no sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | - | - | any OS; commands run with your operating-system permissions |
 | process | `LocalSandbox` | `"process"` | `"local"` | Linux (bubblewrap), macOS (`sandbox-exec`, untested) |
 | container | `DockerSandbox` | `"container"` | `"local"` | any OS with a running Docker Engine (Docker Desktop on Windows and macOS) |
-| container | `DockerSandboxProvider`, one per name | `"container"` | `"remote"` | any OS with a running Docker Engine |
+| container | `DockerSandboxes`, one per name | `"container"` | `"remote"` | any OS with a running Docker Engine |
 | microVM | not yet ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)) | `"microvm"` | | Linux with KVM |
 
 There is no sandbox class for "no isolation": leave the sandbox out instead.
@@ -42,7 +42,7 @@ run your application inside WSL and use `LocalSandbox` there.
 | --- | --- |
 | The `Sandbox` interface and its contract | Sandboxes Beavory does not ship (other container engines, remote services, in-house runners) |
 | `LocalSandbox` (process level) and `DockerSandbox` (container level) | Images with the tools your commands need |
-| `DockerSandboxProvider`: named sandboxes on one Docker Engine, with limits and automatic stop | Sandboxes on several machines or in a cloud (implement `SandboxProvider`), and disk limits |
+| `DockerSandboxes`: named sandboxes on one Docker Engine, with limits and automatic stop | Sandboxes on several machines or in a cloud (implement `SandboxProvider`), and disk limits |
 | The conformance suites, `sandboxConformance` and `sandboxProviderConformance` | Which name each user gets, and closing the sandboxes you construct |
 | Workspace and Code Mode support for any conforming sandbox | Access control and policy (`tool.before`, approvals) |
 
@@ -331,11 +331,11 @@ If the engine cannot be reached or the image cannot be pulled, `start()` (and so
 `controller.initialize()`) rejects with `SandboxUnavailable` naming the socket.
 A failing engine call after start rejects with `SandboxEngineFailed`.
 
-## DockerSandboxProvider
+## DockerSandboxes
 
 ```ts
-const provider = new DockerSandboxProvider({ image?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, socketPath? });
-const sandbox = await provider.get("user-42"); // also stop(name), remove(name) and list({ limit?, cursor? })
+const sandboxes = new DockerSandboxes({ image?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, socketPath? });
+const sandbox = await sandboxes.get("user-42"); // also stop(name), remove(name) and list({ limit?, cursor? })
 ```
 
 One container per name on one Docker Engine, for servers with many users. Any
@@ -374,7 +374,7 @@ Errors are `BeavorySandboxError` (a `BeavoryError`) with these codes:
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started, or `DockerSandbox` `kill()` could not end the command. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
-| `SandboxCapacity` | `DockerSandboxProvider`: `maxRunning` sandboxes are in use and none became free within `waitMs`. |
+| `SandboxCapacity` | `DockerSandboxes`: `maxRunning` sandboxes are in use and none became free within `waitMs`. |
 | `SandboxClosed` | `start()` or `spawn()` after `close()` (before any other check). |
 
 ## Write your own sandbox

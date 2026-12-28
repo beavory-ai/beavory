@@ -6,7 +6,7 @@ description: "Run commands of an Agent in isolation, on your machine or in Docke
 
 A sandbox runs the commands an agent starts away from the rest of your machine. When a model writes shell commands or scripts, it can make mistakes, and the text it reads (a web page, an issue, a file) can tell it to do things you did not ask for. A sandbox limits what such a command can reach: it can read and write the project directory, it has no network unless you allow hosts, and it cannot read your credentials.
 
-`@beavory/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. For a server with many users, [`DockerSandboxProvider`](#dockersandboxprovider) gives each user a sandbox of their own. [Workspace tools](workspace-tools/index.md) run `exec_command` through a sandbox, and [Code Mode](code-mode/index.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
+`@beavory/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. For a server with many users, [`DockerSandboxes`](#dockersandboxes) gives each user a sandbox of their own. [Workspace tools](workspace-tools/index.md) run `exec_command` through a sandbox, and [Code Mode](code-mode/index.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
 
 ## Quickstart
 
@@ -58,7 +58,7 @@ Use a sandbox whenever the model decides which commands run. Skip it only when y
 | Linux | `LocalSandbox` | bubblewrap: a read-only view of the host, a private network namespace, hidden credential paths. Install `bubblewrap` if `bwrap` is missing. |
 | macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI, and not a boundary against hostile commands (see [LocalSandbox](#localsandbox)). |
 | Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox. Only the project directory is mounted; the rest of the host is out of reach. |
-| A server with many users, such as a chatbot | [`DockerSandboxProvider`](#dockersandboxprovider) | One container per user, with its own files. Nothing of the host is mounted. |
+| A server with many users, such as a chatbot | [`DockerSandboxes`](#dockersandboxes) | One container per user, with its own files. Nothing of the host is mounted. |
 | Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
 | A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | Nothing. Commands run with your operating-system permissions. |
 
@@ -200,14 +200,14 @@ Some behavior to plan for:
 - `kill()` ends the command's process group and every process that inherited its marker variable, and resolves once its kill script found nothing left and Docker reports the command gone, or the container itself is gone. It tries 3 times, waiting up to 4 seconds each and pausing 500 ms between attempts so a short engine hiccup does not use them all; if it still cannot confirm that, it rejects with `SandboxEngineFailed`. A process that leaves the group and also scrubs its environment survives until `close()`.
 - Docker stops relaying an exec's output about two seconds after its main process exits, so output that background children write after that may be cut off.
 
-## DockerSandboxProvider
+## DockerSandboxes
 
-`DockerSandbox` works on a project directory of the machine it runs on. A chatbot has no such directory: each user sends files, the agent runs commands on them, and the results must still be there tomorrow, whichever server answers. `DockerSandboxProvider` keeps one sandbox per name for that, usually one per user:
+`DockerSandbox` works on a project directory of the machine it runs on. A chatbot has no such directory: each user sends files, the agent runs commands on them, and the results must still be there tomorrow, whichever server answers. `DockerSandboxes` keeps one sandbox per name for that, usually one per user:
 
 ```ts
-import { DockerSandboxProvider } from "@beavory/sandbox";
+import { DockerSandboxes } from "@beavory/sandbox";
 
-const provider = new DockerSandboxProvider({
+const sandboxes = new DockerSandboxes({
   maxRunning: 50,
   memoryBytes: 512 * 1024 ** 2,
   cpus: 0.5,
@@ -215,7 +215,7 @@ const provider = new DockerSandboxProvider({
 
 /** Totals a CSV file the user sent, in that user's own sandbox. */
 export async function totalSales(userId: string, csv: Uint8Array): Promise<string> {
-  const sandbox = await provider.get(userId);
+  const sandbox = await sandboxes.get(userId);
   await sandbox.files!.write("uploads/sales.csv", csv);
   const child = await sandbox.spawn("awk", {
     args: ["-F,", "NR > 1 { total += $2 } END { print total }", "uploads/sales.csv"],
@@ -225,8 +225,6 @@ export async function totalSales(userId: string, csv: Uint8Array): Promise<strin
   return total.trim();
 }
 ```
-
-Create one provider when your server starts, not one per user. Creating it starts nothing: it only holds the settings, and `get()` hands out the sandbox of each user.
 
 What happens to the sandbox of a user:
 
@@ -251,15 +249,15 @@ Use one name per user, not per chat: a user's chats then share files, and a hund
 `list()` returns the sandboxes a page at a time, with their status and when they last ran. This removes those unused for 30 days:
 
 ```ts
-import { DockerSandboxProvider } from "@beavory/sandbox";
+import { DockerSandboxes } from "@beavory/sandbox";
 
-const provider = new DockerSandboxProvider();
+const sandboxes = new DockerSandboxes();
 const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString();
 let cursor: string | undefined;
 do {
-  const page = await provider.list({ cursor });
+  const page = await sandboxes.list({ cursor });
   for (const { name, lastUsedAt } of page.items) {
-    if (lastUsedAt < cutoff) await provider.remove(name);
+    if (lastUsedAt < cutoff) await sandboxes.remove(name);
   }
   cursor = page.nextCursor;
 } while (cursor);
@@ -368,7 +366,7 @@ Sandbox errors are `BeavorySandboxError`, a `BeavoryError` with a `code`:
 - `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
 - `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started, or `kill()` could not end the command. Close the sandbox and create a new one.
 - `SandboxRestartRequired`: `DockerSandbox` only, see [Start, use and close](#start-use-and-close).
-- `SandboxCapacity`: `DockerSandboxProvider` only. `maxRunning` sandboxes are in use and none became free within `waitMs`. Try again later, or raise `maxRunning`.
+- `SandboxCapacity`: `DockerSandboxes` only. `maxRunning` sandboxes are in use and none became free within `waitMs`. Try again later, or raise `maxRunning`.
 - `SandboxClosed`: `start()` or `spawn()` after `close()`.
 
 When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A program that is not on the sandbox's `PATH` exits with 127, as in a shell. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
@@ -432,7 +430,7 @@ A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandb
 
 ### Your own provider
 
-`DockerSandboxProvider` implements `SandboxProvider`: `get(name)`, `stop(name)`, `remove(name)` and `list()`. Implement the same four methods to keep named sandboxes in a cloud service, and check them with the suite `DockerSandboxProvider` passes. `MySandboxes` stands for your class:
+`DockerSandboxes` implements `SandboxProvider`: `get(name)`, `stop(name)`, `remove(name)` and `list()`. Implement the same four methods to keep named sandboxes in a cloud service, and check them with the suite `DockerSandboxes` passes. `MySandboxes` stands for your class:
 
 ```ts
 import { sandboxProviderConformance } from "@beavory/sandbox/testing";

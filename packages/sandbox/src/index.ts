@@ -2,4 +2,4 @@ export type { Sandbox, SandboxExit, SandboxFileInfo, SandboxFiles, SandboxInfo, 
 export { BeavorySandboxError } from "./errors.js";
 export { LocalSandbox, type LocalSandboxOptions } from "./local.js";
 export { DockerSandbox, type DockerSandboxOptions } from "./docker/sandbox.js";
-export { DockerSandboxProvider, type DockerSandboxProviderOptions } from "./docker/provider.js";
+export { DockerSandboxes, type DockerSandboxesOptions } from "./docker/sandboxes.js";

@@ -90,57 +90,11 @@ Paths resolve inside the sandbox by the rules of a POSIX host. Project data
 arrives and leaves through commands or `sandbox.files`. A checkout, an uploaded snapshot and a shared
 mount have different persistence and synchronization semantics.
 
-## Linux MicroVM Sandbox
+## MicroVM isolation
 
-Status: phase 1 only ([TD-009](technical-debt.md#td-009--linux-microvm-sandbox)).
-`@beavory/sandbox` now ships the process and container levels; the microVM level
-is planned as a `FirecrackerSandbox` that implements the same `Sandbox`
-interface and passes `sandboxConformance`. Each such sandbox boots a Linux guest
-kernel and root filesystem under Firecracker with KVM. The TypeScript runner manages the VM on a
-Linux host with `/dev/kvm`. Linux clients can run it on the same host. Clients
-on Windows, macOS or a separate Linux machine connect to a Linux runner after
-the remote protocol is available. Workspace and Code Mode can use Sandbox
-independently of their other execution options.
-
-Start with Linux x86_64. The runner uses an explicit Firecracker binary, a guest
-kernel image and an ext4 root filesystem at boot. These are runtime assets.
-The first boot profile has one vCPU, 128 MiB RAM, a read-only root filesystem
-and no virtual network device. The host observes boot via serial output, and a
-trusted guest init verifies file permissions and the device configuration.
-The [Firecracker host prerequisites](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md)
-apply independently of the host Linux distribution.
-
-The [TypeScript runner](../packages/sandbox/src/boot.ts) accepts the three
-artifact paths and runs one guest to shutdown. The
-[boot test](../packages/sandbox/test/boot.sh) creates an ext4
-image from a static Linux build of its fixture init. It verifies a real KVM
-boot, then checks the lifetime of the VMM when the guest hangs or its runner
-exits. The test needs Node.js, Bash, `mke2fs` and access to `/dev/kvm`.
-To stop Firecracker automatically on runner death, launch the runner under a
-systemd service with `KillMode=control-group`.
-The test passed on Ubuntu WSL2 x86_64 with Firecracker 1.18.0 and a Linux
-6.1.102 guest kernel. The WSL test ran as root because the development user
-could not open `/dev/kvm`.
-
-A future guest service will start programs and return their exit status, stdout
-and stderr over a private vsock. A sandbox retains its private storage between
-commands. Callers can import files and export artifacts before closing it.
-Prepared images supply the guest toolchain. Environment values are explicit and
-credential resolution stays with a broker on the host. Any outbound access must
-be enabled and restricted by policy outside the guest.
-
-The runner will own timeout, cancellation and VM shutdown. Before accepting
-untrusted workloads, configure Firecracker's jailer, bound host output and
-verify that terminating the VM releases processes and private storage.
-[Firecracker production host requirements](https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md)
-
-### Remote execution and instance ownership
-
-The Linux runner will authenticate callers and authorize each operation against
-the microVM's owner. One runner can host multiple independent guests up to its
-configured capacity. Files installed or modified in one guest remain private to
-that instance. A remote caller transfers inputs and retrieves results explicitly.
-The deployment chooses where new sandboxes run.
+Beavory does not run microVMs itself. When they are needed, they come from a
+hosted sandbox service through an adapter that implements `Sandbox`
+([TD-009](technical-debt.md#td-009--microvm-sandboxes-through-a-hosted-service)).
 
 ## Script execution
 

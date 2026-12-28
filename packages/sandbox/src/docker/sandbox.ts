@@ -5,7 +5,7 @@ import { extname, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, BeavorySandboxError } from "../errors.js";
-import { checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, isInside, stringList } from "../options.js";
+import { checkProgram, commandDirectory, DEFAULT_DENY_READ, domainRules, gitMetadata, hiddenPaths, isInside, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -15,8 +15,10 @@ export interface DockerSandboxOptions {
   root: string;
   /** The container image; it needs `sh`. Default `node:24-slim`. */
   image?: string;
-  /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains. None by default, so no network. */
+  /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet. None by default, so no network. */
   allowedDomains?: readonly string[];
+  /** Hosts commands may not reach although `allowedDomains` matches them; `*.example.com` matches subdomains. */
+  deniedDomains?: readonly string[];
   /** Files and directories under root hidden from commands, added to the defaults. Relative paths start at root. */
   denyRead?: readonly string[];
   /** Container memory limit in bytes. Default 1 GiB. */
@@ -64,7 +66,8 @@ const PROXY_MODULE = new URL(`../proxy${extname(fileURLToPath(import.meta.url))}
 // Always this image, so the proxy has a Node that strips types whatever image commands use.
 const PROXY_IMAGE = DEFAULT_IMAGE;
 const PROXY_PORT = 3128;
-const PROXY_DOMAINS = "BEAVORY_ALLOWED_DOMAINS";
+const PROXY_ALLOWED = "BEAVORY_ALLOWED_DOMAINS";
+const PROXY_DENIED = "BEAVORY_DENIED_DOMAINS";
 const PROXY_READY = "BEAVORY_PROXY_READY";
 const PROXY_READY_TIMEOUT_MS = 10_000;
 const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"];
@@ -134,7 +137,7 @@ export class DockerSandbox implements Sandbox {
   readonly #image: string;
   readonly #memoryBytes: number;
   readonly #pidsLimit: number;
-  readonly #allowedDomains: readonly string[];
+  readonly #domains: ReturnType<typeof domainRules>;
   readonly #denyRead: readonly string[];
   readonly #id = randomUUID();
   readonly #running = new Set<SandboxProcess>();
@@ -147,13 +150,13 @@ export class DockerSandbox implements Sandbox {
   constructor(options: DockerSandboxOptions) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("DockerSandbox options must be an object");
-    const { root, image, allowedDomains, denyRead, memoryBytes, pidsLimit, socketPath } = options;
+    const { root, image, allowedDomains, deniedDomains, denyRead, memoryBytes, pidsLimit, socketPath } = options;
     if (typeof root !== "string" || !root.trim()) invalidConfiguration("DockerSandbox needs root, the project directory");
     this.#image = nonEmptyString(image, DEFAULT_IMAGE, "image");
     this.#memoryBytes = positiveInteger(memoryBytes, DEFAULT_MEMORY_BYTES, "memoryBytes");
     this.#pidsLimit = positiveInteger(pidsLimit, DEFAULT_PIDS_LIMIT, "pidsLimit");
     this.#engine = new Engine(nonEmptyString(socketPath, process.platform === "win32" ? WINDOWS_SOCKET : DEFAULT_SOCKET, "socketPath"));
-    this.#allowedDomains = domainList(allowedDomains, "allowedDomains");
+    this.#domains = domainRules(allowedDomains, deniedDomains);
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     try {
       this.hostRoot = realpathSync(root);
@@ -230,7 +233,7 @@ export class DockerSandbox implements Sandbox {
       await engine.pull(this.#image);
       let network = NO_NETWORK;
       let proxy: string[] = [];
-      if (this.#allowedDomains.length) {
+      if (this.#domains.allowed.length) {
         network = `${NETWORK_PREFIX}${this.#id}`;
         await engine.call("POST", "/networks/create", { Name: network, Internal: true, Labels: labels, Options: NO_HOST_ADDRESS });
         const address = await this.#startProxy(network, labels);
@@ -267,11 +270,11 @@ export class DockerSandbox implements Sandbox {
     const engine = this.#engine;
     if (PROXY_IMAGE !== this.#image) await engine.pull(PROXY_IMAGE);
     const script = `${readFileSync(PROXY_MODULE, "utf8")}
-startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT}, () => console.log(${JSON.stringify([...PROXY_READY])}.join("")));`;
+startProxy(JSON.parse(process.env.${PROXY_ALLOWED}), JSON.parse(process.env.${PROXY_DENIED})).ref().listen(${PROXY_PORT}, () => console.log(${JSON.stringify([...PROXY_READY])}.join("")));`;
     // Built at run time above: a proxy that crashes prints its source, which must not read as ready.
     const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
       Image: PROXY_IMAGE, Entrypoint: ["node", "--input-type=module-typescript", "-e", script], Cmd: [],
-      Env: [`${PROXY_DOMAINS}=${JSON.stringify(this.#allowedDomains)}`], Labels: labels,
+      Env: [`${PROXY_ALLOWED}=${JSON.stringify(this.#domains.allowed)}`, `${PROXY_DENIED}=${JSON.stringify(this.#domains.denied)}`], Labels: labels,
       HostConfig: { Init: true, NetworkMode: DEFAULT_BRIDGE, ExtraHosts: [HOST_GATEWAY], SecurityOpt: [NO_NEW_PRIVILEGES] },
     });
     await engine.call("POST", `/networks/${network}/connect`, { Container: Id });

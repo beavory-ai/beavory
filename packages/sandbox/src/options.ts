@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import * as nodePath from "node:path";
 import { domainToASCII, domainToUnicode } from "node:url";
 import { invalidConfiguration, BeavorySandboxError } from "./errors.js";
+import { ANY_HOST } from "./proxy.js";
 
 /** Hidden from commands in every sandbox, in addition to `denyRead`. */
 export const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.git-credentials"];
@@ -36,9 +37,11 @@ export function stringList(value: unknown, name: string): readonly string[] {
  * proxy sees a request's host: lowercased, Unicode names in punycode (`xn--`), IPv6 in brackets. Entries the proxy
  * would read as another host are rejected: a name must read back as written (no `%`, whitespace, dropped or mapped
  * characters such as fullwidth letters or ideographic dots), IPv4 must be a dotted quad and IPv6 a valid literal.
+ * `*` is kept with `anyHost` only.
  */
-export function domainList(value: unknown, name: string): readonly string[] {
+export function domainList(value: unknown, name: string, anyHost = false): readonly string[] {
   return stringList(value, name).map((entry, index) => {
+    if (anyHost && entry === ANY_HOST) return entry;
     const wildcard = entry.startsWith(WILDCARD_PREFIX);
     const raw = wildcard ? entry.slice(WILDCARD_PREFIX.length) : entry;
     const host = URL_DELIMITERS.test(raw) ? "" : domainToASCII(isIP(raw) === IPV6 ? `[${raw}]` : raw);
@@ -57,6 +60,14 @@ export function domainList(value: unknown, name: string): readonly string[] {
     if (!valid) invalidConfiguration(`sandbox.${name}[${index}] must be a host name as the proxy reads it, optionally starting with *., or an IP address (IPv4 as a dotted quad)`);
     return wildcard ? `${WILDCARD_PREFIX}${host}` : host;
   });
+}
+
+/** The hosts commands may and may not reach, as the proxy matches them. */
+export function domainRules(allowedDomains: unknown, deniedDomains: unknown): { allowed: readonly string[]; denied: readonly string[] } {
+  const allowed = domainList(allowedDomains, "allowedDomains", true), denied = domainList(deniedDomains, "deniedDomains");
+  if (allowedDomains === undefined && denied.length)
+    invalidConfiguration(`sandbox.deniedDomains only narrows allowedDomains, and commands have no network without it; add allowedDomains: ["${ANY_HOST}"] to open every other public host`);
+  return { allowed, denied };
 }
 
 /** InvalidConfiguration unless `file` is a non-empty program name that a shell's `exec` will not read as an option. */

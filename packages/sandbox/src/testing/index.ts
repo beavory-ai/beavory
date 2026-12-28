@@ -7,10 +7,10 @@ import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Sandbox, SandboxProcess } from "../types.js";
 
-export type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[] }) => Sandbox | Promise<Sandbox>;
+export type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[]; deniedDomains: string[] }) => Sandbox | Promise<Sandbox>;
 
 export interface SandboxConformanceOptions {
-  /** false skips the allowedDomains case, for a sandbox without allow-listing. Default true. */
+  /** false skips the allowedDomains and deniedDomains cases, for a sandbox without allow-listing. Default true. */
   allowedDomains?: boolean;
   /** How a command inside the sandbox names the host machine. Default "localhost". */
   hostName?: string;
@@ -24,6 +24,7 @@ const HOST_REPLY = "hello from host";
 const DEFAULT_HOST_NAME = "localhost";
 // The only host allowed in the refusal check: the allow-list is non-empty but leaves the host machine out. It never resolves (RFC 2606).
 const DENIED_HOST = "denied.invalid";
+const ANY_HOST = "*";
 const COMMAND_DIRECTORY = "sub";
 const MISSING_DIRECTORY = "missing";
 // Links a command creates in root: one to a directory inside root, one leading out of it.
@@ -82,7 +83,7 @@ async function readBack(sandbox: Sandbox, path: string): Promise<string | undefi
 
 /**
  * Registers the Vitest cases every Sandbox must pass. `create` receives a fresh project directory, the paths to deny
- * and the hosts to allow (none except in the allowedDomains case).
+ * and the hosts to allow and refuse (none except in the allowedDomains and deniedDomains cases).
  */
 export function sandboxConformance(name: string, create: SandboxFactory, options: SandboxConformanceOptions = {}): void {
   describe(name, () => {
@@ -101,8 +102,8 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       await rm(directory, { recursive: true, force: true });
     }, CASE_TIMEOUT_MS);
 
-    async function open(start = true, allowedDomains: string[] = []): Promise<Sandbox> {
-      sandbox = await create({ root, denyRead: [DENIED_DIRECTORY], allowedDomains });
+    async function open(start = true, allowedDomains: string[] = [], deniedDomains: string[] = []): Promise<Sandbox> {
+      sandbox = await create({ root, denyRead: [DENIED_DIRECTORY], allowedDomains, deniedDomains });
       if (start) await sandbox.start();
       return sandbox;
     }
@@ -226,7 +227,8 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       }
     }, CASE_TIMEOUT_MS);
 
-    it.skipIf(options.allowedDomains === false)("allowedDomains lets listed hosts through and blocks others", async () => {
+    /** Runs `check` with the host machine's name, a request to a server on it, and how many requests arrived. */
+    async function withHostServer(check: (hostName: string, get: (current: Sandbox) => Promise<string>, requests: () => number) => Promise<void>): Promise<void> {
       let requests = 0;
       const server: Server = createServer((_request, response) => {
         requests++;
@@ -238,24 +240,41 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
         const hostName = options.hostName ?? DEFAULT_HOST_NAME;
         const url = `http://${hostName}:${port}/`;
         // The tools read the sandbox's proxy variables; Node's fetch only with NODE_USE_ENV_PROXY.
-        const get = (current: Sandbox) => probe(current, [
+        const get = async (current: Sandbox) => (await probe(current, [
           `if command -v curl >/dev/null 2>&1; then curl -s --max-time ${PROBE_TIMEOUT_SECONDS} "${url}"`,
           `elif command -v wget >/dev/null 2>&1; then wget -q -T ${PROBE_TIMEOUT_SECONDS} -O - "${url}"`,
           `elif command -v node >/dev/null 2>&1; then NODE_USE_ENV_PROXY=1 node -e 'fetch(process.argv[1], { signal: AbortSignal.timeout(${PROBE_TIMEOUT_SECONDS * 1000}) }).then((reply) => reply.text(), () => "").then((text) => console.log(text))' "${url}"`,
           `else echo ${NO_PROBE_TOOL}; fi`,
-        ].join("; "), "curl, wget or node");
-        const allowed = await open(true, [hostName]);
-        expect((await get(allowed)).stdout).toContain(HOST_REPLY);
-        await allowed.close();
-        // A reachable host left off a non-empty list: a proxy that forwards every host, or a sandbox that opens the network once any domain is allowed, reaches it.
-        const before = requests;
-        expect((await get(await open(true, [DENIED_HOST]))).stdout).not.toContain(HOST_REPLY);
-        expect(requests).toBe(before);
+        ].join("; "), "curl, wget or node")).stdout;
+        await check(hostName, get, () => requests);
       } finally {
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));
       }
-    }, CASE_TIMEOUT_MS);
+    }
+
+    it.skipIf(options.allowedDomains === false)("allowedDomains lets listed hosts through and blocks others", () => withHostServer(async (hostName, get, requests) => {
+      const allowed = await open(true, [hostName]);
+      expect(await get(allowed)).toContain(HOST_REPLY);
+      await allowed.close();
+      // A reachable host left off a non-empty list: a proxy that forwards every host, or a sandbox that opens the network once any domain is allowed, reaches it.
+      const before = requests();
+      expect(await get(await open(true, [DENIED_HOST]))).not.toContain(HOST_REPLY);
+      expect(requests()).toBe(before);
+    }), CASE_TIMEOUT_MS);
+
+    it.skipIf(options.allowedDomains === false)("deniedDomains wins over allowedDomains, and * leaves the host machine out", () => withHostServer(async (hostName, get, requests) => {
+      // Reachable when listed beside *, so the refusals below come from the rules.
+      const listed = await open(true, [ANY_HOST, hostName]);
+      expect(await get(listed)).toContain(HOST_REPLY);
+      await listed.close();
+      const before = requests();
+      const denied = await open(true, [ANY_HOST, hostName], [hostName]);
+      expect(await get(denied)).not.toContain(HOST_REPLY);
+      await denied.close();
+      expect(await get(await open(true, [ANY_HOST]))).not.toContain(HOST_REPLY);
+      expect(requests()).toBe(before);
+    }), CASE_TIMEOUT_MS);
 
     it.skipIf(process.platform === "win32")("cannot reach host Unix sockets in the temporary directory", async () => {
       let connections = 0;

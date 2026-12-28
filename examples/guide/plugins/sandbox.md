@@ -70,7 +70,7 @@ There is no "no isolation" sandbox class: leave the sandbox out. `LocalSandbox` 
 | Runs on | Linux, macOS | Any OS with Docker Engine | Any OS |
 | Rest of the host | Readable, not writable | Not visible | Readable and writable |
 | Your home directory | Readable except denied paths | Not visible | Fully accessible |
-| Network | Allowed hosts through a proxy | Allowed hosts through a proxy container | Unrestricted |
+| Network | None, or the hosts you open through a proxy | None, or the hosts you open through a proxy container | Unrestricted |
 | New `.env*` after start | Hidden from the next command | `SandboxRestartRequired` | Readable |
 | Start cost | Small, per command | One container per sandbox, plus an image pull the first time | None |
 | Left behind after a crash | Temporary directories, only if Node was killed by a signal | Labeled containers and networks | Nothing |
@@ -216,12 +216,35 @@ const sandbox = new LocalSandbox({
 });
 ```
 
-Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both. Each entry is a host name or an IP address. Names are dot-separated labels of letters, digits, `-` and `_` that do not start or end with `-`, at most 253 characters, optionally after `*.`. An IPv4 address must be a dotted quad (`127.0.0.1`). Entries are normalised the way the proxy sees a request's host: names are lowercased, a Unicode name becomes its punycode form (`bücher.de` matches as `xn--bcher-kva.de`), and IPv6 is bracketed (`::1` is `[::1]`). Anything else makes the constructor throw `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`), not its value: `*`, `*.`, a URL, a port, `*.` before an IP address, and entries the proxy would read as another host. A name must read back as written, as given or as its Unicode form (compared in Unicode NFC, so an accent written decomposed, such as `u` plus a combining diaeresis, counts as the composed `ü`): `%` (`ex%61mple.com`), whitespace, characters the parser drops, such as a soft hyphen, and characters it maps to others, such as fullwidth letters (`ｅxample.com`), ideographic dots (`example。com`) or ligatures (`ﬁle.com`), are rejected, while valid internationalised names, including ones with a zero-width joiner or non-joiner, are kept. IPv4 shorthand (`0`, `127.1`, `0x7f.0.0.1`, `010.0.0.1`) is rejected too, and IPv6 must be a valid address.
+Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both. Each entry is a host name or an IP address. Names are dot-separated labels of letters, digits, `-` and `_` that do not start or end with `-`, at most 253 characters, optionally after `*.`. An IPv4 address must be a dotted quad (`127.0.0.1`). Entries are normalised the way the proxy sees a request's host: names are lowercased, a Unicode name becomes its punycode form (`bücher.de` matches as `xn--bcher-kva.de`), and IPv6 is bracketed (`::1` is `[::1]`). Anything else makes the constructor throw `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`), not its value: `*.`, a URL, a port, `*.` before an IP address, and entries the proxy would read as another host. A name must read back as written, as given or as its Unicode form (compared in Unicode NFC, so an accent written decomposed, such as `u` plus a combining diaeresis, counts as the composed `ü`): `%` (`ex%61mple.com`), whitespace, characters the parser drops, such as a soft hyphen, and characters it maps to others, such as fullwidth letters (`ｅxample.com`), ideographic dots (`example。com`) or ligatures (`ﬁle.com`), are rejected, while valid internationalised names, including ones with a zero-width joiner or non-joiner, are kept. IPv4 shorthand (`0`, `127.1`, `0x7f.0.0.1`, `010.0.0.1`) is rejected too, and IPv6 must be a valid address.
 
 - The proxy forwards plain HTTP requests and HTTPS `CONNECT` tunnels. For HTTPS it sees only the host name, not the URL, so allowing a host allows every path on it.
 - A tool that ignores the proxy variables gets no network at all: there is no route out except the proxy. This includes raw TCP, SSH (`git@github.com:...`) and DNS lookups. The proxy resolves names for the command.
 - `LocalSandbox` runs the proxy in your process. On Linux it listens on a Unix socket, and a small Node bridge inside the sandbox relays a loopback port to it. On macOS it listens on a loopback port that the profile allows.
 - `DockerSandbox` puts the container on an internal network whose only exit is a proxy sidecar container (always `node:24-slim`). `host.docker.internal` names your machine, if you list it.
+
+### Open the internet except some hosts
+
+An agent that browses the web or looks up documentation cannot name every host in advance. `"*"` in `allowedDomains` opens the public internet, and `deniedDomains` closes hosts again:
+
+```ts
+import { DockerSandbox } from "@beavory/sandbox";
+
+const sandbox = new DockerSandbox({
+  root: process.cwd(),
+  allowedDomains: ["*"],
+  deniedDomains: ["*.facebook.com", "pastebin.com"],
+});
+```
+
+- **A denied host stays denied**, also when `allowedDomains` lists it. So you can open a group and leave one out: allow `*.github.com` and deny `gist.github.com`. Entries follow the same rules as in `allowedDomains`; `"*"` is not one of them.
+- **`"*"` leaves out your own network.** This machine, private addresses such as `10.0.0.5`, and `169.254.169.254`, where cloud machines hand out credentials, stay closed. The proxy checks the address a name resolves to, so a public name that points inside is refused too. To reach one of them, list it as well: `["*", "localhost"]`.
+- **`deniedDomains` alone throws `InvalidConfiguration`**, because without `allowedDomains` there is no network to narrow.
+
+> [!WARNING]
+> A deny list does not stop a leak. A command can send your code to any host you did not deny, and a denied site may be reachable through another name or its IP address. When the project holds code or data that must not leave, list the hosts you need in `allowedDomains` instead.
+
+`DockerSandbox` cannot see your machine's public IP address from its proxy container. If your server has one, add it to `deniedDomains`.
 
 ### Keep secrets out of reach
 
@@ -287,7 +310,7 @@ export class MySandbox implements Sandbox {
   readonly root: string;     // the project directory as commands see it
   readonly hostRoot: string; // the same directory on the host
 
-  constructor(options: { root: string; denyRead?: readonly string[]; allowedDomains?: readonly string[] }) {
+  constructor(options: { root: string; denyRead?: readonly string[]; allowedDomains?: readonly string[]; deniedDomains?: readonly string[] }) {
     this.root = options.root;
     this.hostRoot = options.root;
   }
@@ -322,12 +345,12 @@ Then run the same conformance suite the built-in sandboxes pass. Save this as `m
 import { sandboxConformance } from "@beavory/sandbox/testing";
 import { MySandbox } from "./my-sandbox.js";
 
-sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
+sandboxConformance("MySandbox", (options) => new MySandbox(options));
 ```
 
-The suite gives your factory a fresh project directory, the paths to deny and the hosts to allow (an empty list except in the `allowedDomains` case), then checks that commands start in the root and report output and exit codes, run in a `cwd` inside the root (also through a link to a directory inside it) while one outside, missing or reached through a link leading out of the root is rejected with `InvalidConfiguration`, exit with 127 for a missing program while a name starting with `-` is rejected with `InvalidConfiguration`, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, reach a host listed in `allowedDomains` through the proxy but not another host, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start, and that `close()` kills a running command within 5 seconds, can be called twice and makes `start()`, `spawn()` (even with a bad `cwd` or program name) and, for a remote sandbox, `files` reject with `SandboxClosed`. Every probe needs `sh`, and the `cwd` check also `mkdir` and `ln`. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested.
+The suite gives your factory a fresh project directory, the paths to deny and the hosts to allow and to refuse (empty lists except in the `allowedDomains` and `deniedDomains` cases), then checks that commands start in the root and report output and exit codes, run in a `cwd` inside the root (also through a link to a directory inside it) while one outside, missing or reached through a link leading out of the root is rejected with `InvalidConfiguration`, exit with 127 for a missing program while a name starting with `-` is rejected with `InvalidConfiguration`, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, reach a host listed in `allowedDomains` through the proxy but not another host, are refused a host in `deniedDomains` and, with `"*"`, your machine, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start, and that `close()` kills a running command within 5 seconds, can be called twice and makes `start()`, `spawn()` (even with a bad `cwd` or program name) and, for a remote sandbox, `files` reject with `SandboxClosed`. Every probe needs `sh`, and the `cwd` check also `mkdir` and `ln`. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested.
 
-A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandbox without allow-listing, which skips that case. The suite serves the allowed host from your machine, so pass `hostName` when commands inside the sandbox name your machine by something other than `localhost`: `DockerSandbox` passes `{ hostName: "host.docker.internal" }`. Each case allows 120 seconds, so your `start()` can pull an image.
+A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandbox without allow-listing, which skips the `allowedDomains` and `deniedDomains` cases. The suite serves the allowed host from your machine, so pass `hostName` when commands inside the sandbox name your machine by something other than `localhost`: `DockerSandbox` passes `{ hostName: "host.docker.internal" }`. Each case allows 120 seconds, so your `start()` can pull an image.
 
 ## Related
 

@@ -33,7 +33,8 @@ Implements [`Sandbox`](#sandbox) with the operating system's sandbox: bubblewrap
 | `LocalSandboxOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `root` (required) | `string` | | The project directory. Commands may write only here and in the sandbox's own temporary directory. |
-| `allowedDomains` | `readonly string[]` | none, so no network | Hosts commands may reach through the sandbox's HTTP proxy; `*.example.com` matches subdomains. |
+| `allowedDomains` | `readonly string[]` | none, so no network | Hosts commands may reach through the sandbox's HTTP proxy; `*.example.com` matches subdomains, `*` [every host on the public internet](../plugins/sandbox.md#open-the-internet-except-some-hosts). |
+| `deniedDomains` | `readonly string[]` | none | Hosts commands may not reach although `allowedDomains` matches them. Needs `allowedDomains`. |
 | `denyRead` | `readonly string[]` | none | Files and directories hidden from commands, added to the default list. Relative paths start at `root`. |
 | `writableCaches` | `boolean` | `false` | Lets commands write the package caches in your home directory, where they can plant code the host runs later. |
 
@@ -49,7 +50,8 @@ Implements [`Sandbox`](#sandbox) with one long-lived container per sandbox, thro
 | --- | --- | --- | --- |
 | `root` (required) | `string` | | The project directory on the host, mounted read-write. |
 | `image` | `string` | `"node:24-slim"` | The container image. It needs `sh`; Code Mode also needs `node`. |
-| `allowedDomains` | `readonly string[]` | none, so no network | Hosts commands may reach through a proxy container; `*.example.com` matches subdomains. |
+| `allowedDomains` | `readonly string[]` | none, so no network | Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` [every host on the public internet](../plugins/sandbox.md#open-the-internet-except-some-hosts). |
+| `deniedDomains` | `readonly string[]` | none | Hosts commands may not reach although `allowedDomains` matches them. Needs `allowedDomains`. |
 | `denyRead` | `readonly string[]` | none | Paths under `root` hidden from commands, added to the default list. Fixed when the container is created. |
 | `memoryBytes` | `number` | 1 GiB | Container memory limit. |
 | `pidsLimit` | `number` | `512` | Most processes the container may run at once. |
@@ -123,14 +125,14 @@ Stops the process and every process it started, and resolves once they are gone.
 import { sandboxConformance } from "@beavory/sandbox/testing";
 
 sandboxConformance(name: string, create: SandboxFactory, options?: SandboxConformanceOptions): void
-type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[] }) => Sandbox | Promise<Sandbox>
+type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[]; deniedDomains: string[] }) => Sandbox | Promise<Sandbox>
 ```
 
-Registers the Vitest cases every `Sandbox` must pass. `create` receives a fresh project directory, the paths to deny and the hosts to allow. `vitest` is an optional peer dependency.
+Registers the Vitest cases every `Sandbox` must pass. `create` receives a fresh project directory, the paths to deny, and the hosts to allow and to refuse. `vitest` is an optional peer dependency.
 
 | `SandboxConformanceOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `allowedDomains` | `boolean` | `true` | `false` skips the `allowedDomains` case, for a sandbox without an allow-list. |
+| `allowedDomains` | `boolean` | `true` | `false` skips the `allowedDomains` and `deniedDomains` cases, for a sandbox without an allow-list. |
 | `hostName` | `string` | `"localhost"` | How a command inside the sandbox names the host machine. |
 
 ## Errors

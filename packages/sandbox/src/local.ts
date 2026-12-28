@@ -6,15 +6,17 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, isInside, PERMISSION_ERRORS, stringList } from "./options.js";
+import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainRules, gitMetadata, hiddenPaths, hostPaths, isInside, PERMISSION_ERRORS, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
 export interface LocalSandboxOptions {
   /** The project directory. Commands may write only here and in the sandbox's own temporary directory (and the host's package caches with `writableCaches`). */
   root: string;
-  /** Hosts commands may reach through the sandbox's HTTP proxy; `*.example.com` matches subdomains. None by default, so no network. */
+  /** Hosts commands may reach through the sandbox's HTTP proxy; `*.example.com` matches subdomains, `*` every host on the public internet. None by default, so no network. */
   allowedDomains?: readonly string[];
+  /** Hosts commands may not reach although `allowedDomains` matches them; `*.example.com` matches subdomains. */
+  deniedDomains?: readonly string[];
   /** Files and directories hidden from commands, added to the defaults. Relative paths start at root. */
   denyRead?: readonly string[];
   /** Lets commands write the host's package caches in the home directory (`~/.npm`, `~/.cache`, ...) that exist, where they can plant code the host runs later. Default false: commands get their own caches in the sandbox's temporary directory and the home directory stays read-only. */
@@ -218,7 +220,7 @@ export class LocalSandbox implements Sandbox {
   readonly hostRoot: string;
   readonly #temporary: string;
   readonly #launcher: string;
-  readonly #allowedDomains: readonly string[];
+  readonly #domains: ReturnType<typeof domainRules>;
   readonly #denyRead: readonly string[];
   readonly #writableCaches: boolean;
   readonly #running = new Set<SandboxProcess>();
@@ -228,9 +230,9 @@ export class LocalSandbox implements Sandbox {
   constructor(options: LocalSandboxOptions) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("LocalSandbox options must be an object");
-    const { root, allowedDomains, denyRead, writableCaches = false } = options;
+    const { root, allowedDomains, deniedDomains, denyRead, writableCaches = false } = options;
     if (typeof root !== "string" || !root.trim()) invalidConfiguration("LocalSandbox needs root, the project directory");
-    this.#allowedDomains = domainList(allowedDomains, "allowedDomains");
+    this.#domains = domainRules(allowedDomains, deniedDomains);
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     if (typeof writableCaches !== "boolean") invalidConfiguration("sandbox.writableCaches must be a boolean");
     this.#writableCaches = writableCaches;
@@ -334,8 +336,8 @@ export class LocalSandbox implements Sandbox {
   }
 
   async #listen(): Promise<Proxy | undefined> {
-    if (!this.#allowedDomains.length) return undefined;
-    const server = startProxy(this.#allowedDomains);
+    if (!this.#domains.allowed.length) return undefined;
+    const server = startProxy(this.#domains.allowed, this.#domains.denied);
     const stop = () => {
       server.closeAllConnections();
       server.close();

@@ -47,7 +47,7 @@ const REACHABLE = await engine<{ Os?: string }>("/version", { timeoutMs: PING_TI
   .then((reply) => reply.status === 200 && reply.json().Os === LINUX, () => false);
 
 describe.runIf(REACHABLE)("DockerSandbox conformance", () => {
-  sandboxConformance("DockerSandbox", ({ root, denyRead, allowedDomains }) => new DockerSandbox({ root, denyRead, allowedDomains }), { hostName: HOST_NAME });
+  sandboxConformance("DockerSandbox", (options) => new DockerSandbox(options), { hostName: HOST_NAME });
 });
 
 describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { domainList } from "../src/options.js";
+import { domainList, domainRules } from "../src/options.js";
 
 const DOMAIN_LABEL_MAX = "a".repeat(63);
 // 254 characters: one more than a host name may have.
@@ -55,4 +55,12 @@ it("keeps the accepted forms", () => {
 it("lowercases host names and keeps a leading *. wildcard", () => {
   expect(domainList(["*.Example.com", "api.test", "EXAMPLE.COM"], "allowedDomains")).toEqual(["*.example.com", "api.test", "example.com"]);
   expect(domainList(undefined, "allowedDomains")).toEqual([]);
+});
+
+it("takes * in allowedDomains only, and deniedDomains only beside allowedDomains", () => {
+  expect(domainRules(["*", "Example.com"], ["*.Example.com", "::1"])).toEqual({ allowed: ["*", "example.com"], denied: ["*.example.com", "[::1]"] });
+  expect(domainRules(undefined, undefined)).toEqual({ allowed: [], denied: [] });
+  expect(domainRules([], ["example.com"])).toEqual({ allowed: [], denied: ["example.com"] });
+  expect(() => domainRules(["*"], ["*"])).toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining("sandbox.deniedDomains[0]") }));
+  expect(() => domainRules(undefined, ["example.com"])).toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining('allowedDomains: ["*"]') }));
 });

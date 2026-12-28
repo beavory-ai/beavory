@@ -109,7 +109,7 @@ the sandbox.
   letters, digits, `-` and `_`, and do not start or end with `-`; an IPv4
   address must be a dotted quad (`127.0.0.1`). Anything else throws
   `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`):
-  `*`, `*.`, a URL or a port, a `*.` before an IP address, more than 253
+  `*.`, a URL or a port, a `*.` before an IP address, more than 253
   characters, and entries the proxy would read as another host. A name must
   read back as written, as given or as its Unicode form, compared in Unicode
   NFC (a decomposed `ü` counts as the composed one), so `%`
@@ -119,6 +119,12 @@ the sandbox.
   internationalised names, including ones with a zero-width joiner or
   non-joiner, are kept. IPv4 shorthand (`0`, `127.1`, `0x7f.0.0.1`,
   `010.0.0.1`) is rejected too, and IPv6 must be a valid address.
+- `allowedDomains: ["*"]` opens the public internet, and `deniedDomains` closes
+  hosts again (it always wins; without `allowedDomains` it throws
+  `InvalidConfiguration`). `*` leaves out this machine, private networks
+  and cloud metadata, checked on the address a name resolves to; list such a
+  host beside `*` to reach it. A deny list does not stop a leak: any other host
+  can receive your code, so prefer listing hosts for a sensitive project.
 - Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
   `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`,
   `~/.config/gh`, `~/.git-credentials`, every `.env*` entry at the top of
@@ -159,13 +165,14 @@ bounded by their `confine` option (the root), not by `denyRead`; see
 ## LocalSandbox
 
 ```ts
-new LocalSandbox({ root, allowedDomains?, denyRead?, writableCaches? })
+new LocalSandbox({ root, allowedDomains?, deniedDomains?, denyRead?, writableCaches? })
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `root` | required | The project directory. Commands may write only here and in the sandbox's own temporary directory. |
-| `allowedDomains` | none (no network) | Hosts commands may reach through the sandbox's HTTP proxy. |
+| `allowedDomains` | none (no network) | Hosts commands may reach through the sandbox's HTTP proxy; `*` is every public host. |
+| `deniedDomains` | none | Hosts commands may not reach although `allowedDomains` matches them. |
 | `denyRead` | none | Paths hidden from commands, added to the defaults. |
 | `writableCaches` | `false` | `true` lets commands write the package caches in your home directory, where they can plant code the host runs later. By default commands get their own caches in the sandbox's temporary directory and the home directory stays read-only. |
 
@@ -242,14 +249,15 @@ that may be hostile, use `DockerSandbox`.
 ## DockerSandbox
 
 ```ts
-new DockerSandbox({ root, image?, allowedDomains?, denyRead?, memoryBytes?, pidsLimit?, socketPath? })
+new DockerSandbox({ root, image?, allowedDomains?, deniedDomains?, denyRead?, memoryBytes?, pidsLimit?, socketPath? })
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `root` | required | The project directory on the host, bind-mounted read-write into the container. |
 | `image` | `node:24-slim` | The container image. It needs `sh`; Code Mode also needs `node`. |
-| `allowedDomains` | none (no network) | Hosts commands may reach through a proxy container. |
+| `allowedDomains` | none (no network) | Hosts commands may reach through a proxy container; `*` is every public host. |
+| `deniedDomains` | none | Hosts commands may not reach although `allowedDomains` matches them. |
 | `denyRead` | none | Paths under `root` hidden from commands, added to the defaults. |
 | `memoryBytes` | 1 GiB | Container memory limit. |
 | `pidsLimit` | 512 | Most processes the container may run at once. |
@@ -372,13 +380,14 @@ dependency of this entry):
 ```ts
 import { sandboxConformance } from "@beavory/sandbox/testing";
 
-sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
+sandboxConformance("MySandbox", (options) => new MySandbox(options));
 ```
 
 The factory receives a fresh project directory (under your home directory, so
 it is outside the temporary directory), the paths to deny and the hosts to
-allow (empty except in the `allowedDomains` case). A third argument adjusts
-the suite: `allowedDomains: false` skips that case for a sandbox without
+allow and refuse (empty except in the `allowedDomains` and `deniedDomains`
+cases). A third argument adjusts the suite: `allowedDomains: false` skips those
+cases for a sandbox without
 allow-listing, and `hostName` (default `localhost`) is how a command inside
 the sandbox names this machine, where the suite serves the allowed host
 (`DockerSandbox` passes `host.docker.internal`). The suite checks that a
@@ -400,6 +409,8 @@ command:
 - cannot reach a server on the host's loopback or external address;
 - reaches a host listed in `allowedDomains` through the proxy, but not a host
   that is not listed;
+- cannot reach a host in `deniedDomains` although it is allowed, nor this
+  machine through `*`;
 - cannot connect to a host Unix socket in the temporary directory (not run on
   Windows hosts);
 - cannot read `.env` or a denied directory, nor a `.env.local` created after
@@ -417,7 +428,7 @@ command:
 
 The probes need `sh`, `mkdir` and `ln` (the `cwd` check) and, for the network checks, one of `node`, `bash`, `curl`,
 `wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check; `curl`,
-`wget` or `node` for the `allowedDomains` check); a case
+`wget` or `node` for the `allowedDomains` and `deniedDomains` checks); a case
 with none of them fails rather than passing untested. Each case allows 120
 seconds, so a sandbox can pull an image in `start()`.
 

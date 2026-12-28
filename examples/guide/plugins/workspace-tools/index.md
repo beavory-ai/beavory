@@ -100,7 +100,7 @@ const workspace = new WorkspacePlugin({ sandbox });
 
 `LocalSandbox` runs on Linux and macOS; on Windows use `DockerSandbox`. [Sandbox](../sandbox.md) explains how each one isolates commands and how to pick.
 
-You own the sandbox. The plugin calls `sandbox.start()` during `controller.initialize()`, so a sandbox that cannot start fails initialization instead of the first command, but it never closes the sandbox. Close it yourself after `controller.dispose()`. This lets one sandbox serve both Workspace and [Code Mode](../code-mode/index.md).
+You own a sandbox you pass as an object. The plugin calls `sandbox.start()` during `controller.initialize()`, so a sandbox that cannot start fails initialization instead of the first command, but it never closes the sandbox. Close it yourself after `controller.dispose()`. This lets one sandbox serve both Workspace and [Code Mode](../code-mode/index.md).
 
 ### Give the agent a computer of its own
 
@@ -132,7 +132,50 @@ try {
 
 Paths start at `/home/user`. The files and the software the agent installed are still there the next time you open the same `name`. [One sandbox per user](../sandbox.md#one-sandbox-per-user) explains when such a sandbox stops and how to delete it.
 
-Every Session of the Controller works in the one sandbox you pass, so do not pass one to a Controller that serves several users: they would see each other's files.
+Every Session of the Controller works in the one sandbox you pass. For a Controller that serves several users, pass a function instead.
+
+### Give every user their own computer
+
+In a chatbot, one Controller serves everyone. Pass a function, and each user gets a sandbox of their own:
+
+```ts
+import { JwtAuth } from "@beavory/auth-jwt";
+import { Agent, Controller } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
+import { DockerSandbox } from "@beavory/sandbox";
+import { Beavory } from "@beavory/server";
+import { WorkspacePlugin } from "@beavory/workspace";
+
+const agent = new Agent({
+  id: "assistant",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+});
+const controller = new Controller({
+  id: "chat",
+  agent,
+  plugins: [new WorkspacePlugin({
+    sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId), maxRunning: 50 }),
+  })],
+});
+
+export default new Beavory({
+  controllers: [controller],
+  server: {
+    auth: {
+      provider: new JwtAuth({ secret: process.env.JWT_SECRET! }),
+      scope: (user) => ({ userId: user.sub }),
+    },
+  },
+});
+```
+
+`scope` is the scope of the Session, which the server sets from the signed-in user ([Keep each user's data apart](../../docs/server/auth.md#keep-each-users-data-apart)). In your own code, set it with `controller.createSession({ scope: { userId } })`.
+
+- **Nothing starts until it is needed.** `controller.initialize()` starts no sandbox. The first tool call of a user does, so a chat without tools costs nothing.
+- **All chats of a user share one sandbox**, also at the same time.
+- **The plugin closes these sandboxes**, once the last Session that used one closes, so return a new object each time. Files stay, because `DockerSandbox` with `name` keeps them.
+- **A missing field is an error.** If a Session has no `userId` in its scope, the tool fails and says so. Users never end up together in a sandbox called `undefined`.
+- **`reconcile` is not available** for `edit_file` and `apply_patch`, because recovery cannot tell whose sandbox an interrupted write was in.
 
 ## Where the tools can reach
 

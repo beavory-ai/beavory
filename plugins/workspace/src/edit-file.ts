@@ -3,7 +3,8 @@ import { z } from "zod";
 import { invalidConfiguration, invalidPath } from "./errors.js";
 import { editFile, findEditTarget } from "./files/edit.js";
 import { RECOVERY } from "./recovery.js";
-import { FileRoot, FileWriteQueue, type FileLocation } from "./workspace.js";
+import type { ScopedSandboxes } from "./scoped-sandboxes.js";
+import { fileRoots, FileWriteQueue, type FileLocation } from "./workspace.js";
 
 export const EDIT_FILE = "edit_file";
 const replacementSchema = z.object({
@@ -26,11 +27,10 @@ function editResult(path: string): string {
   return `Edited ${path}`;
 }
 
-export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) {
+export function createEditFile({ reconcileEdit, ...location }: EditFileOptions, sandboxes?: ScopedSandboxes) {
   if (reconcileEdit !== undefined && typeof reconcileEdit !== "function")
     invalidConfiguration("reconcileEdit must be a function");
-  const workspace = new FileRoot(location);
-  const writes = new FileWriteQueue(workspace);
+  const withRoot = fileRoots(location, sandboxes);
   return createTool({
     name: EDIT_FILE,
     exclusive: true,
@@ -40,17 +40,19 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
       edits: z.array(replacementSchema).min(1).describe("Replacements evaluated against the original file"),
     }),
     outputSchema: z.string(),
-    async execute({ path, edits }, { signal }) {
+    async execute({ path, edits }, { signal, toolExecutionId }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
-      const [edited] = await writes.run(signal, (root, check) => editFile(root, workspace.toHost(path), edits, check));
+      const [edited] = await withRoot(toolExecutionId, signal, (workspace) =>
+        new FileWriteQueue(workspace).run(signal, (root, check) => editFile(root, workspace.toHost(path), edits, check)));
       return editResult(edited!);
     },
     recovery: {
       idempotencyKey: (_input, { id }) => id,
       async reconcile({ id, input: { path, edits } }) {
         if (!reconcileEdit || !path.isWellFormed()) return { status: RECOVERY.UNKNOWN };
-        const paths = await writes.run(undefined, (root) => findEditTarget(root, workspace.toHost(path))).catch(() => []);
+        const paths = await withRoot(id, undefined, (workspace) =>
+          new FileWriteQueue(workspace).run(undefined, (root) => findEditTarget(root, workspace.toHost(path)))).catch(() => []);
         const [existing] = paths;
         if (!existing) return { status: RECOVERY.UNKNOWN };
         const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits });

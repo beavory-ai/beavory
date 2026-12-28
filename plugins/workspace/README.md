@@ -54,8 +54,11 @@ sandbox, initialization also awaits `sandbox.start()`, so an unavailable sandbox
 (for example Docker Engine not running) fails `controller.initialize()` instead
 of the first command. The plugin never closes the sandbox: you own it, and one
 sandbox can be shared with other plugins such as Code Mode. Every Session works
-in the sandbox you pass, so do not pass one to a Controller that serves several
-users.
+in the sandbox you pass. To serve several users, pass a function instead:
+`sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId) })` gives
+each Session scope a sandbox of its own, started by its first tool call and
+closed by the plugin with the last Session that used it. A scope without the
+field fails the call, and `reconcile` cannot be used.
 
 | Setting | Without a sandbox | With a sandbox |
 | --- | --- | --- |

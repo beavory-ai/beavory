@@ -7,6 +7,7 @@ import type { BackgroundCommands } from "./background.js";
 import { CommandOutput, readOutput, replaceNul } from "./command-output.js";
 import { invalidConfiguration, BeavoryWorkspaceError } from "./errors.js";
 import { spawnHost } from "./host-process.js";
+import type { ScopedSandboxes } from "./scoped-sandboxes.js";
 import { resolveWorkspaceRoot } from "./workspace.js";
 
 export const EXEC_COMMAND = "exec_command";
@@ -56,7 +57,9 @@ function commandEnv(env: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 /** Which shell and system commands meet, for the model: the same command differs between cmd.exe and sh. */
-function describeEnvironment(sandbox: Sandbox | undefined, shell: string | undefined): string {
+function describeEnvironment(sandbox: Sandbox | undefined, shell: string | undefined, scoped: boolean): string {
+  // Which sandbox is known only once a Session calls.
+  if (scoped) return `${shell ?? POSIX_SHELL} in a sandbox`;
   const system = SYSTEM_NAMES[process.platform] ?? process.platform;
   if (sandbox) {
     const place = sandbox.isolation === "process" ? `on ${system}` : sandbox.isolation === "container" ? "in a Linux container" : "in a virtual machine";
@@ -132,8 +135,8 @@ export function createExecCommand({
   maxTimeoutMs = Math.max(DEFAULT_MAX_TIMEOUT_MS, timeoutMs),
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
   env,
-}: ExecCommandOptions, background?: BackgroundCommands) {
-  if ((root === undefined) === (sandbox === undefined))
+}: ExecCommandOptions, background?: BackgroundCommands, sandboxes?: ScopedSandboxes) {
+  if (!sandboxes && (root === undefined) === (sandbox === undefined))
     invalidConfiguration("exec_command needs exactly one of root or sandbox");
   if (sandbox !== undefined && (sandbox === null || typeof sandbox.spawn !== "function"))
     invalidConfiguration("sandbox must implement the Sandbox interface");
@@ -151,10 +154,11 @@ export function createExecCommand({
     invalidConfiguration("env must map variable names to strings without NUL bytes");
   const hostEnv = commandEnv(env);
   // The sandbox owns the base environment; only the configured variables are added.
-  const launch = async (command: string): Promise<SandboxProcess> => {
-    const child = sandbox
-      ? await sandbox.spawn(shell ?? POSIX_SHELL, { args: [SHELL_COMMAND_FLAG, command], env })
-      : spawnHost(command, { cwd: cwd!, env: hostEnv, shell });
+  const launch = async (command: string, toolExecutionId: string, signal: AbortSignal): Promise<SandboxProcess> => {
+    const spawnIn = (target: Sandbox) => target.spawn(shell ?? POSIX_SHELL, { args: [SHELL_COMMAND_FLAG, command], env });
+    const child = sandboxes ? await sandboxes.use(toolExecutionId, signal, spawnIn)
+      : sandbox ? await spawnIn(sandbox)
+        : spawnHost(command, { cwd: cwd!, env: hostEnv, shell });
     // Commands read no input.
     void child.stdin.close().catch(() => { });
     return child;
@@ -165,7 +169,7 @@ export function createExecCommand({
   return createTool({
     name: EXEC_COMMAND,
     exclusive: true,
-    description: `Run a shell command in the workspace and wait for it to exit. Commands run with ${describeEnvironment(sandbox, shell)}. `
+    description: `Run a shell command in the workspace and wait for it to exit. Commands run with ${describeEnvironment(sandbox, shell, sandboxes !== undefined)}. `
       + "Returns stdout, stderr and the exit code. Keeps the end of long output."
       + (background ? ` Set background to return at once with a jobId; read its output with ${background.outputTool}; you are told when it exits.` : ""),
     inputSchema: (background ? withBackground(inputSchema, background.outputTool) : inputSchema) as ReturnType<typeof withBackground>,
@@ -178,9 +182,9 @@ export function createExecCommand({
       if (typeof reason !== "string" || !reason.trim())
         throw new BeavoryWorkspaceError(INVALID_COMMAND, "A reason for running the command is required", { source: "tool" });
 
-      if (detach && background) return background.start(toolExecutionId, () => launch(command));
+      if (detach && background) return background.start(toolExecutionId, () => launch(command, toolExecutionId, signal));
       const limitMs = timeoutSeconds === undefined ? timeoutMs : Math.min(timeoutSeconds * SECOND_MS, maxTimeoutMs);
-      const child = await launch(command);
+      const child = await launch(command, toolExecutionId, signal);
       return new Promise<CommandResult>((resolve, reject) => {
         const output = new CommandOutput(maxOutputBytes);
         const reading = new AbortController();

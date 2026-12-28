@@ -1,4 +1,4 @@
-import { session as sessionHooks, tool as toolHooks, type Plugin, type PluginContext } from "@beavory/core";
+import { session as sessionHooks, stream as streamHooks, tool as toolHooks, type Plugin, type PluginContext, type Scope } from "@beavory/core";
 import { Tool } from "@beavory/core/tool";
 import type { Sandbox } from "@beavory/sandbox";
 import { APPLY_PATCH, createApplyPatch, type ApplyPatchOptions } from "./apply-patch.js";
@@ -7,6 +7,7 @@ import { EDIT_FILE, createEditFile, type EditFileOptions } from "./edit-file.js"
 import { EXEC_COMMAND, createExecCommand, type ExecCommandOptions } from "./exec-command.js";
 import { invalidConfiguration } from "./errors.js";
 import { READ_FILE, createReadFile } from "./read-file.js";
+import { ScopedSandboxes, type SandboxForScope } from "./scoped-sandboxes.js";
 import { fileRootPath, validateSandbox } from "./workspace.js";
 
 const TOOL_NAMES = new Set<string>([APPLY_PATCH, EDIT_FILE, READ_FILE, EXEC_COMMAND, STOP_COMMAND, COMMAND_OUTPUT]);
@@ -29,8 +30,8 @@ type Confinable = { confine?: boolean };
 export interface WorkspaceOptions {
   /** Run every tool on the host with the application's operating-system permissions. */
   root?: string;
-  /** Run commands in this sandbox; file tools work on its files, on the host for a local one, and are confined to its root by default. */
-  sandbox?: Sandbox;
+  /** Run commands in this sandbox; file tools work on its files, on the host for a local one, and are confined to its root by default. A function gives each scope, such as a user, a sandbox of its own; the plugin closes those. */
+  sandbox?: Sandbox | SandboxForScope;
   tools?: {
     [APPLY_PATCH]?: ToolOptions<Confinable & { reconcile?: ApplyPatchOptions["reconcilePatch"] }>;
     [EDIT_FILE]?: ToolOptions<Confinable & { reconcile?: EditFileOptions["reconcileEdit"] }>;
@@ -69,18 +70,22 @@ export class WorkspacePlugin implements Plugin {
   readonly #tools: readonly Tool[];
   readonly #background?: { commands: BackgroundCommands; exec: string; stop: string; output: string };
   readonly #sandbox?: Sandbox;
+  readonly #scoped?: ScopedSandboxes;
 
   constructor(options: WorkspaceOptions) {
     if (options === null || typeof options !== "object")
       invalidConfiguration("WorkspacePlugin takes an options object with root or sandbox");
-    const { root, sandbox, tools } = options;
-    if ((root === undefined) === (sandbox === undefined))
+    const { root, tools } = options;
+    const scoped = typeof options.sandbox === "function" ? new ScopedSandboxes(options.sandbox) : undefined;
+    const sandbox = typeof options.sandbox === "function" ? undefined : options.sandbox;
+    if ((root === undefined) === (options.sandbox === undefined))
       invalidConfiguration("WorkspacePlugin needs exactly one of root or sandbox");
     if (sandbox !== undefined) validateSandbox(sandbox);
     this.#sandbox = sandbox;
-    const workspaceRoot = fileRootPath(sandbox, root);
-    const location = sandbox ? { sandbox } : { root: workspaceRoot };
-    const confined = (options: unknown) => (options as Confinable | undefined)?.confine ?? sandbox !== undefined;
+    this.#scoped = scoped;
+    const workspaceRoot = scoped ? undefined : fileRootPath(sandbox, root);
+    const location = sandbox || scoped ? { sandbox } : { root: workspaceRoot };
+    const confined = (tool: unknown) => (tool as Confinable | undefined)?.confine ?? options.sandbox !== undefined;
     if (tools !== undefined) {
       if (tools === null || typeof tools !== "object" || Array.isArray(tools))
         invalidConfiguration("Workspace tools must be configured with an object");
@@ -92,26 +97,29 @@ export class WorkspacePlugin implements Plugin {
     if (exec !== null && typeof exec === "object" && "sandbox" in exec)
       invalidConfiguration("tools.exec_command.sandbox was removed: pass a sandbox, such as a LocalSandbox, to WorkspacePlugin");
     // An unsandboxed shell reaches any file the host user can, so confining a file tool beside one would mislead.
-    if (!sandbox && exec !== false && [tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined))
+    if (!options.sandbox && exec !== false && [tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined))
       invalidConfiguration("A confined file tool beside exec_command needs a sandbox, or commands reach files outside root: pass sandbox or disable tools.exec_command");
+    // Recovery asks before the Session is known, so there is no telling whose files to look at.
+    if (scoped && [tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some((tool) => tool && tool.reconcile !== undefined))
+      invalidConfiguration("reconcile needs one sandbox for all: it cannot know whose sandbox an interrupted write was in");
     const patch = configureTool(tools?.[APPLY_PATCH], (options) =>
-      createApplyPatch({ ...location, confine: options?.confine, reconcilePatch: options?.reconcile }));
+      createApplyPatch({ ...location, confine: options?.confine, reconcilePatch: options?.reconcile }, scoped));
     const edit = configureTool(tools?.[EDIT_FILE], (options) =>
-      createEditFile({ ...location, confine: options?.confine, reconcileEdit: options?.reconcile }));
+      createEditFile({ ...location, confine: options?.confine, reconcileEdit: options?.reconcile }, scoped));
     const writers = [patch, edit].filter((tool) => tool !== undefined);
     const confinedWriters = [
       ...(patch && confined(tools?.[APPLY_PATCH]) ? [patch.name] : []),
       ...(edit && confined(tools?.[EDIT_FILE]) ? [edit.name] : []),
     ].toSorted();
     const commands = exec === false ? undefined : new BackgroundCommands(exec, tools?.[COMMAND_OUTPUT]?.name);
-    const execTool = configureTool(exec, (options) => createExecCommand({ ...options, ...location }, commands));
+    const execTool = configureTool(exec, (options) => createExecCommand({ ...options, ...location }, commands, scoped));
     const stopTool = commands && configureTool(tools?.[STOP_COMMAND] ?? {}, () => createStopCommand(commands));
     const outputTool = commands && configureTool(tools?.[COMMAND_OUTPUT] ?? {}, () => createCommandOutput(commands));
     if (commands && execTool && stopTool && outputTool)
       this.#background = { commands, exec: execTool.name, stop: stopTool.name, output: outputTool.name };
     this.#tools = [
       ...writers,
-      configureTool(tools?.[READ_FILE], (options) => createReadFile({ ...location, confine: options?.confine })),
+      configureTool(tools?.[READ_FILE], (options) => createReadFile({ ...location, confine: options?.confine }, scoped)),
       execTool,
       stopTool,
       outputTool,
@@ -122,15 +130,33 @@ export class WorkspacePlugin implements Plugin {
       tools: writers.map(({ name }) => name).toSorted(),
       // A write interrupted under one boundary must not resume under another.
       ...(confinedWriters.length && { confined: confinedWriters }),
+      ...(scoped && { sandbox: { per: "scope" } }),
       ...(sandbox && { sandbox: { isolation: sandbox.isolation, root: sandbox.root, ...(sandbox.location === "remote" && { location: sandbox.location }) } }),
     });
   }
 
-  /** Starts the sandbox, so an unavailable one fails Controller initialization; the developer closes it. */
+  /** Starts the one sandbox, so an unavailable one fails Controller initialization; the developer closes it. Those per scope start with their first call. */
   async setup(beavory: PluginContext): Promise<void> {
     await this.#sandbox?.start();
     for (const tool of this.#tools) beavory.tools.register(tool);
-    const background = this.#background;
+    const background = this.#background, scoped = this.#scoped;
+    if (scoped) {
+      const names = new Set(this.#tools.map(({ name }) => name));
+      beavory.hook(toolHooks.start, ({ payload, scope, sessionId, streamId }) => {
+        if (names.has(payload.toolName)) scoped.claim(payload.toolExecutionId, sessionId ?? streamId!, (scope ?? {}) as Scope);
+      });
+      // An execution without a Session holds its sandbox only while it runs.
+      for (const ended of [streamHooks.end, streamHooks.suspended] as const)
+        beavory.hook(ended, ({ sessionId, streamId }) => sessionId === undefined ? scoped.release(streamId!) : undefined);
+    }
+    if (background || scoped) {
+      beavory.hook(sessionHooks.closed, async (_event, { session }) => {
+        try { await background?.commands.close(session.id); } finally { await scoped?.release(session.id); }
+      });
+      beavory.defer(async () => {
+        try { await background?.commands.dispose(); } finally { await scoped?.dispose(); }
+      });
+    }
     if (!background) return;
     beavory.hook(toolHooks.before, ({ payload }, { session }) => {
       const { tool, arguments: input } = payload;
@@ -138,7 +164,5 @@ export class WorkspacePlugin implements Plugin {
         || tool.name === background.output)
         background.commands.claim(payload.toolExecutionId, session);
     });
-    beavory.hook(sessionHooks.closed, (_event, { session }) => background.commands.close(session.id));
-    beavory.defer(() => background.commands.dispose());
   }
 }

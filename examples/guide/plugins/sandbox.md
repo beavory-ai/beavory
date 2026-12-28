@@ -242,6 +242,8 @@ Your servers hold no state about this. When one crashes, the others go on, and a
 
 Use one name per user, not per chat: a user's chats then share files, and a hundred chats cost one sandbox. The name can be any string of up to 256 characters.
 
+To let an agent work in it, pass a function to `WorkspacePlugin`: [Give every user their own computer](workspace-tools/index.md#give-every-user-their-own-computer).
+
 Give every sandbox the same options by creating them in one function:
 
 ```ts

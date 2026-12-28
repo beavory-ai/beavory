@@ -63,3 +63,45 @@ it.runIf(REACHABLE)("an agent works on the files of a named sandbox, and a later
     await new DockerSandbox({ name }).remove();
   }
 }, CASE_TIMEOUT_MS);
+
+it.runIf(REACHABLE)("one plugin serves many users at once, each in a sandbox of their own", async () => {
+  const run = randomUUID();
+  const users = ["ann", "bob"].map((user) => `${user} ${run}`);
+  const command = (text: string) => ({ toolCalls: [{ name: "exec_command", input: { command: text, reason: "Test" } }] });
+  const open = async (scripts: ConstructorParameters<typeof MockModel>[0]) => {
+    const agent = new Agent({ id: "chat", model: new MockModel(scripts) });
+    const plugin = new WorkspacePlugin({ sandbox: ({ scope }) => new DockerSandbox({ name: String(scope.userId) }) });
+    const controller = new Controller({ id: "chat", agent, plugins: [plugin] });
+    await controller.initialize();
+    return controller;
+  };
+  const ask = async (controller: Controller, userId: string) => {
+    const session = await controller.createSession({ scope: { userId } });
+    await session.thread.create();
+    const outcome = Promise.withResolvers<string | undefined>();
+    let stdout: string | undefined;
+    session.subscribe((event) => {
+      if (event.type === "message.committed" && event.payload.message.role === "tool")
+        stdout = (event.payload.message.content[0] as { data?: { stdout: string } }).data?.stdout;
+      if (event.type === "stream.end") outcome.resolve(stdout);
+    });
+    await session.followUp("Go");
+    return outcome.promise;
+  };
+  try {
+    // Both models answer from one list, so every command suits either user.
+    const write = command("echo $(hostname) > me; sleep 1; cat me; ls -A | wc -l");
+    const first = await open([write, write, { text: "done" }, { text: "done" }]);
+    const seen = await Promise.all(users.map((user) => ask(first, user)));
+    await first.dispose();
+    const hosts = seen.map((stdout) => stdout!.split("\n")[0]);
+    expect(new Set(hosts).size).toBe(2);
+    // Another server, later: the same user finds the same files.
+    const second = await open([command("cat me"), { text: "done" }, command("cat me"), { text: "done" }]);
+    expect(await ask(second, users[1]!)).toBe(`${hosts[1]}\n`);
+    expect(await ask(second, users[0]!)).toBe(`${hosts[0]}\n`);
+    await second.dispose();
+  } finally {
+    await Promise.all(users.map((name) => new DockerSandbox({ name }).remove()));
+  }
+}, CASE_TIMEOUT_MS);

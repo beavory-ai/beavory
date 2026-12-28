@@ -4,6 +4,7 @@ import { invalidConfiguration } from "./errors.js";
 import type { WorkspaceRoot } from "./files/confine.js";
 import { runFileOperation, type Check } from "./files/failure.js";
 import { toHost, toSandbox } from "./paths.js";
+import type { ScopedSandboxes } from "./scoped-sandboxes.js";
 
 /** By the host's root directory, or by the remote sandbox. */
 const pendingWrites = new Map<unknown, Promise<void>>();
@@ -68,6 +69,15 @@ export class FileRoot {
   toModel(text: string): string {
     return this.#paths ? toSandbox(text, this.#paths) : text;
   }
+}
+
+/** Gives each call the root it works on: one for all, or that of the sandbox its scope has. */
+export function fileRoots(location: FileLocation, sandboxes?: ScopedSandboxes) {
+  if (sandboxes)
+    return <Result>(toolExecutionId: string, signal: AbortSignal | undefined, work: (workspace: FileRoot) => Promise<Result>) =>
+      sandboxes.use(toolExecutionId, signal, (sandbox) => work(new FileRoot({ sandbox, confine: location.confine })));
+  const workspace = new FileRoot(location);
+  return <Result>(_toolExecutionId: string, _signal: AbortSignal | undefined, work: (workspace: FileRoot) => Promise<Result>) => work(workspace);
 }
 
 export class FileWriteQueue {

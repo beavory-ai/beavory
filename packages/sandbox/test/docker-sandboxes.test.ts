@@ -51,6 +51,16 @@ describe.runIf(REACHABLE)("DockerSandboxes with Docker", () => {
   // Docker elsewhere cannot reach the server these cases start on this machine; "applies changed network rules" covers the proxy there.
   sandboxConformance("A machine of DockerSandboxes", ({ allowedDomains, deniedDomains }) => provider({ allowedDomains, deniedDomains }).get(fresh()), { hostName: "host.docker.internal", allowedDomains: !REMOTE });
 
+  it("has the tools to install what a task needs, without root", async () => {
+    const machine = await provider().get(fresh());
+    // A package with C code, built, installed and used from the home directory.
+    const { stdout, exitCode } = await run(machine, `set -e; git --version >/dev/null; npm --version >/dev/null; cc --version >/dev/null; mkdir pkg; cd pkg
+printf '#include <Python.h>\\nstatic struct PyModuleDef m = {PyModuleDef_HEAD_INIT, "native", 0, -1, 0};\\nPyMODINIT_FUNC PyInit_native(void) { return PyModule_Create(&m); }' > native.c
+cc -shared -fPIC $(python3-config --includes) native.c -o native.so; python -c 'import native; print(native.__name__)'
+echo '{"name":"tool","version":"1.0.0","bin":"tool.js"}' > package.json; printf '#!/usr/bin/env node\\nconsole.log("installed")' > tool.js; npm install -g . >/dev/null; tool`);
+    expect({ stdout, exitCode }).toEqual({ stdout: "native\ninstalled", exitCode: 0 });
+  }, 5 * CASE_TIMEOUT_MS);
+
   it("gives every command env, which spawn() can override", async () => {
     const machine = await provider({ env: { LEVEL: "all", REGION: "eu" } }).get(fresh());
     const child = await machine.spawn("sh", { args: ["-c", "echo $LEVEL $REGION $HOME"], env: { LEVEL: "one" } });
@@ -111,6 +121,13 @@ describe.runIf(REACHABLE)("DockerSandboxes with Docker", () => {
     const get = (env: string) => run(two, `NODE_USE_ENV_PROXY=${env} node -e "fetch('http://${address}:8080', { signal: AbortSignal.timeout(3000) }).then((r) => r.text(), (e) => 'refused').then(console.log)"`);
     expect((await Promise.all([get("0"), get("1")])).map(({ stdout }) => stdout)).not.toContain("leak");
     await one.close();
+  }, CASE_TIMEOUT_MS);
+
+  it("lets commands reach their own servers although a proxy is set", async () => {
+    const machine = await provider({ allowedDomains: ["example.com"] }).get(fresh());
+    const { stdout } = await run(machine, `python -m http.server 8080 >/dev/null 2>&1 & sleep 1
+curl -s -o /dev/null -w '%{http_code} ' http://localhost:8080/; node -e "fetch('http://localhost:8080').then((r) => console.log(r.status), console.log)"; kill $!`);
+    expect(stdout).toBe("200 200");
   }, CASE_TIMEOUT_MS);
 
   it("applies changed network rules to an existing machine", async () => {

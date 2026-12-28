@@ -8,11 +8,12 @@ import type { Sandbox, SandboxFiles, SandboxInfo, SandboxProcess, SandboxProvide
 import { ContainerCommands, PID_DIRECTORY, PID_PREFIX } from "./commands.js";
 import { Engine, type RemoteEngine } from "./engine.js";
 import { containerFiles } from "./files.js";
-import { CONFLICT, createNetwork, DEFAULT_IMAGE, hasStatus, NO_NETWORK, NO_NEW_PRIVILEGES, NOT_FOUND, proxyEnvironment, proxyKey, startProxyContainer } from "./network.js";
+import { readyImage } from "./image.js";
+import { CONFLICT, createNetwork, hasStatus, NO_NETWORK, NO_NEW_PRIVILEGES, NOT_FOUND, proxyEnvironment, proxyKey, startProxyContainer } from "./network.js";
 import { DEFAULT_MEMORY_BYTES, DEFAULT_PIDS_LIMIT, DEFAULT_SOCKET, nonEmptyString, positiveInteger } from "./sandbox.js";
 
 export interface DockerSandboxesOptions {
-  /** The image of new machines; it needs `sh`. Default `node:24-slim`. */
+  /** The image of new machines; it needs `sh`. By default one with Python, Node.js, git and a compiler, which is built the first time (about a minute). */
   image?: string;
   /** Hosts commands may reach through a proxy container; `*.example.com` matches subdomains, `*` every host on the public internet. None by default, so no network. */
   allowedDomains?: readonly string[];
@@ -139,7 +140,9 @@ function containerName(name: string): string {
  */
 export class DockerSandboxes implements SandboxProvider {
   readonly #engine: Engine;
-  readonly #image: string;
+  /** Undefined for the one this package builds. */
+  readonly #image?: string;
+  #ready?: Promise<string>;
   readonly #domains: ReturnType<typeof domainRules>;
   readonly #limits: Record<string, unknown>;
   readonly #maxRunning: number;
@@ -157,7 +160,7 @@ export class DockerSandboxes implements SandboxProvider {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("DockerSandboxes options must be an object");
     const { image, allowedDomains, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, env = {} } = options;
-    this.#image = nonEmptyString(image, DEFAULT_IMAGE, "image");
+    if (image !== undefined) this.#image = nonEmptyString(image, image, "image");
     this.#domains = domainRules(allowedDomains, deniedDomains);
     if (cpus !== undefined && !(Number.isFinite(cpus) && cpus > 0)) invalidConfiguration("sandbox.cpus must be a positive number");
     this.#limits = {
@@ -274,20 +277,29 @@ export class DockerSandboxes implements SandboxProvider {
 
   async #create(name: string, container: string): Promise<void> {
     const online = this.#domains.allowed.length > 0;
-    await this.#engine.pull(this.#image);
+    const image = await this.#prepareImage();
     if (online) await this.#network(container);
     const [Entrypoint, RestartPolicy] = this.#idleMs === false
       // Works on without its creator, also after Docker restarts.
       ? [["sh", "-c", KEEP], { Name: "unless-stopped" }]
       : [["sh", "-c", WATCH, "sh", String(Math.ceil(this.#idleMs / 1000)), String(Math.max(1, Math.floor(this.#beatMs / 1000)))], undefined];
     await this.#engine.call("POST", `/containers/create?name=${container}`, {
-      Image: this.#image, Entrypoint, Cmd: [], User: ROOT_USER, WorkingDir: "/", Labels: { [MACHINE_LABEL]: name, ...(this.#idleMs === false ? {} : { [BEAT_LABEL]: String(this.#beatMs) }) },
+      Image: image, Entrypoint, Cmd: [], User: ROOT_USER, WorkingDir: "/", Labels: { [MACHINE_LABEL]: name, ...(this.#idleMs === false ? {} : { [BEAT_LABEL]: String(this.#beatMs) }) },
       Env: online ? proxyEnvironment(PROXY_HOST) : [],
       HostConfig: { Init: true, NetworkMode: online ? container : NO_NETWORK, SecurityOpt: [NO_NEW_PRIVILEGES], RestartPolicy, ...this.#limits },
     }).catch((error: unknown) => {
       // Another process created it first: join that one.
       if (!hasStatus(error, CONFLICT)) throw error;
     });
+  }
+
+  async #prepareImage(): Promise<string> {
+    if (this.#image !== undefined) {
+      await this.#engine.pull(this.#image);
+      return this.#image;
+    }
+    // One build for all names asked for at once; checked again later, since someone may delete the image.
+    return this.#ready ??= readyImage(this.#engine).finally(() => this.#ready = undefined);
   }
 
   /** Starts a stopped machine once there is a place for it. */

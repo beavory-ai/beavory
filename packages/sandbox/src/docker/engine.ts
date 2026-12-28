@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { engineFailed } from "../errors.js";
 
 const JSON_TYPE = "application/json";
+const TAR_TYPE = "application/x-tar";
 const FIRST_HTTP_ERROR = 400;
 const NOT_FOUND = 404;
 const DEFAULT_TAG = "latest";
@@ -15,7 +16,7 @@ const END_MAX_REPEAT_MS = 1_000;
 // Every call is bounded, so a hung engine fails instead of blocking start(), spawn() or close().
 const REQUEST_TIMEOUT_MS = 30_000;
 const KEEP_ALIVE_MS = 30_000;
-// A pull downloads the image in one request.
+// A pull or build is one request.
 const PULL_TIMEOUT_MS = 600_000;
 
 export interface EngineReply {
@@ -50,12 +51,12 @@ export class Engine {
     return ("host" in this.#target ? httpsRequest : httpRequest)({ ...this.#target, ...options }, reply);
   }
 
-  /** Sends one request and returns the reply whatever its status; rejects only when the engine does not answer in time. */
+  /** Sends one request, with a tar archive or a value as JSON, and returns the reply whatever its status; rejects only when the engine does not answer in time. */
   send(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<EngineReply> {
     return new Promise((done, fail) => {
       const unreachable = (error: Error) => fail(this.#unreachable(method, path, error));
       const outgoing = this.#request({
-        method, path, headers: { "Content-Type": JSON_TYPE }, signal: AbortSignal.timeout(timeoutMs),
+        method, path, headers: { "Content-Type": Buffer.isBuffer(body) ? TAR_TYPE : JSON_TYPE }, signal: AbortSignal.timeout(timeoutMs),
       }, (incoming) => {
         const chunks: Buffer[] = [];
         incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -63,7 +64,7 @@ export class Engine {
         incoming.on("error", unreachable);
       });
       outgoing.on("error", unreachable);
-      outgoing.end(body === undefined ? undefined : JSON.stringify(body));
+      outgoing.end(body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body));
     });
   }
 
@@ -87,11 +88,21 @@ export class Engine {
     const tagged = image.includes("@") || image.slice(image.lastIndexOf("/") + 1).includes(":");
     const path = `/images/create?fromImage=${encodeURIComponent(image)}${tagged ? "" : `&tag=${DEFAULT_TAG}`}`;
     // shortcut: no registry credentials (X-Registry-Auth); pull private images before starting the sandbox.
-    const reply = await this.send("POST", path, undefined, PULL_TIMEOUT_MS);
-    // A failed pull can still answer 200, with the error in its progress stream.
+    await this.#prepare(path, `Docker could not pull ${image}`);
+  }
+
+  /** Builds `image` from a tar archive with a Dockerfile, unless it is present. */
+  async build(image: string, archive: Buffer): Promise<void> {
+    if ((await this.send("GET", `/images/${image}/json`)).status !== NOT_FOUND) return;
+    await this.#prepare(`/build?t=${encodeURIComponent(image)}&rm=1&forcerm=1`, `Docker could not build ${image}`, archive);
+  }
+
+  async #prepare(path: string, failure: string, body?: Buffer): Promise<void> {
+    const reply = await this.send("POST", path, body, PULL_TIMEOUT_MS);
+    // A failed pull or build can still answer 200, with the error in its progress stream.
     const error = reply.status >= FIRST_HTTP_ERROR ? this.#message(reply)
       : reply.text.split("\n").filter((line) => line.trim()).map((line) => this.#parse<{ error?: string }>("POST", path, line)).find((event) => event.error)?.error;
-    if (error !== undefined) throw engineFailed(`Docker could not pull ${image}: ${error}`);
+    if (error !== undefined) throw engineFailed(`${failure}: ${error}`);
   }
 
   /** Starts an exec, or attaches to a container, with an HTTP upgrade and returns the raw connection: stdin one way, the multiplexed output the other. */

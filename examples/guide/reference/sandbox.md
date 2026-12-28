@@ -67,7 +67,7 @@ Implements [`SandboxProvider`](#sandboxprovider) with one container per name on 
 
 | `DockerSandboxesOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `image` | `string` | `"node:24-slim"` | The image of new sandboxes. It needs `sh`. |
+| `image` | `string` | [built the first time](../plugins/sandbox.md#what-is-installed) | The image of new sandboxes. It needs `sh`. The default has Python, Node.js, git and a C compiler. |
 | `allowedDomains`, `deniedDomains` | `readonly string[]` | none, so no network | As in [`DockerSandbox`](#new-dockersandbox). |
 | `memoryBytes` | `number` | 1 GiB | Memory limit of each sandbox. |
 | `pidsLimit` | `number` | `512` | Most processes each sandbox may run at once. |

@@ -248,7 +248,7 @@ Use one name per user, not per chat: a user's chats then share files, and a hund
 | `env` | none | Environment variables of every command. Commands can read them all, so never put an API key here. |
 | `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, see [Run sandboxes on another machine](#run-sandboxes-on-another-machine). |
 
-`image`, `memoryBytes`, `pidsLimit`, `allowedDomains`, `deniedDomains` and `socketPath` work as in `DockerSandbox`. A changed `image` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
+`memoryBytes`, `pidsLimit`, `allowedDomains`, `deniedDomains` and `socketPath` work as in `DockerSandbox`; `image` has [its own default](#what-is-installed). A changed `image` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
 
 `list()` returns the sandboxes a page at a time, with their status and when they last ran. This removes those unused for 30 days:
 
@@ -276,31 +276,31 @@ Some behavior to plan for:
 - **A container shares the host's kernel.** For users you do not trust, [keep Docker on a machine of its own](#run-sandboxes-on-another-machine), away from your servers and their credentials.
 - **`maxRunning` can be passed briefly** by servers that start sandboxes at the same moment, by one each.
 
-### Prepare an image
+### What is installed
 
-The image decides which programs commands find. The default, `node:24-slim`, has Node.js but no Python. Commands have no network by default and do not run as root, so install what they need in an image of your own. This one is for an agent that works on spreadsheets. Save it as `Dockerfile`:
+You do not prepare anything. The first time, `DockerSandboxes` builds an image on that Docker, which takes a minute or two; after that a new sandbox starts in under a second. It has Python 3 with `pip`, Node.js 24 with `npm`, `git`, `curl`, `unzip` and a C compiler.
 
-```dockerfile
-FROM python:3.13-slim
-RUN pip install --no-cache-dir pandas openpyxl
-```
-
-Build it on the machine whose Docker runs the sandboxes:
-
-```sh
-docker build -t my-sandbox .
-```
+Nobody can list in advance what every task needs, so commands install the rest themselves: `pip install pandas`, `npm install`, or `git clone` and the setup of that repository. What they install stays in the user's sandbox for the next time. They need the network for it. This opens the public internet but keeps your own network closed:
 
 ```ts
 import { DockerSandboxes } from "@beavory/sandbox";
 
-const sandboxes = new DockerSandboxes({ image: "my-sandbox", env: { PYTHONUNBUFFERED: "1" } });
+const sandboxes = new DockerSandboxes({ allowedDomains: ["*"] });
 ```
 
-- **Tell the model what is installed**, in the instructions of your Agent: "The sandbox has Python 3.13 with pandas and openpyxl." Otherwise it has to find out by trying.
-- **The image needs `sh`.** A missing program is no error of the sandbox: the command exits with 127.
-- **A new image reaches new sandboxes only.** Existing ones keep theirs until you `remove()` them, which deletes their files too.
-- **An image Docker does not have is pulled** without credentials. Pull images from a private registry on that machine yourself.
+- **To allow package installs only**, list the registries instead: `["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]`. See [Open the internet except some hosts](#open-the-internet-except-some-hosts) for what an open network risks.
+- **Commands are not root**, so `apt-get install` fails. `pip` and `npm install -g` work, because they install into the user's home directory.
+- **Check a suspicious repository in a sandbox of its own**, such as `check:user-42`, and `remove()` it afterwards. Its code can read every file in the sandbox it runs in, and send it out when the network is open.
+
+To use an image of your own, name it. It needs `sh`, and an image Docker does not have is pulled without credentials:
+
+```ts
+import { DockerSandboxes } from "@beavory/sandbox";
+
+const sandboxes = new DockerSandboxes({ image: "python:3.13-slim" });
+```
+
+A changed image reaches new sandboxes only. Existing ones keep theirs until you `remove()` them, which deletes their files too.
 
 ### Run sandboxes on another machine
 
@@ -311,7 +311,6 @@ import { readFileSync } from "node:fs";
 import { DockerSandboxes } from "@beavory/sandbox";
 
 const sandboxes = new DockerSandboxes({
-  image: "my-sandbox",
   host: "10.0.0.5", // the machine that runs the sandboxes
   ca: readFileSync("certs/ca.pem"),
   cert: readFileSync("certs/cert.pem"),

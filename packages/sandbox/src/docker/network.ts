@@ -56,9 +56,9 @@ export async function createNetwork(engine: Engine, name: string, labels: Record
   }
 }
 
-/** The environment that sends a command's HTTP traffic to the proxy at `host`. */
+/** The environment that sends a command's HTTP traffic to the proxy at `host`, except to servers in its own container and to the proxy itself. */
 export function proxyEnvironment(host: string): string[] {
-  return PROXY_VARIABLES.map((name) => `${name}=http://${host}:${PROXY_PORT}`);
+  return [...PROXY_VARIABLES.map((name) => `${name}=http://${host}:${PROXY_PORT}`), ...["NO_PROXY", "no_proxy"].map((name) => `${name}=localhost,127.0.0.1,::1,${host}`)];
 }
 
 function proxyScript(tethered = false): string {

@@ -60,14 +60,15 @@ The command runs in the project root used by the file tools. The reason is
 available to policy and approval hooks. On the host the tool uses the shell
 default of the machine running Beavory, `%ComSpec%` (with `cmd.exe` as fallback)
 on Windows and `/bin/sh` on macOS and Linux; in a sandbox it uses `/bin/sh`
-through `sandbox.spawn`. Applications can configure `shell`, `timeoutMs` and
-`maxOutputBytes` when creating the tool.
+through `sandbox.spawn`. Applications can configure `shell`, `timeoutMs`,
+`maxTimeoutMs` and `maxOutputBytes` when creating the tool.
 
-Defaults are 30 seconds and a tail of 2,000 lines or 50 KiB of output across
+Defaults are 2 minutes, up to 10 when the model asks for more, and a tail of 2,000 lines or 50 KiB of output across
 both streams, whichever limit is reached first.
 
 The result contains `stdout`, `stderr`, `exitCode` and `truncated`. A nonzero
-exit code is a command result. A timeout rejects with `CommandTimeout`. A tool
+exit code is a command result. A command stopped by the timeout
+is one too, with `exitCode` 124 and the output so far. A tool
 abort rejects with the signal's reason. Cancellation targets the foreground
 process tree.
 `exec_command` is enabled on `WorkspacePlugin` by default, with or without a

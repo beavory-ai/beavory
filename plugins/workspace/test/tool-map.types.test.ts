@@ -16,7 +16,7 @@ test("the workspace tools are in ToolMap under their default names with their in
   expectTypeOf<InputOf<"read_file">>().toEqualTypeOf<{ path: string; startLine?: number | undefined; limit?: number | undefined }>();
   expectTypeOf<InputOf<"edit_file">>().toEqualTypeOf<{ path: string; edits: { oldText: string; newText: string }[] }>();
   expectTypeOf<InputOf<"apply_patch">>().toEqualTypeOf<{ patch: string }>();
-  expectTypeOf<InputOf<"exec_command">>().toEqualTypeOf<{ command: string; reason: string; background?: boolean | undefined }>();
+  expectTypeOf<InputOf<"exec_command">>().toEqualTypeOf<{ command: string; reason: string; timeoutSeconds?: number | undefined; background?: boolean | undefined }>();
   expectTypeOf<InputOf<"stop_command">>().toEqualTypeOf<{ jobId: string }>();
   expectTypeOf<InputOf<"command_output">>().toEqualTypeOf<{ jobId: string }>();
 });

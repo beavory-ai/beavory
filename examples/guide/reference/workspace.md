@@ -43,7 +43,7 @@ Set exactly one of `root` and `sandbox`. In `tools`, `false` disables a tool (`e
 | `read_file` | `confine` |
 | `edit_file` | `confine`, `reconcile` (as `reconcileEdit` of [`createEditFile()`](#createeditfile)) |
 | `apply_patch` | `confine`, `reconcile` (as `reconcilePatch` of [`createApplyPatch()`](#createapplypatch)) |
-| `exec_command` | `shell`, `timeoutMs`, `maxOutputBytes`, `env`, `maxBackgroundJobs` (default 8 per Session), `maxBackgroundOutputBytes` (default 10 MiB per command) |
+| `exec_command` | `shell`, `timeoutMs`, `maxTimeoutMs`, `maxOutputBytes`, `env`, `maxBackgroundJobs` (default 8 per Session), `maxBackgroundOutputBytes` (default 10 MiB per command) |
 | `stop_command`, `command_output` | none |
 
 `confine` rejects paths that resolve outside the root, including through links. It is on by default with a sandbox and off without one. A confined file tool beside `exec_command` needs a sandbox.
@@ -55,7 +55,7 @@ Set exactly one of `root` and `sandbox`. In `tools`, `false` disables a tool (`e
 | `read_file` | `{ path, startLine?, limit? }` | `{ text, nextLine }`; `nextLine` is `null` at the end of the file. A page holds up to 2,000 lines or 50 KiB. |
 | `edit_file` | `{ path, edits: { oldText, newText }[] }` | A text that confirms the edit. Each `oldText` must match exactly one place. |
 | `apply_patch` | `{ patch }` | `{ paths }`, the files it changed. |
-| `exec_command` | `{ command, reason, background? }` | `{ stdout, stderr, exitCode, truncated }`, or `{ jobId }` with `background: true`. |
+| `exec_command` | `{ command, reason, timeoutSeconds?, background? }` | `{ stdout, stderr, exitCode, truncated }`, or `{ jobId }` with `background: true`. |
 | `command_output` | `{ jobId }` | `{ output, truncated, running, exitCode }` |
 | `stop_command` | `{ jobId }` | `{ stopped }` |
 
@@ -103,7 +103,8 @@ The `exec_command` tool, without background commands. With a sandbox it starts t
 | --- | --- | --- | --- |
 | `root` or `sandbox` (required) | `string` or `Sandbox` | | Where commands run. Set exactly one. |
 | `shell` | `string` | `/bin/sh`; on a Windows host `%ComSpec%` | The shell that runs the command. |
-| `timeoutMs` | `number` | `30000` | Time before a command is stopped with `CommandTimeout`. |
+| `timeoutMs` | `number` | `120000` | How long a command may run when the model sets no `timeoutSeconds`. A stopped command returns its output so far with `exitCode` 124. |
+| `maxTimeoutMs` | `number` | `600000`, or `timeoutMs` when longer | The most the model may ask for with `timeoutSeconds`. |
 | `maxOutputBytes` | `number` | 50 KiB | Output kept, from the end. At most 2,000 lines are kept too. |
 | `env` | `Record<string, string>` | none | Extra variables. On the host, commands inherit only basic variables such as `PATH` and `HOME`. |
 
@@ -118,7 +119,6 @@ Errors are `BeavoryWorkspaceError`, a [`BeavoryError`](errors.md).
 | `InvalidRead`, `InvalidEdit`, `InvalidPatch` | The tool's input does not fit the file. |
 | `PatchWriteFailed` | Writing failed partway through a patch; the error names the paths already written. |
 | `InvalidCommand` | An empty command or `reason`, or a command with a NUL byte. |
-| `CommandTimeout` | A command ran longer than `timeoutMs`. |
 | `BackgroundUnavailable` | A background command without a Session. |
 | `TooManyBackgroundCommands` | More than `maxBackgroundJobs` in one Session. |
 | `UnknownBackgroundCommand` | A `jobId` the Session does not have. |

@@ -173,7 +173,9 @@ for policy and approvals.
 
 The result contains `stdout`, `stderr`, `exitCode` and `truncated`. A nonzero
 `exitCode` reports command failure. If a signal ended the command, `exitCode`
-is `null` on the host; in a sandbox it is 128 plus the signal number. The tool
+is `null` on the host; in a sandbox it is 128 plus the signal number. A command
+stopped by the timeout reports 124 with its output so far, and a note at the end
+of `stderr`. The tool
 keeps the last 2,000 lines or 50 KiB across both streams by default, whichever
 limit is reached first. It drains all output from the child process and sets
 `truncated` to `true` when it drops output. It favors complete lines and keeps
@@ -188,9 +190,9 @@ that, output reaches only the result, which then has `truncated: true`. The
 result is unchanged. A background command reports no progress.
 
 Set `shell` to select a different executable (see the defaults table),
-`timeoutMs` to set the execution deadline (default 30,000 ms), and
-`maxOutputBytes` to change the shared byte cap. A timeout throws
-`CommandTimeout`. An abort uses the supplied `AbortSignal` reason. When the
+`timeoutMs` to set the execution deadline (default 120,000 ms), `maxTimeoutMs`
+for the most the model may ask for with `timeoutSeconds` (default 600,000 ms),
+and `maxOutputBytes` to change the shared byte cap. An abort uses the supplied `AbortSignal` reason. When the
 command exits, times out or is aborted, the processes it started are stopped
 with it: through the sandbox's `kill()`, or on macOS and Linux hosts through
 the command's process group, so background processes (`cmd &`, `nohup`) do not
@@ -241,7 +243,7 @@ outlived its shell) may survive and is no longer read.
 
 Background commands belong to the Session that started them. A Session can only
 stop its own commands. When the Session closes, or the Controller shuts down,
-its commands are stopped and their output is deleted. `timeoutMs` does not
+its commands are stopped and their output is deleted. The timeout does not
 apply to them. Set `maxBackgroundJobs` (default 8 per Session) and
 `maxBackgroundOutputBytes` (default 10 MiB per command, after which the log the
 plugin keeps in the host's temporary directory, outside any sandbox, is truncated) beside the other

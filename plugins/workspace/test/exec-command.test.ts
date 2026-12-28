@@ -100,11 +100,36 @@ it("keeps at most 50 KiB of output by default", async () => {
   ]);
 });
 
-it("rejects a command that exceeds the timeout", async () => {
-  await writeFile(join(root, "command.mjs"), "setTimeout(() => {}, 2_000);");
-  const exec = createExecCommand({ root, timeoutMs: 200 });
-  await expect(exec.execute(input, context))
-    .rejects.toMatchObject({ code: "CommandTimeout", source: "tool" });
+it("stops a command at the timeout and returns what it printed", async () => {
+  await writeFile(join(root, "command.mjs"), 'console.log("installing"); process.stderr.write("slow"); setTimeout(() => console.log("late"), 20_000);');
+  const stopped = async (exec: ReturnType<typeof createExecCommand>, timeoutSeconds?: number) =>
+    message(await exec.execute({ ...input, timeoutSeconds }, context)).content;
+  const result = (seconds: number, most: number) => [{
+    type: "data", data: { stdout: "installing\n", stderr: `slow\n[Stopped after ${seconds} seconds. timeoutSeconds allows up to ${most}.]`, exitCode: 124, truncated: false },
+  }];
+  // The model's own limit wins over the default, and never passes the developer's.
+  expect(await Promise.all([
+    stopped(createExecCommand({ root, timeoutMs: 1_500 })),
+    stopped(createExecCommand({ root }), 2),
+    stopped(createExecCommand({ root, timeoutMs: 1_000, maxTimeoutMs: 1_500 }), 60),
+  ])).toEqual([result(1.5, 600), result(2, 600), result(1.5, 1.5)]);
+});
+
+it("lets a command run past the default when the model asks for more time", async () => {
+  await writeFile(join(root, "command.mjs"), 'setTimeout(() => console.log("done"), 1_500);');
+  const result = await createExecCommand({ root, timeoutMs: 500 }).execute({ ...input, timeoutSeconds: 30 }, context);
+  expect(message(result).content).toEqual([{ type: "data", data: { stdout: "done\n", stderr: "", exitCode: 0, truncated: false } }]);
+});
+
+it("offers the model a limit it may use, and says which shell and system commands meet", () => {
+  const exec = createExecCommand({ root, maxTimeoutMs: 180_000 });
+  expect([1, 180, 181, 0, 1.5].map((timeoutSeconds) => exec.inputSchema.safeParse({ ...input, timeoutSeconds }).success)).toEqual([true, true, false, false, false]);
+  const system = { win32: "cmd.exe on Windows", darwin: "/bin/sh on macOS", linux: "/bin/sh on Linux" }[process.platform as "linux"];
+  expect(exec.description).toContain(`Commands run with ${system}.`);
+  const described = (isolation: Sandbox["isolation"]) => createExecCommand({ sandbox: { isolation, spawn() { } } as unknown as Sandbox }).description;
+  expect(described("container")).toContain("/bin/sh in a Linux container.");
+  expect(described("process")).toContain(`/bin/sh on ${system!.split(" on ")[1]}.`);
+  expect(createExecCommand({ root, shell: "bash" }).description).toContain("Commands run with bash on ");
 });
 
 it("stops the running command and its child when aborted", async () => {
@@ -146,7 +171,8 @@ it("passes only basic host variables and the configured env to the command", asy
 });
 
 it("rejects an invalid command or timeout configuration", async () => {
-  expect(() => createExecCommand({ root, timeoutMs: 0 })).toThrow(BeavoryWorkspaceError);
+  for (const options of [{ timeoutMs: 0 }, { maxTimeoutMs: 1_000 }, { maxTimeoutMs: 1.5 }, { timeoutMs: 5, maxTimeoutMs: 2 ** 31 }])
+    expect(() => createExecCommand({ root, ...options })).toThrow(BeavoryWorkspaceError);
   expect(() => createExecCommand({ root, env: { BAD: 1 as unknown as string } })).toThrow(BeavoryWorkspaceError);
   const exec = createExecCommand({ root });
   expect(exec.inputSchema.safeParse({ command: input.command }).success).toBe(false);
@@ -399,7 +425,7 @@ it("runs the command through the sandbox's shell with only the configured env", 
 
 it("kills the sandbox process when the command times out", async () => {
   const { sandbox, kills } = fakeSandbox(() => { });
-  await expect(createExecCommand({ sandbox, timeoutMs: 50 }).execute({ command: "sleep 9", reason: "Wait" }, context))
-    .rejects.toMatchObject({ code: "CommandTimeout", source: "tool" });
+  const result = await createExecCommand({ sandbox, timeoutMs: 50 }).execute({ command: "sleep 9", reason: "Wait" }, context);
+  expect(message(result).content).toMatchObject([{ type: "data", data: { exitCode: 124 } }]);
   expect(kills).toEqual([1]);
 });

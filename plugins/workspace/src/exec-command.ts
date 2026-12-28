@@ -1,3 +1,4 @@
+import { win32 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createTool } from "@beavory/core/tool";
 import type { Sandbox, SandboxProcess } from "@beavory/sandbox";
@@ -10,11 +11,17 @@ import { resolveWorkspaceRoot } from "./workspace.js";
 
 export const EXEC_COMMAND = "exec_command";
 const INVALID_COMMAND = "InvalidCommand";
-const COMMAND_TIMEOUT = "CommandTimeout";
-const DEFAULT_TIMEOUT_MS = 30_000;
+// Installing packages and running tests often take longer than half a minute.
+const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_MAX_TIMEOUT_MS = 600_000;
+// What the `timeout` program reports for a command it stopped.
+const TIMEOUT_EXIT = 124;
+const SECOND_MS = 1_000;
 export const DEFAULT_MAX_OUTPUT_BYTES = 50 * 1024;
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const SANDBOX_SHELL = "/bin/sh";
+const POSIX_SHELL = "/bin/sh";
+const WINDOWS_SHELL = "cmd.exe";
+const SYSTEM_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 const SHELL_COMMAND_FLAG = "-c";
 // Progress sends gathered reads once they reach this many bytes, or after this delay, so stream consumers get few events.
 const PROGRESS_PIECE_BYTES = 8 * 1024;
@@ -32,7 +39,10 @@ export interface ExecCommandOptions {
   /** Run commands in this sandbox from its root. */
   sandbox?: Sandbox;
   shell?: string;
+  /** How long a command may run when the model sets no timeoutSeconds. Default 2 minutes. */
   timeoutMs?: number;
+  /** The most the model may ask for with timeoutSeconds. Default 10 minutes, or timeoutMs when that is longer. */
+  maxTimeoutMs?: number;
   maxOutputBytes?: number;
   /** Extra variables for the command; on the host only basic host variables are inherited, in a sandbox it adds to the sandbox's own. */
   env?: Record<string, string>;
@@ -43,6 +53,16 @@ function commandEnv(env: Record<string, string> = {}): NodeJS.ProcessEnv {
   for (const name of INHERITED_ENV)
     if (process.env[name] !== undefined) inherited[name] = process.env[name];
   return { ...inherited, ...env };
+}
+
+/** Which shell and system commands meet, for the model: the same command differs between cmd.exe and sh. */
+function describeEnvironment(sandbox: Sandbox | undefined, shell: string | undefined): string {
+  const system = SYSTEM_NAMES[process.platform] ?? process.platform;
+  if (sandbox) {
+    const place = sandbox.isolation === "process" ? `on ${system}` : sandbox.isolation === "container" ? "in a Linux container" : "in a virtual machine";
+    return `${shell ?? POSIX_SHELL} ${place}`;
+  }
+  return `${shell ?? (process.platform === "win32" ? win32.basename(process.env.ComSpec ?? WINDOWS_SHELL) : POSIX_SHELL)} on ${system}`;
 }
 
 const OUTPUT_STREAMS = ["stdout", "stderr"] as const;
@@ -94,11 +114,13 @@ function outputProgress(maxBytes: number, report: (progress: z.input<typeof comm
   };
 }
 
-const schema = z.object({
+const commandInput = (timeoutMs: number, maxTimeoutMs: number) => z.object({
   command: z.string().min(1).describe("Shell command to run from the workspace root"),
   reason: z.string().trim().min(1).describe("Briefly explain why this command is needed"),
+  timeoutSeconds: z.int().positive().max(Math.ceil(maxTimeoutMs / SECOND_MS)).optional()
+    .describe(`Stop the command after this many seconds, defaults to ${timeoutMs / SECOND_MS}; set it higher for long installs, builds and tests`),
 });
-const withBackground = (outputTool: string) => schema.extend({
+const withBackground = (input: ReturnType<typeof commandInput>, outputTool: string) => input.extend({
   background: z.boolean().optional().describe(`Run without waiting; read its output with ${outputTool}, and you are told when it exits`),
 });
 
@@ -107,6 +129,7 @@ export function createExecCommand({
   sandbox,
   shell,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  maxTimeoutMs = Math.max(DEFAULT_MAX_TIMEOUT_MS, timeoutMs),
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
   env,
 }: ExecCommandOptions, background?: BackgroundCommands) {
@@ -119,6 +142,8 @@ export function createExecCommand({
     invalidConfiguration("shell must be a shell executable name or path");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
     invalidConfiguration(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
+  if (!Number.isInteger(maxTimeoutMs) || maxTimeoutMs < timeoutMs || maxTimeoutMs > MAX_TIMEOUT_MS)
+    invalidConfiguration(`maxTimeoutMs must be an integer between timeoutMs and ${MAX_TIMEOUT_MS}`);
   if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1)
     invalidConfiguration("maxOutputBytes must be a positive safe integer");
   if (env !== undefined && (env === null || typeof env !== "object" || Array.isArray(env)
@@ -128,22 +153,25 @@ export function createExecCommand({
   // The sandbox owns the base environment; only the configured variables are added.
   const launch = async (command: string): Promise<SandboxProcess> => {
     const child = sandbox
-      ? await sandbox.spawn(shell ?? SANDBOX_SHELL, { args: [SHELL_COMMAND_FLAG, command], env })
+      ? await sandbox.spawn(shell ?? POSIX_SHELL, { args: [SHELL_COMMAND_FLAG, command], env })
       : spawnHost(command, { cwd: cwd!, env: hostEnv, shell });
     // Commands read no input.
     void child.stdin.close().catch(() => { });
     return child;
   };
 
+  const inputSchema = commandInput(timeoutMs, maxTimeoutMs);
+
   return createTool({
     name: EXEC_COMMAND,
     exclusive: true,
-    description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output."
+    description: `Run a shell command in the workspace and wait for it to exit. Commands run with ${describeEnvironment(sandbox, shell)}. `
+      + "Returns stdout, stderr and the exit code. Keeps the end of long output."
       + (background ? ` Set background to return at once with a jobId; read its output with ${background.outputTool}; you are told when it exits.` : ""),
-    inputSchema: (background ? withBackground(background.outputTool) : schema) as ReturnType<typeof withBackground>,
+    inputSchema: (background ? withBackground(inputSchema, background.outputTool) : inputSchema) as ReturnType<typeof withBackground>,
     outputSchema: (background ? backgroundResult : commandResult) as typeof backgroundResult,
     progressSchema: commandProgress,
-    async execute({ command, reason, background: detach }, { signal, toolExecutionId, progress }) {
+    async execute({ command, reason, timeoutSeconds, background: detach }, { signal, toolExecutionId, progress }) {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim() || command.includes("\0"))
         throw new BeavoryWorkspaceError(INVALID_COMMAND, "A shell command without NUL bytes is required", { source: "tool" });
@@ -151,6 +179,7 @@ export function createExecCommand({
         throw new BeavoryWorkspaceError(INVALID_COMMAND, "A reason for running the command is required", { source: "tool" });
 
       if (detach && background) return background.start(toolExecutionId, () => launch(command));
+      const limitMs = timeoutSeconds === undefined ? timeoutMs : Math.min(timeoutSeconds * SECOND_MS, maxTimeoutMs);
       const child = await launch(command);
       return new Promise<CommandResult>((resolve, reject) => {
         const output = new CommandOutput(maxOutputBytes);
@@ -162,20 +191,23 @@ export function createExecCommand({
           reported.end();
           signal.removeEventListener("abort", abort);
         };
-        const stop = (error: unknown) => {
+        const stop = (settle: () => void) => {
           if (stopping) return;
           stopping = true;
           cleanup();
           const close = () => {
             reading.abort();
-            reject(error);
+            settle();
           };
           void child.kill().then(close, close);
         };
-        const abort = () => stop(signal.reason);
-        const timer = setTimeout(() => stop(new BeavoryWorkspaceError(
-          COMMAND_TIMEOUT, `Command exceeded ${timeoutMs} ms`, { source: "tool" },
-        )), timeoutMs);
+        const abort = () => stop(() => reject(signal.reason));
+        // A result and not an error: what the command printed tells slow from stuck, and error messages also go to traces.
+        const timer = setTimeout(() => stop(() => {
+          const { stdout, stderr, truncated } = output.finish();
+          const note = `[Stopped after ${limitMs / SECOND_MS} seconds. timeoutSeconds allows up to ${maxTimeoutMs / SECOND_MS}.]`;
+          resolve({ stdout, stderr: stderr && !stderr.endsWith("\n") ? `${stderr}\n${note}` : stderr + note, exitCode: TIMEOUT_EXIT, truncated });
+        }), limitMs);
         signal.addEventListener("abort", abort, { once: true });
         // The signal may have fired while the sandbox started the process.
         if (signal.aborted) abort();
@@ -183,7 +215,8 @@ export function createExecCommand({
           output.add(stream, chunk);
           reported.add(stream, chunk);
         }, reading.signal)));
-        reads.catch(stop);
+        const fail = (error: unknown) => stop(() => reject(error));
+        reads.catch(fail);
         child.exited.then(async ({ exitCode }) => {
           // A process the command left in the background (`npm start &`) may hold the output open: it does not delay the result.
           await Promise.race([reads, delay(OUTPUT_DRAIN_MS, undefined, { ref: false })]).catch(() => { });
@@ -197,7 +230,7 @@ export function createExecCommand({
           };
           // The tool waits for the command, so processes it left in the background end with it.
           void child.kill().then(done, done);
-        }, stop);
+        }, fail);
       });
     },
   });

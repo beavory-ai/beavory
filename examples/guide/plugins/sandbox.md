@@ -275,7 +275,7 @@ Some behavior to plan for:
 
 ### What is installed
 
-You do not prepare anything. The first time, `DockerSandbox` builds an image on that Docker, which takes a minute or two and about 1 GB of disk; after that it is ready for every sandbox. It has Python 3 with `pip`, Node.js 24 with `npm`, `git`, `curl`, `unzip` and a C compiler.
+You do not prepare anything. The first time, `DockerSandbox` builds an image on that Docker, which takes a minute or two and about 1 GB of disk; after that it is ready for every sandbox. In a CLI or desktop app, call `await sandbox.start()` yourself where you can show the user a message, instead of letting the first `controller.initialize()` seem to hang. It has Python 3 with `pip`, Node.js 24 with `npm`, `git`, `curl`, `unzip` and a C compiler.
 
 Nobody can list in advance what every task needs, so commands install the rest themselves: `pip install pandas`, `npm install`, or `git clone` and the setup of that repository. What they install stays in a named sandbox for the next time. They need [the network](#network-and-secrets) for it.
 

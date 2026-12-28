@@ -151,7 +151,7 @@ Install the packages your application uses:
 | [`@beavory/core/plugin`](examples/guide/plugins/authoring.md) | Optional Node entry for plugin discovery, loading and npm management |
 | [`@beavory/logger`](plugins/logger/README.md) | Standalone structured logging plugin with console and file transports |
 | [`@beavory/workspace`](plugins/workspace/README.md)   | Local workspace tools for reading, editing, applying patches and running shell commands |
-| [`@beavory/sandbox`](packages/sandbox/README.md)       | The `Sandbox` interface, `LocalSandbox`, `DockerSandbox`, `DockerSandboxes` for one sandbox per user, and conformance suites |
+| [`@beavory/sandbox`](packages/sandbox/README.md)       | The `Sandbox` interface, `LocalSandbox`, `DockerSandbox`, `DockerSandboxProvider` for one sandbox per user, and conformance suites |
 | [`@beavory/code-mode`](plugins/code-mode/README.md)   | A `codemode` tool: the model writes JavaScript that calls your tools, optionally in a sandbox |
 | [`@beavory/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
 | [`@beavory/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |

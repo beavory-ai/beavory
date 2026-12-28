@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { Engine } from "../src/docker/engine.js";
-import { DockerSandboxes, type DockerSandboxesOptions, type Sandbox } from "../src/index.js";
+import { DockerSandboxProvider, type DockerSandboxProviderOptions, type Sandbox } from "../src/index.js";
 import { sandboxConformance, sandboxProviderConformance } from "../src/testing/index.js";
 
 const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
@@ -16,7 +16,7 @@ const fresh = () => {
   names.push(name);
   return name;
 };
-const provider = (options: DockerSandboxesOptions = {}) => new DockerSandboxes({ maxRunning: PLENTY, ...options });
+const provider = (options: DockerSandboxProviderOptions = {}) => new DockerSandboxProvider({ maxRunning: PLENTY, ...options });
 
 async function run(sandbox: Sandbox, command: string) {
   const child = await sandbox.spawn("sh", { args: ["-c", command] });
@@ -32,17 +32,17 @@ afterAll(async () => {
 
 it("rejects bad options", () => {
   for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { image: "" }, { deniedDomains: ["example.com"] }, null])
-    expect(() => new DockerSandboxes(options as DockerSandboxesOptions), JSON.stringify(options)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+    expect(() => new DockerSandboxProvider(options as DockerSandboxProviderOptions), JSON.stringify(options)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
 it("rejects get() with SandboxUnavailable when no Docker answers", async () => {
   const nowhere = process.platform === "win32" ? `//./pipe/beavory-${randomUUID()}` : `/tmp/beavory-${randomUUID()}.sock`;
-  await expect(new DockerSandboxes({ socketPath: nowhere }).get("a")).rejects.toMatchObject({ code: "SandboxUnavailable" });
+  await expect(new DockerSandboxProvider({ socketPath: nowhere }).get("a")).rejects.toMatchObject({ code: "SandboxUnavailable" });
 });
 
-describe.runIf(REACHABLE)("DockerSandboxes with Docker", () => {
-  sandboxProviderConformance("DockerSandboxes", () => provider());
-  sandboxConformance("A machine of DockerSandboxes", ({ allowedDomains, deniedDomains }) => provider({ allowedDomains, deniedDomains }).get(fresh()), { hostName: "host.docker.internal" });
+describe.runIf(REACHABLE)("DockerSandboxProvider with Docker", () => {
+  sandboxProviderConformance("DockerSandboxProvider", () => provider());
+  sandboxConformance("A machine of DockerSandboxProvider", ({ allowedDomains, deniedDomains }) => provider({ allowedDomains, deniedDomains }).get(fresh()), { hostName: "host.docker.internal" });
 
   it("stops an unused machine by itself, but never one with a command running", async () => {
     const machines = provider({ idleMs: 10_000 });
@@ -102,11 +102,11 @@ describe.runIf(REACHABLE)("DockerSandboxes with Docker", () => {
 
   it("applies changed network rules to an existing machine", async () => {
     const name = fresh();
-    const reach = async (machines: DockerSandboxes) =>
+    const reach = async (machines: DockerSandboxProvider) =>
       (await run(await machines.get(name), `NODE_USE_ENV_PROXY=1 node -e "fetch('http://localhost:3128/', { signal: AbortSignal.timeout(3000) }).then((r) => r.status, () => 'none').then(console.log)"`)).stdout;
     // The proxy forwards an allowed localhost to itself, which answers 400 to a request without a full URL.
     const script = `node -e "const p = new URL(process.env.HTTP_PROXY); require('node:http').get({ host: p.hostname, port: p.port, path: 'http://localhost:3128/' }, (r) => console.log(r.statusCode)).on('error', () => console.log('none'))"`;
-    const code = async (machines: DockerSandboxes) => (await run(await machines.get(name), script)).stdout;
+    const code = async (machines: DockerSandboxProvider) => (await run(await machines.get(name), script)).stdout;
     expect(await code(provider({ allowedDomains: ["localhost"] }))).toBe("400");
     expect(await code(provider({ allowedDomains: ["example.com"] }))).toBe("403");
     expect(await reach(provider())).toBe("none");

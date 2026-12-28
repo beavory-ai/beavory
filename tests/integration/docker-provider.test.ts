@@ -1,4 +1,4 @@
-import { DockerSandbox, DockerSandboxes } from "@beavory/sandbox";
+import { DockerSandbox, DockerSandboxProvider } from "@beavory/sandbox";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -10,13 +10,13 @@ import { expect, it } from "vitest";
 const CASE_TIMEOUT_MS = 90_000;
 const IDLE_MS = 10_000;
 const options = { allowedDomains: ["example.com"], idleMs: IDLE_MS, maxRunning: 1_000 };
-const sandboxes = new DockerSandboxes(options);
+const sandboxes = new DockerSandboxProvider(options);
 const REACHABLE = await sandboxes.list().then(() => true, () => false);
 
 /** A server process that runs one long command in the machine and prints a line once it runs. */
 function server(name: string) {
-  const script = `import { DockerSandboxes } from "@beavory/sandbox";
-const machine = await new DockerSandboxes(${JSON.stringify(options)}).get(${JSON.stringify(name)});
+  const script = `import { DockerSandboxProvider } from "@beavory/sandbox";
+const machine = await new DockerSandboxProvider(${JSON.stringify(options)}).get(${JSON.stringify(name)});
 const child = await machine.spawn("sh", { args: ["-c", "echo $$ >> pids; echo ready; sleep 300"] });
 for await (const chunk of child.stdout) process.stdout.write(chunk);`;
   return spawn(process.execPath, ["--input-type=module", "-e", script], { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "inherit"] });

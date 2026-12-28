@@ -1,5 +1,6 @@
 import { link, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { SandboxFiles } from "@beavory/sandbox";
 import type { Check } from "./failure.js";
 
 const TEMP_PREFIX = ".beavory-patch-";
@@ -20,6 +21,8 @@ export interface PendingWrite {
   text: string;
   /** The permission bits of the file being replaced; absent for a new file. */
   mode?: number;
+  /** The disk of a remote sandbox. */
+  files?: SandboxFiles;
 }
 
 type Link = (from: string, to: string) => Promise<void>;
@@ -51,6 +54,12 @@ export async function createNew(temp: string, target: string, text: string, link
 /** Stages the text in a temporary file beside the target and publishes it, then records the path. */
 export async function publish(write: PendingWrite, paths: string[], check: Check): Promise<void> {
   check();
+  if (write.files) {
+    // Replaces or creates the file in one step itself.
+    await write.files.write(write.target, Buffer.from(write.text), { create: write.mode === undefined });
+    paths.push(write.path);
+    return;
+  }
   const parent = dirname(write.target);
   if (write.mode === undefined) await mkdir(parent, { recursive: true });
   const temp = join(parent, `${TEMP_PREFIX}${process.pid}-${Date.now()}-${nextTemp++}`);

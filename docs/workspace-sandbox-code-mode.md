@@ -84,11 +84,10 @@ A host process runs with the application's operating-system permissions. Use
 returns a `jobId`; `command_output` returns its output tail and `stop_command`
 stops it. Scheduling stays independent of Workspace.
 
-For a future remote environment (a sandbox with `location: "remote"`, which
-`WorkspacePlugin` rejects today), file tools and commands must see the same
-project instance. Resolve paths relative to the root inside the selected
-environment. The first concrete provider will determine how project data arrives
-and how changes can be retrieved. A checkout, an uploaded snapshot and a shared
+In a sandbox with `location: "remote"`, such as `DockerSandbox` with `name`,
+file tools go through `sandbox.files`, so they and commands see the same files.
+Paths resolve inside the sandbox by the rules of a POSIX host. Project data
+arrives and leaves through commands or `sandbox.files`. A checkout, an uploaded snapshot and a shared
 mount have different persistence and synchronization semantics.
 
 ## Linux MicroVM Sandbox

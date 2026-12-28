@@ -1,3 +1,4 @@
+import { BeavoryError } from "@beavory/core";
 import { BeavoryWorkspaceError } from "../errors.js";
 
 export const FILE_ERROR = {
@@ -13,7 +14,7 @@ const TOOL_ERRORS = new Set<string>([
   FILE_ERROR.INVALID_PATH, FILE_ERROR.INVALID_PATCH, FILE_ERROR.INVALID_EDIT, FILE_ERROR.INVALID_READ,
   FILE_ERROR.PATCH_WRITE_FAILED,
 ]);
-/** The filesystem codes a failure keeps; others become EIO. */
+/** The filesystem codes a failure keeps, beside those of a sandbox; others become EIO. */
 const IO_CODES = new Set([
   "ENOENT", "EACCES", "EEXIST", "ENOTDIR", "EISDIR", "ENOTEMPTY", "EROFS", "ENOSPC", "EXDEV", "EFBIG", "EINTR",
 ]);
@@ -42,6 +43,10 @@ export function fail(code: string, message: string): never {
   throw new FileFailure(code, message);
 }
 
+export function invalidPath(message: string): never {
+  fail(FILE_ERROR.INVALID_PATH, message);
+}
+
 /** Throws when the operation's signal was aborted. */
 export type Check = () => void;
 
@@ -51,7 +56,7 @@ export function toFailure(error: unknown): FileFailure {
   if (!(error instanceof Error) || typeof (error as NodeJS.ErrnoException).code !== "string") throw error;
   const { code, syscall } = error as NodeJS.ErrnoException;
   const end = syscall === undefined ? -1 : error.message.indexOf(`, ${syscall}`);
-  const mapped = code === NOT_PERMITTED ? PERMISSION_DENIED : IO_CODES.has(code!) ? code! : IO_ERROR;
+  const mapped = code === NOT_PERMITTED ? PERMISSION_DENIED : IO_CODES.has(code!) || BeavoryError.isInstance(error) ? code! : IO_ERROR;
   return new FileFailure(mapped, end === -1 ? error.message : error.message.slice(0, end));
 }
 

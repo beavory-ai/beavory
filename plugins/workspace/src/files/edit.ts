@@ -76,7 +76,7 @@ export async function editFile(root: WorkspaceRoot, path: string, edits: readonl
   const { text: original, mode } = await readExisting(target, FILE_ERROR.INVALID_EDIT);
   const text = replace(original, edits, target.path);
   const paths: string[] = [];
-  await publish({ path: target.path, target: target.location, text, mode }, paths, check);
+  await publish({ path: target.path, target: target.location, text, mode, files: target.remote?.files }, paths, check);
   return paths;
 }
 

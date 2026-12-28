@@ -33,7 +33,7 @@ Registers the [tools](#tools) below. Initialization starts the sandbox; closing 
 | `WorkspaceOptions` field | Type | Description |
 | --- | --- | --- |
 | `root` | `string` | Runs every tool on the host, with your application's permissions. |
-| `sandbox` | [`Sandbox`](sandbox.md) | Runs commands in this sandbox; file tools work on its `hostRoot`. It must have `location: "local"`. |
+| `sandbox` | [`Sandbox`](sandbox.md) | Runs commands in this sandbox; file tools work on its `hostRoot`, or through its `files` when its `location` is `"remote"`. |
 | `tools` | object | Options per tool, by its default name. |
 
 Set exactly one of `root` and `sandbox`. In `tools`, `false` disables a tool (`exec_command: false` also removes `stop_command` and `command_output`) and `name` renames it for the model:

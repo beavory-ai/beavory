@@ -85,7 +85,7 @@ Each file is written to a temporary file next to it and then moved into place, s
 Writes are also ordered:
 
 - `apply_patch`, `edit_file` and `exec_command` are **exclusive** tools. When the model asks for several calls in one turn, each of these runs alone, so a command never sees a file in the middle of an edit, and two edits never interleave. `read_file` calls run together.
-- All write tools that use the same project directory share one write queue in your process, even across Controllers. Other programs writing to the project at the same time are not coordinated.
+- All write tools that use the same project directory share one write queue in your process, even across Controllers. With a named sandbox, all write tools that use the same `DockerSandbox` object do. Other programs writing to the project at the same time are not coordinated.
 - A cancelled run stops a write at the next check before a file is published. Files a patch already published stay written.
 
 ## Recover an edit

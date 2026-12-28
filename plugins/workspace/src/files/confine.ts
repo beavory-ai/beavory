@@ -2,7 +2,10 @@ import { realpath, type Stats } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
 import { join, sep, win32 } from "node:path";
 import { promisify } from "node:util";
-import { FILE_ERROR, fail } from "./failure.js";
+import type { SandboxFiles } from "@beavory/sandbox";
+import { inside } from "../paths.js";
+import { invalidPath } from "./failure.js";
+import { remoteRoot, remoteTarget } from "./remote.js";
 
 const WINDOWS = process.platform === "win32";
 const NOT_FOUND = "ENOENT";
@@ -20,23 +23,20 @@ const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:\/|\/\/)/;
 export interface WorkspaceRoot {
   path: string;
   confine: boolean;
+  /** The disk of a remote sandbox; absent for the host's. */
+  files?: SandboxFiles;
 }
 
 /** The root resolved through links. */
-export interface Root {
-  path: string;
-  confine: boolean;
-}
+export type Root = WorkspaceRoot;
 
 export interface Target {
   /** The requested path with `/` separators, as messages show it. */
   path: string;
   location: string;
-  metadata?: Stats;
-}
-
-function invalidPath(message: string): never {
-  fail(FILE_ERROR.INVALID_PATH, message);
+  metadata?: Pick<Stats, "isFile" | "isSymbolicLink" | "mode">;
+  /** On a remote sandbox's disk. */
+  remote?: { files: SandboxFiles; /** Changes with the file's content. */ stamp: string };
 }
 
 async function inspect(path: string): Promise<Stats | undefined> {
@@ -48,13 +48,9 @@ async function inspect(path: string): Promise<Stats | undefined> {
   }
 }
 
-export function pathKey(path: string): string {
-  return WINDOWS ? path.toLowerCase() : path;
-}
-
-/** Whether `path` is `root` or below it, compared by whole components. */
-function inside(path: string, root: string): boolean {
-  return path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
+/** `remote` paths are in a Linux sandbox, whatever the host is. */
+export function pathKey(path: string, remote: boolean): string {
+  return WINDOWS && !remote ? path.toLowerCase() : path;
 }
 
 function reservedWindowsComponent(part: string): boolean {
@@ -90,6 +86,7 @@ function components(root: string, path: string): { base: string; names: string[]
 }
 
 export async function workspaceRoot(root: WorkspaceRoot): Promise<Root> {
+  if (root.files) return remoteRoot(root, root.files);
   const path = await canonicalize(root.path);
   if (!(await stat(path)).isDirectory()) invalidPath("The workspace root must be a directory");
   return { path, confine: root.confine };
@@ -110,6 +107,7 @@ async function checkedParent(root: Root, base: string, names: readonly string[],
 }
 
 export async function workspaceTarget(root: Root, requested: string): Promise<Target> {
+  if (root.files) return remoteTarget(root, root.files, requested);
   const path = requested.replaceAll("\\", "/");
   if (!validPath(path)) invalidPath(`Expected a valid path: ${requested}`);
   const { base, names } = components(root.path, path);
@@ -120,13 +118,15 @@ export async function workspaceTarget(root: Root, requested: string): Promise<Ta
   return { path, location, metadata: await inspect(location) };
 }
 
-export function regularFile(target: Target): Stats {
+export function regularFile(target: Target): NonNullable<Target["metadata"]> {
   if (!target.metadata?.isFile()) invalidPath(`Expected an existing regular file: ${target.path}`);
   return target.metadata;
 }
 
 /** Identifies the file a target names, so one operation does not touch it twice. */
 export async function targetKey(target: Target): Promise<string> {
-  if (target.metadata && !target.metadata.isSymbolicLink()) return pathKey(await canonicalize(target.location));
-  return pathKey(target.location);
+  // Resolved already, but for the name of a new file.
+  if (target.remote) return target.location;
+  if (target.metadata && !target.metadata.isSymbolicLink()) return pathKey(await canonicalize(target.location), false);
+  return pathKey(target.location, false);
 }

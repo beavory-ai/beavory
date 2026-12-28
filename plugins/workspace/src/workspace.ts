@@ -5,7 +5,8 @@ import type { WorkspaceRoot } from "./files/confine.js";
 import { runFileOperation, type Check } from "./files/failure.js";
 import { toHost, toSandbox } from "./paths.js";
 
-const pendingWrites = new Map<string, Promise<void>>();
+/** By the host's root directory, or by the remote sandbox. */
+const pendingWrites = new Map<unknown, Promise<void>>();
 
 export function resolveWorkspaceRoot(root: string): string {
   if (typeof root !== "string" || !root.trim())
@@ -13,7 +14,7 @@ export function resolveWorkspaceRoot(root: string): string {
   return resolve(root);
 }
 
-/** Where a file tool works: on the host from root, or on the host side of a local sandbox. Set exactly one of root and sandbox. */
+/** Where a file tool works: on the host from root, or on the files of a sandbox. Set exactly one of root and sandbox. */
 export interface FileLocation {
   root?: string;
   sandbox?: Sandbox;
@@ -25,16 +26,27 @@ export function validateSandbox(sandbox: Sandbox): void {
   if (sandbox === null || typeof sandbox !== "object" || typeof sandbox.spawn !== "function"
     || typeof sandbox.start !== "function")
     invalidConfiguration("sandbox must implement the Sandbox interface");
-  if (sandbox.location !== "local")
-    invalidConfiguration("Workspace does not support remote sandboxes: its file tools need the project directory on the host");
+  if (sandbox.location === "remote") {
+    const { files, root } = sandbox;
+    if (typeof files?.stat !== "function" || typeof files.read !== "function" || typeof files.write !== "function")
+      invalidConfiguration("A remote sandbox must provide files with stat, read and write");
+    if (typeof root !== "string" || !root.startsWith("/")) invalidConfiguration("A remote sandbox must report an absolute root");
+    return;
+  }
+  if (sandbox.location !== "local") invalidConfiguration('sandbox.location must be "local" or "remote"');
   if (typeof sandbox.hostRoot !== "string" || !sandbox.hostRoot.trim())
     invalidConfiguration("A local sandbox must report hostRoot");
+}
+
+/** The root as the file tools use it: in a remote sandbox, else on the host. */
+export function fileRootPath(sandbox: Sandbox | undefined, root: string | undefined): string {
+  return sandbox?.location === "remote" ? sandbox.root : resolveWorkspaceRoot(sandbox ? sandbox.hostRoot! : root!);
 }
 
 /** Resolves the host root and the path translation between the model's paths and host paths. */
 export class FileRoot {
   readonly root: WorkspaceRoot;
-  /** The sandbox root and the resolved host root, when a sandbox is used. */
+  /** The sandbox root and the resolved host root, when a local sandbox is used. */
   readonly #paths?: { root: string; hostRoot: string };
 
   constructor({ root, sandbox, confine }: FileLocation) {
@@ -42,8 +54,9 @@ export class FileRoot {
       invalidConfiguration("Workspace file tools need exactly one of root or sandbox");
     if (sandbox !== undefined) validateSandbox(sandbox);
     if (confine !== undefined && typeof confine !== "boolean") invalidConfiguration("confine must be a boolean");
-    this.root = { path: resolveWorkspaceRoot(sandbox ? sandbox.hostRoot! : root!), confine: confine ?? sandbox !== undefined };
-    if (sandbox) this.#paths = { root: sandbox.root, hostRoot: this.root.path };
+    const remote = sandbox?.location === "remote";
+    this.root = { path: fileRootPath(sandbox, root), confine: confine ?? sandbox !== undefined, ...(remote && { files: sandbox.files }) };
+    if (sandbox && !remote) this.#paths = { root: sandbox.root, hostRoot: this.root.path };
   }
 
   /** A path the model gave, as the host sees it. */
@@ -59,11 +72,11 @@ export class FileRoot {
 
 export class FileWriteQueue {
   readonly #root: FileRoot;
-  readonly #key: string;
+  readonly #key: unknown;
 
   constructor(root: FileRoot) {
     this.#root = root;
-    this.#key = process.platform === "win32" ? root.root.path.toLowerCase() : root.root.path;
+    this.#key = root.root.files ?? (process.platform === "win32" ? root.root.path.toLowerCase() : root.root.path);
   }
 
   run(

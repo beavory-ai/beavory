@@ -1,5 +1,7 @@
 import { open, type FileHandle } from "node:fs/promises";
+import type { SandboxFiles } from "@beavory/sandbox";
 import { regularFile, workspaceRoot, workspaceTarget, type WorkspaceRoot } from "./confine.js";
+import { remoteChunks } from "./remote.js";
 import { FILE_ERROR, FileFailure, fail, type Check } from "./failure.js";
 import { decodeText } from "./text.js";
 
@@ -24,7 +26,16 @@ interface Cursor {
 }
 
 // shortcut: a rewrite that keeps the size and modification time reuses a stale offset; add a content hash if that matters.
-const cursors = new Map<string, Cursor>();
+const hostCursors = new Map<string, Cursor>();
+// Each sandbox has its own disk, with the same paths as others.
+const remoteCursors = new WeakMap<SandboxFiles, Map<string, Cursor>>();
+
+function cursorsOf(files: SandboxFiles | undefined): Map<string, Cursor> {
+  if (!files) return hostCursors;
+  let cursors = remoteCursors.get(files);
+  if (!cursors) remoteCursors.set(files, cursors = new Map());
+  return cursors;
+}
 
 async function* fileChunks(file: FileHandle, position: number): AsyncGenerator<Uint8Array> {
   const buffer = Buffer.allocUnsafe(READ_BUFFER_BYTES);
@@ -105,18 +116,25 @@ export async function readFile(
   if (startLine < 1 || limit < 1) fail(FILE_ERROR.INVALID_READ, "startLine and limit must be positive");
   const target = await workspaceTarget(await workspaceRoot(root), path);
   regularFile(target);
-  const file = await open(target.location);
-  try {
-    const { size, mtimeNs } = await file.stat({ bigint: true });
-    const stamp = `${size}:${mtimeNs}`;
+  const cursors = cursorsOf(target.remote?.files);
+  const pageOf = async (stamp: string, chunks: (offset: number) => AsyncIterator<Uint8Array>) => {
     const cursor = cursors.get(target.location);
     const resume = cursor && cursor.stamp === stamp && cursor.line <= startLine ? cursor : { stamp, line: 1, offset: 0 };
-    const page = await readPage(fileChunks(file, resume.offset), resume.line, startLine, limit, target.path, check);
+    const page = await readPage(chunks(resume.offset), resume.line, startLine, limit, target.path, check);
     if (page.nextLine !== null) {
       if (cursors.size >= MAX_CURSORS) cursors.clear();
       cursors.set(target.location, { stamp, line: page.nextLine, offset: resume.offset + page.nextOffset });
     }
     return { text: page.text, nextLine: page.nextLine };
+  };
+  if (target.remote) {
+    const { files, stamp } = target.remote;
+    return pageOf(stamp, (offset) => remoteChunks(files, target.location, offset));
+  }
+  const file = await open(target.location);
+  try {
+    const { size, mtimeNs } = await file.stat({ bigint: true });
+    return await pageOf(`${size}:${mtimeNs}`, (offset) => fileChunks(file, offset));
   } finally {
     await file.close();
   }

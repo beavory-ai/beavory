@@ -518,7 +518,7 @@ export class MySandbox implements Sandbox {
 }
 ```
 
-A sandbox with `location: "remote"` has its own filesystem instead of `hostRoot` and must provide `files` with `stat(path)`, `read(path, range?)` and `write(path, data, options?)`. Workspace accepts only `location: "local"` sandboxes, because its file tools work on the project directory on the host. Code Mode needs only `spawn`, with `node` on the sandbox's `PATH` and two-way stdio. Throw `InvalidConfiguration` from the constructor when your sandbox cannot keep the contract on this machine.
+A sandbox with `location: "remote"` has its own filesystem instead of `hostRoot` and must provide `files` with `stat(path)`, `read(path, range?)` and `write(path, data, options?)`. Workspace's file tools then go through `files`. Code Mode needs only `spawn`, with `node` on the sandbox's `PATH` and two-way stdio. Throw `InvalidConfiguration` from the constructor when your sandbox cannot keep the contract on this machine.
 
 Then run the same conformance suite the built-in sandboxes pass. Save this as `my-sandbox.test.ts` and run it with Vitest:
 

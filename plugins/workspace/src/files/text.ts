@@ -21,7 +21,7 @@ export function decodeText(bytes: Uint8Array): string | undefined {
 /** Reads a text file to rewrite, with the permission bits to give its replacement. */
 export async function readExisting(target: Target, code: string): Promise<{ text: string; mode: number }> {
   const metadata = regularFile(target);
-  const text = decodeText(await readFile(target.location));
+  const text = decodeText(await (target.remote ? target.remote.files.read(target.location) : readFile(target.location)));
   if (text === undefined) fail(code, `Cannot edit a non-text file: ${target.path}`);
   return { text, mode: metadata.mode & PERMISSION_BITS };
 }

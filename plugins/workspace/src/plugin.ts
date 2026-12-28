@@ -7,7 +7,7 @@ import { EDIT_FILE, createEditFile, type EditFileOptions } from "./edit-file.js"
 import { EXEC_COMMAND, createExecCommand, type ExecCommandOptions } from "./exec-command.js";
 import { invalidConfiguration } from "./errors.js";
 import { READ_FILE, createReadFile } from "./read-file.js";
-import { resolveWorkspaceRoot, validateSandbox } from "./workspace.js";
+import { fileRootPath, validateSandbox } from "./workspace.js";
 
 const TOOL_NAMES = new Set<string>([APPLY_PATCH, EDIT_FILE, READ_FILE, EXEC_COMMAND, STOP_COMMAND, COMMAND_OUTPUT]);
 // Under their default names: a renamed tool runs, but typed Agents list it under its default name.
@@ -29,7 +29,7 @@ type Confinable = { confine?: boolean };
 export interface WorkspaceOptions {
   /** Run every tool on the host with the application's operating-system permissions. */
   root?: string;
-  /** Run commands in this local sandbox; file tools work on its hostRoot and are confined to it by default. */
+  /** Run commands in this sandbox; file tools work on its files, on the host for a local one, and are confined to its root by default. */
   sandbox?: Sandbox;
   tools?: {
     [APPLY_PATCH]?: ToolOptions<Confinable & { reconcile?: ApplyPatchOptions["reconcilePatch"] }>;
@@ -78,7 +78,7 @@ export class WorkspacePlugin implements Plugin {
       invalidConfiguration("WorkspacePlugin needs exactly one of root or sandbox");
     if (sandbox !== undefined) validateSandbox(sandbox);
     this.#sandbox = sandbox;
-    const workspaceRoot = resolveWorkspaceRoot(sandbox ? sandbox.hostRoot! : root!);
+    const workspaceRoot = fileRootPath(sandbox, root);
     const location = sandbox ? { sandbox } : { root: workspaceRoot };
     const confined = (options: unknown) => (options as Confinable | undefined)?.confine ?? sandbox !== undefined;
     if (tools !== undefined) {
@@ -122,7 +122,7 @@ export class WorkspacePlugin implements Plugin {
       tools: writers.map(({ name }) => name).toSorted(),
       // A write interrupted under one boundary must not resume under another.
       ...(confinedWriters.length && { confined: confinedWriters }),
-      ...(sandbox && { sandbox: { isolation: sandbox.isolation, root: sandbox.root } }),
+      ...(sandbox && { sandbox: { isolation: sandbox.isolation, root: sandbox.root, ...(sandbox.location === "remote" && { location: sandbox.location }) } }),
     });
   }
 

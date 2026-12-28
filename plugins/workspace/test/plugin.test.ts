@@ -83,13 +83,12 @@ it("takes true, false or an options object for exec_command", () => {
     expect(() => new WorkspacePlugin({ root, tools: { exec_command } })).not.toThrow();
 });
 
-it("rejects a remote sandbox", () => {
-  const sandbox = fakeSandbox({ location: "remote", hostRoot: undefined });
-  expect(() => new WorkspacePlugin({ sandbox })).toThrow(expect.objectContaining({
-    code: "InvalidConfiguration",
-    message: expect.stringContaining("remote sandbox"),
-  }));
-  expect(() => createReadFile({ sandbox })).toThrow(invalid);
+it("rejects a sandbox whose files it cannot reach", () => {
+  for (const overrides of [{ location: "remote" }, { location: "elsewhere" }, { hostRoot: undefined }]) {
+    const sandbox = fakeSandbox(overrides as Partial<Sandbox>);
+    expect(() => new WorkspacePlugin({ sandbox })).toThrow(invalid);
+    expect(() => createReadFile({ sandbox })).toThrow(invalid);
+  }
 });
 
 it("keeps the 0.2 configuration identity for a root and adds the boundary for a sandbox", () => {

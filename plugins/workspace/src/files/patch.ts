@@ -159,16 +159,17 @@ export async function applyPatch(root: WorkspaceRoot, patch: string, check: Chec
     targets.add(key);
     if (change.hunks === undefined) {
       if (target.metadata) invalidPatch(`File already exists: ${target.path}`);
-      writes.push({ path: target.path, target: target.location, text: change.text });
+      writes.push({ path: target.path, target: target.location, text: change.text, files: root.files });
     } else {
       const { text, mode } = await readExisting(target, FILE_ERROR.INVALID_PATCH);
-      writes.push({ path: target.path, target: target.location, text: updateText(text, change.hunks, target.path), mode });
+      writes.push({ path: target.path, target: target.location, text: updateText(text, change.hunks, target.path), mode, files: root.files });
     }
   }
-  const rootKey = pathKey(workspace.path);
+  const remote = root.files !== undefined;
+  const rootKey = pathKey(workspace.path, remote);
   for (const write of writes) {
     for (let parent = dirname(write.target); ; parent = dirname(parent)) {
-      const key = pathKey(parent);
+      const key = pathKey(parent, remote);
       if (key === rootKey) break;
       if (targets.has(key)) invalidPatch(`Patch targets a file and its child: ${write.path}`);
       if (dirname(parent) === parent) break;

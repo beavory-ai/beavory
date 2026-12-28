@@ -94,13 +94,45 @@ const workspace = new WorkspacePlugin({ sandbox });
 | --- | --- | --- | --- |
 | Commands run | Inside the sandbox, from its root | On the host, from `root`, with your permissions | Not available |
 | Commands reach | The project, allowed hosts, nothing secret | Anything your user can: every file, the network, your credentials | |
-| File tools work on | The sandbox's project directory on the host | `root` | `root` |
+| File tools work on | The sandbox's project directory on the host, or the sandbox's own files when it has a `name` | `root` | `root` |
 | File tools confined to the project | Yes, by default | No, by default | No, by default; you may turn it on |
 | Use it when | The model writes the commands. This is the normal case. | You trust the model with your user account, or each call is approved | The agent only reads and edits files |
 
 `LocalSandbox` runs on Linux and macOS; on Windows use `DockerSandbox`. [Sandbox](../sandbox.md) explains how each one isolates commands and how to pick.
 
 You own the sandbox. The plugin calls `sandbox.start()` during `controller.initialize()`, so a sandbox that cannot start fails initialization instead of the first command, but it never closes the sandbox. Close it yourself after `controller.dispose()`. This lets one sandbox serve both Workspace and [Code Mode](../code-mode/index.md).
+
+### Give the agent a computer of its own
+
+With `root`, the agent works on your files. With `name`, `DockerSandbox` has files of its own, and all six tools work there: the agent clones, installs and edits in the sandbox and never touches your project.
+
+```ts
+import { Agent, Controller } from "@beavory/core";
+import { OpenAIChat } from "@beavory/openai";
+import { DockerSandbox } from "@beavory/sandbox";
+import { WorkspacePlugin } from "@beavory/workspace";
+
+const sandbox = new DockerSandbox({ name: "repo-checker" });
+const agent = new Agent({
+  id: "repo-checker",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "Clone the repository you are given, run its tests and report what fails.",
+});
+const controller = new Controller({ id: "repo-checker", agent, plugins: [new WorkspacePlugin({ sandbox })] });
+
+try {
+  await controller.initialize();
+  const result = await agent.generate("Check https://github.com/sindresorhus/p-map");
+  console.log(result.text);
+} finally {
+  await controller.dispose();
+  await sandbox.close();
+}
+```
+
+Paths start at `/home/user`. The files and the software the agent installed are still there the next time you open the same `name`. [One sandbox per user](../sandbox.md#one-sandbox-per-user) explains when such a sandbox stops and how to delete it.
+
+Every Session of the Controller works in the one sandbox you pass, so do not pass one to a Controller that serves several users: they would see each other's files.
 
 ## Where the tools can reach
 
@@ -130,7 +162,7 @@ const filesOnly = new WorkspacePlugin({
 
 Keep in mind:
 
-- **File tools ignore the sandbox's `denyRead`.** They run on the host and can read and edit any file under the root, `.env` included. `denyRead` and the default secret list hide files from commands only. To keep `.env` from the model, turn off `read_file` or deny such paths in a `tool.before` hook, as shown in [Gate tool calls](#gate-tool-calls).
+- **File tools ignore the sandbox's `denyRead`.** With `root` they run on the host and can read and edit any file under the root, `.env` included. `denyRead` and the default secret list hide files from commands only. To keep `.env` from the model, turn off `read_file` or deny such paths in a `tool.before` hook, as shown in [Gate tool calls](#gate-tool-calls).
 - **`confine` checks the path, then opens it.** A command running at the same time, such as a background command, could swap a directory for a link in between. Treat `confine` as a guard against mistakes, not a hard boundary against a hostile command.
 - **Paths are translated for Docker on Windows.** `DockerSandbox` on Windows mounts the project at `/workspace`. The file tools accept both `/workspace/src/a.ts` and the Windows path, and report paths, also in errors, in the `/workspace` form that commands see. Translation happens before the `confine` check, so `/workspace/../x` is still outside the root.
 

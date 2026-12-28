@@ -53,9 +53,9 @@ The plugin registers `apply_patch`, `edit_file`, `read_file`, `exec_command`,
 sandbox, initialization also awaits `sandbox.start()`, so an unavailable sandbox
 (for example Docker Engine not running) fails `controller.initialize()` instead
 of the first command. The plugin never closes the sandbox: you own it, and one
-sandbox can be shared with other plugins such as Code Mode. Workspace rejects
-sandboxes with `location: "remote"`, because its file tools need the project
-directory on the host.
+sandbox can be shared with other plugins such as Code Mode. Every Session works
+in the sandbox you pass, so do not pass one to a Controller that serves several
+users.
 
 | Setting | Without a sandbox | With a sandbox |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ directory on the host.
 | Commands run | on the host, from `root`, with host permissions | through `sandbox.spawn`, from `sandbox.root` |
 | Default shell | `%ComSpec%` (or `cmd.exe`) on Windows, `/bin/sh` elsewhere | `/bin/sh`, resolved in the sandbox |
 | Command environment | basic host variables plus `env` | the sandbox's environment plus `env` |
-| File tools work on | `root` | `sandbox.hostRoot` |
+| File tools work on | `root` | `sandbox.hostRoot`, or `sandbox.files` when its `location` is `"remote"` |
 | `confine` on file tools | `false` | `true` |
 
 Set per-tool options in `tools`:
@@ -129,7 +129,9 @@ building a new sandbox, new plugins and a new Controller. Create the `.env*`
 files the project needs before starting, or use `LocalSandbox`, which hides new
 files without a restart.
 
-File tools run on the host against `sandbox.hostRoot`. When the sandbox
+With a sandbox that has files of its own (`DockerSandbox` with `name`), file
+tools go through `sandbox.files`, and paths resolve as on a Linux host.
+Otherwise they run on the host against `sandbox.hostRoot`. When the sandbox
 sees the project at another path, as `DockerSandbox` does on Windows
 (`/workspace`), the tools accept both `/workspace/src/a.ts` and the Windows
 path under `hostRoot`, and report paths, including in errors, in the
@@ -158,7 +160,7 @@ const agent = new Agent({
 Each key in `Agent.tools` is the name advertised to the model. For example,
 `tools: { update_file: createEditFile({ root, reconcileEdit: checkEdit }) }`
 registers the edit tool under `update_file` with a recovery callback. The file
-factories do not start the sandbox (they only need `hostRoot`);
+factories do not start a local sandbox (they only need `hostRoot`);
 `createExecCommand({ sandbox })` starts it on the first command.
 
 ## `exec_command`

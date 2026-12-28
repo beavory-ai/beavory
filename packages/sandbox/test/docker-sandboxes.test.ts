@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { Engine } from "../src/docker/engine.js";
 import { DockerSandboxes, type DockerSandboxesOptions, type Sandbox } from "../src/index.js";
@@ -6,7 +8,11 @@ import { sandboxConformance, sandboxProviderConformance } from "../src/testing/i
 
 const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 const CASE_TIMEOUT_MS = 120_000;
-const engine = new Engine(SOCKET);
+// Runs the suite on Docker on another machine: BEAVORY_TEST_DOCKER_HOST=name:port, and a directory with ca.pem, cert.pem and key.pem.
+const [host, port] = process.env.BEAVORY_TEST_DOCKER_HOST?.split(":") ?? [];
+const pem = (name: string) => readFileSync(join(process.env.BEAVORY_TEST_DOCKER_CERTS!, `${name}.pem`));
+const REMOTE = host === undefined ? undefined : { host, port: Number(port), ca: pem("ca"), cert: pem("cert"), key: pem("key") };
+const engine = new Engine(REMOTE ?? SOCKET);
 const REACHABLE = await engine.send("GET", "/version", undefined, 2_000).then(({ status, text }) => status === 200 && JSON.parse(text).Os === "linux", () => false);
 // A limit of this suite's own would count machines of other suites on the same Docker.
 const PLENTY = 1_000;
@@ -16,7 +22,7 @@ const fresh = () => {
   names.push(name);
   return name;
 };
-const provider = (options: DockerSandboxesOptions = {}) => new DockerSandboxes({ maxRunning: PLENTY, ...options });
+const provider = (options: DockerSandboxesOptions = {}) => new DockerSandboxes({ maxRunning: PLENTY, ...REMOTE, ...options });
 
 async function run(sandbox: Sandbox, command: string) {
   const child = await sandbox.spawn("sh", { args: ["-c", command] });
@@ -31,7 +37,7 @@ afterAll(async () => {
 }, CASE_TIMEOUT_MS);
 
 it("rejects bad options", () => {
-  for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { image: "" }, { deniedDomains: ["example.com"] }, null])
+  for (const options of [{ idleMs: 9_999 }, { idleMs: true }, { maxRunning: 0 }, { waitMs: -1 }, { cpus: 0 }, { image: "" }, { deniedDomains: ["example.com"] }, { env: { A: 1 } }, { env: { "A=B": "c" } }, { port: 2376 }, null])
     expect(() => new DockerSandboxes(options as DockerSandboxesOptions), JSON.stringify(options)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
@@ -42,7 +48,14 @@ it("rejects get() with SandboxUnavailable when no Docker answers", async () => {
 
 describe.runIf(REACHABLE)("DockerSandboxes with Docker", () => {
   sandboxProviderConformance("DockerSandboxes", () => provider());
-  sandboxConformance("A machine of DockerSandboxes", ({ allowedDomains, deniedDomains }) => provider({ allowedDomains, deniedDomains }).get(fresh()), { hostName: "host.docker.internal" });
+  // Docker elsewhere cannot reach the server these cases start on this machine; "applies changed network rules" covers the proxy there.
+  sandboxConformance("A machine of DockerSandboxes", ({ allowedDomains, deniedDomains }) => provider({ allowedDomains, deniedDomains }).get(fresh()), { hostName: "host.docker.internal", allowedDomains: !REMOTE });
+
+  it("gives every command env, which spawn() can override", async () => {
+    const machine = await provider({ env: { LEVEL: "all", REGION: "eu" } }).get(fresh());
+    const child = await machine.spawn("sh", { args: ["-c", "echo $LEVEL $REGION $HOME"], env: { LEVEL: "one" } });
+    expect(await new Response(child.stdout).text()).toBe("one eu /home/user\n");
+  }, CASE_TIMEOUT_MS);
 
   it("stops an unused machine by itself, but never one with a command running", async () => {
     const machines = provider({ idleMs: 10_000 });

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { createSecureContext } from "node:tls";
 import { setTimeout as sleep } from "node:timers/promises";
 import { asUnavailable, BeavorySandboxError, engineFailed, invalidConfiguration, SANDBOX_ENGINE_FAILED, sandboxClosed, sandboxUnavailable } from "../errors.js";
 import { checkProgram, commandDirectory, domainRules } from "../options.js";
 import type { Sandbox, SandboxFiles, SandboxInfo, SandboxProcess, SandboxProvider, SandboxSpawnOptions } from "../types.js";
 import { ContainerCommands, PID_DIRECTORY, PID_PREFIX } from "./commands.js";
-import { Engine } from "./engine.js";
+import { Engine, type RemoteEngine } from "./engine.js";
 import { containerFiles } from "./files.js";
 import { CONFLICT, createNetwork, DEFAULT_IMAGE, hasStatus, NO_NETWORK, NO_NEW_PRIVILEGES, NOT_FOUND, proxyEnvironment, proxyKey, startProxyContainer } from "./network.js";
 import { DEFAULT_MEMORY_BYTES, DEFAULT_PIDS_LIMIT, DEFAULT_SOCKET, nonEmptyString, positiveInteger } from "./sandbox.js";
@@ -31,6 +32,18 @@ export interface DockerSandboxesOptions {
   idleMs?: number | false;
   /** Unix socket path or Windows named pipe; default /var/run/docker.sock, or //./pipe/docker_engine on Windows. */
   socketPath?: string;
+  /** Another machine whose Docker runs the sandboxes, instead of `socketPath`. Needs `ca`, `cert` and `key`. */
+  host?: string;
+  /** Port of Docker on `host`. Default 2376. */
+  port?: number;
+  /** Certificate of the authority that signed the certificate of `host`, in PEM format. */
+  ca?: string | Buffer;
+  /** This client's certificate for `host`, in PEM format. */
+  cert?: string | Buffer;
+  /** Private key of `cert`, in PEM format. */
+  key?: string | Buffer;
+  /** Environment variables of every command; those given to spawn() override them. Commands can read them all, so keep secrets out. */
+  env?: Readonly<Record<string, string>>;
 }
 
 interface Container {
@@ -50,6 +63,8 @@ const MIN_IDLE_MS = 10_000;
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_LIST_LIMIT = 200;
 const MAX_NAME_LENGTH = 256;
+const DEFAULT_PORT = 2376;
+const MAX_PORT = 65_535;
 const NANO_CPUS = 1e9;
 // Every container and network of a machine starts with this, then a hash, because Docker allows few characters in names.
 const MACHINE_PREFIX = "beavory-machine-";
@@ -97,6 +112,23 @@ function checkName(name: unknown): asserts name is string {
     invalidConfiguration(`A sandbox name must be a string of 1 to ${MAX_NAME_LENGTH} characters without NUL`);
 }
 
+/** Where Docker is. Whoever controls it controls its machine, so another machine is reached with certificates only. */
+function engineTarget({ socketPath, host, port, ca, cert, key }: DockerSandboxesOptions): string | RemoteEngine {
+  if (host === undefined) {
+    if ([port, ca, cert, key].some((value) => value !== undefined)) invalidConfiguration("sandbox.port, ca, cert and key need a host");
+    return nonEmptyString(socketPath, DEFAULT_SOCKET, "socketPath");
+  }
+  if (socketPath !== undefined) invalidConfiguration("Give sandbox.host or sandbox.socketPath, not both");
+  if (!ca || !cert || !key) invalidConfiguration("sandbox.host needs ca, cert and key: Docker without certificates gives its machine to anyone who reaches the port");
+  if (positiveInteger(port, DEFAULT_PORT, "port") > MAX_PORT) invalidConfiguration(`sandbox.port must be at most ${MAX_PORT}`);
+  try {
+    createSecureContext({ ca, cert, key });
+  } catch (error) {
+    invalidConfiguration(`sandbox.ca, cert and key must be a matching certificate and key in PEM format: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { host: nonEmptyString(host, host, "host"), port: port ?? DEFAULT_PORT, ca, cert, key };
+}
+
 function containerName(name: string): string {
   return MACHINE_PREFIX + createHash("sha256").update(name).digest("hex").slice(0, 32);
 }
@@ -114,6 +146,7 @@ export class DockerSandboxes implements SandboxProvider {
   readonly #waitMs: number;
   readonly #idleMs: number | false;
   readonly #beatMs: number;
+  readonly #env: Readonly<Record<string, string>>;
   readonly #opening = new Map<string, Promise<void>>();
   /** Machines this process has admitted but Docker may not count as running yet. */
   #admitted = 0;
@@ -123,7 +156,7 @@ export class DockerSandboxes implements SandboxProvider {
   constructor(options: DockerSandboxesOptions = {}) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("DockerSandboxes options must be an object");
-    const { image, allowedDomains, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, socketPath } = options;
+    const { image, allowedDomains, deniedDomains, memoryBytes, pidsLimit, cpus, maxRunning, waitMs, idleMs = DEFAULT_IDLE_MS, env = {} } = options;
     this.#image = nonEmptyString(image, DEFAULT_IMAGE, "image");
     this.#domains = domainRules(allowedDomains, deniedDomains);
     if (cpus !== undefined && !(Number.isFinite(cpus) && cpus > 0)) invalidConfiguration("sandbox.cpus must be a positive number");
@@ -138,13 +171,16 @@ export class DockerSandboxes implements SandboxProvider {
       invalidConfiguration(`sandbox.idleMs must be false or a whole number of at least ${MIN_IDLE_MS}`);
     this.#idleMs = idleMs;
     this.#beatMs = idleMs === false ? BEAT_MS : Math.min(BEAT_MS, idleMs / BEATS_PER_IDLE);
-    this.#engine = new Engine(nonEmptyString(socketPath, DEFAULT_SOCKET, "socketPath"));
+    if (env === null || typeof env !== "object" || Object.entries(env).some(([name, value]) => !name || /[=\0]/.test(name) || typeof value !== "string" || value.includes("\0")))
+      invalidConfiguration("sandbox.env must map variable names to strings");
+    this.#env = { ...env };
+    this.#engine = new Engine(engineTarget(options));
   }
 
   async get(name: string): Promise<Sandbox> {
     checkName(name);
     const machine = new Machine({
-      engine: this.#engine, container: containerName(name), beatMs: this.#beatMs,
+      engine: this.#engine, container: containerName(name), beatMs: this.#beatMs, env: this.#env,
       open: (create) => this.#open(name, create), use: () => this.#use(containerName(name)),
     });
     await machine.start();
@@ -387,6 +423,8 @@ interface MachineOptions {
   engine: Engine;
   container: string;
   beatMs: number;
+  /** Added to every command started with spawn(). */
+  env: Readonly<Record<string, string>>;
   /** Brings the machine up and marks it used; creates it only with `create`. */
   open(create: boolean): Promise<void>;
   /** Marks the running machine used; false when it is stopping. */
@@ -430,7 +468,7 @@ class Machine implements Sandbox {
     checkProgram(file);
     const cwd = commandDirectory(HOME, options.cwd, posix);
     const child = await this.#using(async () => {
-      const child = await this.#commands.spawn(this.#options.container, file, cwd, options);
+      const child = await this.#commands.spawn(this.#options.container, file, cwd, { ...options, env: { ...this.#options.env, ...options.env } });
       // Held until it ends, beyond this call.
       this.#hold();
       void child.exited.then(() => this.#release());

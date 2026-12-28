@@ -75,7 +75,12 @@ Implements [`SandboxProvider`](#sandboxprovider) with one container per name on 
 | `maxRunning` | `number` | `20` | Most sandboxes running at once on this Docker, over all processes. |
 | `waitMs` | `number` | `60000` | How long `get()` waits for a place before it rejects with `SandboxCapacity`. |
 | `idleMs` | `number \| false` | `300000` | When an unused sandbox stops, at least `10000`. `false` keeps it running. |
-| `socketPath` | `string` | as in `DockerSandbox` | The Docker Engine socket or named pipe. |
+| `env` | `Readonly<Record<string, string>>` | none | Environment variables of every command; those given to `spawn()` override them. |
+| `socketPath` | `string` | as in `DockerSandbox` | The Docker Engine socket or named pipe on this machine. |
+| `host` | `string` | none | [Another machine](../plugins/sandbox.md#run-sandboxes-on-another-machine) whose Docker runs the sandboxes, instead of `socketPath`. Needs `ca`, `cert` and `key`. |
+| `port` | `number` | `2376` | The port of Docker on `host`. |
+| `ca` | `string \| Buffer` | none | Certificate of the authority that signed the certificate of `host`, in PEM format. |
+| `cert`, `key` | `string \| Buffer` | none | This client's certificate and its private key, in PEM format. |
 
 ## SandboxProvider
 

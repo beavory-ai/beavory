@@ -226,6 +226,8 @@ export async function totalSales(userId: string, csv: Uint8Array): Promise<strin
 }
 ```
 
+Create `DockerSandboxes` once, when your server starts, not once per user. Creating it starts no sandbox: it only holds the settings, and `get()` hands out the sandbox of each user.
+
 What happens to the sandbox of a user:
 
 1. **The first `get("user-42")` creates it.** Later calls return the same one, from any server that uses the same Docker. Two servers asking at the same moment share it too.
@@ -243,6 +245,8 @@ Use one name per user, not per chat: a user's chats then share files, and a hund
 | `waitMs` | 60 seconds | How long `get()` waits while all of them are in use, before it rejects with `SandboxCapacity`. |
 | `idleMs` | 5 minutes | When an unused sandbox stops, at least 10 seconds. `false` keeps it running, also after Docker restarts. |
 | `cpus` | no limit | Processors each sandbox may use, such as `0.5`. |
+| `env` | none | Environment variables of every command. Commands can read them all, so never put an API key here. |
+| `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, see [Run sandboxes on another machine](#run-sandboxes-on-another-machine). |
 
 `image`, `memoryBytes`, `pidsLimit`, `allowedDomains`, `deniedDomains` and `socketPath` work as in `DockerSandbox`. A changed `image` or limit applies to new sandboxes; changed domains apply to existing ones at the next `get()`.
 
@@ -267,10 +271,112 @@ Some behavior to plan for:
 
 - **Files are separate from your server.** Commands run as an ordinary user in `/home/user`, and `files` reads and writes there. Workspace's file tools work on a directory of your server, so `WorkspacePlugin` does not accept these sandboxes yet.
 - **`close()` ends only the commands you started through that sandbox object.** The sandbox stays for its other users. You do not need to call it for the sandbox to stop when unused.
-- **One Docker is one machine.** All sandboxes run on the Docker Engine behind `socketPath`, and their files live on its disk. There is no limit on disk use, and removing Docker's data removes the files.
+- **One Docker is one machine.** All sandboxes run on one Docker Engine, and their files live on its disk. Servers share sandboxes only when they use the same one. There is no limit on disk use, and removing Docker's data removes the files.
 - **Applications share names.** Two applications on the same Docker that use the same name get the same sandbox. Put the application in the name, such as `shop:user-42`.
-- **A container shares the host's kernel.** For users you do not trust, keep Docker on a machine of its own, away from your servers and their credentials.
+- **A container shares the host's kernel.** For users you do not trust, [keep Docker on a machine of its own](#run-sandboxes-on-another-machine), away from your servers and their credentials.
 - **`maxRunning` can be passed briefly** by servers that start sandboxes at the same moment, by one each.
+
+### Prepare an image
+
+The image decides which programs commands find. The default, `node:24-slim`, has Node.js but no Python. Commands have no network by default and do not run as root, so install what they need in an image of your own. This one is for an agent that works on spreadsheets. Save it as `Dockerfile`:
+
+```dockerfile
+FROM python:3.13-slim
+RUN pip install --no-cache-dir pandas openpyxl
+```
+
+Build it on the machine whose Docker runs the sandboxes:
+
+```sh
+docker build -t my-sandbox .
+```
+
+```ts
+import { DockerSandboxes } from "@beavory/sandbox";
+
+const sandboxes = new DockerSandboxes({ image: "my-sandbox", env: { PYTHONUNBUFFERED: "1" } });
+```
+
+- **Tell the model what is installed**, in the instructions of your Agent: "The sandbox has Python 3.13 with pandas and openpyxl." Otherwise it has to find out by trying.
+- **The image needs `sh`.** A missing program is no error of the sandbox: the command exits with 127.
+- **A new image reaches new sandboxes only.** Existing ones keep theirs until you `remove()` them, which deletes their files too.
+- **An image Docker does not have is pulled** without credentials. Pull images from a private registry on that machine yourself.
+
+### Run sandboxes on another machine
+
+By default the sandboxes share the machine of your server: its memory, its disk, and its fate when a user breaks out of a container. With `host`, they run on a machine of their own, and all your servers can use it:
+
+```ts
+import { readFileSync } from "node:fs";
+import { DockerSandboxes } from "@beavory/sandbox";
+
+const sandboxes = new DockerSandboxes({
+  image: "my-sandbox",
+  host: "10.0.0.5", // the machine that runs the sandboxes
+  ca: readFileSync("certs/ca.pem"),
+  cert: readFileSync("certs/cert.pem"),
+  key: readFileSync("certs/key.pem"),
+});
+```
+
+Whoever controls Docker controls its machine, so Beavory connects only with certificates: `ca` proves the machine is yours, and `cert` with `key` proves to Docker that your server may connect. You create them once.
+
+**1. Create the certificates** on the sandbox machine, here an Ubuntu server with Docker installed. Replace `10.0.0.5` with the address your servers use; for a host name, write `DNS:sandbox.internal` instead of `IP:10.0.0.5`:
+
+```sh
+mkdir -p ~/docker-certs && cd ~/docker-certs
+# Your own certificate authority
+openssl req -x509 -newkey rsa:4096 -nodes -days 825 -subj "/CN=sandbox-ca" -keyout ca-key.pem -out ca.pem
+# The certificate of this machine
+openssl req -newkey rsa:4096 -nodes -subj "/CN=sandbox" -keyout server-key.pem -out server.csr
+printf "subjectAltName=IP:10.0.0.5\nextendedKeyUsage=serverAuth" > server.cnf
+openssl x509 -req -days 825 -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -extfile server.cnf -out server-cert.pem
+# The certificate of your servers
+openssl req -newkey rsa:4096 -nodes -subj "/CN=beavory" -keyout key.pem -out client.csr
+printf "extendedKeyUsage=clientAuth" > client.cnf
+openssl x509 -req -days 825 -in client.csr -CA ca.pem -CAkey ca-key.pem -CAcreateserial -extfile client.cnf -out cert.pem
+chmod 600 *key.pem
+sudo mkdir -p /etc/docker/certs && sudo cp ca.pem server-cert.pem server-key.pem /etc/docker/certs/
+```
+
+**2. Let Docker listen on port 2376.** Run `sudo systemctl edit docker`, add these lines and save:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/bin/dockerd -H fd:// -H tcp://0.0.0.0:2376 --containerd=/run/containerd/containerd.sock --tlsverify --tlscacert=/etc/docker/certs/ca.pem --tlscert=/etc/docker/certs/server-cert.pem --tlskey=/etc/docker/certs/server-key.pem
+```
+
+Then run `sudo systemctl restart docker`. Keep `--tlsverify`: without it, Docker takes orders from anyone who reaches the port.
+
+**3. Open port 2376 to your servers only.** On AWS, add an inbound rule to the security group of the sandbox machine whose source is the security group of your servers. Never open it to `0.0.0.0/0`.
+
+**4. Copy `ca.pem`, `cert.pem` and `key.pem` to your servers.** Whoever has `key.pem` and `cert.pem` controls the sandbox machine, so keep them out of git and readable only by your server. `ca-key.pem` can sign new certificates: store it somewhere safe, off both machines.
+
+**5. Check the connection** from a server. This prints the sandboxes, an empty list at first:
+
+```ts
+import { readFileSync } from "node:fs";
+import { DockerSandboxes } from "@beavory/sandbox";
+
+const sandboxes = new DockerSandboxes({
+  host: "10.0.0.5",
+  ca: readFileSync("certs/ca.pem"),
+  cert: readFileSync("certs/cert.pem"),
+  key: readFileSync("certs/key.pem"),
+});
+console.log(await sandboxes.list());
+```
+
+| The error says | Likely cause |
+| --- | --- |
+| `ECONNREFUSED` | Docker does not listen on the port. Check step 2 with `sudo systemctl status docker`. |
+| `no answer`, `ETIMEDOUT` or a timeout | The port is closed on the way. Check step 3. |
+| `does not match certificate's altnames` | The server certificate names another address. Repeat step 1 with the address in `host`. |
+| `self-signed certificate` or `unable to verify` | `ca` is not the authority that signed the server's certificate. |
+| `certificate required` or `unknown ca` | Docker does not accept `cert`. Create it again with the `ca.pem` Docker uses. |
+
+The certificates end after 825 days; create new ones before that. One machine runs all sandboxes of a `DockerSandboxes`. Beavory does not spread them over several.
 
 To keep sandboxes somewhere else, such as a cloud service, implement `SandboxProvider` (see [Write your own](#write-your-own)).
 

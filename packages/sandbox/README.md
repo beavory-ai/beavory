@@ -334,7 +334,7 @@ A failing engine call after start rejects with `SandboxEngineFailed`.
 ## DockerSandboxes
 
 ```ts
-const sandboxes = new DockerSandboxes({ image?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, socketPath? });
+const sandboxes = new DockerSandboxes({ image?, allowedDomains?, deniedDomains?, memoryBytes?, pidsLimit?, cpus?, maxRunning?, waitMs?, idleMs?, env?, socketPath?, host?, port?, ca?, cert?, key? });
 const sandbox = await sandboxes.get("user-42"); // also stop(name), remove(name) and list({ limit?, cursor? })
 ```
 
@@ -348,6 +348,8 @@ only record of them, so servers need no state or coordination.
 | `maxRunning` | 20 | Most sandboxes running at once on this engine. When full, `get()` stops the one unused longest. |
 | `waitMs` | 60 s | How long `get()` waits while all are in use, before it rejects with `SandboxCapacity`. |
 | `idleMs` | 5 min | An unused sandbox stops after this, keeping its files; at least 10 s. `false` keeps it running. |
+| `env` | none | Environment variables of every command. Commands can read them, so keep secrets out. |
+| `host`, `port`, `ca`, `cert`, `key` | this machine | Docker on another machine, over TLS with a client certificate (port 2376 by default). The [guide](../../examples/guide/plugins/sandbox.md#run-sandboxes-on-another-machine) sets one up. |
 
 The other options are those of `DockerSandbox`.
 
@@ -487,7 +489,9 @@ sandboxProviderConformance("MySandboxes", () => new MySandboxes());
 `pnpm test` runs the conformance suite against `LocalSandbox` when bubblewrap
 works (or on macOS) and against `DockerSandbox` when Docker Engine answers on
 its default socket; otherwise those suites skip, and skipped suites verify
-nothing.
+nothing. `BEAVORY_TEST_DOCKER_HOST=name:port` with `BEAVORY_TEST_DOCKER_CERTS`, a
+directory with `ca.pem`, `cert.pem` and `key.pem`, runs the `DockerSandboxes`
+suite on Docker on another machine.
 
 ## Boot runner
 

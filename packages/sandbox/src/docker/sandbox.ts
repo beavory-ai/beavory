@@ -180,7 +180,7 @@ export class DockerSandbox implements Sandbox {
     const ping = await engine.send("GET", "/_ping", undefined, PING_TIMEOUT_MS).catch((error: unknown) => {
       throw asUnavailable(error);
     });
-    if (ping.text !== PING_REPLY) throw sandboxUnavailable(`Docker Engine at ${engine.socketPath} is not ready: ${ping.status} ${ping.text}`);
+    if (ping.text !== PING_REPLY) throw sandboxUnavailable(`Docker Engine at ${engine.address} is not ready: ${ping.status} ${ping.text}`);
     const labels = { [LABEL]: this.#id };
     try {
       await engine.pull(this.#image);

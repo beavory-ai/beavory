@@ -1,4 +1,5 @@
-import { request } from "node:http";
+import { request as httpRequest, type ClientRequest, type IncomingMessage, type RequestOptions } from "node:http";
+import { request as httpsRequest } from "node:https";
 import type { Socket } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineFailed } from "../errors.js";
@@ -13,6 +14,7 @@ const END_FIRST_REPEAT_MS = 50;
 const END_MAX_REPEAT_MS = 1_000;
 // Every call is bounded, so a hung engine fails instead of blocking start(), spawn() or close().
 const REQUEST_TIMEOUT_MS = 30_000;
+const KEEP_ALIVE_MS = 30_000;
 // A pull downloads the image in one request.
 const PULL_TIMEOUT_MS = 600_000;
 
@@ -21,19 +23,39 @@ export interface EngineReply {
   text: string;
 }
 
-/** A small Docker Engine API client over a Unix socket or a Windows named pipe; every failure is `SandboxEngineFailed`. */
+/** A Docker Engine on another machine, reached over TLS with a client certificate. */
+export interface RemoteEngine {
+  host: string;
+  port: number;
+  ca: string | Buffer;
+  cert: string | Buffer;
+  key: string | Buffer;
+}
+
+/** A small Docker Engine API client over a Unix socket, a Windows named pipe or TLS; every failure is `SandboxEngineFailed`. */
 export class Engine {
   /** Why writing to a connection failed, for those where it did. */
   readonly #broken = new WeakMap<Socket, Error>();
 
-  constructor(readonly socketPath: string) { }
+  /** Where the engine is, for messages. */
+  readonly address: string;
+  readonly #target: { socketPath: string } | RemoteEngine;
+
+  constructor(target: string | RemoteEngine) {
+    this.address = typeof target === "string" ? target : `${target.host}:${target.port}`;
+    this.#target = typeof target === "string" ? { socketPath: target } : target;
+  }
+
+  #request(options: RequestOptions, reply?: (incoming: IncomingMessage) => void): ClientRequest {
+    return ("host" in this.#target ? httpsRequest : httpRequest)({ ...this.#target, ...options }, reply);
+  }
 
   /** Sends one request and returns the reply whatever its status; rejects only when the engine does not answer in time. */
   send(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<EngineReply> {
     return new Promise((done, fail) => {
       const unreachable = (error: Error) => fail(this.#unreachable(method, path, error));
-      const outgoing = request({
-        socketPath: this.socketPath, method, path, headers: { "Content-Type": JSON_TYPE }, signal: AbortSignal.timeout(timeoutMs),
+      const outgoing = this.#request({
+        method, path, headers: { "Content-Type": JSON_TYPE }, signal: AbortSignal.timeout(timeoutMs),
       }, (incoming) => {
         const chunks: Buffer[] = [];
         incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -75,12 +97,14 @@ export class Engine {
   /** Starts an exec, or attaches to a container, with an HTTP upgrade and returns the raw connection: stdin one way, the multiplexed output the other. */
   upgrade(path: string, body?: unknown): Promise<Socket> {
     return new Promise((done, fail) => {
-      const outgoing = request({ socketPath: this.socketPath, method: "POST", path, headers: { "Content-Type": JSON_TYPE, Connection: "Upgrade", Upgrade: "tcp" } });
+      const outgoing = this.#request({ method: "POST", path, headers: { "Content-Type": JSON_TYPE, Connection: "Upgrade", Upgrade: "tcp" } });
       // Bounds only the wait for the upgrade; the connection then lives as long as the command.
       const timer = setTimeout(() => outgoing.destroy(new Error(`no answer within ${REQUEST_TIMEOUT_MS} ms`)), REQUEST_TIMEOUT_MS);
       outgoing.on("upgrade", (_incoming, socket, head) => {
         clearTimeout(timer);
         if (head.length) socket.unshift(head);
+        // A machine that disappears closes nothing: without probes its commands would seem to run for ever.
+        socket.setKeepAlive(true, KEEP_ALIVE_MS);
         this.#keepReading(socket);
         done(socket);
       });
@@ -128,7 +152,7 @@ export class Engine {
    * `reading`, whether the command still runs: the message is then repeated until it does not.
    */
   async closeWrite(socket: Socket, reading?: () => Promise<boolean>): Promise<void> {
-    if (!NAMED_PIPE.test(this.socketPath)) return new Promise((done) => socket.end(done));
+    if (!NAMED_PIPE.test(this.address)) return new Promise((done) => socket.end(done));
     const end = () => new Promise<void>((done) => socket.write(END_OF_INPUT, () => done()));
     await end();
     if (!reading) return;
@@ -151,7 +175,7 @@ export class Engine {
   }
 
   #unreachable(method: string, path: string, error: Error) {
-    return engineFailed(`Docker Engine at ${this.socketPath} did not answer ${method} ${path}: ${error.message}`, error);
+    return engineFailed(`Docker Engine at ${this.address} did not answer ${method} ${path}: ${error.message}`, error);
   }
 
   #message(reply: EngineReply): string {

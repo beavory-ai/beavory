@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { Agent, Controller } from "@beavory/core";
 import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect as openSocket, type AddressInfo } from "node:net";
 import { connect } from "node:http2";
 import { MockModel } from "@beavory/core/testing";
 import { BeavoryClient } from "@beavory/client";
@@ -21,6 +21,16 @@ test("listen() takes the listening address, serves the runtime and runs once", a
     expect(await fetch(host.value.url + "/api/agents").then(response => response.json())).toMatchObject([{ id: "assistant" }]);
   } finally { await host.value.shutdown(); }
 });
+
+test("shutdown() does not wait for a connection that never sent a request, as browsers open ahead of time", async () => {
+  const beavory = new Beavory({ agents: [new Agent({ id: "assistant", model: new MockModel([{ text: "answered" }]) })] });
+  const host = await beavory.listen(0);
+  const unused = openSocket(Number(new URL(host.url).port), "127.0.0.1").on("error", () => { });
+  const closed = new Promise<void>(resolve => unused.once("close", () => resolve()));
+  await new Promise<void>(resolve => unused.once("connect", () => resolve()));
+  await fetch(host.url + "/api/agents").then(response => response.json());
+  await Promise.all([host.shutdown(), closed]);
+}, 3_000);
 
 test("a failed listen() keeps the runtime, so listen() can run again", async () => {
   const busy = createServer();

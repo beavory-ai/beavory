@@ -24,6 +24,7 @@
     "@beavory/client": "workspace:*",
     "@beavory/code-mode": "workspace:*",
     "@beavory/core": "workspace:*",
+    "@beavory/evals": "workspace:*",
     "@beavory/graph": "workspace:*",
     "@beavory/libsql": "workspace:*",
     "@beavory/logger": "workspace:*",

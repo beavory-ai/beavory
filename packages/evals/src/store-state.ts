@@ -1,0 +1,155 @@
+import {
+  aggregateUsage, assertStorableJson, immutable, normalizeScope, randomIds, requireId, systemClock, type UsageSummary,
+} from "@beavory/core";
+import { EVAL_ERROR_CODE, evalError } from "./errors.js";
+import type {
+  CreateEvalCase, CreateEvalDataset, CreateEvalExperiment, EvalCaseChanges, EvalDatasetChanges, EvalExperimentOutcome, SaveEvalResult,
+} from "./store.js";
+import {
+  EVAL_EXPERIMENT_STATUS, EVAL_RESULT_STATUS,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalExperimentStatus, type EvalReplay, type EvalResult, type EvalSummary,
+  type SavedApproval, type SavedToolResult,
+} from "./types.js";
+
+/** How long a `running` experiment stays its process's after its last write. */
+export const EVAL_LEASE_MS = 300_000;
+// Fits a 32-bit INTEGER column with room for 2^30 writes.
+const MAX_INITIAL_VERSION = 2 ** 30;
+/** A longer result loses its messages, the arguments and outputs of its tools, and its replay; MongoDB takes 16 MB per document. */
+export const MAX_RESULT_CHARS = 4_000_000;
+/** The statuses a claim takes: a crashed or failed experiment continues, a waiting one was answered or is cancelled. */
+const CLAIMABLE: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING, EVAL_EXPERIMENT_STATUS.WAITING, EVAL_EXPERIMENT_STATUS.FAILED];
+const COUNT = { passed: "passed", failed: "failed", error: "errors", waiting: "waiting" } as const;
+
+/*
+ * Transitions shared by every EvalStore. A store reads the current record, calls one of these and writes the result
+ * atomically; each check fails with EvalConflict, or InvalidData for data a store cannot keep, before anything changes.
+ */
+
+export function prepareDataset({ id, agentId, description, scorers, scope }: CreateEvalDataset): EvalDataset {
+  const now = systemClock.now();
+  return storable<EvalDataset>({
+    id: requireId(id ?? randomIds.next("dataset"), "dataset id"), scope: normalizeScope(scope), agentId: requireId(agentId, "agent id"),
+    description: description ?? null, scorers: scorers ?? [], createdAt: now, updatedAt: now,
+  });
+}
+export const changeDataset = (dataset: EvalDataset, { description, scorers }: EvalDatasetChanges): EvalDataset =>
+  storable<EvalDataset>({ ...dataset, ...given({ description, scorers }), updatedAt: systemClock.now() });
+
+export function prepareCase({ scope }: EvalDataset, { id, datasetId, input, context, toolResults, approvals, expected, metadata }: CreateEvalCase): EvalCase {
+  const now = systemClock.now();
+  return storable<EvalCase>({
+    id: requireId(id ?? randomIds.next("case"), "case id"), datasetId, scope, input, context: context ?? null, toolResults: toolResults ?? [],
+    approvals: approvals ?? [], expected: expected ?? {}, metadata: metadata ?? null, createdAt: now, updatedAt: now,
+  });
+}
+export const changeCase = (evalCase: EvalCase, { input, context, toolResults, approvals, expected, metadata }: EvalCaseChanges): EvalCase =>
+  storable<EvalCase>({ ...evalCase, ...given({ input, context, toolResults, approvals, expected, metadata }), updatedAt: systemClock.now() });
+export const addAnswers = (evalCase: EvalCase, answers: { toolResults: readonly SavedToolResult[]; approvals: readonly SavedApproval[] }): EvalCase =>
+  changeCase(evalCase, { toolResults: [...evalCase.toolResults, ...answers.toolResults], approvals: [...evalCase.approvals, ...answers.approvals] });
+
+export function prepareExperiment(experiment: CreateEvalExperiment): EvalExperiment {
+  const now = systemClock.now(), usage = aggregateUsage([]);
+  return storable<EvalExperiment>({
+    ...experiment, id: requireId(experiment.id ?? randomIds.next("experiment"), "experiment id"), scope: normalizeScope(experiment.scope),
+    status: EVAL_EXPERIMENT_STATUS.RUNNING, version: Math.floor(Math.random() * MAX_INITIAL_VERSION) + 1, leaseExpiresAt: leaseFrom(now),
+    summary: { total: experiment.caseIds.length * experiment.repeat, passed: 0, failed: 0, errors: 0, waiting: 0, unchecked: 0, usage, judgeUsage: usage },
+    error: null, createdAt: now, updatedAt: now, endedAt: null,
+  });
+}
+
+export function claimExperiment(experiment: EvalExperiment, version: number): EvalExperiment {
+  if (experiment.status === EVAL_EXPERIMENT_STATUS.RUNNING && Date.parse(experiment.leaseExpiresAt!) > Date.parse(systemClock.now()))
+    evalError(EVAL_ERROR_CODE.CONFLICT, `Experiment ${experiment.id} is running in another process, or was until ${experiment.leaseExpiresAt} at the latest`,
+      { status: experiment.status, version: experiment.version, leaseExpiresAt: experiment.leaseExpiresAt });
+  expectExperiment(experiment, version, CLAIMABLE);
+  return next({ ...experiment, status: EVAL_EXPERIMENT_STATUS.RUNNING, error: null, endedAt: null });
+}
+
+export function renewExperiment(experiment: EvalExperiment, version: number): EvalExperiment {
+  expectExperiment(experiment, version);
+  return next(experiment);
+}
+
+/** `previous`: the stored result with the id of `resultId`, which must be waiting. */
+export function saveResult(experiment: EvalExperiment, version: number, value: SaveEvalResult, replay: EvalReplay | null, previous: EvalResult | null) {
+  expectExperiment(experiment, version);
+  if (previous && previous.status !== EVAL_RESULT_STATUS.WAITING)
+    evalError(EVAL_ERROR_CODE.CONFLICT, `Result ${previous.id} is ${previous.status}`, { status: previous.status });
+  let result: EvalResult = {
+    ...value, id: resultId(experiment.id, value.caseId, value.repetition), experimentId: experiment.id, scope: experiment.scope,
+    createdAt: previous?.createdAt ?? systemClock.now(),
+  };
+  let kept = value.status === EVAL_RESULT_STATUS.WAITING ? replay : null;
+  if (JSON.stringify([result, kept]).length > MAX_RESULT_CHARS) {
+    result = { ...result, messages: null, tools: result.tools.map((tool) => ({ ...tool, arguments: {}, output: null })) };
+    kept = null;
+  }
+  result = storable(result);
+  let summary = experiment.summary;
+  if (previous) summary = count(summary, previous, -1);
+  return { experiment: next({ ...experiment, summary: count(summary, result, 1) }), result, replay: kept && storable(kept) };
+}
+
+export function finishExperiment(experiment: EvalExperiment, version: number, outcome: EvalExperimentOutcome): EvalExperiment {
+  expectExperiment(experiment, version);
+  return next({
+    ...experiment, status: outcome.status, error: "error" in outcome ? outcome.error : null,
+    endedAt: outcome.status === EVAL_EXPERIMENT_STATUS.WAITING ? null : systemClock.now(),
+  });
+}
+
+export const resultId = (experimentId: string, caseId: string, repetition: number): string => `${experimentId}:${caseId}:${repetition}`;
+
+export const datasetNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.DATASET_NOT_FOUND, "Dataset not found: " + id);
+export const caseNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.CASE_NOT_FOUND, "Case not found: " + id);
+export const experimentNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.EXPERIMENT_NOT_FOUND, "Experiment not found: " + id);
+export const alreadyExists = (id: string): never => evalError(EVAL_ERROR_CODE.CONFLICT, "Already exists: " + id);
+export const datasetInUse = (id: string): never => evalError(EVAL_ERROR_CODE.CONFLICT, `Dataset ${id} has experiments; delete those first`);
+
+function expectExperiment(experiment: EvalExperiment, version: number, statuses: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING]): void {
+  if (experiment.version !== version || !statuses.includes(experiment.status))
+    evalError(EVAL_ERROR_CODE.CONFLICT, `Experiment ${experiment.id} is ${experiment.status} at version ${experiment.version}`,
+      { status: experiment.status, version: experiment.version });
+}
+
+/** The experiment after a write: a new version, and a fresh lease while it is `running`. */
+function next(experiment: EvalExperiment): EvalExperiment {
+  const now = systemClock.now();
+  return storable<EvalExperiment>({
+    ...experiment, version: experiment.version + 1, updatedAt: now, leaseExpiresAt: experiment.status === EVAL_EXPERIMENT_STATUS.RUNNING ? leaseFrom(now) : null,
+  });
+}
+const leaseFrom = (now: string): string => new Date(Date.parse(now) + EVAL_LEASE_MS).toISOString();
+
+function count(summary: EvalSummary, result: EvalResult, sign: 1 | -1): EvalSummary {
+  const key = COUNT[result.status];
+  const unchecked = result.status === EVAL_RESULT_STATUS.PASSED && !result.checks.length && result.scores.every(({ passed }) => passed === null);
+  return {
+    ...summary, [key]: summary[key] + sign, unchecked: summary.unchecked + (unchecked ? sign : 0),
+    usage: addUsage(summary.usage, result.usage, sign), judgeUsage: addUsage(summary.judgeUsage, result.judgeUsage, sign),
+  };
+}
+
+/** The usage of both, or of the first without the second. */
+export function addUsage(a: UsageSummary, b: UsageSummary, sign: 1 | -1 = 1): UsageSummary {
+  const metrics = {} as UsageSummary["metrics"];
+  for (const key of Object.keys(a.metrics) as (keyof typeof metrics)[]) {
+    const x = a.metrics[key], y = b.metrics[key];
+    const knownAttempts = x.knownAttempts + sign * y.knownAttempts, totalAttempts = x.totalAttempts + sign * y.totalAttempts;
+    metrics[key] = {
+      knownTotal: knownAttempts || !totalAttempts ? (x.knownTotal ?? 0) + sign * (y.knownTotal ?? 0) : null, knownAttempts, totalAttempts,
+      coverage: knownAttempts === totalAttempts ? "complete" : knownAttempts ? "partial" : "unavailable",
+    };
+  }
+  return { metrics };
+}
+
+const given = <T extends object>(changes: T): Partial<T> => Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)) as Partial<T>;
+
+/** An immutable copy of JSON every store can keep: InvalidData for U+0000, lone surrogates and what is not JSON. */
+function storable<T>(value: T): T {
+  const copy = immutable(value) as T;
+  assertStorableJson(copy);
+  return copy;
+}

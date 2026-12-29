@@ -19,6 +19,8 @@
       "@beavory/rag": ["./packages/rag/src/index.ts"],
       "@beavory/rag/testing": ["./packages/rag/src/testing/index.ts"],
       "@beavory/rag/testing/vector-store-conformance": ["./packages/rag/src/testing/vector-store-conformance.ts"],
+      "@beavory/evals": ["./packages/evals/src/index.ts"],
+      "@beavory/evals/testing": ["./packages/evals/src/testing/index.ts"],
       "@beavory/graph": ["./packages/graph/src/index.ts"],
       "@beavory/graph/testing": ["./packages/graph/src/testing/index.ts"],
       "@beavory/typesafe": ["./packages/typesafe/src/index.ts"],

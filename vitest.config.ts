@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => ({
       { find: "@beavory/rag/testing/vector-store-conformance", replacement: path("./packages/rag/src/testing/vector-store-conformance.ts") },
       { find: "@beavory/rag/testing", replacement: path("./packages/rag/src/testing/index.ts") },
       { find: "@beavory/rag", replacement: path("./packages/rag/src/index.ts") },
+      { find: "@beavory/evals/testing", replacement: path("./packages/evals/src/testing/index.ts") },
+      { find: "@beavory/evals", replacement: path("./packages/evals/src/index.ts") },
       { find: "@beavory/graph/testing", replacement: path("./packages/graph/src/testing/index.ts") },
       { find: "@beavory/graph", replacement: path("./packages/graph/src/index.ts") },
       { find: "@beavory/logger", replacement: path("./plugins/logger/src/index.ts") },

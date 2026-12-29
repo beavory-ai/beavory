@@ -2,3 +2,5 @@ export { BeavoryEvalError, EVAL_ERROR_CODE, type EvalErrorCode } from "./errors.
 export { MemoryEvalStore } from "./memory-store.js";
 export * from "./store.js";
 export * from "./types.js";
+export { defineScorer, type Scorer, type ScorerInput, type ScorerOptions, type ScoreValue } from "./scorer.js";
+export { judge, type JudgeOptions } from "./judge.js";

@@ -31,3 +31,10 @@ export function runTree({ streams, turns, attempts, tools }: RunData): Run[] {
 
 /** A step that has not started comes last. */
 function started({ record }: Step): number { return record.startedAt ? Date.parse(record.startedAt) : Number.MAX_SAFE_INTEGER; }
+
+/** Where a step lies in its run, in percent; `null` when there is nothing to draw. */
+export function timeSpan(run: Pick<StreamData, "startedAt" | "durationMs">, step: { startedAt: string | null; durationMs: number | null }): { left: number; width: number } | null {
+  if (!run.durationMs || !step.startedAt || step.durationMs === null) return null;
+  const left = Math.min(Math.max((Date.parse(step.startedAt) - Date.parse(run.startedAt)) / run.durationMs * 100, 0), 100);
+  return { left, width: Math.min(step.durationMs / run.durationMs * 100, 100 - left) };
+}

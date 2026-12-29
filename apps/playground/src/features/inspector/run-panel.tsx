@@ -1,23 +1,25 @@
 import { useEffect, useState } from "react";
-import type { ExecutionListOptions, Page } from "@beavory/client";
+import type { ExecutionListOptions, Page, StreamData } from "@beavory/client";
 import { BotIcon, WrenchIcon } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceTitle } from "@/components/ui/trace";
+import { Task, TaskContent, TaskTrigger } from "@/components/ai-elements/task";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Json } from "@/features/chat/code";
+import { SELECT_CLASS } from "@/features/chat/json-form-fields";
 import { usePicked } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat } from "@/lib/chat-store";
 import { duration, time, tokens } from "@/lib/format";
-import { runTree, type Run, type Step } from "@/lib/run-tree";
+import { runTree, timeSpan, type Run, type Step } from "@/lib/run-tree";
 
 const RECORDS_PER_PAGE = 100;
 const FAILED: ReadonlySet<string> = new Set(["failed", "denied", "interrupted"]);
 
-/** `shown` are the messages of the answer the user asked about; its run is opened. */
+/** The trace of one run, the latest unless the user picked another. `shown` are the messages of the answer they asked about. */
 export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean; shown: readonly string[] }) {
-  const threadId = usePicked(chat, view => view.threadId), running = usePicked(chat, view => isRunning(view.state));
-  const [runs, setRuns] = useState<readonly Run[] | null>(null), [problem, setProblem] = useState("");
-  // Read again when a run starts, waits or ends, not for each word of an answer.
-  const moment = usePicked(chat, ({ state }) => state && `${state.streamId}:${state.status}`);
+  const threadId = usePicked(chat, view => view.threadId), running = usePicked(chat, view => isRunning(view.state)), streamId = usePicked(chat, view => view.state?.streamId ?? null);
+  const [runs, setRuns] = useState<readonly Run[] | null>(null), [problem, setProblem] = useState(""), [picked, setPicked] = useState<string | null>(null);
+  // Read again when a message or a tool changes, not for each word of an answer.
+  // shortcut: reads every run of the chat, until runs can be listed newest first
+  const moment = usePicked(chat, ({ state }) => state && [state.streamId, state.status, state.messages.length, ...state.tools.map(tool => tool.status)].join(":"));
   useEffect(() => {
     const session = chat.session;
     if (!session || !threadId || !moment) return;
@@ -31,58 +33,67 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
     }, error => { if (current) setProblem(errorOf(error).message); });
     return () => { current = false; };
   }, [chat, threadId, moment]);
+  useEffect(() => setPicked(null), [shown, streamId]);
   if (!stored) return <p className="text-sm text-muted-foreground">Runs of this agent are not stored. Register it through a Controller to keep them.</p>;
   if (problem) return <p role="alert" className="text-sm text-destructive">{problem}</p>;
-  if (!runs?.length) return <p className="text-sm text-muted-foreground">{running ? "Running" : "Send a message to see what the agent does, step by step."}</p>;
-  const chosen = runs.find(run => run.stream.outputMessageIds.some(id => shown.includes(id))) ?? runs[0];
-  return <div className="flex flex-col gap-3">{runs.map(run => <RunView key={run.stream.id + (run === chosen)} run={run} open={run === chosen} />)}</div>;
-}
-
-function RunView({ run: { stream, turns }, open }: { run: Run; open: boolean }) {
-  const { inputTokens, outputTokens } = stream.directUsage.metrics;
+  if (!runs?.length) return <p className="text-sm text-muted-foreground">{running ? "Running" : "Run the agent to see each turn, model call and tool call here, with its time and tokens."}</p>;
+  const run = runs.find(({ stream }) => stream.id === picked) ?? runs.find(({ stream }) => stream.outputMessageIds.some(id => shown.includes(id))) ?? runs[0]!;
   return (
-    <TraceCollapsible defaultOpen={open} className="rounded-xl border bg-card p-3 text-sm">
-      <TraceCollapsibleTrigger>
-        <TraceTitle className="text-foreground">{time(stream.startedAt)}</TraceTitle>
-        <Badge variant={FAILED.has(stream.status) ? "destructive" : "secondary"}>{stream.status}</Badge>
-      </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="ml-0 border-0 px-0">
-        <p className="mb-2 text-xs tabular-nums">
-          {[duration(stream.durationMs), inputTokens.knownTotal !== null && `${tokens(inputTokens.knownTotal)} tokens in`, outputTokens.knownTotal !== null && `${tokens(outputTokens.knownTotal)} out`].filter(Boolean).join(", ")}
-        </p>
-        {stream.error && <Problem {...stream.error} />}
-        {turns.map(({ turn, steps }) => (
-          <section key={turn.id} className="mt-3">
-            <h4 className="text-xs font-medium text-foreground">Turn {turn.index + 1}</h4>
-            <ul className="mt-1 flex flex-col gap-1">{steps.map(step => <StepView key={step.record.id} step={step} />)}</ul>
-          </section>
-        ))}
-      </TraceCollapsibleContent>
-    </TraceCollapsible>
+    <div className="flex flex-col gap-3">
+      {runs.length > 1 && (
+        <select aria-label="Run" className={SELECT_CLASS} value={run.stream.id} onChange={event => setPicked(event.target.value)}>
+          {runs.map(({ stream }, index) => <option key={stream.id} value={stream.id}>Run {runs.length - index}, {time(stream.startedAt)}, {stream.status}</option>)}
+        </select>
+      )}
+      <RunView key={run.stream.id} run={run} />
+    </div>
   );
 }
 
-function StepView({ step }: { step: Step }) {
-  const { record, children } = step, failed = FAILED.has(record.status);
+function RunView({ run: { stream, turns } }: { run: Run }) {
+  const { inputTokens, outputTokens } = stream.directUsage.metrics;
+  const totals = [["Time", duration(stream.durationMs)], ["Tokens in", tokens(inputTokens.knownTotal)], ["Tokens out", tokens(outputTokens.knownTotal)]] as const;
+  return (
+    <div className="flex min-w-0 flex-col gap-3 text-sm">
+      <dl className="grid grid-cols-4 gap-2 rounded-md border p-3 text-xs">
+        <div><dt className="text-muted-foreground">Status</dt><dd className={FAILED.has(stream.status) ? "mt-1 text-destructive" : "mt-1"}>{stream.status}</dd></div>
+        {totals.map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 tabular-nums">{value || "–"}</dd></div>)}
+      </dl>
+      {stream.error && <Problem {...stream.error} />}
+      {turns.map(({ turn, steps }) => (
+        <Task key={turn.id}>
+          <TaskTrigger title={`Turn ${turn.index + 1}`} />
+          <TaskContent>{steps.map(step => <StepView key={step.record.id} step={step} stream={stream} />)}</TaskContent>
+        </Task>
+      ))}
+    </div>
+  );
+}
+
+function StepView({ step, stream }: { step: Step; stream: StreamData }) {
+  const { record, children } = step, failed = FAILED.has(record.status), span = timeSpan(stream, record);
   const Icon = step.kind === "model" ? BotIcon : WrenchIcon;
   return (
-    <li>
-      <TraceCollapsible>
-        <TraceCollapsibleTrigger>
-          <TraceIcon className={failed ? "text-destructive" : undefined}><Icon /></TraceIcon>
-          <TraceTitle className="font-mono text-foreground">{step.kind === "model" ? step.record.modelId : step.record.toolName}</TraceTitle>
-          <TraceDescription>{record.status === "succeeded" ? duration(record.durationMs) : record.status}</TraceDescription>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent className="flex flex-col gap-2">
+    <>
+      <Collapsible>
+        <CollapsibleTrigger className="flex w-full min-w-0 flex-col gap-1 rounded-md px-1.5 py-1.5 text-left text-xs outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 data-panel-open:bg-muted">
+          <span className="flex w-full items-center gap-2">
+            <Icon className={failed ? "size-3.5 shrink-0 text-destructive" : "size-3.5 shrink-0 text-muted-foreground"} />
+            <span className="min-w-0 flex-1 truncate font-mono">{step.kind === "model" ? step.record.modelId : step.record.toolName}</span>
+            <span className={failed ? "text-destructive" : "text-muted-foreground tabular-nums"}>{record.status === "succeeded" ? duration(record.durationMs) : record.status}</span>
+          </span>
+          {span && <span aria-hidden className="relative h-1 w-full rounded-full bg-border"><span className={"absolute inset-y-0 min-w-0.5 rounded-full " + (failed ? "bg-destructive" : "bg-muted-foreground")} style={{ left: span.left + "%", width: span.width + "%" }} /></span>}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex min-w-0 flex-col gap-2 p-1.5 text-xs">
           {record.error && <Problem {...record.error} />}
           {step.kind === "model" ? <ModelDetails record={step.record} /> : <>
-            <Json title="Arguments" value={step.record.arguments} />
+            <Json title="Input" value={step.record.arguments} />
             {(step.record.output ?? step.record.result) !== null && <Json title="Output" value={step.record.output ?? step.record.result!.content} />}
           </>}
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-      {children.length > 0 && <ul className="mt-1 ml-5 flex flex-col gap-1">{children.map(child => <StepView key={child.record.id} step={child} />)}</ul>}
-    </li>
+        </CollapsibleContent>
+      </Collapsible>
+      {children.length > 0 && <div className="ml-3 flex flex-col border-l pl-1.5">{children.map(child => <StepView key={child.record.id} step={child} stream={stream} />)}</div>}
+    </>
   );
 }
 
@@ -93,11 +104,11 @@ function ModelDetails({ record }: { record: Extract<Step, { kind: "model" }>["re
     ["Tokens in", tokens(usage.inputTokens)], ["From cache", tokens(usage.cacheReadInputTokens)],
     ["Tokens out", tokens(usage.outputTokens)], ["For reasoning", tokens(usage.reasoningOutputTokens)], ["Ended with", record.finishReason],
   ].filter(([, value]) => value);
-  return <dl className="grid grid-cols-[1fr_auto] gap-1">{rows.map(([label, value]) => <div key={label} className="contents"><dt>{label}</dt><dd className="text-foreground tabular-nums">{value}</dd></div>)}</dl>;
+  return <dl className="grid grid-cols-[1fr_auto] gap-1">{rows.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{value}</dd></div>)}</dl>;
 }
 
 function Problem({ code, message }: { code: string; message: string }) {
-  return <p className="mb-2 wrap-anywhere text-destructive"><code>{code}</code> {message}</p>;
+  return <p className="wrap-anywhere text-destructive"><code>{code}</code> {message}</p>;
 }
 
 async function readAll<T>(list: (options: ExecutionListOptions<never>) => Promise<Page<T>>): Promise<T[]> {

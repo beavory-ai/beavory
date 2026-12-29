@@ -1,38 +1,47 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronsUpDownIcon, LogOutIcon, MenuIcon, PanelRightIcon, SquarePenIcon } from "lucide-react";
+import { HistoryIcon, ListTreeIcon, LogOutIcon, PlayIcon, PlusIcon, SlidersHorizontalIcon, WrenchIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
+} from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { ChatScreen } from "@/features/chat/chat-screen";
-import { AgentPanel } from "@/features/inspector/agent-panel";
+import { AgentPanel, ToolsPage, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
 import { ChatList, titleOf } from "@/features/threads/chat-list";
 import { useMedia } from "@/hooks/use-media";
 import { usePicked, useStore } from "@/hooks/use-store";
-import { errorOf, isRunning, type Chat, type ChatStore } from "@/lib/chat-store";
+import { errorOf, isRunning, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
 import type { Connection } from "@/lib/connection";
-import type { FormValues } from "@/lib/json-form";
+import { describeForm, readForm } from "@/lib/json-form";
 import { parseRoute, routePath, type Route } from "@/lib/route";
+import { cn } from "@/lib/utils";
 import logo from "@/logo.svg";
 
-const SIDEBAR_BESIDE = "(min-width: 48rem)";
-const PANEL_BESIDE = "(min-width: 80rem)";
-type PanelTab = "run" | "agent";
+const TRACE_BESIDE = "(min-width: 64rem)";
+const CONFIG_BESIDE = "(min-width: 80rem)";
+const MENU_WIDTH = { "--sidebar-width": "12rem" } as React.CSSProperties;
+const PAGES = [["Playground", PlayIcon, undefined], ["Tools", WrenchIcon, "tools"]] as const;
+const OWN_SETTINGS: Settings = { context: {}, model: null };
 interface Open { agentId: string; chat: Chat; key: number }
 
 export function App({ connection, store }: { connection: Connection; store: ChatStore }) {
   const state = useStore(connection);
   const [route, setRoute] = useState(() => parseRoute(location.pathname));
-  const [open, setOpen] = useState<Open | null>(null), [contexts, setContexts] = useState<Readonly<Record<string, FormValues>>>({});
+  const [open, setOpen] = useState<Open | null>(null), [settings, setSettings] = useState<Readonly<Record<string, Settings>>>({});
   const agents = "agents" in state ? state.agents : [];
   const agent = agents.find(({ id }) => id === route.agentId) ?? (route.agentId === null ? agents[0] : undefined);
 
   const enter = (next: Route, chat?: Chat) => {
+    // Another page keeps the chat and its draft below it.
+    if (next.page && open) { setRoute({ ...next, agentId: open.agentId }); return; }
     const target = agents.find(({ id }) => id === next.agentId);
-    const entered = chat ?? (target && store.open(target, next.threadId));
+    // Back from another page: a chat the server has not stored yet has no address to find it by.
+    const below = route.page && open?.agentId === next.agentId && open.chat.get().threadId === next.threadId ? open.chat : undefined;
+    const entered = chat ?? below ?? (target && store.open(target, next.threadId));
     setRoute(next);
     setOpen(current => !entered ? null : current?.chat === entered ? current : { agentId: next.agentId!, chat: entered, key: (current?.key ?? 0) + 1 });
   };
@@ -46,7 +55,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
     return () => removeEventListener("popstate", back);
   });
   // The address the page was loaded with, once the server told its agents.
-  useEffect(() => { if (agent && !open) show({ agentId: agent.id, threadId: route.threadId }, undefined, true); }, [agent, open]);
+  useEffect(() => { if (agent && !open) show({ ...route, agentId: agent.id }, undefined, true); }, [agent, open]);
 
   const locked = state.status === "unauthorized";
   if (state.status !== "ready" && (!agents.length || (locked && !open))) return <ConnectionScreen connection={connection} state={state} />;
@@ -61,33 +70,34 @@ export function App({ connection, store }: { connection: Connection; store: Chat
       {locked && <ConnectionScreen connection={connection} state={state} />}
       {/* Still there while the user signs in again, with what they were writing. */}
       <div className="h-full" hidden={locked}>
-        <Shell connection={connection} store={store} agents={agents} agent={agent} open={open} show={show}
-          context={contexts[agent.id] ?? {}} onContext={values => setContexts({ ...contexts, [agent.id]: values })} />
+        <Shell connection={connection} store={store} agents={agents} agent={agent} open={open} page={route.page} show={show}
+          settings={settings[agent.id] ?? OWN_SETTINGS} onSettings={values => setSettings({ ...settings, [agent.id]: values })} />
       </div>
     </>
   );
 }
 
 interface ShellProps {
-  connection: Connection; store: ChatStore; agents: readonly AgentInfo[]; agent: AgentInfo; open: Open;
+  connection: Connection; store: ChatStore; agents: readonly AgentInfo[]; agent: AgentInfo; open: Open; page: Route["page"];
   show: (route: Route, chat?: Chat, replace?: boolean) => void;
-  context: FormValues; onContext: (values: FormValues) => void;
+  settings: Settings; onSettings: (settings: Settings) => void;
 }
 
-function Shell({ connection, store, agents, agent, open: { chat, key }, show, context, onContext }: ShellProps) {
+function Shell({ connection, store, agents, agent, open: { chat, key }, page, show, settings, onSettings }: ShellProps) {
   const state = useStore(connection);
   // Not the whole chat, which changes with every word.
   const threadId = usePicked(chat, view => view.threadId), running = usePicked(chat, view => isRunning(view.state));
   const [chats, setChats] = useState<readonly ThreadData[]>([]), [problem, setProblem] = useState("");
-  const [menu, setMenu] = useState(false), [panel, setPanel] = useState(false);
-  const [tab, setTab] = useState<PanelTab>("run"), [shown, setShown] = useState<readonly string[]>([]);
-  const sidebarBeside = useMedia(SIDEBAR_BESIDE), panelBeside = useMedia(PANEL_BESIDE);
+  const [sheet, setSheet] = useState<"history" | "config" | "trace" | null>(null), [shown, setShown] = useState<readonly string[]>([]);
+  const configBeside = useMedia(CONFIG_BESIDE), traceBeside = useMedia(TRACE_BESIDE);
   const stored = agent.links.sessions !== undefined, online = state.status === "ready", locked = state.status === "unauthorized";
-  // Both lie above the sign-in.
-  useEffect(() => { if (locked) { setMenu(false); setPanel(false); } }, [locked]);
+  // It lies above the sign-in.
+  useEffect(() => { if (locked) setSheet(null); }, [locked]);
 
   // A new chat has an address once the server stored it.
-  useEffect(() => { if (threadId !== null && parseRoute(location.pathname).threadId !== threadId) show({ agentId: agent.id, threadId }, chat, true); }, [chat, threadId]);
+  useEffect(() => { if (!page && threadId !== null && parseRoute(location.pathname).threadId !== threadId) show({ agentId: agent.id, threadId }, chat, true); }, [chat, threadId, page]);
+  // A new run is the one to look at.
+  useEffect(() => { if (running) setShown([]); }, [running]);
   const asked = useRef(0);
   const refresh = useCallback(async () => {
     // Only the last question counts: answers may arrive in another order.
@@ -104,7 +114,7 @@ function Shell({ connection, store, agents, agent, open: { chat, key }, show, co
     await refresh();
     return true;
   };
-  const go = (route: Route, chat?: Chat) => { setMenu(false); show(route, chat); };
+  const go = (route: Route, chat?: Chat) => { setSheet(null); show(route, chat); };
   // The list and a message under way outlive a render, so both call the latest version of what they were given.
   const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, remove: async (_id: string) => { } });
   latest.current = {
@@ -116,61 +126,108 @@ function Shell({ connection, store, agents, agent, open: { chat, key }, show, co
   const [actions] = useState(() => ({
     onOpen: (id: string) => latest.current.open(id), onRename: (id: string, title: string) => latest.current.rename(id, title), onRemove: (id: string) => latest.current.remove(id),
   }));
-  const sidebar = (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-3">
-      <div className="flex items-center gap-2 px-1 font-semibold"><img src={logo} alt="" className="size-6" />Beavory Playground</div>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="outline" className="w-full justify-between" aria-label={"Agent: " + agent.id} />}>
-          <span className="truncate">{agent.id}</span><ChevronsUpDownIcon className="text-muted-foreground" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-96">
-          <DropdownMenuRadioGroup value={agent.id} onValueChange={(agentId: string) => go({ agentId, threadId: null })}>
-            {agents.map(({ id }) => <DropdownMenuRadioItem key={id} value={id}>{id}</DropdownMenuRadioItem>)}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Button className="justify-start" onClick={() => go({ agentId: agent.id, threadId: null }, store.open(agent, null, true))}><SquarePenIcon />New chat</Button>
-      <nav aria-label="Chats" className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        {problem && <p role="alert" className="px-2 py-1 text-sm text-destructive">{problem}</p>}
-        <ChatList agentId={agent.id} chats={chats} current={threadId} {...actions} />
-      </nav>
-      {connection.signedIn && <Button variant="ghost" size="sm" className="justify-start" onClick={signOut}><LogOutIcon />Sign out</Button>}
-    </div>
+  const options = (): SendOptions => {
+    const form = agent.contextJsonSchema && describeForm(agent.contextJsonSchema), profile = settings.model?.profile;
+    try {
+      const context = form ? readForm(form, settings.context) : undefined;
+      return {
+        ...(profile ? { model: { providerId: profile.providerId, modelId: profile.modelId } } : {}),
+        ...(context === undefined ? {} : { context: context as SendOptions["context"] }),
+      };
+    } catch (error) {
+      if (!configBeside) setSheet("config");
+      throw error;
+    }
+  };
+  const config = (
+    <AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ agentId, threadId: null })} settings={settings} onSettings={onSettings} />
   );
-  const inspector = (
-    <Tabs value={tab} onValueChange={value => setTab(value as PanelTab)} className="flex h-full min-h-0 flex-col p-3">
-      <TabsList><TabsTrigger value="run">Runs</TabsTrigger><TabsTrigger value="agent">Agent</TabsTrigger></TabsList>
-      <TabsContent value="run" className="min-h-0 overflow-y-auto"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
-      <TabsContent value="agent" className="min-h-0 overflow-y-auto"><AgentPanel client={connection.client} agent={agent} /></TabsContent>
-    </Tabs>
-  );
+  const trace = <RunPanel key={key} chat={chat} stored={stored} shown={shown} />;
   const current = chats.find(({ id }) => id === threadId);
+  const close = (open: boolean) => { if (!open) setSheet(null); };
   return (
-    <div className="flex h-full min-w-0">
-      {sidebarBeside ? <aside className="w-64 shrink-0 border-r bg-sidebar">{sidebar}</aside> : <Side side="left" title="Chats" open={menu} onOpen={setMenu}>{sidebar}</Side>}
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-          {!sidebarBeside && <Button variant="ghost" size="icon" aria-label="Chats" onClick={() => setMenu(true)}><MenuIcon /></Button>}
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{current ? titleOf(current) : "New chat"}</span>
-          <Button variant="ghost" size="icon" aria-label="Details" aria-expanded={panel} onClick={() => setPanel(!panel)}><PanelRightIcon /></Button>
-        </header>
-        {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
-        <ChatScreen key={key} agent={agent} chat={chat} store={store} context={context} onContext={onContext} onSent={() => void latest.current.refresh()}
-          onEdited={copy => show({ agentId: agent.id, threadId: copy.get().threadId }, copy)}
-          onShowRun={ids => { setShown(ids); setTab("run"); setPanel(true); }} />
-      </main>
-      {panelBeside ? panel && <aside aria-label="Details" className="w-96 shrink-0 border-l bg-sidebar">{inspector}</aside>
-        : <Side side="right" title="Details" open={panel} onOpen={setPanel}>{inspector}</Side>}
-    </div>
+    <TooltipProvider>
+      <SidebarProvider style={MENU_WIDTH} className="h-full min-h-0">
+        <Menu page={page} locked={locked} signedIn={connection.signedIn} onPage={next => go({ agentId: agent.id, threadId, page: next }, chat)} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
+          {page === "tools" && (
+            <main className="flex min-h-0 flex-1 flex-col">
+              <Bar title="Tools" menu />
+              <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={connection.client} agents={agents} /></div>
+            </main>
+          )}
+          <div className="flex min-h-0 min-w-0 flex-1" hidden={page !== undefined}>
+            {configBeside && <Panel title="Configuration" menu className="w-72 border-r">{config}</Panel>}
+            <main className="flex min-w-0 flex-1 flex-col">
+              <Bar title={current ? titleOf(current) : "New chat"} menu={!configBeside}>
+                <Button variant="ghost" size="sm" aria-label="New chat" onClick={() => go({ agentId: agent.id, threadId: null }, store.open(agent, null, true))}><PlusIcon /><span className="max-sm:hidden">New chat</span></Button>
+                {stored && <Button variant="ghost" size="sm" aria-label="History" onClick={() => setSheet("history")}><HistoryIcon /><span className="max-sm:hidden">History</span></Button>}
+                {!configBeside && <Button variant="ghost" size="icon-sm" aria-label="Configuration" onClick={() => setSheet("config")}><SlidersHorizontalIcon /></Button>}
+                {!traceBeside && <Button variant="ghost" size="icon-sm" aria-label="Trace" onClick={() => setSheet("trace")}><ListTreeIcon /></Button>}
+              </Bar>
+              <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} onSent={() => void latest.current.refresh()}
+                onEdited={copy => show({ agentId: agent.id, threadId: copy.get().threadId }, copy)}
+                onShowRun={ids => { setShown(ids); if (!traceBeside) setSheet("trace"); }} />
+            </main>
+            {traceBeside && <Panel title="Trace" className="w-80 border-l xl:w-96">{trace}</Panel>}
+          </div>
+        </div>
+        <Side title="History" open={sheet === "history"} onOpen={close}>
+          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+          {chats.length === 0 && !problem && <p className="text-sm text-muted-foreground">No chats yet.</p>}
+          <nav aria-label="Chats"><ChatList agentId={agent.id} chats={chats} current={threadId} {...actions} /></nav>
+        </Side>
+        {!configBeside && <Side title="Configuration" open={sheet === "config"} onOpen={close}>{config}</Side>}
+        {!traceBeside && <Side title="Trace" open={sheet === "trace"} onOpen={close}>{trace}</Side>}
+      </SidebarProvider>
+    </TooltipProvider>
   );
 }
 
-function Side({ side, title, open, onOpen, children }: { side: "left" | "right"; title: string; open: boolean; onOpen: (open: boolean) => void; children: React.ReactNode }) {
+/** The pages of the playground. */
+function Menu({ page, locked, signedIn, onPage }: { page: Route["page"]; locked: boolean; signedIn: boolean; onPage: (page: Route["page"]) => void }) {
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader><div className="flex h-7 items-center gap-2 overflow-hidden px-1 text-sm font-medium"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarMenu>
+            {PAGES.map(([title, Icon, id]) => (
+              <SidebarMenuItem key={title}>
+                <SidebarMenuButton tooltip={title} isActive={page === id} aria-current={page === id ? "page" : undefined} onClick={() => { setOpenMobile(false); onPage(id); }}><Icon /><span>{title}</span></SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
+      </SidebarContent>
+      {signedIn && <SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Sign out" onClick={signOut}><LogOutIcon /><span>Sign out</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarFooter>}
+    </Sidebar>
+  );
+}
+
+/** `menu`: the column is the first beside the menu, so it has its button. */
+function Bar({ title, menu, children }: { title: string; menu?: boolean; children?: React.ReactNode }) {
+  return (
+    <header className="flex h-11 shrink-0 items-center gap-1 border-b px-3">
+      {menu && <SidebarTrigger className="-ml-1.5 text-muted-foreground" />}
+      <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
+      {children}
+    </header>
+  );
+}
+function Panel({ title, menu, className, children }: { title: string; menu?: boolean; className: string; children: React.ReactNode }) {
+  return <aside aria-label={title} className={cn("flex shrink-0 flex-col", className)}><Bar title={title} menu={menu} /><div className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div></aside>;
+}
+
+function Side({ title, open, onOpen, children }: { title: string; open: boolean; onOpen: (open: boolean) => void; children: React.ReactNode }) {
   return (
     <Sheet open={open} onOpenChange={onOpen}>
-      <SheetContent side={side} className="gap-0 pt-10">
-        <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle><SheetDescription>{title}</SheetDescription></SheetHeader>
-        {children}
+      <SheetContent side="right" className="gap-0">
+        <SheetHeader><SheetTitle>{title}</SheetTitle><SheetDescription className="sr-only">{title}</SheetDescription></SheetHeader>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">{children}</div>
       </SheetContent>
     </Sheet>
   );

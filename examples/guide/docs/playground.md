@@ -1,11 +1,11 @@
 ---
 title: Playground
-description: "Chat with your own agents in the browser, answer their approvals and see every step of a run."
+description: "Run your own agents in the browser, change their model and context, answer their approvals and trace every step."
 ---
 
 # Playground
 
-The playground is a web page for the agents on your Beavory server. Chat with an agent, answer it when it asks for approval, and open any run to see its model calls with their time and tokens, and its tool calls with their input and output.
+The playground is a web page for the agents on your Beavory server. Run an agent, answer it when it asks for approval, and open any run to see its model calls with their time and tokens, and its tool calls with their input and output.
 
 It comes with the CLI. Nothing is added to your project, and you need no account.
 
@@ -23,7 +23,7 @@ Server: http://127.0.0.1:4117
 Press Ctrl+C to stop.
 ```
 
-Your browser opens the page. Choose an agent at the top left and send a message.
+Your browser opens the page. Choose an agent in the configuration and send it an input.
 
 `beavory dev` does not start, build or restart your server. When the server stops, the page says so and tries again every two seconds. Restart it after a code change and continue in the same page.
 
@@ -37,13 +37,24 @@ Your browser opens the page. Choose an agent at the top left and send a message.
 
 Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
-## Chat
+## Configuration
 
-- **Answers** appear while the model writes them, with its reasoning and each tool call. Click a tool to see its arguments and result.
+The left column holds what the next run uses:
+
+- **Agent** and, when the server offers more than one, **Model**.
+- **Context**: the fields of the agent's `contextSchema`.
+- **Instructions**, **tools** and **limits** of the agent, to read. Change them in your code.
+
+The **Tools** page in the menu lists the tools of every agent with their schemas. Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet. On a narrow screen, buttons at the top open the configuration and the trace.
+
+## Run an agent
+
+- **Answers** appear while the model writes them, with its reasoning and each tool call. Click a tool to see its input and output.
 - **Files**: attach them with the paper clip, or paste them.
 - **While the agent works**, a new message waits in the queue and is sent when the agent is free. **Stop** cancels the run.
-- **Edit** one of your messages to try another wording. The playground continues from that point in a copy of the chat, and the original stays in the list.
-- **Context**: an agent with a `contextSchema` shows its fields above the message box.
+- **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.
+- **New chat** starts over, and **History** lists the chats before. Rename or delete them there.
+- **Commands**: a tool that runs a command, such as `exec_command`, shows it in a terminal.
 
 Tools run for real: an agent that sends email in your application sends it from here too.
 
@@ -57,14 +68,11 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 ## Look inside a run
 
-The button at the top right opens a panel with two tabs:
-
-- **Runs** lists the runs of this chat, newest first. A run shows its status, time and tokens, and its turns. Open a tool call for its arguments and output, or a model call for its time, tokens and why it ended. The exact request a model received is not shown yet.
-- **Agent** shows the model, the tools with their input schemas, the instructions and the limits of a run. Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet.
+**Trace**, at the right, shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer. The exact request a model received is not shown yet.
 
 ## What is stored
 
-The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected at the top left.
+The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected in the configuration.
 
 To talk to your server, the page creates Sessions: one for its lists and one for each chat a browser tab opens. They stay in your database like those of your application.
 

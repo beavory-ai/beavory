@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ModelAttemptData, StreamData, ToolExecutionData, TurnData } from "@beavory/client";
-import { runTree, type Step } from "../src/lib/run-tree";
+import { runTree, timeSpan, type Step } from "../src/lib/run-tree";
 
 const at = (second: number) => new Date(second * 1000).toISOString();
 const stream = (id: string, second: number) => ({ id, startedAt: at(second) }) as StreamData;
@@ -32,4 +32,14 @@ it("shows a retried model call twice, nests what a tool ran, and puts a step tha
     tools: [tool("waiting", "t", null), tool("child", "t", 7, "x"), tool("x", "t", 5), tool("lost", "t", 8, "not-loaded")],
   });
   expect(shape(run!.turns[0]!.steps)).toEqual(["first", "retry", { x: ["inside", "child"] }, "lost", "waiting"]);
+});
+it("places a step on the time line of its run", () => {
+  const run = { startedAt: "2026-01-01T00:00:00.000Z", durationMs: 1000 };
+  expect(timeSpan(run, { startedAt: "2026-01-01T00:00:00.250Z", durationMs: 500 })).toEqual({ left: 25, width: 50 });
+  // Not started, or a run of no length: nothing to draw.
+  expect(timeSpan(run, { startedAt: null, durationMs: null })).toBeNull();
+  expect(timeSpan({ ...run, durationMs: 0 }, { startedAt: run.startedAt, durationMs: 0 })).toBeNull();
+  expect(timeSpan({ ...run, durationMs: null }, { startedAt: run.startedAt, durationMs: 5 })).toBeNull();
+  // Clocks of two servers may disagree.
+  expect(timeSpan(run, { startedAt: "2026-01-01T00:00:00.900Z", durationMs: 500 })).toEqual({ left: 90, width: 10 });
 });

@@ -114,16 +114,34 @@ test("works on a phone's width and by keyboard", async context => {
   await send(page, "Do the work with a_name_that_is_far_too_long_to_fit_in_one_line_of_a_small_phone_screen_and_has_no_spaces");
   await page.getByRole("button", { name: "Approve" }).waitFor();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
-  await page.getByRole("button", { name: "Chats" }).focus();
+  await page.getByRole("button", { name: "Toggle Sidebar" }).first().focus();
   const reached: string[] = [];
   for (let step = 0; step < 20; step++) {
     reached.push(await page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!));
     await page.keyboard.press("Tab");
   }
-  expect(reached).toEqual(expect.arrayContaining(["Chats", "Details", "Approve", "Reject", "Message"]));
-  await page.getByRole("button", { name: "Details" }).press("Enter");
-  await page.getByRole("tab", { name: "Agent" }).waitFor();
+  expect(reached).toEqual(expect.arrayContaining(["New chat", "History", "Configuration", "Trace", "Approve", "Reject", "Message"]));
+  await page.getByRole("button", { name: "Trace", exact: true }).press("Enter");
+  await page.getByRole("dialog", { name: "Trace" }).getByText("Turn 1").waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Agent" }).waitFor({ state: "hidden" });
+  await page.getByRole("dialog", { name: "Trace" }).waitFor({ state: "hidden" });
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("another page of the menu keeps the draft", async context => {
+  const server = await start(SERVER, []);
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await composer(page).fill("half a message");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByText("This agent has no tools of its own.").first().waitFor();
+  expect(new URL(page.url()).pathname).toBe("/tools");
+  expect(await composer(page).isVisible()).toBe(false);
+  await page.goBack();
+  expect(await composer(page).inputValue()).toBe("half a message");
+  expect(new URL(page.url()).pathname).toBe("/agents/assistant");
+  await page.goto(new URL("/tools", page.url()).href);
+  await page.getByRole("heading", { name: "assistant" }).waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);

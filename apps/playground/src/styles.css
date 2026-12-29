@@ -10,6 +10,11 @@
   --font-heading: var(--font-sans);
   --font-sans: ui-sans-serif, system-ui, sans-serif;
   --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--foreground);
+  --color-sidebar-accent: var(--accent);
+  --color-sidebar-accent-foreground: var(--accent-foreground);
+  --color-sidebar-border: var(--border);
+  --color-sidebar-ring: var(--ring);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -28,8 +33,6 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --color-link: var(--link);
-  --color-success: var(--success);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -39,57 +42,53 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* The colours of beavory-web's --bv-* tokens. */
+/* Greys only: colour is for errors and code. */
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
-  --background: #F6F7F9;
-  --foreground: #111418;
+  --radius: 0.5rem;
+  --background: #FFFFFF;
+  --foreground: #18181B;
   --card: #FFFFFF;
-  --card-foreground: #111418;
+  --card-foreground: #18181B;
   --popover: #FFFFFF;
-  --popover-foreground: #111418;
-  --primary: #FFCC00;
-  --primary-foreground: #111418;
-  --secondary: #EBEDF0;
-  --secondary-foreground: #111418;
-  --muted: #EBEDF0;
-  --muted-foreground: #535E6B;
-  --accent: #EBEDF0;
-  --accent-foreground: #111418;
+  --popover-foreground: #18181B;
+  --primary: #18181B;
+  --primary-foreground: #FAFAFA;
+  --secondary: #F4F4F5;
+  --secondary-foreground: #18181B;
+  --muted: #F4F4F5;
+  --muted-foreground: #63636B;
+  --accent: #F4F4F5;
+  --accent-foreground: #18181B;
   --destructive: #B42335;
-  --border: #D9DDE2;
-  --input: #BEC5CD;
-  --ring: #805800;
-  --sidebar: #FFFFFF;
-  --link: #006B65;
-  --success: #14723F;
+  --border: #E4E4E7;
+  --input: #D4D4D8;
+  --ring: #71717A;
+  --sidebar: #FAFAFA;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --background: #111418;
-    --foreground: #F6F7F9;
-    --card: #1C2127;
-    --card-foreground: #F6F7F9;
-    --popover: #1C2127;
-    --popover-foreground: #F6F7F9;
-    --primary: #FFCC00;
-    --primary-foreground: #111418;
-    --secondary: #272E36;
-    --secondary-foreground: #F6F7F9;
-    --muted: #272E36;
-    --muted-foreground: #BEC5CD;
-    --accent: #272E36;
-    --accent-foreground: #F6F7F9;
+    --background: #0F0F11;
+    --foreground: #F4F4F5;
+    --card: #18181B;
+    --card-foreground: #F4F4F5;
+    --popover: #18181B;
+    --popover-foreground: #F4F4F5;
+    --primary: #F4F4F5;
+    --primary-foreground: #18181B;
+    --secondary: #27272A;
+    --secondary-foreground: #F4F4F5;
+    --muted: #27272A;
+    --muted-foreground: #A1A1AA;
+    --accent: #27272A;
+    --accent-foreground: #F4F4F5;
     --destructive: #FF8A96;
-    --border: #38424D;
-    --input: #535E6B;
-    --ring: #FFD629;
-    --sidebar: #1C2127;
-    --link: #67DECE;
-    --success: #7BDBA2;
+    --border: #2A2A2E;
+    --input: #3F3F46;
+    --ring: #8E8E96;
+    --sidebar: #141416;
   }
 }
 
@@ -101,6 +100,10 @@
   body,
   #root {
     @apply h-full;
+  }
+  /* Every size follows it: a dense tool, still relative to the size the user set in the browser. */
+  html {
+    font-size: 93.75%;
   }
   body {
     @apply bg-background font-sans text-foreground;

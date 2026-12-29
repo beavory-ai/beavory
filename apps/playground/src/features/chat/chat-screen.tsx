@@ -1,16 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import type { AgentInfo, ModelInfo, State } from "@beavory/client";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Button } from "@/components/ui/button";
+import { useMemo, useState } from "react";
+import type { AgentInfo, State } from "@beavory/client";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
 import { Approval } from "@/features/chat/approval";
 import { Composer } from "@/features/chat/composer";
-import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { AnswerMessage, UserMessage } from "@/features/chat/message";
 import { useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, userMessage, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
-import { describeForm, readForm, type FormValues } from "@/lib/json-form";
 import { transcript } from "@/lib/transcript";
 
 const UNSAFE_FORK = "UnsafeForkPoint";
@@ -19,37 +15,19 @@ interface Props {
   agent: AgentInfo;
   chat: Chat;
   store: ChatStore;
-  /** Kept outside, so the values stay when the user opens another chat. */
-  context: FormValues;
-  onContext: (values: FormValues) => void;
+  /** The model and context set beside the chat; throws when a value is missing or wrong. */
+  options: () => SendOptions;
   onEdited: (copy: Chat) => void;
   /** A message reached the server, maybe after the user opened another chat. */
   onSent: () => void;
   onShowRun: (messageIds: readonly string[]) => void;
 }
 
-export function ChatScreen({ agent, chat, store, context, onContext, onEdited, onSent, onShowRun }: Props) {
+export function ChatScreen({ agent, chat, store, options, onEdited, onSent, onShowRun }: Props) {
   const { state, connection, error, threadId } = useStore(chat);
-  const [models, setModels] = useState<readonly ModelInfo[]>([]), [modelId, setModelId] = useState<string | null>(null);
   const [editProblem, setEditProblem] = useState("");
   const stored = agent.links.sessions !== undefined;
-  useEffect(() => {
-    if (!stored) return;
-    let current = true;
-    // The menu is optional: without it the agent's own model answers.
-    store.models(agent).then(list => { if (current) setModels(list); }, () => { });
-    return () => { current = false; };
-  }, [store, agent, stored]);
   const entries = useMemo(() => state ? transcript(state) : [], [state]);
-  const contextForm = agent.contextJsonSchema && describeForm(agent.contextJsonSchema);
-  const options = (): SendOptions => {
-    const profile = models.find(model => model.id === modelId)?.profile;
-    const value = contextForm ? readForm(contextForm, context) : undefined;
-    return {
-      ...(profile ? { model: { providerId: profile.providerId, modelId: profile.modelId } } : {}),
-      ...(value === undefined ? {} : { context: value as SendOptions["context"] }),
-    };
-  };
   const edit = async (messageId: string, text: string) => {
     setEditProblem("");
     try { onEdited(await store.editAndSend(agent, chat, messageId, userMessage(text, []), options())); }
@@ -70,13 +48,13 @@ export function ChatScreen({ agent, chat, store, context, onContext, onEdited, o
       <MessageScrollerProvider autoScroll>
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport>
-            <MessageScrollerContent className="mx-auto w-full max-w-3xl px-4 py-6" aria-busy={running}>
+            <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-4" aria-busy={running}>
               {!state && (threadId ? <Spinner className="mx-auto" aria-label="Opening the chat" /> : <Welcome agent={agent} stored={stored} />)}
               {entries.map(entry => (
                 <MessageScrollerItem key={entry.id} messageId={entry.id} scrollAnchor={entry.kind === "user"}>
                   {entry.kind === "user"
                     ? <UserMessage entry={entry} onEdit={stored && entry.parts.every(part => part.type === "text") ? text => edit(entry.id, text) : undefined} />
-                    : <AnswerMessage entry={entry} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined} />}
+                    : <AnswerMessage entry={entry} running={running && entry === entries.at(-1)} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined} />}
                 </MessageScrollerItem>
               ))}
               {editProblem && <p role="alert" className="text-sm text-destructive">{editProblem}</p>}
@@ -88,19 +66,10 @@ export function ChatScreen({ agent, chat, store, context, onContext, onEdited, o
         </MessageScroller>
       </MessageScrollerProvider>
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
-        <Composer running={running} models={models} modelId={modelId} onModel={setModelId}
+        <Composer running={running}
           onSend={async (text, files) => { await chat.send(userMessage(text, files), options()); onSent(); }} onStop={() => chat.stop()}>
           {connection === "reconnecting" && <p role="status" className="text-xs text-muted-foreground">Reconnecting to the server</p>}
           {!!state?.queuedInputs && <p role="status" className="text-xs text-muted-foreground">Queued: {state.queuedInputs}. Sent when the agent is free.</p>}
-          {contextForm && (
-            <Collapsible className="rounded-xl border bg-card px-3 py-2"
-              defaultOpen={contextForm.kind === "json" || (contextForm.kind === "fields" && contextForm.fields.some(field => field.required))}>
-              <CollapsibleTrigger render={<Button type="button" variant="ghost" size="sm" className="-ml-1" />}>Context</CollapsibleTrigger>
-              <CollapsibleContent className="flex max-h-60 flex-col gap-3 overflow-y-auto p-1 pt-2" keepMounted>
-                <JsonFormFields form={contextForm} values={context} onChange={onContext} jsonLabel="Context as JSON" />
-              </CollapsibleContent>
-            </Collapsible>
-          )}
         </Composer>
       </div>
     </div>
@@ -110,8 +79,8 @@ export function ChatScreen({ agent, chat, store, context, onContext, onEdited, o
 function Welcome({ agent, stored }: { agent: AgentInfo; stored: boolean }) {
   return (
     <div className="m-auto flex max-w-sm flex-col gap-1 text-center text-sm text-muted-foreground">
-      <h1 className="text-xl font-semibold wrap-anywhere text-foreground">{agent.id}</h1>
-      <p className="wrap-anywhere">{agent.model.modelId}</p>
+      <h2 className="font-medium wrap-anywhere text-foreground">Run {agent.id}</h2>
+      <p>Send an input to see each model and tool call it makes.</p>
       {!stored && <p>This agent does not store its chats. They end when you close this tab.</p>}
     </div>
   );
@@ -122,7 +91,7 @@ function Outcome({ state, waiting }: { state: State; waiting: boolean }) {
   if (waiting) return <Spinner aria-label="The agent is working" className="text-muted-foreground" />;
   switch (state.status) {
     case "failed": return (
-      <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-3 text-sm">
+      <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
         <p className="font-medium text-destructive">The run failed{state.error && <>: <code>{state.error.code}</code></>}</p>
         {state.error && <p className="wrap-anywhere">{state.error.message}</p>}
         <p className="text-muted-foreground">The server's log has the details.</p>

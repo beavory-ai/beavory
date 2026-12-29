@@ -83,6 +83,12 @@ it("covers plugin tools, runs plugin hooks and leaves the Controller's storage a
   await controller.dispose();
 });
 
+it("says which model a selection runs as, or that nothing can run it", () => {
+  const { model } = (new Agent({ id: unique("support"), model: new MockModel([]) }) as unknown as Record<symbol, TrialAgent>)[TRIAL]!;
+  expect([model(), model("other")]).toMatchObject([{ providerId: "mock", modelId: "test" }, { providerId: "mock", modelId: "other" }]);
+  expect(() => model({ providerId: "elsewhere", modelId: "x" })).toThrow(expect.objectContaining({ code: "MissingProvider" }));
+});
+
 it("asks nothing for a call that tool.before denied", async () => {
   const { refund } = refunding(), { calls, signal } = trial(saved), agent = agentWith(refund);
   const { controller } = await controlled(agent, (plugin) => { plugin.hook(toolHooks.before, () => ({ decision: "deny", reason: "No" })); });

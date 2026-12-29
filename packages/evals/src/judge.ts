@@ -38,6 +38,6 @@ export function judge({ id, model, criteria, min }: JudgeOptions): Scorer {
 
 const shown = ({ input, output, text, tools, expected }: ScorerInput) => ({
   question: input, answer: output ?? text,
-  toolCalls: tools.map(({ tool, arguments: args, output, error }) => ({ tool, arguments: args, ...(error === null ? { output } : { error }) })),
+  toolCalls: tools.map(({ toolName, arguments: args, output, error }) => ({ tool: toolName, arguments: args, ...(error === null ? { output } : { error }) })),
   ...(expected.answer === undefined ? {} : { modelAnswer: expected.answer }),
 });

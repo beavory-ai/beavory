@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { checkExpected } from "../src/expected.js";
 import type { EvalToolCall, Expected } from "../src/types.js";
 
-const call = (tool: string, args: object = {}, status: EvalToolCall["status"] = "succeeded"): EvalToolCall => ({ tool, arguments: args as never, status, output: null, error: null, real: false });
+const call = (tool: string, args: object = {}, status: EvalToolCall["status"] = "succeeded"): EvalToolCall => ({ toolName: tool, arguments: args as never, status, output: null, error: null, real: false });
 const passes = (expected: Expected, text: string, tools: EvalToolCall[] = []) => checkExpected(expected, { text, tools }).map(({ passed }) => passed);
 
 it("compares texts without regard to case", () => {

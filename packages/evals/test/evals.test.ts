@@ -1,0 +1,316 @@
+import { Agent, Controller, createTool, type Tool } from "@beavory/core";
+import { MockModel, type MockModelScript } from "@beavory/core/testing";
+import { CodeModePlugin } from "@beavory/code-mode";
+import { expect, it, vi } from "vitest";
+import { z } from "zod";
+import { defineScorer, Evals, judge, MemoryEvalStore, type EvalExperiment, type EvalsOptions } from "../src/index.js";
+import { EVAL_LEASE_MS } from "../src/store-state.js";
+
+let ids = 0;
+const code = (value: string) => expect.objectContaining({ code: value });
+const call = (order: number): MockModelScript => ({ toolCalls: [{ name: "refund", input: { order } }] });
+const refunding = (create = createTool) => create({ name: "refund", description: "Refund", inputSchema: z.object({ order: z.number() }), execute: vi.fn(() => "real") }) as unknown as Tool;
+const agentOf = (scripts: MockModelScript[], more: object = {}) => {
+  const model = new MockModel(scripts);
+  return { model, agent: new Agent({ id: `support-${++ids}`, model, tools: { refund: refunding() }, ...more }) as Agent<any, any, any> };
+};
+/** Evals with a dataset "d" of `cases` cases "c0", "c1"… */
+async function setup(scripts: MockModelScript[], { cases = 1, more = {}, scorerIds = [], scope, ...options }: Partial<EvalsOptions> & { cases?: number; more?: object; scorerIds?: string[]; scope?: Record<string, string> } = {}) {
+  const { agent, model } = agentOf(scripts, more), store = options.store ?? new MemoryEvalStore();
+  const evals = new Evals({ store, agents: [agent], ...options });
+  await evals.datasets.create({ id: "d", agentId: agent.id, scorers: scorerIds, scope });
+  for (let i = 0; i < cases; i++) await evals.cases.create({ id: `c${i}`, datasetId: "d", input: `Case ${i}` });
+  return { evals, store, agent, model };
+}
+const hello = (count: number) => Array.from({ length: count }, (): MockModelScript => ({ text: "Hello" }));
+const ended = (evals: Evals, id: string, status: EvalExperiment["status"]) => vi.waitFor(async () => {
+  const experiment = await evals.experiments.get(id);
+  expect(experiment!.status).toBe(status);
+  return experiment!;
+});
+
+it("runs every case as often as asked and counts", async () => {
+  const { evals, agent, model } = await setup(hello(6), { cases: 3 });
+  await evals.cases.update("c1", { expected: { includes: ["goodbye"] } });
+  const experiment = await evals.experiments.run({ datasetId: "d", repeat: 2 });
+  expect(experiment).toMatchObject({
+    status: "completed", agentId: agent.id, model: model.ref, repeat: 2, caseIds: expect.any(Array), tools: ["refund"], realTools: [], leaseExpiresAt: null,
+    summary: { total: 6, passed: 4, failed: 2, errors: 0, waiting: 0, unchecked: 4 },
+  });
+  expect((await evals.experiments.results(experiment.id, { status: "failed" })).items.map(({ caseId, repetition }) => [caseId, repetition]).sort()).toEqual([["c1", 0], ["c1", 1]]);
+  expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([experiment]);
+});
+
+it("runs at most `concurrency` cases at a time", async () => {
+  let now = 0, most = 0;
+  const slow = defineScorer({ id: "slow", score: async () => { most = Math.max(most, ++now); await new Promise((done) => setTimeout(done, 5)); now--; return 1; } });
+  const { evals } = await setup(hello(12), { cases: 6, scorers: [slow], scorerIds: ["slow"] });
+  await evals.experiments.run({ datasetId: "d", concurrency: 2 });
+  expect(most).toBe(2);
+  now = most = 0;
+  await evals.experiments.run({ datasetId: "d" });
+  expect(most).toBe(4);
+});
+
+it("start resolves while it runs", async () => {
+  let open!: () => void;
+  const { evals } = await setup([{ text: "Hi", gate: new Promise((done) => { open = done; }) }]);
+  const experiment = await evals.experiments.start({ datasetId: "d" });
+  expect(experiment).toMatchObject({ status: "running", summary: { total: 1, passed: 0 } });
+  open();
+  expect((await ended(evals, experiment.id, "completed")).summary.passed).toBe(1);
+});
+
+it("waits for a missing result, keeps the answer on the case and continues without paying again", async () => {
+  // A script for each model call: both repetitions ask, "c1" answers at once, and then both repetitions end.
+  const { evals, model } = await setup([call(1), call(1), { text: "Refunded" }, { text: "Refunded" }]);
+  const waiting = await evals.experiments.run({ datasetId: "d", repeat: 2 });
+  expect(waiting).toMatchObject({ status: "waiting", summary: { waiting: 2, passed: 0 }, endedAt: null });
+  const [result] = (await evals.experiments.results(waiting.id)).items;
+  expect(result!.waitingFor).toEqual([{ kind: "tool", tool: "refund", arguments: { order: 1 } }]);
+  const answer = { tool: "refund", arguments: { order: 1 }, output: { ok: true } };
+  expect(await evals.experiments.answer(waiting.id, { resultId: result!.id, answers: [answer] })).toMatchObject({ status: "running" });
+  expect((await ended(evals, waiting.id, "completed")).summary).toMatchObject({ passed: 2, waiting: 0 });
+  expect((await evals.cases.get("c0"))!.toolResults).toEqual([answer]);
+  expect(model.calls).toHaveLength(4);
+  await expect(evals.experiments.answer(waiting.id, { resultId: result!.id, answers: [answer] })).rejects.toEqual(code("EvalConflict"));
+  await expect(evals.experiments.answer(waiting.id, { resultId: "other", answers: [answer] })).rejects.toEqual(code("EvalResultNotFound"));
+});
+
+it("finishes the other cases while one waits", async () => {
+  const { evals } = await setup([call(1), ...hello(2)], { cases: 3 });
+  expect((await evals.experiments.run({ datasetId: "d", concurrency: 1 })).summary).toMatchObject({ passed: 2, waiting: 1 });
+});
+
+it("continues after a crash with only what has no result", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    class CrashingStore extends MemoryEvalStore {
+      saves = 0;
+      override async saveResult(...args: Parameters<MemoryEvalStore["saveResult"]>) {
+        if (++this.saves > 2) throw new Error("killed");
+        return super.saveResult(...args);
+      }
+      // A killed process says nothing at the end.
+      override async finishExperiment(...args: Parameters<MemoryEvalStore["finishExperiment"]>) {
+        if (this.saves === 3) throw new Error("killed");
+        return super.finishExperiment(...args);
+      }
+    }
+    const store = new CrashingStore(), { evals, agent, model } = await setup(hello(7), { cases: 5, store });
+    await expect(evals.experiments.run({ datasetId: "d", concurrency: 1 })).rejects.toThrow("killed");
+    const [{ id }] = (await store.listExperiments({ datasetId: "d" })).items as [EvalExperiment];
+    expect(await store.getExperiment(id)).toMatchObject({ status: "running", summary: { passed: 2 } });
+    store.saves = -10;
+    // The next process.
+    const next = new Evals({ store, agents: [agent] });
+    await expect(next.experiments.continue(id)).rejects.toEqual(code("EvalConflict"));
+    vi.setSystemTime(Date.now() + EVAL_LEASE_MS + 1);
+    await next.experiments.continue(id, { concurrency: 1 });
+    expect((await ended(next, id, "completed")).summary.passed).toBe(5);
+    // Three calls before the crash, one of them lost with it, and three after.
+    expect(model.calls).toHaveLength(6);
+  } finally { vi.useRealTimers(); }
+});
+
+it("stores a failure of its own, which continue takes up at once", async () => {
+  const store = new MemoryEvalStore(), { evals } = await setup(hello(3), { cases: 2, store });
+  const broken = vi.spyOn(store, "getCase").mockRejectedValue(new Error("Database is gone"));
+  await expect(evals.experiments.run({ datasetId: "d" })).rejects.toThrow("Database is gone");
+  broken.mockRestore();
+  const [failed] = (await evals.experiments.list({ datasetId: "d" })).items;
+  expect(failed).toMatchObject({ status: "failed", error: { message: "Database is gone" } });
+  await evals.experiments.continue(failed!.id);
+  expect((await ended(evals, failed!.id, "completed")).summary.passed).toBe(2);
+});
+
+it("cancels and keeps finished results", async () => {
+  const { evals } = await setup([{ text: "Hi" }, { gate: new Promise(() => { }) }], { cases: 2 });
+  const { id } = await evals.experiments.start({ datasetId: "d", concurrency: 1 });
+  await vi.waitFor(async () => expect((await evals.experiments.get(id))!.summary.passed).toBe(1));
+  expect(await evals.experiments.cancel(id)).toMatchObject({ status: "cancelled", summary: { passed: 1 } });
+  expect((await evals.experiments.results(id)).items).toHaveLength(1);
+  for (const change of [() => evals.experiments.cancel(id), () => evals.experiments.continue(id)]) await expect(change()).rejects.toEqual(code("EvalConflict"));
+});
+
+it("cancels a waiting experiment, and one whose signal is aborted", async () => {
+  const { evals } = await setup([call(1), { gate: new Promise(() => { }) }]);
+  const waiting = await evals.experiments.run({ datasetId: "d" });
+  expect(await evals.experiments.cancel(waiting.id)).toMatchObject({ status: "cancelled" });
+  const stop = new AbortController(), running = evals.experiments.run({ datasetId: "d", signal: stop.signal });
+  setTimeout(() => stop.abort(), 10);
+  expect(await running).toMatchObject({ status: "cancelled" });
+});
+
+it("does not let a second process take a running experiment, and leaves the case as it is", async () => {
+  const { evals, store, agent } = await setup([call(1), { gate: new Promise(() => { }) }], { cases: 2 });
+  const { id } = await evals.experiments.start({ datasetId: "d", concurrency: 1 });
+  await vi.waitFor(async () => expect((await evals.experiments.get(id))!.summary.waiting).toBe(1));
+  const other = new Evals({ store, agents: [agent] }), [result] = (await other.experiments.results(id)).items;
+  for (const take of [
+    () => other.experiments.continue(id), () => other.experiments.cancel(id),
+    () => other.experiments.answer(id, { resultId: result!.id, answers: [{ tool: "refund", anyArguments: true, output: 1 }] }),
+  ])
+    await expect(take()).rejects.toEqual(code("EvalConflict"));
+  expect((await other.cases.get(result!.caseId))!.toolResults).toEqual([]);
+  await evals.close();
+});
+
+it("stops with close, for the next process to continue", async () => {
+  const { evals, store, agent, model } = await setup([{ gate: new Promise(() => { }) }, { text: "Hi" }]);
+  const { id } = await evals.experiments.start({ datasetId: "d" });
+  await vi.waitFor(() => expect(model.calls).toHaveLength(1));
+  await evals.close();
+  expect(await store.getExperiment(id)).toMatchObject({ status: "failed", error: { code: "Disposed" } });
+  await expect(evals.experiments.start({ datasetId: "d" })).rejects.toEqual(code("Disposed"));
+  const next = new Evals({ store, agents: [agent] });
+  await next.experiments.continue(id);
+  await ended(next, id, "completed");
+});
+
+it("refuses to continue when what it tests changed", async () => {
+  const store = new MemoryEvalStore(), scorer = (criteria: string, min = 0.5) => judge({ id: "polite", model: new MockModel([]), criteria, min });
+  const { evals } = await setup([call(1)], { store, scorers: [scorer("Polite")], scorerIds: ["polite"], more: { instructions: "Help." } });
+  const { id } = await evals.experiments.run({ datasetId: "d" }), { agentId } = (await evals.experiments.get(id))!;
+  const other = async (more: object, options: object) => {
+    const same = { id: agentId };
+    // The stored experiment names its agent, so each changed agent takes that id in a store of its own process.
+    vi.resetModules();
+    const [core, { Evals: OtherEvals }, { MockModel: OtherModel }] = await Promise.all([import("@beavory/core"), import("../src/index.js"), import("@beavory/core/testing")]);
+    const agent = new core.Agent({ ...same, model: new OtherModel([]), instructions: "Help.", tools: { refund: refunding(core.createTool) }, ...more } as never);
+    return new OtherEvals({ store: store as never, agents: [agent as never], scorers: [scorer("Polite")] as never, ...options }).experiments.continue(id);
+  };
+  await expect(other({ instructions: "Help fast." }, {})).rejects.toEqual(code("EvalChanged"));
+  await expect(other({ tools: {} }, {})).rejects.toEqual(code("EvalChanged"));
+  await expect(other({}, { scorers: [scorer("Very polite")] })).rejects.toEqual(code("EvalChanged"));
+  await expect(other({}, { scorers: [scorer("Polite", 0.9)] })).rejects.toEqual(code("EvalChanged"));
+  await expect(other({}, { realTools: { [agentId]: ["refund"] } })).rejects.toEqual(code("EvalChanged"));
+  expect(await other({}, {})).toMatchObject({ status: "running" });
+});
+
+it("needs an adapter again that the agent cannot find, and takes no other model", async () => {
+  const { evals } = await setup([]), elsewhere = (modelId: string, scripts: MockModelScript[]) => {
+    const inner = new MockModel(scripts), ref = { providerId: "elsewhere", modelId };
+    return { ref, validate: () => { }, stream: (request: never, context: never) => inner.stream({ ...(request as object), model: inner.ref } as never, context) };
+  };
+  const { id, model } = await evals.experiments.run({ datasetId: "d", model: elsewhere("a", [call(1)]) });
+  expect(model).toEqual({ providerId: "elsewhere", modelId: "a" });
+  await evals.cases.update("c0", { toolResults: [{ tool: "refund", anyArguments: true, output: 1 }] });
+  await expect(evals.experiments.continue(id)).rejects.toEqual(code("InvalidConfiguration"));
+  await expect(evals.experiments.continue(id, { model: elsewhere("b", []) })).rejects.toEqual(code("InvalidConfiguration"));
+  await evals.experiments.continue(id, { model: elsewhere("a", [{ text: "Refunded" }]) });
+  expect((await ended(evals, id, "completed")).summary.passed).toBe(1);
+});
+
+it("runs with another model and its options", async () => {
+  const { evals, model } = await setup([]), other = new MockModel(hello(1));
+  expect(await evals.experiments.run({ datasetId: "d", model: other.withModel("mini"), modelOptions: { temperature: 0 } })).toMatchObject({ model: { modelId: "mini" }, modelOptions: { temperature: 0 }, summary: { passed: 1 } });
+  expect(other.calls[0]!).toMatchObject({ options: { temperature: 0 } });
+  expect(model.calls).toHaveLength(0);
+});
+
+it("refuses a wrong setup in the constructor", () => {
+  const { agent } = agentOf([]), store = new MemoryEvalStore(), scorer = defineScorer({ id: "a", score: () => 1 });
+  for (const options of [
+    { agents: [] }, { agents: [agent, agent] }, { realTools: { other: ["refund"] } }, { scorers: [scorer, scorer] }, { store: undefined },
+    { agents: [{ id: "old", generate: () => { } }] },
+  ])
+    expect(() => new Evals({ store, agents: [agent], ...options } as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+
+it("refuses an unknown real tool or scorer and an empty dataset before any model call", async () => {
+  const { evals, store, agent, model } = await setup(hello(3));
+  for (const options of [{ repeat: 0 }, { concurrency: 1.5 }]) await expect(evals.experiments.start({ datasetId: "d", ...options })).rejects.toEqual(code("InvalidConfiguration"));
+  await expect(new Evals({ store, agents: [agent], realTools: { [agent.id]: ["refnd"] } }).experiments.start({ datasetId: "d" })).rejects.toThrow("refnd");
+  await evals.datasets.update("d", { scorers: ["polite"] });
+  await expect(evals.experiments.start({ datasetId: "d" })).rejects.toThrow("polite");
+  await evals.datasets.update("d", { scorers: [] });
+  await evals.cases.delete("c0");
+  await expect(evals.experiments.start({ datasetId: "d" })).rejects.toThrow("no cases");
+  await expect(evals.experiments.start({ datasetId: "missing" })).rejects.toEqual(code("EvalDatasetNotFound"));
+  expect(model.calls).toHaveLength(0);
+  expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([]);
+});
+
+it("knows the tools of plugins and the paths of Code Mode", async () => {
+  const { agent } = agentOf(hello(1), { tools: {} }), store = new MemoryEvalStore();
+  const controller = new Controller({ id: `desk-${ids}`, agent, plugins: [new CodeModePlugin({ tools: { shop: [refunding()] } })] });
+  await controller.initialize();
+  const evals = new Evals({ store, agents: [agent], realTools: { [agent.id]: ["shop.refund"] } });
+  await evals.datasets.create({ id: "d", agentId: agent.id });
+  await evals.cases.create({ datasetId: "d", input: "Hi" });
+  expect(await evals.experiments.run({ datasetId: "d" })).toMatchObject({ tools: ["codemode"], realTools: ["shop.refund"], summary: { passed: 1 } });
+  await controller.dispose();
+});
+
+it("gives a case that was deleted meanwhile an error", async () => {
+  const { evals, store } = await setup(hello(2), { cases: 2 }), read = store.getCase.bind(store);
+  vi.spyOn(store, "getCase").mockImplementation(async (id, query) => (id === "c1" ? null : read(id, query)));
+  const { id, summary } = await evals.experiments.run({ datasetId: "d" });
+  expect(summary).toMatchObject({ passed: 1, errors: 1 });
+  expect((await evals.experiments.results(id, { status: "error" })).items).toMatchObject([{ caseId: "c1", case: null, error: { code: "EvalCaseNotFound" } }]);
+});
+
+it("turns a result that no store can keep into an error with its tokens", async () => {
+  const nul = defineScorer({ id: "nul", score: () => ({ score: 1, reason: "a\u0000b" }) });
+  const { evals } = await setup([{ text: "Hi", usage: { inputTokens: 7 } }], { scorers: [nul], scorerIds: ["nul"] });
+  expect(await evals.experiments.run({ datasetId: "d" })).toMatchObject({ status: "completed", summary: { errors: 1, usage: { metrics: { inputTokens: { knownTotal: 7 } } } } });
+});
+
+it("writes once per result and stores nothing between", async () => {
+  const store = new MemoryEvalStore(), { evals } = await setup([call(1), ...hello(1)], { store });
+  await evals.cases.update("c0", { toolResults: [{ tool: "refund", anyArguments: true, output: 1 }] });
+  const writes = (["createExperiment", "renewExperiment", "claimExperiment", "saveResult", "finishExperiment", "answerCase", "updateCase"] as const).map((name) => vi.spyOn(store, name));
+  await evals.experiments.run({ datasetId: "d" });
+  expect(writes.map((spy) => spy.mock.calls.length)).toEqual([1, 0, 0, 1, 1, 0, 0]);
+});
+
+it("renews the lease while it runs, and stops when another process took the experiment", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    const store = new MemoryEvalStore(), { evals } = await setup([{ gate: new Promise(() => { }) }], { store });
+    const running = evals.experiments.run({ datasetId: "d" }), settled = expect(running).rejects.toEqual(code("EvalConflict"));
+    const [first] = await vi.waitFor(async () => { const { items } = await store.listExperiments({ datasetId: "d" }); expect(items).toHaveLength(1); return items; });
+    // A renewal that the database misses is tried again.
+    vi.spyOn(store, "renewExperiment").mockRejectedValueOnce(new Error("Timeout"));
+    await vi.advanceTimersByTimeAsync(EVAL_LEASE_MS / 3 + 1);
+    await vi.advanceTimersByTimeAsync(EVAL_LEASE_MS / 3 + 1);
+    const renewed = (await store.getExperiment(first!.id))!;
+    expect(renewed).toMatchObject({ status: "running", version: first!.version + 1 });
+    vi.setSystemTime(Date.now() + EVAL_LEASE_MS);
+    await store.claimExperiment(renewed.id, renewed.version);
+    await vi.advanceTimersByTimeAsync(EVAL_LEASE_MS / 3 + 1);
+    await settled;
+    expect((await store.getExperiment(renewed.id))!.status).toBe("running");
+  } finally { vi.useRealTimers(); }
+});
+
+it("hides everything from another scope and runs in the dataset's", async () => {
+  const { evals } = await setup([call(1), ...hello(1)], { scope: { shop: "a", team: "x" } });
+  const mine = { scope: { shop: "a" } }, other = { scope: { shop: "b" } };
+  await expect(evals.experiments.start({ datasetId: "d", ...other })).rejects.toEqual(code("EvalDatasetNotFound"));
+  const { id, scope } = await evals.experiments.run({ datasetId: "d", ...mine });
+  expect(scope).toEqual({ shop: "a", team: "x" });
+  const [result] = (await evals.experiments.results(id, mine)).items, answers = [{ tool: "refund", anyArguments: true as const, output: 1 }];
+  expect((await evals.experiments.results(id, other)).items).toEqual([]);
+  expect(await evals.experiments.get(id, other)).toBeNull();
+  await expect(evals.experiments.continue(id, other)).rejects.toEqual(code("EvalExperimentNotFound"));
+  await expect(evals.experiments.cancel(id, other)).rejects.toEqual(code("EvalExperimentNotFound"));
+  await expect(evals.experiments.answer(id, { resultId: result!.id, answers }, other)).rejects.toEqual(code("EvalResultNotFound"));
+  await evals.experiments.answer(id, { resultId: result!.id, answers }, mine);
+  await ended(evals, id, "completed");
+});
+
+it("checks what it is given", async () => {
+  const { evals, agent } = await setup([]);
+  await expect(evals.datasets.create({ agentId: "nobody" })).rejects.toEqual(code("InvalidConfiguration"));
+  for (const write of [
+    () => evals.datasets.create({ agentId: agent.id, scorer: "polite" } as never),
+    () => evals.cases.create({ datasetId: "d", input: "" }), () => evals.cases.create({ datasetId: "d", input: [{ role: "user" }] as never }),
+    () => evals.cases.create({ datasetId: "d", input: "x", toolResults: [{ tool: "refund", output: 1 } as never] }),
+    () => evals.cases.create({ datasetId: "d", input: "x", toolResults: [{ tool: "refund", arguments: {}, output: 1, error: "both" } as never] }),
+    () => evals.cases.create({ datasetId: "d", input: "x", expected: { include: ["typo"] } as never }),
+    () => evals.cases.update("c0", { input: 5 as never }), () => evals.experiments.answer("e", { resultId: "r", answers: [] }),
+  ])
+    await expect(write()).rejects.toEqual(code("InvalidData"));
+});

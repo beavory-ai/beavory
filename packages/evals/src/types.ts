@@ -131,7 +131,8 @@ export interface EvalCheck {
   passed: boolean;
 }
 export interface EvalToolCall {
-  tool: string;
+  /** Its name, or the path of a tool that Code Mode called. */
+  toolName: string;
   arguments: JsonObject;
   /** `denied`: a plugin or a person refused it, so the tool never got it. */
   status: "succeeded" | "failed" | "denied";

@@ -12,13 +12,13 @@ export function checkExpected(expected: Expected, { text, tools }: { text: strin
     ...excludes.map((part): EvalCheck => ({ kind: "excludes", expected: part, passed: !has(part) })),
     ...calls.map((call, index): EvalCheck => ({ kind: "call", expected: { ...call }, passed: found.has(index) })),
     ...(callsInOrder && calls.length ? [{ kind: "order", expected: calls.map(({ tool }) => tool), passed: inOrder(calls, made) } satisfies EvalCheck] : []),
-    ...notCalls.map((tool): EvalCheck => ({ kind: "notCall", expected: tool, passed: !tools.some((call) => call.tool === tool) })),
+    ...notCalls.map((tool): EvalCheck => ({ kind: "notCall", expected: tool, passed: !tools.some((call) => call.toolName === tool) })),
   ];
 }
 
 const plain = (text: string): string => text.normalize("NFC").toLowerCase();
 
-const fits = (expected: ExpectedCall, call: EvalToolCall): boolean => expected.tool === call.tool
+const fits = (expected: ExpectedCall, call: EvalToolCall): boolean => expected.tool === call.toolName
   && Object.entries(expected.arguments ?? {}).every(([key, value]) => Object.hasOwn(call.arguments, key) && canonicalJson(call.arguments[key]) === canonicalJson(value));
 
 /** The expected calls that were made, each by a call of its own: a call moves to another expected one it fits when that lets both be met. */

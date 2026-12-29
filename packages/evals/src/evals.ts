@@ -1,0 +1,249 @@
+import { BeavoryError, canonicalJson, fail, type Agent, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
+import { createHash } from "node:crypto";
+import { EVAL_ERROR_CODE, evalError, INVALID_CONFIGURATION } from "./errors.js";
+import { ExperimentRun, pagesOf } from "./experiment-run.js";
+import { TRIAL, trialAgent } from "./run-case.js";
+import type { Scorer } from "./scorer.js";
+import { datasetNotFound, experimentNotFound } from "./store-state.js";
+import type {
+  CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalCasesQuery, EvalDatasetChanges, EvalDatasetsQuery, EvalExperimentsQuery, EvalResultsQuery, EvalStore,
+} from "./store.js";
+import { EVAL_RESULT_STATUS, type EvalCase, type EvalDataset, type EvalExperiment, type EvalResult, type ScorerDescription } from "./types.js";
+import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetChanges, type EvalAnswer } from "./validation.js";
+
+const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_REPEAT = 1;
+const PAGE_LIMIT = 200;
+const DISPOSED = "Disposed";
+
+type AnyAgent = Agent<any, any, any, any>;
+export interface EvalsOptions<A extends AnyAgent = AnyAgent> {
+  store: EvalStore;
+  /** The agents that datasets may test. */
+  agents: readonly A[];
+  scorers?: readonly Scorer[];
+  /** By agent id: tools that run for real, by name or by Code Mode path. Keep it to tools that only read. No other tool runs. */
+  realTools?: { readonly [K in A["id"]]?: readonly string[] };
+}
+export interface ContinueExperimentOptions {
+  /** Only for an adapter that the agent cannot find again by its reference. */
+  model?: ModelSelection;
+  /** How many cases run at a time; 4 by default. */
+  concurrency?: number;
+  /** Finds only a dataset or experiment that matches it. */
+  scope?: Scope;
+  /** Cancels the experiment. */
+  signal?: AbortSignal;
+}
+export interface RunExperimentOptions extends ContinueExperimentOptions {
+  datasetId: string;
+  /** Instead of the agent's own. */
+  model?: ModelSelection;
+  modelOptions?: JsonObject;
+  /** How often each case runs; 1 by default. */
+  repeat?: number;
+}
+type Paged<Q> = Omit<Q, "datasetId" | "experimentId">;
+
+export class Evals<A extends AnyAgent = AnyAgent> {
+  readonly agents: readonly A[];
+  readonly datasets: {
+    /** The agent runs in the dataset's `scope`. */
+    create(dataset: CreateEvalDataset & { agentId: A["id"] }): Promise<EvalDataset>;
+    get(id: string, query?: StateQuery): Promise<EvalDataset | null>;
+    list(query?: EvalDatasetsQuery): Promise<Page<EvalDataset>>;
+    update(id: string, changes: EvalDatasetChanges, query?: StateQuery): Promise<EvalDataset>;
+    /** Deletes its cases too. `EvalConflict` while it has experiments. */
+    delete(id: string, query?: StateQuery): Promise<boolean>;
+  };
+  readonly cases: {
+    create(evalCase: CreateEvalCase, query?: StateQuery): Promise<EvalCase>;
+    get(id: string, query?: StateQuery): Promise<EvalCase | null>;
+    list(query: EvalCasesQuery): Promise<Page<EvalCase>>;
+    update(id: string, changes: EvalCaseChanges, query?: StateQuery): Promise<EvalCase>;
+    delete(id: string, query?: StateQuery): Promise<boolean>;
+  };
+  readonly experiments: {
+    /** Resolves when nothing is left to do, or when all that is left waits. Rejects when the experiment failed. */
+    run(options: RunExperimentOptions): Promise<EvalExperiment>;
+    /** Resolves with the running experiment. */
+    start(options: RunExperimentOptions): Promise<EvalExperiment>;
+    get(id: string, query?: StateQuery): Promise<EvalExperiment | null>;
+    list(query: EvalExperimentsQuery): Promise<Page<EvalExperiment>>;
+    results(id: string, query?: Paged<EvalResultsQuery>): Promise<Page<EvalResult>>;
+    /** Keeps what a waiting result asked for on its case and continues; resolves with the running experiment. */
+    answer(id: string, answer: { resultId: string; answers: readonly EvalAnswer[] }, options?: ContinueExperimentOptions): Promise<EvalExperiment>;
+    /** Runs what has no result or a waiting one; resolves with the running experiment. */
+    continue(id: string, options?: ContinueExperimentOptions): Promise<EvalExperiment>;
+    /** Finished results stay. `EvalConflict` while another process runs it. */
+    cancel(id: string, query?: StateQuery): Promise<EvalExperiment>;
+    delete(id: string, query?: StateQuery): Promise<boolean>;
+  };
+  readonly #store: EvalStore;
+  readonly #scorers = new Map<string, Scorer>();
+  readonly #realTools: Readonly<Record<string, readonly string[] | undefined>>;
+  readonly #runs = new Map<string, ExperimentRun>();
+  #closed = false;
+
+  constructor({ store, agents, scorers = [], realTools = {} }: EvalsOptions<A>) {
+    if (!store) fail(INVALID_CONFIGURATION, "Evals needs a store");
+    if (!Array.isArray(agents) || !agents.length) fail(INVALID_CONFIGURATION, "Evals needs agents");
+    // An older core knows nothing of experiments and would run the tools.
+    for (const agent of agents) if (!(TRIAL in agent)) fail(INVALID_CONFIGURATION, `Agent ${agent.id} comes from a version of @beavory/core that does not support evaluations`);
+    if (new Set(agents.map(({ id }) => id)).size !== agents.length) fail(INVALID_CONFIGURATION, "Two agents have the same id");
+    for (const id of Object.keys(realTools)) if (!agents.some((agent) => agent.id === id)) fail(INVALID_CONFIGURATION, `realTools names ${id}, which is not one of the agents`);
+    for (const scorer of scorers) {
+      if (this.#scorers.has(scorer.id)) fail(INVALID_CONFIGURATION, `Two scorers have the id ${scorer.id}`);
+      this.#scorers.set(scorer.id, scorer);
+    }
+    this.agents = [...agents];
+    this.#store = store;
+    this.#realTools = structuredClone(realTools) as Record<string, readonly string[]>;
+
+    this.datasets = {
+      create: async (dataset) => {
+        this.#agent(dataset?.agentId);
+        return store.createDataset(parseDataset(dataset));
+      },
+      get: (id, query) => store.getDataset(id, query),
+      list: (query) => store.listDatasets(query),
+      update: async (id, changes, query) => store.updateDataset(id, parseDatasetChanges(changes), query),
+      delete: (id, query) => store.deleteDataset(id, query),
+    };
+    this.cases = {
+      create: async (evalCase, query) => store.createCase(parseCase(evalCase), query),
+      get: (id, query) => store.getCase(id, query),
+      list: (query) => store.listCases(query),
+      update: async (id, changes, query) => store.updateCase(id, parseCaseChanges(changes), query),
+      delete: (id, query) => store.deleteCase(id, query),
+    };
+    this.experiments = {
+      run: async (options) => (await this.#start(options)).run.done,
+      start: async (options) => (await this.#start(options)).experiment,
+      get: (id, query) => store.getExperiment(id, query),
+      list: (query) => store.listExperiments(query),
+      results: (id, query) => store.listResults({ ...query, experimentId: id }),
+      answer: (id, answer, options) => this.#answer(id, answer, options),
+      continue: (id, options) => this.#continue(id, options),
+      cancel: (id, query) => this.#cancel(id, query),
+      delete: (id, query) => store.deleteExperiment(id, query),
+    };
+  }
+
+  /** Stops the experiments this process runs; `continue` takes them up again. The store stays open: it is yours. */
+  async close(): Promise<void> {
+    this.#closed = true;
+    const runs = [...this.#runs.values()];
+    for (const run of runs) run.interrupt(closedWhileRunning());
+    await Promise.allSettled(runs.map(({ done }) => done));
+  }
+
+  async #start({ datasetId, model, modelOptions, repeat = DEFAULT_REPEAT, concurrency = DEFAULT_CONCURRENCY, scope, signal }: RunExperimentOptions) {
+    this.#requireOpen();
+    requireCount(repeat, "repeat");
+    requireCount(concurrency, "concurrency");
+    const dataset = await this.#store.getDataset(datasetId, { scope }) ?? datasetNotFound(datasetId);
+    const agent = this.#agent(dataset.agentId), current = this.#describe(agent, dataset.scorers);
+    const caseIds: string[] = [];
+    for await (const { id } of pagesOf((cursor) => this.#store.listCases({ datasetId, limit: PAGE_LIMIT, cursor }))) caseIds.push(id);
+    if (!caseIds.length) fail(INVALID_CONFIGURATION, `Dataset ${datasetId} has no cases`);
+    const experiment = await this.#store.createExperiment({
+      datasetId, agentId: agent.id, scope: dataset.scope, model: trialAgent(agent).model(model), modelOptions: modelOptions ?? null, instructions: agent.getInstructions(),
+      ...current, repeat, caseIds,
+    });
+    return { experiment, run: this.#hold(experiment, agent, model ?? agent.getModel(), concurrency, signal) };
+  }
+
+  async #continue(id: string, options: ContinueExperimentOptions = {}, prepare?: (experiment: EvalExperiment) => Promise<unknown>): Promise<EvalExperiment> {
+    this.#requireOpen();
+    const { concurrency = DEFAULT_CONCURRENCY, scope, signal } = options;
+    requireCount(concurrency, "concurrency");
+    const experiment = await this.#store.getExperiment(id, { scope }) ?? experimentNotFound(id);
+    const agent = this.#agent(experiment.agentId), { agentDigest, scorers, realTools } = this.#describe(agent, experiment.scorers.map((scorer) => scorer.id));
+    for (const [what, now, then] of [
+      ["the agent's instructions or tools", agentDigest, experiment.agentDigest], ["its scorers", scorers, experiment.scorers], ["realTools", realTools, experiment.realTools],
+    ] as const)
+      if (canonicalJson(now) !== canonicalJson(then)) evalError(EVAL_ERROR_CODE.CHANGED, `Experiment ${id} cannot continue: ${what} changed since it started. Start a new one`);
+    const model = this.#sameModel(agent, experiment, options.model);
+    const claimed = await this.#store.claimExperiment(id, experiment.version, { scope });
+    if (prepare) {
+      try {
+        await prepare(claimed);
+      } catch (error) {
+        await this.#store.finishExperiment(id, claimed.version, { status: "waiting" });
+        throw error;
+      }
+    }
+    this.#hold(claimed, agent, model, concurrency, signal);
+    return claimed;
+  }
+
+  async #answer(id: string, { resultId, answers: given }: { resultId: string; answers: readonly EvalAnswer[] }, options?: ContinueExperimentOptions): Promise<EvalExperiment> {
+    const answers = parseAnswers(given), scope = options?.scope;
+    const result = await this.#store.getResult(resultId, { scope });
+    if (result?.experimentId !== id) evalError(EVAL_ERROR_CODE.RESULT_NOT_FOUND, "Result not found: " + resultId);
+    if (result!.status !== EVAL_RESULT_STATUS.WAITING) evalError(EVAL_ERROR_CODE.CONFLICT, `Result ${resultId} is ${result!.status}`, { status: result!.status });
+    // Claimed first, so that an experiment that cannot continue leaves the case as it is.
+    return this.#continue(id, options, () => this.#store.answerCase(result!.caseId, answers, { scope }));
+  }
+
+  async #cancel(id: string, query?: StateQuery): Promise<EvalExperiment> {
+    const experiment = await this.#store.getExperiment(id, query) ?? experimentNotFound(id), run = this.#runs.get(id);
+    if (run) {
+      run.cancel();
+      return run.done;
+    }
+    const claimed = await this.#store.claimExperiment(id, experiment.version, query);
+    return this.#store.finishExperiment(id, claimed.version, { status: "cancelled" });
+  }
+
+  #hold(experiment: EvalExperiment, agent: AnyAgent, model: ModelSelection, concurrency: number, signal?: AbortSignal): ExperimentRun {
+    const scorers = experiment.scorers.map(({ id }) => this.#scorers.get(id)!);
+    const run = new ExperimentRun(experiment, { store: this.#store, agent, scorers, model, concurrency }, signal);
+    this.#runs.set(experiment.id, run);
+    if (this.#closed) run.interrupt(closedWhileRunning());
+    const release = () => { this.#runs.delete(experiment.id); };
+    run.done.then(release, release);
+    return run;
+  }
+
+  #agent(id: string): A {
+    return this.agents.find((agent) => agent.id === id) ?? fail(INVALID_CONFIGURATION, `Agent ${id} is not one of the agents of Evals`);
+  }
+
+  /** What an experiment depends on, checked before any model call: a plugin's tools are known only now. */
+  #describe(agent: AnyAgent, scorerIds: readonly string[]): Pick<EvalExperiment, "agentDigest" | "tools" | "realTools" | "scorers"> {
+    const definitions = trialAgent(agent).tools(), realTools = [...this.#realTools[agent.id] ?? []].sort();
+    const paths = definitions.flatMap((tool) => (tool as { [TRIAL]?: { paths: readonly string[] } })[TRIAL]?.paths ?? []);
+    const tools = definitions.map(({ name }) => name).sort();
+    for (const name of realTools) if (!tools.includes(name) && !paths.includes(name)) fail(INVALID_CONFIGURATION, `realTools names ${name}, which agent ${agent.id} does not have`);
+    const scorers = scorerIds.map((id): ScorerDescription => {
+      const { min, judge } = this.#scorers.get(id) ?? fail(INVALID_CONFIGURATION, `Scorer ${id} is not one of the scorers of Evals`);
+      return { id, min, judge };
+    });
+    const described = definitions.map(({ name, description, configurationId }) => [name, description, configurationId]).sort(([a], [b]) => (a! < b! ? -1 : 1));
+    return { agentDigest: createHash("sha256").update(canonicalJson([agent.getInstructions(), described])).digest("hex"), tools, realTools, scorers };
+  }
+
+  #sameModel(agent: AnyAgent, { id, model }: EvalExperiment, given: ModelSelection | undefined): ModelSelection {
+    let ref;
+    try {
+      ref = trialAgent(agent).model(given ?? model);
+    } catch (error) {
+      if (given !== undefined) throw error;
+      return fail(INVALID_CONFIGURATION, `Agent ${agent.id} cannot find the model ${model.providerId}/${model.modelId} of experiment ${id} again; pass its adapter as model`);
+    }
+    if (canonicalJson(ref) !== canonicalJson(model)) fail(INVALID_CONFIGURATION, `Experiment ${id} runs with ${model.providerId}/${model.modelId}; start a new one for another model`);
+    return given ?? model;
+  }
+
+  #requireOpen(): void {
+    if (this.#closed) fail(DISPOSED, "Evals is closed");
+  }
+}
+
+const closedWhileRunning = () => new BeavoryError(DISPOSED, "Evals was closed while the experiment ran; continue it");
+
+function requireCount(value: number, name: string): void {
+  if (!Number.isSafeInteger(value) || value < 1) fail(INVALID_CONFIGURATION, `${name} must be an integer of at least 1`);
+}

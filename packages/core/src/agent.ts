@@ -77,7 +77,7 @@ import {
   finish,
 } from "./engine/checkpoint.js";
 import { services } from "./engine/services.js";
-import { callAgent, continuationModel } from "./engine/call.js";
+import { callAgent, chooseModel, continuationModel } from "./engine/call.js";
 import type { ExecutionRuntime } from "./engine/runtime.js";
 import { isModelAdapter } from "./models/stream.js";
 import { reserveId } from "./helpers/identity.js";
@@ -354,7 +354,7 @@ export class Agent<
   readonly contextSchema: z.ZodType | undefined;
   /** The input side of `contextSchema` as frozen JSON Schema, `null` without one. */
   readonly contextJsonSchema: JsonObject | null;
-  /** @internal */ readonly [TRIAL]: TrialAgent = trialAgent(this, () => this.controller);
+  /** @internal */ readonly [TRIAL]: TrialAgent = trialAgent(this, () => this.controller, (model) => chooseModel(this, model, this.controller));
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
     if (this.controller)

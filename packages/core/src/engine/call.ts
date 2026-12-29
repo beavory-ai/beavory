@@ -21,7 +21,8 @@ const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable mo
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 
 /** Reads the selection against the Agent's default model; an adapter of the same connection changes model itself. */
-function chooseModel(
+/** The model a selection means for the Agent; throws when nothing can run it. */
+export function chooseModel(
   agent: Agent<any, any, any>,
   selection: ModelSelection,
   controller: Controller | undefined,

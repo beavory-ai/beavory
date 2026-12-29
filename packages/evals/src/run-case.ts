@@ -1,6 +1,6 @@
 import {
   aggregateUsage, canonicalJson, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type InterruptRecord, type JsonObject, type JsonValue,
-  type ModelChunk, type ModelRequest, type ModelResponse, type ModelSelection, type Scope, type StateTool, type StreamOutcome, type Tool, type UsageSummary,
+  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type Scope, type StateTool, type StreamOutcome, type Tool, type UsageSummary,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { checkExpected } from "./expected.js";
@@ -130,7 +130,10 @@ function questionOf(agent: Agent<any, any, any>, { interrupt, tools }: StreamOut
   return { interrupt: interrupt!, call: { tool: tool.toolName, arguments: tool.arguments }, refused: false };
 }
 
-interface TrialAgent { tools(): readonly Tool[] }
+export interface TrialAgent {
+  tools(): readonly Tool[];
+  model(selection?: ModelSelection): ModelRef;
+}
 /** What core puts on an Agent for experiments. */
 export const trialAgent = (agent: Agent<any, any, any>): TrialAgent => (agent as unknown as { [TRIAL]: TrialAgent })[TRIAL];
 
@@ -162,7 +165,7 @@ class CaseTrial {
     if (parent !== null && this.#ended.has(parent)) throw new Error(NO_SAVED_RESULT);
     const real = this.#real.has(tool);
     const inner = (status: EvalToolCall["status"], output: JsonValue | null, error: string | null) => {
-      if (parent !== null) this.#inner.push({ parent, call: { tool, arguments: args, status, output, error, real } });
+      if (parent !== null) this.#inner.push({ parent, call: { toolName: tool, arguments: args, status, output, error, real } });
     };
     try {
       const value = await (real ? this.#runReal(tool, args, run) : this.#savedValue(tool, args, parent));
@@ -212,12 +215,12 @@ class CaseTrial {
 
   /** The run's calls that got an answer, those of a script after it. */
   calls(tools: readonly StateTool[]): EvalToolCall[] {
-    return tools.flatMap(({ id, toolName: tool, arguments: args, status, output, result, error }) => {
+    return tools.flatMap(({ id, toolName, arguments: args, status, output, result, error }) => {
       const inner = this.#inner.filter(({ parent }) => parent === id).map(({ call }) => call);
       const open = !["succeeded", "failed", "denied"].includes(status) || (status === "failed" && error?.message === NO_SAVED_RESULT) || this.#ended.has(id);
       if (open) return inner;
-      const real = this.#real.has(tool) && status !== "denied";
-      return [{ tool, arguments: args, status: status as EvalToolCall["status"], output: status === "succeeded" ? output ?? messageValue(result) : null, error: error?.message ?? null, real }, ...inner];
+      const real = this.#real.has(toolName) && status !== "denied";
+      return [{ toolName, arguments: args, status: status as EvalToolCall["status"], output: status === "succeeded" ? output ?? messageValue(result) : null, error: error?.message ?? null, real }, ...inner];
     });
   }
 

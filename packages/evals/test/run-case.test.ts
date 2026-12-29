@@ -40,7 +40,7 @@ it("answers a tool with its saved result and never runs it", async () => {
   const { result, replay } = await run(agent, { evalCase: { toolResults: [{ ...refund, output: { ok: true } }], expected: { calls: [refund], includes: ["refunded"] } } });
   expect(result).toMatchObject({
     caseId: "c1", status: "passed", text: "Refunded 1", waitingFor: [], error: null, checks: [{ passed: true }, { passed: true }],
-    tools: [{ ...refund, status: "succeeded", output: { ok: true }, error: null, real: false }], case: { input: "Refund order 1" },
+    tools: [{ toolName: "refund", arguments: { order: 1 }, status: "succeeded", output: { ok: true }, error: null, real: false }], case: { input: "Refund order 1" },
     usage: { metrics: { inputTokens: { knownTotal: 30 } } },
   });
   expect(result.messages!.map(({ role }) => role)).toEqual(["assistant", "tool", "assistant"]);
@@ -53,7 +53,7 @@ it("never runs the tools of a plugin or of Code Mode", async () => {
   const { agent } = agentOf([...CALL.slice(0, 1), { toolCalls: [{ name: "codemode", input: { code: "return await shop.look_up({ order: 1 });" } }] }, { text: "Done" }], []);
   const controller = await withPlugins(agent, plugin((setup) => { setup.tools.register(own.tool); }), new CodeModePlugin({ tools: { shop: [inner.tool] } }));
   const { result } = await run(agent, { evalCase: { toolResults: [{ ...refund, output: 1 }, { ...lookUp, tool: "shop.look_up", output: "found" }], expected: { calls: [refund, { tool: "shop.look_up" }] } } });
-  expect(result).toMatchObject({ status: "passed", tools: [{ tool: "refund" }, { tool: "codemode", output: { result: "found" } }, { tool: "shop.look_up", output: "found", real: false }] });
+  expect(result).toMatchObject({ status: "passed", tools: [{ toolName: "refund" }, { toolName: "codemode", output: { result: "found" } }, { toolName: "shop.look_up", output: "found", real: false }] });
   expect([own.execute.mock.calls.length, inner.execute.mock.calls.length]).toEqual([0, 0]);
   await controller.dispose();
 });
@@ -86,11 +86,11 @@ it("waits also when the agent's limit ends the run before the next model call", 
 it("continues with the answers it has: the model is called only for what is new, and a real tool does not run again", async () => {
   const real = counted("look_up"), { agent, model } = agentOf(BOTH, [real.tool, counted("refund").tool]), realTools = new Set(["look_up"]);
   const first = await run(agent, { realTools });
-  expect(first.result).toMatchObject({ status: "waiting", waitingFor: [{ kind: "tool", ...refund }], tools: [{ tool: "look_up", real: true }] });
+  expect(first.result).toMatchObject({ status: "waiting", waitingFor: [{ kind: "tool", ...refund }], tools: [{ toolName: "look_up", real: true }] });
   // As a store gives it back.
   const replay = JSON.parse(JSON.stringify(first.replay)) as EvalReplay;
   const second = await run(agent, { realTools, replay, evalCase: { toolResults: [{ ...refund, output: { ok: true } }] } });
-  expect(second.result).toMatchObject({ status: "passed", text: "Refunded 1", tools: [{ tool: "look_up", output: { real: "look_up" }, real: true }, { tool: "refund", output: { ok: true } }] });
+  expect(second.result).toMatchObject({ status: "passed", text: "Refunded 1", tools: [{ toolName: "look_up", output: { real: "look_up" }, real: true }, { toolName: "refund", output: { ok: true } }] });
   expect(model.calls).toHaveLength(2);
   expect(real.execute).toHaveBeenCalledTimes(1);
 });
@@ -150,7 +150,7 @@ it("names the inner tool of an approval in Code Mode", async () => {
   expect(asked).toMatchObject({ kind: "approval", tool: "shop.refund", arguments: { order: 1 } });
   const approval = { interruption: (asked as { interruption: string }).interruption, tool: "shop.refund", arguments: { order: 1 } };
   const options = (value: JsonValue) => ({ replay: waiting.replay, evalCase: { toolResults: [{ tool: "shop.refund", arguments: { order: 1 }, output: "ok" }], approvals: [{ ...approval, value }] } });
-  expect((await run(agent, options({ approved: true }))).result).toMatchObject({ status: "passed", tools: [{ tool: "codemode" }, { tool: "shop.refund", output: "ok" }] });
+  expect((await run(agent, options({ approved: true }))).result).toMatchObject({ status: "passed", tools: [{ toolName: "codemode" }, { toolName: "shop.refund", output: "ok" }] });
   // An answer of the wrong shape is asked for again instead of being given for ever.
   expect((await run(agent, options("yes"))).result).toMatchObject({ status: "waiting", waitingFor: [{ kind: "approval", tool: "shop.refund" }] });
   expect(inner.execute).not.toHaveBeenCalled();
@@ -183,7 +183,7 @@ it("scores the answer: a score below min fails it, one without min does not", as
   ];
   const { result } = await run(agentOf(CALL, [counted("refund").tool]).agent, { scorers, evalCase: { toolResults: [{ ...refund, output: 1 }], metadata: { a: 1 } } });
   expect(result).toMatchObject({ status: "failed", scores: [{ scorer: "low", passed: false }, { scorer: "info", passed: null }] });
-  expect(seen).toHaveBeenCalledWith(expect.objectContaining({ input: "Refund order 1", text: "Refunded 1", metadata: { a: 1 }, tools: [expect.objectContaining(refund)], durationMs: expect.any(Number) }));
+  expect(seen).toHaveBeenCalledWith(expect.objectContaining({ input: "Refund order 1", text: "Refunded 1", metadata: { a: 1 }, tools: [expect.objectContaining({ toolName: "refund", arguments: { order: 1 } })], durationMs: expect.any(Number) }));
 });
 
 it("keeps the answer and the other scores when a scorer breaks", async () => {

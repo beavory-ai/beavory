@@ -2,7 +2,7 @@ import type { Agent } from "../agent.js";
 import type { Controller } from "../controller.js";
 import type { JsonObject } from "../helpers/json.js";
 import type { MessageData } from "../messages/message.js";
-import type { ModelAdapter, ModelChunk, ModelRequest } from "../models/contract.js";
+import type { ModelAdapter, ModelChunk, ModelRef, ModelRequest, ModelSelection } from "../models/contract.js";
 import { createMemoryBackend } from "../state/memory-backend.js";
 import { StateQueries } from "../state/queries.js";
 import type { InterruptRecord, Scope } from "../state/schema.js";
@@ -34,6 +34,8 @@ export interface TrialRun {
 export interface TrialAgent {
   /** The tools of the Agent and of its plugins. */
   tools(): readonly Tool[];
+  /** What a selection, or none for the Agent's own, runs as; throws when nothing can run it. */
+  model(selection?: ModelSelection): ModelRef;
   /** Null when no execution of that id is stored in the scope. */
   readRun(streamId: string, scope?: Scope): Promise<TrialRun | null>;
 }
@@ -104,8 +106,13 @@ async function contextOf(checkpoints: StorageBackend["checkpoints"], threadId: s
 }
 
 /** What an Agent carries under TRIAL; `controller` is read when asked, since an Agent is bound after it is made. */
-export function trialAgent(agent: Agent<any, any, any>, controller: () => Controller | undefined): TrialAgent {
+export function trialAgent(
+  agent: Agent<any, any, any>,
+  controller: () => Controller | undefined,
+  chooseModel: (selection: ModelSelection) => { ref: ModelRef },
+): TrialAgent {
   return {
+    model: (selection) => chooseModel(selection ?? agent.getModel()).ref,
     tools: () => {
       const bound = controller();
       if (!bound) return agent.listTools();

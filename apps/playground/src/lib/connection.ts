@@ -30,6 +30,7 @@ export class Connection {
     this.client = new BeavoryClient({ baseURL, credentials: "omit", fetch: (input, init) => this.fetch(input, init) });
   }
 
+  get signedIn(): boolean { return this.token !== undefined; }
   get(): ConnectionState { return this.state; }
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);

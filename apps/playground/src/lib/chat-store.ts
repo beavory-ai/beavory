@@ -1,6 +1,6 @@
 import {
   BeavoryClientError, type AgentClient, type AgentInfo, type BeavoryClient, type CreateThreadOptions, type JsonObject, type JsonValue,
-  type ModelRef, type SessionClient, type State, type StateStream,
+  type ModelInfo, type ModelRef, type SessionClient, type State, type StateStream, type ThreadData,
 } from "@beavory/client";
 
 const RETRY_MS = 1_000;
@@ -12,6 +12,9 @@ const RUNNING: ReadonlySet<string> = new Set(["pending", "running"]);
 const STOP_REASON = "Stopped in the playground";
 const IMAGE_PREFIX = "image/";
 const MAX_TITLE_CHARS = 60;
+const CHATS_PER_PAGE = 100;
+/** Tells the page's own Session, which never chats, from the others in the database. */
+const OWN_SESSION = { createdBy: "playground" };
 
 export type MessageData = NonNullable<CreateThreadOptions["messages"]>[number];
 export type Interrupt = NonNullable<State["interrupt"]>;
@@ -107,7 +110,7 @@ class SessionChat extends BaseChat implements Chat {
         }
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof BeavoryClientError && error.status === NOT_FOUND) {
+        if (isNotFound(error)) {
           this.closing.abort();
           this.update({ connection: "closed", error: errorOf(error) });
           return;
@@ -161,6 +164,8 @@ class MemoryChat extends BaseChat implements Chat {
 export class ChatStore {
   /** Least recently opened first. */
   private chats: { agentId: string; stored: boolean; chat: Chat }[] = [];
+  /** Lists, renames, deletes and forks need a Session, but not one with a selected chat. */
+  private readonly own = new Map<string, Promise<SessionClient>>();
   constructor(private readonly client: BeavoryClient) { }
   /** `null` starts a new chat. The same thread gives the same chat while the page still follows it. */
   open(agent: AgentInfo, threadId: string | null): Chat {
@@ -176,12 +181,59 @@ export class ChatStore {
     for (const { chat } of this.chats.filter(({ stored }) => stored).slice(0, -MAX_FOLLOWED_CHATS)) chat.close();
     return entry.chat;
   }
+  /** The latest used first. */
+  list(agent: AgentInfo, pageSize = CHATS_PER_PAGE): Promise<ThreadData[]> {
+    return this.withSession(agent, async session => {
+      const chats: ThreadData[] = [];
+      let cursor: string | undefined;
+      // shortcut: the server only lists the oldest first, so this reads them all; ask it for the newest once it can order.
+      do {
+        const page = await session.thread.list({ cursor, limit: pageSize });
+        chats.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      return chats.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    });
+  }
+  models(agent: AgentInfo): Promise<readonly ModelInfo[]> { return this.withSession(agent, session => session.model.list()); }
+  rename(agent: AgentInfo, threadId: string, title: string): Promise<void> {
+    return this.withSession(agent, session => session.thread.rename(title, { threadId }));
+  }
+  async remove(agent: AgentInfo, threadId: string): Promise<void> {
+    await this.withSession(agent, session => session.thread.delete({ threadId }));
+    for (const { chat } of this.chats.filter(entry => entry.agentId === agent.id && entry.chat.get().threadId === threadId)) chat.close();
+  }
+  /** Sends `input` in a copy of the chat that ends before `messageId`; the chat itself stays as it is. */
+  async editAndSend(agent: AgentInfo, chat: Chat, messageId: string, input: MessageData, options?: SendOptions): Promise<Chat> {
+    const { state, threadId } = chat.get();
+    const messages = state?.messages ?? [];
+    const before = messages[messages.findIndex(message => message.id === messageId) - 1];
+    const copy = before && threadId ? await this.withSession(agent, session => session.thread.fork({ threadId, atMessageId: before.id })) : null;
+    const edited = this.open(agent, copy?.id ?? null);
+    await edited.send(input, options);
+    return edited;
+  }
+  /** A server that restarted without its data does not know the Session any more, so a 404 tries once with a new one. */
+  private async withSession<T>(agent: AgentInfo, action: (session: SessionClient) => Promise<T>): Promise<T> {
+    const known = this.own.get(agent.id);
+    try { if (known) return await action(await known); }
+    catch (error) { if (!isNotFound(error)) throw error; }
+    if (!known || this.own.get(agent.id) === known) {
+      const created = this.client.getAgent(agent.id).sessions.create({ metadata: OWN_SESSION });
+      this.own.set(agent.id, created);
+      created.catch(() => { if (this.own.get(agent.id) === created) this.own.delete(agent.id); });
+    }
+    return action(await this.own.get(agent.id)!);
+  }
   dispose(): void { for (const { chat } of this.chats.splice(0)) chat.close(); }
 }
 
+/** `crypto.randomUUID` is missing on a page served over plain HTTP from another machine. */
+function newId(): string { return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join(""); }
+
 export function userMessage(text: string, files: readonly { mediaType: string; data: string }[]): MessageData {
   return {
-    schemaVersion: 1, id: crypto.randomUUID(), role: "user",
+    schemaVersion: 1, id: newId(), role: "user",
     content: [
       ...(text ? [{ type: "text" as const, text }] : []),
       ...files.map(({ mediaType, data }) => ({ type: mediaType.startsWith(IMAGE_PREFIX) ? "image" as const : "file" as const, mediaType, data })),
@@ -194,6 +246,8 @@ function titleOf(input: MessageData): string | undefined {
   const text = input.content.map(part => part.type === "text" ? part.text : "").join(" ").replace(/\s+/g, " ").trim();
   return (text.length > MAX_TITLE_CHARS ? text.slice(0, MAX_TITLE_CHARS).toWellFormed().trimEnd() + "…" : text) || undefined;
 }
+
+const isNotFound = (error: unknown): boolean => error instanceof BeavoryClientError && error.status === NOT_FOUND;
 
 export function errorOf(error: unknown): ChatError {
   if (error instanceof BeavoryClientError && error.remote) return { code: error.remote.code, message: error.remote.message };

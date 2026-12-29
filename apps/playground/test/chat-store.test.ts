@@ -21,8 +21,14 @@ async function start(scripts: readonly MockModelScript[], { sessions = true } = 
   const model = new MockModel(scripts);
   const agent = new Agent({ id: "support", model, tools: { refund } });
   const beavory = new Beavory(sessions ? { controllers: [new Controller({ id: "main", agent })] } : { agents: [agent] });
-  const host = await beavory.listen(0);
+  let host = await beavory.listen(0);
   cleanup.push(() => host.shutdown());
+  /** The same address without its data, which was in memory. */
+  const replace = async () => {
+    await host.shutdown();
+    const empty = new Agent({ id: "support", model: new MockModel([]) });
+    host = await new Beavory({ controllers: [new Controller({ id: "main", agent: empty })] }).listen(Number(new URL(host.url).port));
+  };
   const open = new Set<AbortController>();
   const client = new BeavoryClient({
     baseURL: host.url,
@@ -34,7 +40,7 @@ async function start(scripts: readonly MockModelScript[], { sessions = true } = 
   });
   const [info] = await client.listAgents();
   const newStore = () => { const store = new ChatStore(client); cleanup.push(() => store.dispose()); return store; };
-  return { client, model, info: info!, store: newStore(), newStore, ran: () => ran, drop: () => { for (const lost of open) lost.abort(); open.clear(); } };
+  return { client, model, replace, info: info!, store: newStore(), newStore, ran: () => ran, drop: () => { for (const lost of open) lost.abort(); open.clear(); } };
 }
 const until = (chat: Chat, check: (view: ChatView) => void) => vi.waitFor(() => check(chat.get()), { timeout: 5000 });
 const texts = (view: ChatView) => (view.state?.messages ?? []).map(({ role, content }) =>
@@ -188,4 +194,57 @@ it("makes a user message with files, images apart", () => {
     schemaVersion: 1, id: expect.any(String), role: "user",
     content: [{ type: "text", text: "Look" }, { type: "image", mediaType: "image/png", data: "AA==" }, { type: "file", mediaType: "application/pdf", data: "BB==" }],
   });
+});
+
+it("lists every chat, the latest used first, and not a removed one", async () => {
+  const { store, info } = await start([{ text: "1" }, { text: "2" }, { text: "3" }, { text: "4" }]);
+  const chats: Chat[] = [];
+  for (const text of ["a", "b", "c", "again"]) {
+    const chat = text === "again" ? chats[0]! : store.open(info, null);
+    chats.push(chat);
+    await chat.send(say(text));
+    await until(chat, view => { expect(view.state?.status).toBe("completed"); expect(texts(view)).toContain("user: " + text); });
+  }
+  const titles = async (pageSize?: number) => (await store.list(info, pageSize)).map(item => item.metadata.title);
+  expect(await titles()).toEqual(["a", "c", "b"]);
+  expect(await titles(2)).toEqual(["a", "c", "b"]);
+  const items = await store.list(info);
+  await store.remove(info, items[1]!.id);
+  await store.rename(info, items[2]!.id, "renamed");
+  expect((await titles()).toSorted()).toEqual(["a", "renamed"]);
+  expect(await store.models(info)).toHaveLength(1);
+});
+
+it("editing keeps the original and drops later messages in the copy", async () => {
+  const { store, info } = await start([{ text: "1" }, { text: "2" }, { text: "new 2" }]);
+  const chat = store.open(info, null);
+  for (const text of ["a", "b"]) {
+    await chat.send(say(text));
+    await until(chat, view => { expect(view.state?.status).toBe("completed"); expect(texts(view)).toContain("user: " + text); });
+  }
+  const copy = await store.editAndSend(info, chat, chat.get().state!.messages[2]!.id, say("B"));
+  await until(copy, view => expect(texts(view)).toEqual(["user: a", "assistant: 1", "user: B", "assistant: new 2"]));
+  expect(copy.get().threadId).not.toBe(chat.get().threadId);
+  expect(texts(chat.get())).toEqual(["user: a", "assistant: 1", "user: b", "assistant: 2"]);
+});
+
+it("editing the first message starts a new chat", async () => {
+  const { store, info } = await start([{ text: "1" }, { text: "2" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  const copy = await store.editAndSend(info, chat, chat.get().state!.messages[0]!.id, say("A"));
+  await until(copy, view => expect(texts(view)).toEqual(["user: A", "assistant: 2"]));
+});
+
+it("lists again after the server forgot the page's own Session", async () => {
+  const { store, info, client, replace } = await start([]);
+  await store.list(info);
+  await replace();
+  // `fetch` may still hold a connection of the first server.
+  await vi.waitFor(() => store.list(info));
+  const { items } = await client.getAgent(info.id).sessions.list();
+  expect(items).toMatchObject([{ metadata: { createdBy: "playground" } }]);
+  await store.models(info);
+  expect((await client.getAgent(info.id).sessions.list()).items).toHaveLength(1);
 });

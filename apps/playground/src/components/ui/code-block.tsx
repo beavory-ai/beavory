@@ -101,6 +101,11 @@ function CodeBlockCopyButton({
     return () => clearTimeout(timeout)
   }, [copied])
 
+  // Browsers offer the clipboard only over HTTPS or on this machine.
+  if (!navigator.clipboard) {
+    return null
+  }
+
   return (
     <>
       <Button

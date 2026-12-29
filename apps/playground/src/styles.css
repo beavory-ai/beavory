@@ -105,3 +105,24 @@
     @apply bg-background font-sans text-foreground;
   }
 }
+
+/* Markdown of a model: Tailwind resets every element, and these are the ones an answer uses. */
+@layer components {
+  .prose-chat {
+    @apply text-sm leading-relaxed;
+
+    > * + * { @apply mt-3; }
+    :is(h1, h2, h3, h4) { @apply font-semibold; }
+    h1 { @apply text-lg; }
+    h2 { @apply text-base; }
+    ul { @apply list-disc pl-5; }
+    ol { @apply list-decimal pl-5; }
+    li + li { @apply mt-1; }
+    a { @apply text-link underline underline-offset-2; }
+    blockquote { @apply border-l-2 pl-3 text-muted-foreground; }
+    hr { @apply border-border; }
+    table { @apply block max-w-full overflow-x-auto; }
+    :is(th, td) { @apply border px-2 py-1 text-left; }
+    :not(pre) > code { @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.9em]; }
+  }
+}

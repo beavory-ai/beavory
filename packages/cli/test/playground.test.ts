@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { runDev } from "../src/playground/command.js";
 import { isLoopback, startPlaygroundServer } from "../src/playground/server.js";
 
 const cleanups: (() => Promise<unknown> | unknown)[] = [];
@@ -156,5 +157,67 @@ describe("playground server", () => {
   it("knows loopback names", () => {
     for (const host of ["localhost", "127.0.0.1", "127.1.2.3", "::1", "[::1]"]) expect(isLoopback(host), host).toBe(true);
     for (const host of ["0.0.0.0", "::", "127.0.0.1.evil.example", "example.com", "192.168.1.2"]) expect(isLoopback(host), host).toBe(false);
+  });
+});
+
+describe("beavory dev", () => {
+  /** Starts the command and resolves with the address it prints. */
+  async function dev(...args: string[]) {
+    const control = new AbortController(), lines: string[] = [], opened: string[] = [];
+    const printed = Promise.withResolvers<string>();
+    const done = runDev({
+      args, assets: await assets(), signal: control.signal, open: url => opened.push(url),
+      print: line => { lines.push(line); const url = line.match(/http:\/\/\S+/)?.[0]; if (url) printed.resolve(url); },
+    });
+    const stop = async () => { control.abort(); await done.catch(() => { }); };
+    cleanups.push(stop);
+    const url = await Promise.race([printed.promise, done.then(() => { throw new Error("dev ended without an address"); })]);
+    return { url, lines, opened, stop };
+  }
+  const open = () => listen((_incoming, response) => { response.end("[]"); });
+  const guarded = () => listen((_incoming, response) => { response.writeHead(401).end(); });
+
+  it("prints the address, opens the browser once and stops with its signal", async () => {
+    const upstream = await open();
+    const { url, opened, stop } = await dev("--url", `http://127.0.0.1:${upstream.port}`, "--port", "0");
+    expect(opened).toEqual([url]);
+    expect((await fetch(url + "/api/agents")).status).toBe(200);
+    await stop();
+    await expect(fetch(url)).rejects.toThrow();
+  });
+
+  it("starts while the Beavory server is not running yet", async () => {
+    const { url } = await dev("--url", "http://127.0.0.1:1", "--port", "0");
+    expect((await fetch(url)).status).toBe(200);
+  });
+
+  it("refuses arguments it cannot use", async () => {
+    for (const args of [["--url", "ftp://a"], ["--url", "nope"], ["--url", "http://a/?x=1"], ["--url", "http://a/#x"], ["--url", "http://u:p@a"],
+    ["--port", "70000"], ["--port", "x"], ["--port", ""], ["--host", ""], ["--nope"], ["extra"]])
+      await expect(dev(...args), args.join(" ")).rejects.toMatchObject({ code: "InvalidArguments" });
+  });
+
+  it("refuses a public host unless the Beavory server asks for credentials", async () => {
+    const upstream = await open();
+    const refused = await dev("--host", "0.0.0.0", "--port", "0", "--url", `http://127.0.0.1:${upstream.port}`).catch(error => error);
+    expect(refused).toMatchObject({ code: "InvalidConfiguration" });
+    expect(refused.message).toContain("server.auth");
+    await expect(dev("--host", "0.0.0.0", "--port", "0", "--url", "http://127.0.0.1:1")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  });
+
+  it("accepts a public host when the server answers 401, and opens no browser", async () => {
+    const upstream = await guarded();
+    const { opened, lines } = await dev("--host", "0.0.0.0", "--port", "0", "--url", `http://127.0.0.1:${upstream.port}`);
+    expect(opened).toEqual([]);
+    expect(lines.join("\n")).toContain("0.0.0.0");
+  });
+
+  it("takes another port when the default is busy, and fails when --port is busy", async () => {
+    const busy = await listen(() => { }, 4118).catch(() => undefined);
+    const { url } = await dev();
+    expect(new URL(url).port).not.toBe("4118");
+    const taken = await open();
+    await expect(dev("--port", String(taken.port))).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining(String(taken.port)) });
+    await busy?.close();
   });
 });

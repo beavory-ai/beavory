@@ -38,8 +38,14 @@ describe("CLI scaffolding", () => {
 
   it("has no command that runs a project", async () => {
     const { cli } = await fixture();
-    for (const command of ["dev", "server"])
-      await expect(cli.run([command])).rejects.toMatchObject({ code: "InvalidArguments", message: `Unknown command: ${command}. Run beavory --help.` });
+    await expect(cli.run(["server"])).rejects.toMatchObject({ code: "InvalidArguments", message: "Unknown command: server. Run beavory --help." });
+  });
+
+  it("opens the playground with dev, which needs no project", async () => {
+    const { cli, output } = await fixture();
+    await cli.run(["--help"]);
+    expect(output.join("\n")).toContain("beavory dev [--url <server>] [--port <port>] [--host <address>]");
+    await expect(cli.run(["dev", "--port", "x"])).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("--port") });
   });
 
   it("preserves native filesystem failures when a generated file already exists", async () => {

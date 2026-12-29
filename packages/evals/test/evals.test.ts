@@ -55,9 +55,49 @@ it("runs at most `concurrency` cases at a time", async () => {
 
 it("refuses counts that would exhaust memory", async () => {
   const { evals } = await setup(hello(1));
-  for (const count of [{ repeat: 1001 }, { concurrency: 1001 }, { repeat: 0 }, { concurrency: 1.5 }])
+  for (const count of [{ repeat: 1001 }, { concurrency: 101 }, { repeat: 0 }, { concurrency: 1.5 }])
     await expect(evals.experiments.start({ datasetId: "d", ...count })).rejects.toEqual(code("InvalidConfiguration"));
   expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([]);
+});
+
+/** Holds the first call of a store's method until `open`. */
+function gate(store: MemoryEvalStore, method: "createExperiment" | "claimExperiment" | "finishExperiment") {
+  const original = store[method].bind(store) as (...args: unknown[]) => Promise<never>, reached = Promise.withResolvers<void>(), opened = Promise.withResolvers<void>();
+  vi.spyOn(store, method).mockImplementationOnce(async (...args: unknown[]) => { reached.resolve(); await opened.promise; return original(...args); });
+  return { reached: reached.promise, open: opened.resolve };
+}
+
+it("close waits for a start or continue in progress, so that nothing stays running", async () => {
+  const store = new MemoryEvalStore(), { evals, agent } = await setup([{ text: "Hi", gate: new Promise(() => { }) }], { store });
+  const creating = gate(store, "createExperiment"), starting = evals.experiments.start({ datasetId: "d" });
+  await creating.reached;
+  let closed = false;
+  const closing = evals.close().then(() => { closed = true; });
+  await new Promise((done) => setTimeout(done, 20));
+  expect(closed).toBe(false);
+  creating.open();
+  await closing;
+  const { id } = await starting;
+  expect(await store.getExperiment(id)).toMatchObject({ status: "failed", error: { code: "Disposed" }, leaseExpiresAt: null });
+
+  const next = new Evals({ store, agents: [agent] }), claiming = gate(store, "claimExperiment"), continuing = next.experiments.continue(id);
+  await claiming.reached;
+  const ending = next.close();
+  claiming.open();
+  await ending;
+  await continuing;
+  expect((await store.getExperiment(id))!.status).toBe("failed");
+});
+
+it("cancels an experiment that is just failing", async () => {
+  const store = new MemoryEvalStore(), { evals } = await setup(hello(1), { store });
+  vi.spyOn(store, "getCase").mockRejectedValue(new Error("connection lost"));
+  const failing = gate(store, "finishExperiment"), { id } = await evals.experiments.start({ datasetId: "d" });
+  await failing.reached;
+  const cancelling = evals.experiments.cancel(id);
+  await new Promise((done) => setTimeout(done, 5));
+  failing.open();
+  expect((await cancelling).status).toBe("cancelled");
 });
 
 it("start resolves while it runs", async () => {

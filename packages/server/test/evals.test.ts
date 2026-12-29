@@ -204,6 +204,42 @@ it("keeps each signed-in user to their own scope on every route", async () => {
   expect((await call("/datasets/d", "GET", undefined, "ann")).data.description).toBeNull();
 });
 
+it("bounds a page of results and of cases, which may be large", async () => {
+  const { call, agent, evals, ended } = await serve({ agent: agentOf(hello(21)) });
+  await evals.datasets.create({ id: "d", agentId: agent.id });
+  for (let i = 0; i < 21; i++) await evals.cases.create({ datasetId: "d", input: "x" });
+  const { data } = await call("/datasets/d/experiments", "POST", {});
+  await ended(data.id, "completed");
+  for (const path of ["/datasets/d/cases", `/experiments/${data.id}/results`]) for (const query of ["", "?limit=200"]) {
+    const { items, nextCursor } = (await call(path + query)).data;
+    expect([items.length, typeof nextCursor], path + query).toEqual([20, "string"]);
+  }
+});
+
+it("does not send the text of a real tool's error, but that of a saved one", async () => {
+  const agent = agentOf([{ toolCalls: [{ name: "refund", input: { order: 1 } }] }, { text: "Sorry" }, { toolCalls: [{ name: "refund", input: { order: 1 } }] }, { text: "Sorry" }]);
+  const store = new MemoryEvalStore(), real = await serve({ store, agent, realTools: { [agent.id]: ["refund"] } });
+  await real.evals.datasets.create({ id: "d", agentId: agent.id });
+  await real.evals.cases.create({ datasetId: "d", input: "x", toolResults: [{ tool: "refund", anyArguments: true, error: "Out of stock" }] });
+  const { data } = await real.call("/datasets/d/experiments", "POST", {});
+  await real.ended(data.id, "completed");
+  expect((await real.call(`/experiments/${data.id}/results`)).data.items[0].tools).toMatchObject([{ status: "failed", real: true, error: "Runtime request failed" }]);
+  const saved = await serve({ store, agent });
+  const { data: second } = await saved.call("/datasets/d/experiments", "POST", {});
+  await saved.ended(second.id, "completed");
+  expect((await saved.call(`/experiments/${second.id}/results`)).data.items[0].tools).toMatchObject([{ status: "failed", real: false, error: "Out of stock" }]);
+});
+
+it("refuses a body nested too deep on every route", async () => {
+  const { url, agent, evals } = await serve();
+  await evals.datasets.create({ id: "d", agentId: agent.id });
+  const nested = (depth: number) => `{"deep":${"[".repeat(depth)}${"]".repeat(depth)}}`;
+  const post = async (path: string, body: string) => (await fetch(url + "/api" + path, { method: "POST", headers: { "content-type": "application/json" }, body })).status;
+  expect(await post("/evals/datasets/d/cases", `{"input":"x","metadata":${nested(5000)}}`)).toBe(400);
+  expect(await post("/evals/datasets/d/cases", `{"input":"x","metadata":${nested(100)}}`)).toBe(201);
+  expect(await post(`/agents/${agent.id}/generate`, `{"input":"x","options":{"modelOptions":${nested(5000)}}}`)).toBe(400);
+});
+
 it("shutdown stops a running experiment so that it can continue at once, and leaves the store open", async () => {
   const store = new MemoryEvalStore(), close = vi.spyOn(store, "close"), id = `served-${++ids}`;
   const { call, evals, agent, beavory } = await serve({ store, agent: agentOf([{ text: "Hello", gate: new Promise(() => { }) }], id) });

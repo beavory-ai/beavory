@@ -76,7 +76,7 @@ const evalContent: Record<string, Schema> = {
   input: { anyOf: [string, array(ref("Message"))] }, context: nullableObject, toolResults: array(object), approvals: array(object), expected: object, metadata: nullableObject,
 };
 const evalDataset: Record<string, Schema> = { description: nullableString, scorers: array(string) };
-const evalContinue: Record<string, Schema> = { model: modelSelection, concurrency: positiveInteger, scope: object };
+const evalContinue: Record<string, Schema> = { model: modelSelection, concurrency: { ...positiveInteger, maximum: 100 }, scope: object };
 const EVALS = /^\/api\/evals\//;
 const EVAL_DATASETS = "/api/evals/datasets", EVAL_DATASET = EVAL_DATASETS + "/:datasetId", EVAL_EXPERIMENT = "/api/evals/experiments/:experimentId";
 /** The bodies of the evals routes. A POST with `creates` answers 201; the other writes answer 200 with what they changed. */
@@ -86,7 +86,7 @@ const evalWrites: Record<string, { body: Schema; creates?: boolean }> = {
   [`POST ${EVAL_DATASET}/cases`]: { body: shape({ id: string, ...evalContent, scope: object }, ["input"]), creates: true },
   [`POST ${EVAL_DATASET}/cases/from-run`]: { body: shape({ streamId: string, scope: object }, ["streamId"]), creates: true },
   "PATCH /api/evals/cases/:caseId": { body: shape({ ...evalContent, scope: object }) },
-  [`POST ${EVAL_DATASET}/experiments`]: { body: shape({ ...evalContinue, modelOptions: object, repeat: positiveInteger }), creates: true },
+  [`POST ${EVAL_DATASET}/experiments`]: { body: shape({ ...evalContinue, modelOptions: object, repeat: { ...positiveInteger, maximum: 1000 } }), creates: true },
   [`POST ${EVAL_EXPERIMENT}/answer`]: { body: shape({ resultId: string, answers: array(object), ...evalContinue }, ["resultId", "answers"]) },
   [`POST ${EVAL_EXPERIMENT}/continue`]: { body: shape(evalContinue) },
   [`POST ${EVAL_EXPERIMENT}/cancel`]: { body: shape({ scope: object }) },

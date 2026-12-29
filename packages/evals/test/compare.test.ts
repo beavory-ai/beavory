@@ -39,6 +39,9 @@ it("gives the chance of a difference at least as large without a real change", (
   expect(signFlipPValue(many)).toBeLessThan(0.001);
   expect(signFlipPValue(many)).toBe(signFlipPValue(many));
   expect(signFlipPValue([...times(10, 1), ...times(10, -1)])).toBeGreaterThan(0.9);
+  // Many cases take fewer flips.
+  expect(signFlipPValue(times(5000, 1))).toBeLessThan(0.001);
+  expect(signFlipPValue([...times(2500, 1), ...times(2500, -1)])).toBeGreaterThan(0.9);
 });
 
 it("calls 3 worse cases of 20 unclear, and lists them", async () => {

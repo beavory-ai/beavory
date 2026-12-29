@@ -15,8 +15,9 @@ import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetCh
 
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_REPEAT = 1;
-/** Of `repeat` and `concurrency`. A server's callers choose them, and each unit costs memory. */
-const MAX_COUNT = 1_000;
+const MAX_REPEAT = 1_000;
+/** A server's callers choose it, and each case that runs is held in memory. */
+const MAX_CONCURRENCY = 100;
 const PAGE_LIMIT = 200;
 const DISPOSED = "Disposed";
 
@@ -32,7 +33,7 @@ export interface EvalsOptions<A extends AnyAgent = AnyAgent> {
 export interface ContinueExperimentOptions {
   /** Only for an adapter that the agent cannot find again by its reference. */
   model?: ModelSelection;
-  /** How many cases run at a time; 4 by default, at most 1000. */
+  /** How many cases run at a time; 4 by default, at most 100. */
   concurrency?: number;
   /** Finds only a dataset or experiment that matches it. */
   scope?: Scope;
@@ -91,6 +92,8 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   readonly #scorers = new Map<string, Scorer>();
   readonly #realTools: Readonly<Record<string, readonly string[] | undefined>>;
   readonly #runs = new Map<string, ExperimentRun>();
+  /** Starts and continues that hold no run yet; `close` waits for them, or their experiments would stay `running`. */
+  readonly #taking = new Set<Promise<unknown>>();
   #closed = false;
 
   constructor({ store, agents, scorers = [], realTools = {} }: EvalsOptions<A>) {
@@ -130,13 +133,13 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       delete: (id, query) => store.deleteCase(id, query),
     };
     this.experiments = {
-      run: async (options) => (await this.#start(options)).run.done,
-      start: async (options) => (await this.#start(options)).experiment,
+      run: async (options) => (await this.#take(this.#start(options))).run.done,
+      start: async (options) => (await this.#take(this.#start(options))).experiment,
       get: (id, query) => store.getExperiment(id, query),
       list: (query) => store.listExperiments(query),
       results: (id, query) => store.listResults({ ...query, experimentId: id }),
-      answer: (id, answer, options) => this.#answer(id, answer, options),
-      continue: (id, options) => this.#continue(id, options),
+      answer: (id, answer, options) => this.#take(this.#answer(id, answer, options)),
+      continue: (id, options) => this.#take(this.#continue(id, options)),
       cancel: (id, query) => this.#cancel(id, query),
       compare: async (baselineId, id, query) => {
         const [baseline, experiment] = await Promise.all([baselineId, id].map(async (one) => await store.getExperiment(one, query) ?? experimentNotFound(one)));
@@ -149,15 +152,23 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   /** Stops the experiments this process runs; `continue` takes them up again. The store stays open: it is yours. */
   async close(): Promise<void> {
     this.#closed = true;
+    await Promise.allSettled(this.#taking);
     const runs = [...this.#runs.values()];
     for (const run of runs) run.interrupt(closedWhileRunning());
     await Promise.allSettled(runs.map(({ done }) => done));
   }
 
+  #take<T>(taking: Promise<T>): Promise<T> {
+    this.#taking.add(taking);
+    const taken = () => this.#taking.delete(taking);
+    taking.then(taken, taken);
+    return taking;
+  }
+
   async #start({ datasetId, model, modelOptions, repeat = DEFAULT_REPEAT, concurrency = DEFAULT_CONCURRENCY, scope, signal }: RunExperimentOptions) {
     this.#requireOpen();
-    requireCount(repeat, "repeat");
-    requireCount(concurrency, "concurrency");
+    requireCount(repeat, "repeat", MAX_REPEAT);
+    requireCount(concurrency, "concurrency", MAX_CONCURRENCY);
     const dataset = await this.#store.getDataset(datasetId, { scope }) ?? datasetNotFound(datasetId);
     const agent = this.#agent(dataset.agentId), current = this.#describe(agent, dataset.scorers);
     const caseIds: string[] = [];
@@ -173,7 +184,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   async #continue(id: string, options: ContinueExperimentOptions = {}, prepare?: (experiment: EvalExperiment) => Promise<unknown>): Promise<EvalExperiment> {
     this.#requireOpen();
     const { concurrency = DEFAULT_CONCURRENCY, scope, signal } = options;
-    requireCount(concurrency, "concurrency");
+    requireCount(concurrency, "concurrency", MAX_CONCURRENCY);
     const experiment = await this.#store.getExperiment(id, { scope }) ?? experimentNotFound(id);
     const agent = this.#agent(experiment.agentId), { agentDigest, scorers, realTools } = this.#describe(agent, experiment.scorers.map((scorer) => scorer.id));
     for (const [what, now, then] of [
@@ -206,10 +217,15 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   }
 
   async #cancel(id: string, query?: StateQuery): Promise<EvalExperiment> {
-    const experiment = await this.#store.getExperiment(id, query) ?? experimentNotFound(id), run = this.#runs.get(id);
+    const read = async () => await this.#store.getExperiment(id, query) ?? experimentNotFound(id);
+    let experiment = await read();
+    const run = this.#runs.get(id);
     if (run) {
       run.cancel();
-      return run.done;
+      const ended = await run.done.catch(() => null);
+      if (ended) return ended;
+      // It failed before the cancel reached it.
+      experiment = await read();
     }
     const claimed = await this.#store.claimExperiment(id, experiment.version, query);
     return { ...claimed, ...await this.#store.finishExperiment(id, claimed.version, { status: "cancelled" }) };
@@ -265,6 +281,6 @@ export class Evals<A extends AnyAgent = AnyAgent> {
 
 const closedWhileRunning = () => new BeavoryError(DISPOSED, "Evals was closed while the experiment ran; continue it");
 
-function requireCount(value: number, name: string): void {
-  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_COUNT) fail(INVALID_CONFIGURATION, `${name} must be an integer from 1 to ${MAX_COUNT}`);
+function requireCount(value: number, name: string, most: number): void {
+  if (!Number.isSafeInteger(value) || value < 1 || value > most) fail(INVALID_CONFIGURATION, `${name} must be an integer from 1 to ${most}`);
 }

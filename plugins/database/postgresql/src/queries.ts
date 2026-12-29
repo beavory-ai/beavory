@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import {
   canonicalJson,
+  hasUnstorableText,
   immutable,
   normalizeScope,
   pageAfter,
@@ -10,21 +11,19 @@ import {
   type PageOptions,
   type Page,
 } from "@beavory/core";
-import { hasNul } from "./transaction.js";
-
 
 export function scopeFilter(scope: Scope = {}, values: unknown[], column = "body->'scope'"): string {
   normalizeScope(scope);
   const parts = Object.entries(scope).flat();
   // PostgreSQL would read the scope of every row, and expect it to match few.
   if (!parts.length) return "TRUE";
-  if (parts.some(hasNul)) return "FALSE";
+  if (parts.some(hasUnstorableText)) return "FALSE";
   values.push(canonicalJson(scope));
   return `${column} @> $${values.length}::jsonb`;
 }
-/** The rows of a query. PostgreSQL refuses U+0000 in a parameter, and no stored text has it. */
+/** The rows of a query. A parameter that no stored text can equal finds nothing. */
 export async function select(client: Pick<PoolClient, "query">, sql: string, values: unknown[]): Promise<any[]> {
-  return values.some(hasNul) ? [] : (await client.query(sql, values)).rows;
+  return values.some(hasUnstorableText) ? [] : (await client.query(sql, values)).rows;
 }
 export async function page<T>(
   client: Pick<PoolClient, "query">,

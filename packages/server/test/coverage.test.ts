@@ -150,6 +150,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(read(experiment + "/results")).toEqual(["limit", "cursor", "scope", "status"]);
   expect(op(experiment + "/compare", "get").parameters).toMatchObject([{ name: "experimentId" }, { name: "scope", required: false }, { name: "baselineId", required: true }]);
   for (const path of [dataset, evalCase, experiment]) for (const method of ["get", "delete"]) expect(read(path, method), method + path).toEqual(["scope"]);
+  expect((op(dataset + "/experiments", "post").requestBody!.content["application/json"].schema.properties)).toMatchObject({ repeat: { minimum: 1, maximum: 1000 }, concurrency: { minimum: 1, maximum: 100 } });
   const ok = (path: string, method: string) => Object.keys(op(path, method).responses)[0];
   for (const path of [datasets, dataset + "/cases", dataset + "/cases/from-run", dataset + "/experiments"]) expect(json(op(path, "post"), "201"), path).toBeDefined();
   for (const [path, method] of [[dataset, "patch"], [evalCase, "patch"], ...["answer", "continue", "cancel"].map(name => [`${experiment}/${name}`, "post"])] as const) expect(json(op(path, method), "200"), path).toBeDefined();

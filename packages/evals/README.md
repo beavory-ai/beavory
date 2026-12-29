@@ -64,7 +64,7 @@ console.log(experiment.status, experiment.summary);
 | `datasetId` | the dataset |
 | `model`, `modelOptions` | another model than the agent's own |
 | `repeat` | how often each case runs, 1 by default, at most 1000. Models vary, so 3 to 5 tell more |
-| `concurrency` | how many cases run at a time, 4 by default, at most 1000 |
+| `concurrency` | how many cases run at a time, 4 by default, at most 100 |
 | `scope` | finds only a dataset that matches it. The agent runs in the dataset's own scope |
 | `signal` | cancels the experiment |
 
@@ -151,13 +151,15 @@ The client has the same operations with the same inputs, except:
 - There is no `run`: it would hold a request open for minutes. Start the experiment and read it until it ended or waits.
 - `signal` only closes the request. `experiments.cancel(id)` stops the experiment.
 - An unknown id rejects with 404, also where `get` gives `null` and `delete` gives `false` in your process.
-- `realTools` and scorers exist only in your code. Errors arrive without their text; your store keeps it.
+- `realTools` and scorers exist only in your code. Errors of scorers, of the store and of real tools arrive without their text; your store keeps it. `messages` hold what the model saw, which includes a failed tool's error.
+- `cases.list` and `experiments.results` give at most 20 at a time.
 
 Whoever may call these routes can start experiments, which cost model calls. Protect them with `server.auth`; its `scope` keeps each user to their own datasets. When the server shuts down, running experiments stop as `failed` with the code `Disposed`, and `continue` takes them up again.
 
 ## Limits
 
 - A saved output is parsed by the tool's `outputSchema` again. A schema that transforms its value transforms it twice.
+- A case has at most 1 million characters.
 - An image or another result that is not data or text cannot be saved.
 - A result of more than 4 million characters loses its messages and the arguments and outputs of its tools. If it waits, it starts from the beginning when it continues, so its model calls and real tools run again.
 - `arguments` are compared as the model wrote them. A default that your `inputSchema` fills in is not part of them.

@@ -11,6 +11,9 @@ const SIGNIFICANCE = 0.05;
 /** Up to so many differences every combination of signs is counted. */
 const EXACT_DIFFERENCES = 16;
 const RANDOM_FLIPS = 20_000;
+/** Many cases take fewer flips, so that their number does not hold up the process. */
+const FEWEST_FLIPS = 2_000;
+const FLIPPED_CASES = 4_000_000;
 const SEED = 0x9e3779b9;
 /** Averages of equal scores may differ by rounding. */
 const ROUNDING = 1e-9;
@@ -166,12 +169,12 @@ export function signFlipPValue(differences: readonly number[]): number {
       if (Math.abs(given.reduce((sum, value, index) => sum + ((signs >> index) & 1 ? value : -value), 0)) >= observed) extreme++;
     return extreme / combinations;
   }
-  const random = randomFrom(SEED);
+  const random = randomFrom(SEED), flips = Math.max(FEWEST_FLIPS, Math.min(RANDOM_FLIPS, Math.floor(FLIPPED_CASES / given.length)));
   let extreme = 0;
-  for (let flip = 0; flip < RANDOM_FLIPS; flip++)
+  for (let flip = 0; flip < flips; flip++)
     if (Math.abs(given.reduce((sum, value) => sum + (random() < 0.5 ? value : -value), 0)) >= observed) extreme++;
   // The observed signs are one of the combinations, so it is never zero.
-  return (extreme + 1) / (RANDOM_FLIPS + 1);
+  return (extreme + 1) / (flips + 1);
 }
 
 /** mulberry32: small, and good enough to choose signs. */

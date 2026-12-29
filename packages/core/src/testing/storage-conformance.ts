@@ -927,8 +927,8 @@ export function storageConformance(
         await backend.close();
       }
     });
-    it("finds nothing under an id with U+0000, and stores it or refuses it as InvalidData", async () => {
-      const backend = await factory(), id = "a\u0000b";
+    it.each(["a\u0000b", "a\ud800b"])("finds nothing under the id or scope %j, and stores it or refuses it as InvalidData", async (id) => {
+      const backend = await factory();
       try {
         await new CommitCoordinator(backend).commit(initialBatch(), await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 }));
         const none = { items: [], nextCursor: null };

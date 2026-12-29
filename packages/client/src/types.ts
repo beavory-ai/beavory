@@ -231,7 +231,7 @@ export interface EvalResultsOptions extends ScopedPageOptions { status?: EvalRes
 /** `signal` only closes the request; `cancel` stops an experiment. */
 export interface ContinueExperimentOptions extends ScopedRequestOptions {
   model?: string | ModelRef;
-  /** How many cases run at a time; 4 by default, at most 1000. */
+  /** How many cases run at a time; 4 by default, at most 100. */
   concurrency?: number;
 }
 export interface StartExperimentOptions extends ContinueExperimentOptions {

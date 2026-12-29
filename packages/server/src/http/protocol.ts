@@ -88,6 +88,8 @@ const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "level", "at
 const EMPTY_STRING_FIELDS = ["reason", "title"];
 const OBJECT_FIELDS = ["metadata", "scope", "options", "modelOptions", "context", "limits", "attributes"];
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
+/** Deeper JSON would overflow the stack of what reads it. */
+const MAX_JSON_DEPTH = 200;
 const CONTENT_LENGTH_HEADER = "content-length";
 export const CONTENT_TYPE_HEADER = "content-type";
 /** Stream responses name their ids before the first event. */
@@ -180,6 +182,15 @@ export function limitBody(request: Request): Request {
   return request;
 }
 
+/** Goes level by level, so its own stack stays flat. */
+function deeperThan(value: object, depth: number): boolean {
+  let level = [value];
+  for (let reached = 0; level.length; reached++) {
+    if (reached === depth) return true;
+    level = level.flatMap(item => Object.values(item).filter(child => child !== null && typeof child === "object"));
+  }
+  return false;
+}
 /** `validate: false` skips the Agent field rules, for bodies whose `input` is not Agent input (graph state). */
 export async function body(request: Pick<EndpointRequest, "readJson">, allowed: readonly string[], validate = true): Promise<Record<string, any>> {
   let value: unknown;
@@ -189,6 +200,7 @@ export async function body(request: Pick<EndpointRequest, "readJson">, allowed: 
     return bad("Expected JSON object");
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) bad("Expected JSON object");
+  if (deeperThan(value, MAX_JSON_DEPTH)) bad(`JSON is nested more than ${MAX_JSON_DEPTH} levels deep`);
   const unexpected = unexpectedKey(value, allowed);
   if (unexpected !== undefined) bad("Unexpected request field " + echo(unexpected));
   const data = value as Record<string, any>;

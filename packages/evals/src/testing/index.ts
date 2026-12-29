@@ -282,15 +282,15 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       expect((await store.listResults({ experimentId: "x:y" })).items).toMatchObject([{ caseId: "c", status: "passed" }]);
     }));
 
-    it("finds nothing for an id or a scope with U+0000", withStore(async (store) => {
-      const id = "a\u0000b", scope = { tenant: id };
+    it.each(["a\u0000b", "a\ud800b"])("finds nothing for an id or a scope with U+0000 or a lone surrogate: %j", (id) => withStore(async (store) => {
+      const scope = { tenant: id };
       expect(await Promise.all([store.getDataset(id), store.getCase(id), store.getExperiment(id), store.getResult(id), store.getReplay(id), store.getDataset("a", { scope })])).toEqual([null, null, null, null, null, null]);
       expect(await Promise.all([store.deleteDataset(id), store.deleteCase(id), store.deleteExperiment(id)])).toEqual([false, false, false]);
       for (const { items } of [await store.listDatasets({ agentId: id }), await store.listDatasets({ scope }), await store.listCases({ datasetId: id }), await store.listExperiments({ datasetId: id }), await store.listResults({ experimentId: id })])
         expect(items).toEqual([]);
       await expect(store.createCase({ datasetId: id, input: "x" })).rejects.toEqual(code("EvalDatasetNotFound"));
       await expect(store.claimExperiment(id, 1)).rejects.toEqual(code("EvalExperimentNotFound"));
-    }));
+    })());
 
     it("hides every record from another scope", withStore(async (store) => {
       const { id, version, datasetId } = await started(store, { ...SCOPE, team: "x" });
@@ -319,6 +319,7 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       const made = await store.createCase({ id: "c1", datasetId, input: "x" });
       for (const write of [
         () => store.createDataset({ id: "bad", agentId: AGENT, description: "a\u0000b" }), () => store.createCase({ id: "bad", datasetId, input: "\ud800" }),
+        () => store.createCase({ id: "bad", datasetId, input: "x".repeat(1_000_001) }), () => store.answerCase("c1", { toolResults: [{ tool: "t", anyArguments: true, output: "x".repeat(1_000_001) }], approvals: [] }),
         () => store.updateCase("c1", { metadata: { n: Number.NaN } }), () => store.saveResult(id, version, result("c1", "passed", { text: "a\u0000b" }), null),
       ])
         await expect(write()).rejects.toEqual(code("InvalidData"));

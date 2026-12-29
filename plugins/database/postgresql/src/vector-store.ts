@@ -1,9 +1,10 @@
 import { openDatabase, type Database } from "./database.js";
+import { select } from "./queries.js";
 import { retryTakenNames, transaction } from "./transaction.js";
 import { createTextIndex, createVectorIndex, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { canonicalJson, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
+import { canonicalJson, hasUnstorableText, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
 import {
   BeavoryRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
@@ -111,8 +112,8 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     nonempty(id, "record id");
     await this.#init();
     return this.#transaction(async client => {
-      const result = await client.query(`SELECT id,created_at,content,vector FROM ${this.#table} WHERE id=$1`, [id]);
-      return result.rows[0] ? record<Metadata>(result.rows[0]) : null;
+      const [row] = await select(client, `SELECT id,created_at,content,vector FROM ${this.#table} WHERE id=$1`, [id]);
+      return row ? record<Metadata>(row) : null;
     });
   }
 
@@ -225,7 +226,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
       if (!Array.isArray(selector.ids) || !selector.ids.length) invalid("Delete IDs must be a nonempty array");
       const ids = Array.from(selector.ids);
       for (const id of ids) nonempty(id, "record id");
-      return { sql: "id=ANY($1::text[])", values: [ids] };
+      return { sql: "id=ANY($1::text[])", values: [ids.filter(id => !hasUnstorableText(id))] };
     });
     await this.#init();
     return this.#transaction(async client => (await client.query(`DELETE FROM ${this.#table} WHERE ${where.sql}`, where.values)).rowCount ?? 0, true);

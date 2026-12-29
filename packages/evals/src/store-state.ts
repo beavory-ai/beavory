@@ -1,5 +1,5 @@
 import {
-  aggregateUsage, assertStorableJson, immutable, normalizeScope, randomIds, requireId, systemClock, type UsageSummary,
+  aggregateUsage, assertStorableJson, fail, immutable, normalizeScope, randomIds, requireId, systemClock, type UsageSummary,
 } from "@beavory/core";
 import { EVAL_ERROR_CODE, evalError } from "./errors.js";
 import type {
@@ -17,8 +17,11 @@ export const EVAL_LEASE_MS = 300_000;
 const MAX_INITIAL_VERSION = 2 ** 30;
 /** A longer result loses its messages, the arguments and outputs of its tools, and all of its replay but the usage; MongoDB takes 16 MB per document. */
 export const MAX_RESULT_CHARS = 4_000_000;
+/** Every running case and every result holds the case's content. */
+const MAX_CASE_CHARS = 1_000_000;
 /** The statuses a claim takes: a crashed or failed experiment continues, a waiting one was answered or is cancelled. */
 const CLAIMABLE: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING, EVAL_EXPERIMENT_STATUS.WAITING, EVAL_EXPERIMENT_STATUS.FAILED];
+const INVALID_DATA = "InvalidData";
 const COUNT = { passed: "passed", failed: "failed", error: "errors", waiting: "waiting" } as const;
 
 /*
@@ -38,13 +41,13 @@ export const changeDataset = (dataset: EvalDataset, { description, scorers }: Ev
 
 export function prepareCase({ scope }: EvalDataset, { id, datasetId, input, context, toolResults, approvals, expected, metadata }: CreateEvalCase): EvalCase {
   const now = systemClock.now();
-  return storable<EvalCase>({
+  return storableCase({
     id: requireId(id ?? randomIds.next("case"), "case id"), datasetId, scope, input, context: context ?? null, toolResults: toolResults ?? [],
     approvals: approvals ?? [], expected: expected ?? {}, metadata: metadata ?? null, createdAt: now, updatedAt: now,
   });
 }
 export const changeCase = (evalCase: EvalCase, { input, context, toolResults, approvals, expected, metadata }: EvalCaseChanges): EvalCase =>
-  storable<EvalCase>({ ...evalCase, ...given({ input, context, toolResults, approvals, expected, metadata }), updatedAt: systemClock.now() });
+  storableCase({ ...evalCase, ...given({ input, context, toolResults, approvals, expected, metadata }), updatedAt: systemClock.now() });
 export const addAnswers = (evalCase: EvalCase, answers: { toolResults: readonly SavedToolResult[]; approvals: readonly SavedApproval[] }): EvalCase =>
   changeCase(evalCase, { toolResults: [...evalCase.toolResults, ...answers.toolResults], approvals: [...evalCase.approvals, ...answers.approvals] });
 
@@ -150,6 +153,11 @@ export function addUsage(a: UsageSummary, b: UsageSummary, sign: 1 | -1 = 1): Us
 const given = <T extends object>(changes: T): Partial<T> => Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)) as Partial<T>;
 
 /** An immutable copy of JSON every store can keep: InvalidData for U+0000, lone surrogates and what is not JSON. */
+function storableCase(value: EvalCase): EvalCase {
+  const evalCase = storable(value);
+  if (JSON.stringify(evalCase).length > MAX_CASE_CHARS) fail(INVALID_DATA, `Case ${evalCase.id} is longer than ${MAX_CASE_CHARS} characters`);
+  return evalCase;
+}
 function storable<T>(value: T): T {
   const copy = immutable(value) as T;
   assertStorableJson(copy);

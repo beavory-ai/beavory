@@ -6,14 +6,13 @@ const COMMIT_CONFLICT = "CommitConflict";
 const INVALID_DATA = "InvalidData";
 const UNIQUE_VIOLATION = "23505";
 const PROGRAM_LIMIT_EXCEEDED = "54000";
-const INVALID_TEXT = "22021";
+/** U+0000 in a text, and in JSON. */
+const INVALID_TEXT: readonly unknown[] = ["22021", "22P05"];
 const NUL = "\u0000";
 /** A unique violation in the catalogs, or a table, index, type or schema that exists. */
 const NAME_TAKEN: readonly (string | undefined)[] = [UNIQUE_VIOLATION, "42P07", "42710", "42P06"];
 /** The first two can meet a new schema and then a new table; a third needs yet another writer. */
 const NAME_ATTEMPTS = 3;
-/** Whether PostgreSQL refuses this parameter. */
-export const hasNul = (value: unknown): boolean => typeof value === "string" && value.includes(NUL);
 export const KEY_EXISTS = "Storage key already exists";
 
 export async function transaction<T>(
@@ -46,7 +45,7 @@ export async function transaction<T>(
     } catch (rollbackError) {
       discard = rollbackError instanceof Error ? rollbackError : true;
     }
-    if ((error as { code?: string } | null)?.code === INVALID_TEXT) throw new BeavoryError(INVALID_DATA, "PostgreSQL cannot store text with U+0000", { cause: error });
+    if (INVALID_TEXT.includes((error as { code?: string } | null)?.code)) throw new BeavoryError(INVALID_DATA, "PostgreSQL cannot store text with U+0000", { cause: error });
     throw error;
   } finally {
     client.release(discard);

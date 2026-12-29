@@ -3,7 +3,7 @@ import type {
 } from "@beavory/evals";
 import type { Scope } from "@beavory/core";
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
-import { bad, body, required, safeError, validateFields, wireModel, HTTP_STATUS, PAGE_QUERY_FIELDS, ROUTE_PARAM } from "../protocol.js";
+import { bad, body, required, safeError, validateFields, wireModel, HTTP_ERROR_MESSAGE, HTTP_STATUS, PAGE_QUERY_FIELDS, ROUTE_PARAM } from "../protocol.js";
 import { readQuery, readScope, scoped } from "../access.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 
@@ -27,7 +27,14 @@ export const EXPERIMENT_START_FIELDS = [...EXPERIMENT_CONTINUE_FIELDS, "modelOpt
 export const RESULT_STATUSES = ["passed", "failed", "error", "waiting"] as const satisfies readonly EvalResultStatus[];
 
 const publicExperiment = (experiment: EvalExperiment): EvalExperiment => ({ ...experiment, error: safeError(experiment.error) });
-const publicResult = (result: EvalResult): EvalResult => ({ ...result, error: safeError(result.error) });
+/** A real tool's error is a server error; a saved one is what the user wrote. */
+const publicResult = (result: EvalResult): EvalResult => ({
+  ...result, error: safeError(result.error),
+  tools: result.tools.map(tool => tool.real && tool.error !== null ? { ...tool, error: HTTP_ERROR_MESSAGE.REQUEST_FAILED } : tool),
+});
+/** Each case or result may have millions of characters; a longer page ends early and has a cursor. */
+const LARGE_ITEMS_PAGE_LIMIT = 20;
+const shortPage = <T extends { limit?: number }>(options: T): T => ({ ...options, limit: Math.min(options.limit ?? LARGE_ITEMS_PAGE_LIMIT, LARGE_ITEMS_PAGE_LIMIT) });
 
 /** The body's fields, with the ones that every route treats alike checked; Evals checks the others. */
 async function fieldsOf(c: EndpointRequest, allowed: readonly string[], needed: readonly string[] = []): Promise<Record<string, any>> {
@@ -45,7 +52,7 @@ export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegist
   const experimentId = (c: EndpointRequest) => c.param(ROUTE_PARAM.EXPERIMENT_ID)!;
   const page = (c: EndpointRequest, fields: readonly string[] = []) => {
     const { scope, query } = readQuery(c, [...PAGE_QUERY_FIELDS, ...fields]);
-    return { ...query, scope } as { scope: Scope | undefined; status?: string };
+    return { ...query, scope } as { scope: Scope | undefined; limit?: number; status?: string };
   };
   const remove = async (removed: Promise<boolean>) => {
     if (!await removed) required(null);
@@ -61,7 +68,7 @@ export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegist
   });
   app.delete(DATASET_PATH, async c => remove(evals().datasets.delete(datasetId(c), { scope: readScope(c) })));
 
-  app.get(CASES_PATH, async c => json(await evals().cases.list({ ...page(c), datasetId: datasetId(c) })));
+  app.get(CASES_PATH, async c => json(await evals().cases.list({ ...shortPage(page(c)), datasetId: datasetId(c) })));
   app.post(CASES_PATH, async c => {
     const { scope, ...evalCase } = await fieldsOf(c, CASE_CREATE_FIELDS);
     return json(await evals().cases.create({ ...evalCase, datasetId: datasetId(c) } as CreateEvalCase, { scope }), HTTP_STATUS.CREATED);
@@ -89,7 +96,7 @@ export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegist
   app.get(EXPERIMENT_PATH, async c => json(publicExperiment(await experiment(c, readScope(c)))));
   app.delete(EXPERIMENT_PATH, async c => remove(evals().experiments.delete(experimentId(c), { scope: readScope(c) })));
   app.get(EXPERIMENT_PATH + "/results", async c => {
-    const options = page(c, ["status"]);
+    const options = shortPage(page(c, ["status"]));
     if (options.status !== undefined && !(RESULT_STATUSES as readonly string[]).includes(options.status)) bad("Invalid status");
     await experiment(c, options.scope);
     const { items, nextCursor } = await evals().experiments.results(experimentId(c), options as { status?: EvalResultStatus });

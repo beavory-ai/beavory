@@ -113,6 +113,9 @@ export interface EvalExperiment {
   endedAt: string | null;
 }
 
+/** What changes while an experiment runs. A store writes only this for a result, so its cost does not follow the number of cases. */
+export type EvalProgress = Pick<EvalExperiment, "id" | "scope" | "status" | "version" | "leaseExpiresAt" | "summary" | "error" | "updatedAt" | "endedAt">;
+
 export type EvalWaitingFor =
   | { kind: "tool"; tool: string; arguments: JsonObject }
   | { kind: "approval"; interruption: string; tool: string | null; arguments: JsonObject | null; payload: JsonValue; responseJsonSchema: JsonObject };

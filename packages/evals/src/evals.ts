@@ -210,7 +210,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       return run.done;
     }
     const claimed = await this.#store.claimExperiment(id, experiment.version, query);
-    return this.#store.finishExperiment(id, claimed.version, { status: "cancelled" });
+    return { ...claimed, ...await this.#store.finishExperiment(id, claimed.version, { status: "cancelled" }) };
   }
 
   #hold(experiment: EvalExperiment, agent: AnyAgent, model: ModelSelection, concurrency: number, signal?: AbortSignal): ExperimentRun {

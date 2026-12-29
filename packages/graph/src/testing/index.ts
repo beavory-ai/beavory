@@ -56,6 +56,13 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect((await store.create({ graphId: GRAPH, runId: "fixed", input: null })).runId).toBe("fixed");
     }));
 
+    it("finds nothing for an id or a scope with U+0000", withStore(async (store) => {
+      const id = "a\u0000b", scope = { tenant: id };
+      expect(await Promise.all([store.get(id, "r"), store.get("g", id), store.get("g", "r", { scope })])).toEqual([null, null, null]);
+      expect([await store.list({ graphId: id }), await store.list({ graphId: "g", scope })].flatMap(({ items }) => items)).toEqual([]);
+      expect(await store.delete("g", id)).toBe(false);
+    }));
+
     it("create keeps context", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null, context: { tenantId: "t1" } });
       expect(run.context).toEqual({ tenantId: "t1" });

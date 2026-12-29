@@ -2,7 +2,7 @@ import { canonicalJson, immutable, limitOf, type Page, type PageOptions, type St
 import {
   answerEvalCase, changeEvalCase, changeEvalDataset, claimEvalExperiment, evalAfter, evalAlreadyExists, evalBinding, evalCaseNotFound, evalDatasetInUse, evalDatasetNotFound,
   evalExperimentNotFound, evalPage, evalResultId, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
-  type EvalCase, type EvalDataset, type EvalExperiment, type EvalReplay, type EvalResult, type EvalStore,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalProgress, type EvalReplay, type EvalResult, type EvalStore,
 } from "@beavory/evals";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
 import { scopePredicate } from "./queries.js";
@@ -12,9 +12,10 @@ import { guardClosed } from "./closed.js";
 
 const EVAL_STORE_CLOSED = "Eval store closed";
 
-/** `body` is written once; a result writes only `state`, so its cost does not follow the number of cases. */
-const split = ({ status, version, leaseExpiresAt, summary, error, updatedAt, endedAt, ...body }: EvalExperiment) =>
-  ({ body: canonicalJson(body), state: canonicalJson({ status, version, leaseExpiresAt, summary, error, updatedAt, endedAt }) });
+/** An experiment is stored in two parts: `body` is written once, and a result reads and writes only `state`. */
+const bodyOf = ({ status, version, leaseExpiresAt, summary, error, updatedAt, endedAt, ...body }: EvalExperiment): string => canonicalJson(body);
+const stateOf = ({ id, scope, status, version, leaseExpiresAt, summary, error, updatedAt, endedAt }: EvalProgress): string =>
+  canonicalJson({ id, scope, status, version, leaseExpiresAt, summary, error, updatedAt, endedAt });
 type Lists = Parameters<typeof evalBinding>[0];
 type Row = { body: string; state?: string };
 
@@ -46,9 +47,12 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
     db.prepare(`UPDATE ${table} SET body=? WHERE id=?`).run(canonicalJson(row), row.id);
     return row;
   };
-  const experiment = (id: string, query?: StateQuery) => find<EvalExperiment>(experiments, id, query) ?? evalExperimentNotFound(id);
-  const advance = (next: EvalExperiment): EvalExperiment => {
-    db.prepare(`UPDATE ${progress} SET body=? WHERE id=?`).run(split(next).state, next.id);
+  const progressOf = (id: string): EvalProgress => {
+    const row = db.prepare(`SELECT body FROM ${progress} WHERE id=?`).get(id) as Row | undefined;
+    return row ? parse<EvalProgress>(row) : evalExperimentNotFound(id);
+  };
+  const advance = <T extends EvalProgress>(next: T): T => {
+    db.prepare(`UPDATE ${progress} SET body=? WHERE id=?`).run(stateOf(next), next.id);
     return next;
   };
   let closed = false;
@@ -81,25 +85,25 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
     deleteCase: async (id, query) => transaction(db, () => find(cases, id, query) !== null && db.prepare(`DELETE FROM ${cases} WHERE id=?`).run(id).changes > 0),
     createExperiment: async (input) => transaction(db, () => {
       if (!find(datasets, input.datasetId, { scope: input.scope })) evalDatasetNotFound(input.datasetId);
-      const row = prepareEvalExperiment(input), { body, state } = split(row);
-      const { changes } = db.prepare(`INSERT INTO ${experiments}(id,dataset_id,created_at,body) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`).run(row.id, row.datasetId, row.createdAt, body);
+      const row = prepareEvalExperiment(input);
+      const { changes } = db.prepare(`INSERT INTO ${experiments}(id,dataset_id,created_at,body) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`).run(row.id, row.datasetId, row.createdAt, bodyOf(row));
       if (!changes) evalAlreadyExists(row.id);
-      db.prepare(`INSERT INTO ${progress}(id,body) VALUES(?,?)`).run(row.id, state);
+      db.prepare(`INSERT INTO ${progress}(id,body) VALUES(?,?)`).run(row.id, stateOf(row));
       return row;
     }),
     getExperiment: async (id, query) => find<EvalExperiment>(experiments, id, query),
     listExperiments: async (query) => list<EvalExperiment>(experiments, "experiments", query, { dataset_id: query.datasetId }, "<"),
-    claimExperiment: async (id, version, query) => transaction(db, () => advance(claimEvalExperiment(experiment(id, query), version))),
-    renewExperiment: async (id, version) => transaction(db, () => advance(renewEvalExperiment(experiment(id), version))),
+    claimExperiment: async (id, version, query) => transaction(db, () => advance(claimEvalExperiment(find<EvalExperiment>(experiments, id, query) ?? evalExperimentNotFound(id), version))),
+    renewExperiment: async (id, version) => transaction(db, () => advance(renewEvalExperiment(progressOf(id), version))),
     saveResult: async (id, version, value, replay) => transaction(db, () => {
       const previous = find<EvalResult>(results, evalResultId(id, value.caseId, value.repetition));
-      const saved = saveEvalResult(experiment(id), version, value, replay, previous), { result } = saved;
+      const saved = saveEvalResult(progressOf(id), version, value, replay, previous), { result } = saved;
       db.prepare(`INSERT INTO ${results}(id,experiment_id,status,created_at,body,replay) VALUES(?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET status=excluded.status,body=excluded.body,replay=excluded.replay`)
         .run(result.id, id, result.status, result.createdAt, canonicalJson(result), saved.replay && canonicalJson(saved.replay));
       return { experiment: advance(saved.experiment), result };
     }),
-    finishExperiment: async (id, version, outcome) => transaction(db, () => advance(finishEvalExperiment(experiment(id), version, outcome))),
+    finishExperiment: async (id, version, outcome) => transaction(db, () => advance(finishEvalExperiment(progressOf(id), version, outcome))),
     deleteExperiment: async (id, query) => transaction(db, () => {
       if (!find(experiments, id, query)) return false;
       db.prepare(`DELETE FROM ${results} WHERE experiment_id=?`).run(id);

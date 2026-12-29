@@ -21,10 +21,11 @@ const passed: SaveEvalResult = {
 describe.skipIf(!uri)("MongoDB eval store (requires BEAVORY_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   evalStoreConformance("mongodb eval store", () => createMongoDBEvalStore({ database: newDatabase() }));
 
-  it("sends as much for a result of a long experiment as for one of a short experiment, in one commit", async () => {
+  it("sends and reads as much for a result of a long experiment as for one of a short experiment, in one commit", async () => {
     const client = newClient({ monitorCommands: true }), store = await createMongoDBEvalStore({ database: client.db(newName()) });
     const sent: { name: string; bytes: number }[] = [];
     client.on("commandStarted", ({ commandName, command }) => { sent.push({ name: commandName, bytes: JSON.stringify([command.updates, command.documents]).length }); });
+    client.on("commandSucceeded", ({ commandName, reply }) => { sent.push({ name: commandName + " reply", bytes: JSON.stringify(reply).length }); });
     const written = async (cases: number) => {
       const { id, version } = await started(store, cases);
       sent.length = 0;
@@ -34,6 +35,22 @@ describe.skipIf(!uri)("MongoDB eval store (requires BEAVORY_TEST_MONGODB_URL)", 
       return sent.reduce((total, { bytes }) => total + bytes, 0);
     };
     expect(await written(5000)).toBeLessThan(await written(1) * 1.5);
+  });
+
+  it("makes cases of one dataset one after another instead of repeating those that collide", async () => {
+    const client = newClient({ monitorCommands: true }), store = await createMongoDBEvalStore({ database: client.db(newName()) }), names: string[] = [];
+    await store.createDataset({ id: "d", agentId: "support" });
+    client.on("commandStarted", ({ commandName }) => { names.push(commandName); });
+    await Promise.all(Array.from({ length: 30 }, (_, index) => store.createCase({ id: index === 3 ? "c4" : `c${index}`, datasetId: "d", input: "x" }).catch(() => { })));
+    expect(names.filter((name) => name === "findAndModify")).toHaveLength(30);
+    expect((await store.listCases({ datasetId: "d" })).items).toHaveLength(29);
+  });
+
+  it("refuses a result of more than 16 MB as data, so that it costs only itself", async () => {
+    const store = await createMongoDBEvalStore({ database: newDatabase() }), { id, version } = await started(store, 1);
+    await expect(store.saveResult(id, version, { ...passed, text: "\u8a9e".repeat(6_000_000) }, null)).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(store.createCase({ datasetId: (await store.getExperiment(id))!.datasetId, input: "x".repeat(17_000_000) })).rejects.toMatchObject({ code: "InvalidData" });
+    expect((await store.getExperiment(id))!.version).toBe(version);
   });
 
   it("has an index for each list", async () => {

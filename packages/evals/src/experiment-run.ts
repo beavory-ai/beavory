@@ -2,7 +2,7 @@ import { aggregateUsage, BeavoryError, errorInfo, type Agent, type ErrorInfo, ty
 import { BeavoryEvalError } from "./errors.js";
 import { caseNotFound, EVAL_LEASE_MS, resultId } from "./store-state.js";
 import type { EvalExperimentOutcome, EvalStore, SaveEvalResult } from "./store.js";
-import { EVAL_EXPERIMENT_STATUS, EVAL_RESULT_STATUS, type EvalExperiment, type EvalReplay, type EvalResult } from "./types.js";
+import { EVAL_EXPERIMENT_STATUS, EVAL_RESULT_STATUS, type EvalExperiment, type EvalProgress, type EvalReplay, type EvalResult } from "./types.js";
 import { runCase } from "./run-case.js";
 import type { Scorer } from "./scorer.js";
 
@@ -120,8 +120,8 @@ export class ExperimentRun {
     return this.#write((version) => this.#options.store.finishExperiment(this.#experiment.id, version, outcome));
   }
 
-  #write(write: (version: number) => Promise<EvalExperiment>): Promise<EvalExperiment> {
-    const written = this.#writes.then(async () => (this.#experiment = await write(this.#experiment.version)));
+  #write(write: (version: number) => Promise<EvalProgress>): Promise<EvalExperiment> {
+    const written = this.#writes.then(async () => (this.#experiment = { ...this.#experiment, ...await write(this.#experiment.version) }));
     this.#writes = written.catch(() => { });
     return written;
   }

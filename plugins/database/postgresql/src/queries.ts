@@ -11,10 +11,21 @@ import {
   type Page,
 } from "@beavory/core";
 
-export function scopeFilter(scope: Scope = {}, values: unknown[]): string {
+const NUL = "\u0000";
+const hasNul = (value: unknown): boolean => typeof value === "string" && value.includes(NUL);
+
+export function scopeFilter(scope: Scope = {}, values: unknown[], column = "body->'scope'"): string {
   normalizeScope(scope);
+  const parts = Object.entries(scope).flat();
+  // PostgreSQL would read the scope of every row, and expect it to match few.
+  if (!parts.length) return "TRUE";
+  if (parts.some(hasNul)) return "FALSE";
   values.push(canonicalJson(scope));
-  return `body->'scope' @> $${values.length}::jsonb`;
+  return `${column} @> $${values.length}::jsonb`;
+}
+/** The rows of a query. PostgreSQL refuses U+0000 in a parameter, and no stored text has it. */
+export async function select(client: Pick<PoolClient, "query">, sql: string, values: unknown[]): Promise<any[]> {
+  return values.some(hasNul) ? [] : (await client.query(sql, values)).rows;
 }
 export async function page<T>(
   client: Pick<PoolClient, "query">,

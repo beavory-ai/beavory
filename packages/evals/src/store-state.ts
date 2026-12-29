@@ -7,7 +7,7 @@ import type {
 } from "./store.js";
 import {
   EVAL_EXPERIMENT_STATUS, EVAL_RESULT_STATUS,
-  type EvalCase, type EvalDataset, type EvalExperiment, type EvalExperimentStatus, type EvalReplay, type EvalResult, type EvalSummary,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalExperimentStatus, type EvalProgress, type EvalReplay, type EvalResult, type EvalSummary,
   type SavedApproval, type SavedToolResult,
 } from "./types.js";
 
@@ -58,7 +58,7 @@ export function prepareExperiment(experiment: CreateEvalExperiment): EvalExperim
   });
 }
 
-export function claimExperiment(experiment: EvalExperiment, version: number): EvalExperiment {
+export function claimExperiment<T extends EvalProgress>(experiment: T, version: number): T {
   if (experiment.status === EVAL_EXPERIMENT_STATUS.RUNNING && Date.parse(experiment.leaseExpiresAt!) > Date.parse(systemClock.now()))
     evalError(EVAL_ERROR_CODE.CONFLICT, `Experiment ${experiment.id} is running in another process, or was until ${experiment.leaseExpiresAt} at the latest`,
       { status: experiment.status, version: experiment.version, leaseExpiresAt: experiment.leaseExpiresAt });
@@ -66,13 +66,13 @@ export function claimExperiment(experiment: EvalExperiment, version: number): Ev
   return next({ ...experiment, status: EVAL_EXPERIMENT_STATUS.RUNNING, error: null, endedAt: null });
 }
 
-export function renewExperiment(experiment: EvalExperiment, version: number): EvalExperiment {
+export function renewExperiment<T extends EvalProgress>(experiment: T, version: number): T {
   expectExperiment(experiment, version);
   return next(experiment);
 }
 
 /** `previous`: the stored result with the id of `resultId`, which must be waiting. */
-export function saveResult(experiment: EvalExperiment, version: number, value: SaveEvalResult, replay: EvalReplay | null, previous: EvalResult | null) {
+export function saveResult<T extends EvalProgress>(experiment: T, version: number, value: SaveEvalResult, replay: EvalReplay | null, previous: EvalResult | null) {
   expectExperiment(experiment, version);
   if (previous && previous.status !== EVAL_RESULT_STATUS.WAITING)
     evalError(EVAL_ERROR_CODE.CONFLICT, `Result ${previous.id} is ${previous.status}`, { status: previous.status });
@@ -91,7 +91,7 @@ export function saveResult(experiment: EvalExperiment, version: number, value: S
   return { experiment: next({ ...experiment, summary: count(summary, result, 1) }), result, replay: kept && storable(kept) };
 }
 
-export function finishExperiment(experiment: EvalExperiment, version: number, outcome: EvalExperimentOutcome): EvalExperiment {
+export function finishExperiment<T extends EvalProgress>(experiment: T, version: number, outcome: EvalExperimentOutcome): T {
   expectExperiment(experiment, version);
   return next({
     ...experiment, status: outcome.status, error: "error" in outcome ? outcome.error : null,
@@ -99,7 +99,9 @@ export function finishExperiment(experiment: EvalExperiment, version: number, ou
   });
 }
 
-export const resultId = (experimentId: string, caseId: string, repetition: number): string => `${experimentId}:${caseId}:${repetition}`;
+export const resultId = (experimentId: string, caseId: string, repetition: number): string => `${part(experimentId)}:${part(caseId)}:${repetition}`;
+/** So that `x` with case `y:c` and `x:y` with case `c` differ. */
+const part = (id: string): string => id.replaceAll("%", "%25").replaceAll(":", "%3A");
 
 export const datasetNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.DATASET_NOT_FOUND, "Dataset not found: " + id);
 export const caseNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.CASE_NOT_FOUND, "Case not found: " + id);
@@ -107,16 +109,16 @@ export const experimentNotFound = (id: string): never => evalError(EVAL_ERROR_CO
 export const alreadyExists = (id: string): never => evalError(EVAL_ERROR_CODE.CONFLICT, "Already exists: " + id);
 export const datasetInUse = (id: string): never => evalError(EVAL_ERROR_CODE.CONFLICT, `Dataset ${id} has experiments; delete those first`);
 
-function expectExperiment(experiment: EvalExperiment, version: number, statuses: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING]): void {
+function expectExperiment(experiment: EvalProgress, version: number, statuses: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING]): void {
   if (experiment.version !== version || !statuses.includes(experiment.status))
     evalError(EVAL_ERROR_CODE.CONFLICT, `Experiment ${experiment.id} is ${experiment.status} at version ${experiment.version}`,
       { status: experiment.status, version: experiment.version });
 }
 
 /** The experiment after a write: a new version, and a fresh lease while it is `running`. */
-function next(experiment: EvalExperiment): EvalExperiment {
+function next<T extends EvalProgress>(experiment: T): T {
   const now = systemClock.now();
-  return storable<EvalExperiment>({
+  return storable<T>({
     ...experiment, version: experiment.version + 1, updatedAt: now, leaseExpiresAt: experiment.status === EVAL_EXPERIMENT_STATUS.RUNNING ? leaseFrom(now) : null,
   });
 }

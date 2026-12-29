@@ -142,7 +142,7 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
     }));
 
     it("counts each result, and replaces a waiting one", withStore(async (store) => {
-      const { id, version } = await started(store);
+      const running = await started(store), { id, version } = running;
       const unchecked = await store.saveResult(id, version, result("c1", "passed"), null);
       expect(unchecked.experiment).toMatchObject({ version: version + 1, summary: { passed: 1, unchecked: 1, usage: { metrics: { inputTokens: { knownTotal: 10 } } } } });
       expect(unchecked.result).toMatchObject({ id: `${id}:c1:0`, experimentId: id, scope: {}, status: "passed" });
@@ -155,12 +155,12 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       expect(done.experiment.summary).toMatchObject({ passed: 2, failed: 1, waiting: 0, usage: { metrics: { inputTokens: { knownTotal: 35, knownAttempts: 3, totalAttempts: 3 } } } });
       expect(done.result.createdAt).toBe(waiting.result.createdAt);
       expect(await store.getReplay(waiting.result.id)).toBeNull();
-      expect(await store.getExperiment(id)).toEqual(done.experiment);
+      expect(await store.getExperiment(id)).toEqual({ ...running, ...done.experiment });
       expect(await store.getResult(done.result.id)).toEqual(done.result);
       expect((await store.listResults({ experimentId: id })).items).toHaveLength(3);
       // A result that ended stays.
       await expect(store.saveResult(id, version + 4, result("c2", "passed"), null)).rejects.toEqual(code("EvalConflict"));
-      expect(await store.getExperiment(id)).toEqual(done.experiment);
+      expect(await store.getExperiment(id)).toEqual({ ...running, ...done.experiment });
     }));
 
     it("keeps a result that is too large without its messages, tool data and replay", withStore(async (store) => {
@@ -199,7 +199,7 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
         ])
           await expect(write()).rejects.toEqual(code("EvalConflict"));
       }
-      expect(await store.getExperiment(done.id)).toEqual(done);
+      expect(await store.getExperiment(done.id)).toEqual({ ...running, ...done });
     }));
 
     it("lets one of two claims, and of a claim and a renew, win", withFakeDate(async (store) => {
@@ -271,6 +271,25 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       const same = await Promise.allSettled(Array.from({ length: 4 }, () => store.createCase({ id: "same", datasetId: id, input: "x" })));
       expect(same.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
       for (const one of same) if (one.status === "rejected") expect(one.reason).toEqual(code("EvalConflict"));
+    }));
+
+    it("keeps results apart when ids contain the character that joins them", withStore(async (store) => {
+      const { id: datasetId } = await store.createDataset({ agentId: AGENT });
+      const first = await store.createExperiment({ ...experiment(datasetId), id: "x" }), second = await store.createExperiment({ ...experiment(datasetId), id: "x:y" });
+      await store.saveResult("x", first.version, result("y:c", "waiting"), null);
+      await store.saveResult("x:y", second.version, result("c", "passed"), null);
+      expect((await store.listResults({ experimentId: "x" })).items).toMatchObject([{ caseId: "y:c", status: "waiting" }]);
+      expect((await store.listResults({ experimentId: "x:y" })).items).toMatchObject([{ caseId: "c", status: "passed" }]);
+    }));
+
+    it("finds nothing for an id or a scope with U+0000", withStore(async (store) => {
+      const id = "a\u0000b", scope = { tenant: id };
+      expect(await Promise.all([store.getDataset(id), store.getCase(id), store.getExperiment(id), store.getResult(id), store.getReplay(id), store.getDataset("a", { scope })])).toEqual([null, null, null, null, null, null]);
+      expect(await Promise.all([store.deleteDataset(id), store.deleteCase(id), store.deleteExperiment(id)])).toEqual([false, false, false]);
+      for (const { items } of [await store.listDatasets({ agentId: id }), await store.listDatasets({ scope }), await store.listCases({ datasetId: id }), await store.listExperiments({ datasetId: id }), await store.listResults({ experimentId: id })])
+        expect(items).toEqual([]);
+      await expect(store.createCase({ datasetId: id, input: "x" })).rejects.toEqual(code("EvalDatasetNotFound"));
+      await expect(store.claimExperiment(id, 1)).rejects.toEqual(code("EvalExperimentNotFound"));
     }));
 
     it("hides every record from another scope", withStore(async (store) => {

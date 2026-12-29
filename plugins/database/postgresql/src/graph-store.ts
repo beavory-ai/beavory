@@ -5,9 +5,9 @@ import {
   graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphAgentRecord, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@beavory/graph";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
-import { scopeFilter } from "./queries.js";
+import { scopeFilter, select } from "./queries.js";
 import { GRAPH_TABLE, initializeGraphSchema } from "./schema.js";
-import { transaction } from "./transaction.js";
+import { refuseLongId, transaction } from "./transaction.js";
 import { guardClosed } from "./closed.js";
 
 const GRAPH_STORE_CLOSED = "Graph store closed";
@@ -20,7 +20,7 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
   const find = async (client: Pick<PoolClient, "query">, graphId: string, runId: string, scope?: Scope) => {
     const values: unknown[] = [graphId, runId];
     const where = scopeFilter(scope, values);
-    const { rows } = await client.query(`SELECT body FROM ${runs} WHERE graph_id=$1 AND run_id=$2 AND ${where}`, values);
+    const rows = await select(client, `SELECT body FROM ${runs} WHERE graph_id=$1 AND run_id=$2 AND ${where}`, values);
     return rows[0] ? immutable(rows[0].body) as GraphRun : null;
   };
   const save = async (client: PoolClient, run: GraphRun) => {
@@ -43,7 +43,7 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
       const run = prepareGraphRun(input);
       const { rowCount } = await db.pool.query(
         `INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-        [run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run)]);
+        [run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run)]).catch(refuseLongId);
       return rowCount ? run : graphRunAlreadyExists(run.runId);
     },
     claim: async (graphId, runId, version, query) => write(graphId, runId, async (client) =>
@@ -74,7 +74,7 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
       if (query.status) { values.push(query.status); where += ` AND status=$${values.length}`; }
       if (after) { values.push(after[0], after[1]); where += ` AND (created_at,run_id)<($${values.length - 1},$${values.length})`; }
       values.push(limit + 1);
-      const { rows } = await db.pool.query(
+      const rows = await select(db.pool,
         `SELECT body FROM ${runs} WHERE ${where} ORDER BY created_at DESC,run_id DESC LIMIT $${values.length}`, values);
       return graphPage(rows.map((row) => immutable(row.body) as GraphRun), limit, binding, (run) => [run.createdAt, run.runId]);
     },

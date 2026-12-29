@@ -1,6 +1,6 @@
 import type { ErrorInfo, Page, PageOptions, Scope, StateQuery } from "@beavory/core";
 import type {
-  EvalCase, EvalCaseContent, EvalDataset, EvalExperiment, EvalReplay, EvalResult, EvalResultStatus, SavedApproval, SavedToolResult,
+  EvalCase, EvalCaseContent, EvalDataset, EvalExperiment, EvalProgress, EvalReplay, EvalResult, EvalResultStatus, SavedApproval, SavedToolResult,
 } from "./types.js";
 
 export interface CreateEvalDataset {
@@ -52,10 +52,10 @@ export interface EvalStore {
   listExperiments(query: EvalExperimentsQuery): Promise<Page<EvalExperiment>>;
   /** Takes a `waiting` or `failed` experiment, or a `running` one whose lease expired, for a new process. */
   claimExperiment(id: string, version: number, query?: StateQuery): Promise<EvalExperiment>;
-  renewExperiment(id: string, version: number): Promise<EvalExperiment>;
+  renewExperiment(id: string, version: number): Promise<EvalProgress>;
   /** Stores a result, replacing the waiting one of its case and repetition, with the experiment's summary. `replay` is kept only while it waits. */
-  saveResult(id: string, version: number, result: SaveEvalResult, replay: EvalReplay | null): Promise<{ experiment: EvalExperiment; result: EvalResult }>;
-  finishExperiment(id: string, version: number, outcome: EvalExperimentOutcome): Promise<EvalExperiment>;
+  saveResult(id: string, version: number, result: SaveEvalResult, replay: EvalReplay | null): Promise<{ experiment: EvalProgress; result: EvalResult }>;
+  finishExperiment(id: string, version: number, outcome: EvalExperimentOutcome): Promise<EvalProgress>;
   /** Deletes its results too. */
   deleteExperiment(id: string, query?: StateQuery): Promise<boolean>;
 

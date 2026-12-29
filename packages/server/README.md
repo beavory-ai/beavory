@@ -51,7 +51,7 @@ Agent descriptors carry `links.sessions` only when a Controller is registered fo
 them; Session, Thread and records APIs require one and otherwise answer 404
 `SessionsNotSupported`. Controllers are an SDK concept and do not appear in URLs. Direct independent Agent calls do not gain Session
 queues, persisted conversation history or model selection from an implicit host.
-`beavory.shutdown()` disposes explicit Controllers and shuts down independent Agents.
+`beavory.shutdown()` stops running experiments, disposes explicit Controllers and shuts down independent Agents.
 
 Optional `server` configuration contains `prefix`, `openapiPath`, `auth`,
 `fastifyOptions` and `configure`; adapters read the first three. The listening
@@ -190,6 +190,9 @@ reconnect restores the current handle without replaying failed input.
 | Thread item suffix | GET `/checkpoints/:checkpointId`, `/streams/:streamId`, `/interrupts/:interruptId` |
 | `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId`. Only namespaces registered with `defineRecord` (Controller `records` or a plugin) are served; others answer 404 |
 | `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream` (`{ input }` or `{ resume }`, with `options`; `/stream` sends `beavory-run-id`); GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/abort` |
+| `/api/evals/datasets` | GET list; POST create; `/:datasetId` GET, PATCH, DELETE; `/:datasetId/cases` GET list, POST create, POST `/from-run`; `/:datasetId/experiments` GET list, POST start. Only with `new Beavory({ evals })`, an `Evals` of `@beavory/evals`; others answer 404 |
+| `/api/evals/cases/:caseId` | GET, PATCH, DELETE |
+| `/api/evals/experiments/:experimentId` | GET, DELETE; GET `/results`, `/compare?baselineId=`; POST `/answer`, `/continue`, `/cancel`. Starting answers at once; read the experiment until it ended or waits |
 
 History accepts `limit`, `cursor` and `atCheckpointId`. Execution lists accept
 `status`, `limit` and `cursor`, with the SDK's existing bounds and cursor binding.

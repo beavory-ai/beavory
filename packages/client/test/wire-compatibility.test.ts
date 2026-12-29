@@ -1,6 +1,7 @@
 import { expectTypeOf, test } from "vitest";
 import type * as Core from "@beavory/core";
 import type * as Client from "../src/index.js";
+import type * as Evals from "@beavory/evals";
 import type * as Graph from "@beavory/graph";
 
 // Core is a test oracle only; published client declarations must be standalone.
@@ -36,6 +37,37 @@ test("client-owned wire DTOs preserve the current server contract", () => {
   // Graph call options over HTTP are the graph's, without the store the server passes.
   expectTypeOf<Exclude<keyof Client.GraphCallOptions, "signal">>().toEqualTypeOf<Exclude<keyof Graph.GraphCallOptions, "store" | "signal">>();
   expectTypeOf<Client.GraphAnswerInput>().toEqualTypeOf<Graph.GraphAnswer>();
+});
+
+test("evals DTOs and inputs are those of @beavory/evals", () => {
+  expectTypeOf<Client.EvalDatasetData>().toEqualTypeOf<Client.Serialized<Evals.EvalDataset>>();
+  expectTypeOf<Client.EvalCaseData>().toEqualTypeOf<Client.Serialized<Evals.EvalCase>>();
+  expectTypeOf<Client.EvalExperimentData>().toEqualTypeOf<Client.Serialized<Evals.EvalExperiment>>();
+  expectTypeOf<Client.EvalResultData>().toEqualTypeOf<Client.Serialized<Evals.EvalResult>>();
+  expectTypeOf<Client.EvalComparisonData>().toEqualTypeOf<Client.Serialized<Evals.EvalComparison>>();
+  type Core = Evals.Evals;
+  type Mine = Client.EvalsClient;
+  expectTypeOf<keyof Mine["datasets"]>().toEqualTypeOf<keyof Core["datasets"]>();
+  expectTypeOf<keyof Mine["cases"]>().toEqualTypeOf<keyof Core["cases"]>();
+  // `run` would hold a request open for minutes: start, then read the experiment until it ended.
+  expectTypeOf<keyof Mine["experiments"]>().toEqualTypeOf<Exclude<keyof Core["experiments"], "run">>();
+  type Input<F extends (...args: any[]) => unknown, N extends number = 0> = Client.Serialized<NonNullable<Parameters<F>[N]>>;
+  expectTypeOf<Input<Mine["datasets"]["create"]>>().toEqualTypeOf<Client.Serialized<Evals.CreateEvalDataset>>();
+  expectTypeOf<Input<Mine["datasets"]["update"], 1>>().toEqualTypeOf<Input<Core["datasets"]["update"], 1>>();
+  expectTypeOf<Input<Mine["cases"]["create"]>>().toEqualTypeOf<Input<Core["cases"]["create"]>>();
+  expectTypeOf<Input<Mine["cases"]["createFromRun"]>>().toEqualTypeOf<Input<Core["cases"]["createFromRun"]>>();
+  expectTypeOf<Input<Mine["cases"]["update"], 1>>().toEqualTypeOf<Input<Core["cases"]["update"], 1>>();
+  expectTypeOf<Input<Mine["experiments"]["answer"], 1>>().toEqualTypeOf<Input<Core["experiments"]["answer"], 1>>();
+  type Keys<F extends (...args: any[]) => unknown, N extends number = 0> = Exclude<keyof NonNullable<Parameters<F>[N]>, "signal">;
+  expectTypeOf<Keys<Mine["datasets"]["list"]>>().toEqualTypeOf<Keys<Core["datasets"]["list"]>>();
+  expectTypeOf<Keys<Mine["cases"]["list"]>>().toEqualTypeOf<Keys<Core["cases"]["list"]>>();
+  expectTypeOf<Keys<Mine["experiments"]["list"]>>().toEqualTypeOf<Keys<Core["experiments"]["list"]>>();
+  expectTypeOf<Keys<Mine["experiments"]["results"], 1>>().toEqualTypeOf<Keys<Core["experiments"]["results"], 1>>();
+  expectTypeOf<Keys<Mine["experiments"]["start"]>>().toEqualTypeOf<Keys<Core["experiments"]["start"]>>();
+  expectTypeOf<Keys<Mine["experiments"]["continue"], 1>>().toEqualTypeOf<Keys<Core["experiments"]["continue"], 1>>();
+  // What the client reads fits what it sends.
+  expectTypeOf<Client.EvalCaseData["expected"]>().toExtend<NonNullable<Client.EvalCaseChanges["expected"]>>();
+  expectTypeOf<Client.EvalCaseData["input"]>().toExtend<Client.CreateEvalCase["input"]>();
 });
 
 test("shared JSON types are exported from the client and match core", () => {

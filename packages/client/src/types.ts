@@ -5,6 +5,9 @@ import type {
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
   MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord, GraphAgentRecord, AgentRunUpdate,
+  EvalDataset, EvalCase, EvalExperiment, EvalResult, EvalResultStatus, EvalExperimentStatus, EvalComparison,
+  EvalAnswer as WireEvalAnswer, CreateEvalDataset as WireCreateEvalDataset, EvalDatasetChanges as WireEvalDatasetChanges,
+  CreateEvalCase as WireCreateEvalCase, EvalCaseChanges as WireEvalCaseChanges,
 } from "./wire.js";
 import type { z } from "zod";
 import type { RequestOptions } from "./transport.js";
@@ -208,3 +211,32 @@ export type GraphStreamEvent<G extends GraphTypes = UntypedGraph> =
   | { type: "graph.suspended"; outcome: GraphOutcomeData<G> }
   /** Completed, failed or cancelled. */
   | { type: "graph.end"; outcome: GraphOutcomeData<G> };
+
+export type EvalDatasetData = Serialized<EvalDataset>;
+export type EvalCaseData = Serialized<EvalCase>;
+export type EvalExperimentData = Serialized<EvalExperiment>;
+export type EvalResultData = Serialized<EvalResult>;
+export type EvalComparisonData = Serialized<EvalComparison>;
+export type { EvalExperimentStatus, EvalResultStatus };
+/** Inputs as in `@beavory/evals`; their lists are readonly, so what the client read can be sent back. */
+export type CreateEvalDataset = Serialized<WireCreateEvalDataset>;
+export type EvalDatasetChanges = Serialized<WireEvalDatasetChanges>;
+export type CreateEvalCase = Serialized<WireCreateEvalCase>;
+export type EvalCaseChanges = Serialized<WireEvalCaseChanges>;
+export type EvalAnswer = Serialized<WireEvalAnswer>;
+export interface EvalDatasetsOptions extends ScopedPageOptions { agentId?: string }
+/** The cases or experiments of a dataset. */
+export interface EvalDatasetPageOptions extends ScopedPageOptions { datasetId: string }
+export interface EvalResultsOptions extends ScopedPageOptions { status?: EvalResultStatus }
+/** `signal` only closes the request; `cancel` stops an experiment. */
+export interface ContinueExperimentOptions extends ScopedRequestOptions {
+  model?: string | ModelRef;
+  /** How many cases run at a time; 4 by default, at most 1000. */
+  concurrency?: number;
+}
+export interface StartExperimentOptions extends ContinueExperimentOptions {
+  datasetId: string;
+  modelOptions?: JsonObject;
+  /** How often each case runs; 1 by default, at most 1000. */
+  repeat?: number;
+}

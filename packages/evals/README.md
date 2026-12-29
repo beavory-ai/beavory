@@ -130,6 +130,31 @@ The verdict is `better` or `worse` only when chance alone would give such a diff
 
 Cases are compared only where input, context and `expected` are the same. Cases that are not are listed as `changed`, `added`, `removed` or `unfinished`, which also names cases where only some repetitions broke or wait.
 
+## Over HTTP
+
+Register it with the same agents, and `@beavory/server` serves it under `/api/evals` and `@beavory/client` as `client.evals`:
+
+```ts
+export default new Beavory({ agents: [support], evals });
+```
+
+```ts
+let experiment = await client.evals.experiments.start({ datasetId: "refunds", repeat: 3 });
+while (experiment.status === "running") {
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  experiment = await client.evals.experiments.get(experiment.id);
+}
+```
+
+The client has the same operations with the same inputs, except:
+
+- There is no `run`: it would hold a request open for minutes. Start the experiment and read it until it ended or waits.
+- `signal` only closes the request. `experiments.cancel(id)` stops the experiment.
+- An unknown id rejects with 404, also where `get` gives `null` and `delete` gives `false` in your process.
+- `realTools` and scorers exist only in your code. Errors arrive without their text; your store keeps it.
+
+Whoever may call these routes can start experiments, which cost model calls. Protect them with `server.auth`; its `scope` keeps each user to their own datasets. When the server shuts down, running experiments stop as `failed` with the code `Disposed`, and `continue` takes them up again.
+
 ## Limits
 
 - A saved output is parsed by the tool's `outputSchema` again. A schema that transforms its value transforms it twice.

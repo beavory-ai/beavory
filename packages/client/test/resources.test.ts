@@ -118,6 +118,43 @@ test("Session and Thread reads send scope as the JSON scope query, as records.ge
   for await (const _event of stream);
 });
 
+test("evals operations map to the evals routes", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "created", items: [], nextCursor: null }));
+  const { evals } = new BeavoryClient({ baseURL: "http://test", fetch: fetcher });
+  const E = "/api/evals", D = E + "/datasets/d", X = E + "/experiments/x", scope = { team: "a" }, scoped = "scope=" + encodeURIComponent('{"team":"a"}').replaceAll("%20", "+");
+  const answers = [{ tool: "refund", anyArguments: true as const, output: "ok" }];
+  const cases: [() => Promise<unknown>, string, string, unknown?][] = [
+    [() => evals.datasets.create({ agentId: "a", scope }), "POST", E + "/datasets", { agentId: "a", scope }],
+    [() => evals.datasets.get("d", { scope }), "GET", `${D}?${scoped}`],
+    [() => evals.datasets.get("a/b"), "GET", E + "/datasets/a%2Fb"],
+    [() => evals.datasets.list(), "GET", E + "/datasets"], [() => evals.datasets.list({ agentId: "a", limit: 2 }), "GET", E + "/datasets?agentId=a&limit=2"],
+    [() => evals.datasets.update("d", { description: null }, { scope }), "PATCH", D, { description: null, scope }],
+    [() => evals.datasets.delete("d", { scope }), "DELETE", `${D}?${scoped}`],
+    [() => evals.cases.create({ datasetId: "d", input: "hi" }, { scope }), "POST", D + "/cases", { input: "hi", scope }],
+    [() => evals.cases.createFromRun({ datasetId: "d", streamId: "s" }), "POST", D + "/cases/from-run", { streamId: "s" }],
+    [() => evals.cases.get("c"), "GET", E + "/cases/c"], [() => evals.cases.list({ datasetId: "d", cursor: "n" }), "GET", D + "/cases?cursor=n"],
+    [() => evals.cases.update("c", { input: "x" }), "PATCH", E + "/cases/c", { input: "x" }], [() => evals.cases.delete("c"), "DELETE", E + "/cases/c"],
+    [() => evals.experiments.start({ datasetId: "d", model: "m", repeat: 3, concurrency: 2, scope }), "POST", D + "/experiments", { model: "m", repeat: 3, concurrency: 2, scope }],
+    [() => evals.experiments.get("x"), "GET", X], [() => evals.experiments.list({ datasetId: "d", scope }), "GET", `${D}/experiments?${scoped}`],
+    [() => evals.experiments.results("x", { status: "waiting" }), "GET", X + "/results?status=waiting"],
+    [() => evals.experiments.answer("x", { resultId: "r", answers }, { concurrency: 2 }), "POST", X + "/answer", { resultId: "r", answers, concurrency: 2 }],
+    [() => evals.experiments.continue("x"), "POST", X + "/continue", {}], [() => evals.experiments.cancel("x", { scope }), "POST", X + "/cancel", { scope }],
+    [() => evals.experiments.compare("base", "x", { scope }), "GET", `${X}/compare?${scoped}&baselineId=base`],
+    [() => evals.experiments.delete("x"), "DELETE", X],
+  ];
+  expect(fetcher).not.toHaveBeenCalled();
+  const { signal } = new AbortController();
+  for (const [call, method, path, body] of cases) {
+    await call();
+    const [url, init] = fetcher.mock.lastCall!;
+    expect([init!.method, url, init!.body === undefined ? undefined : JSON.parse(init!.body as string)]).toEqual([method, "http://test" + path, body]);
+  }
+  await evals.experiments.start({ datasetId: "d", signal });
+  expect(fetcher.mock.lastCall![1]).toMatchObject({ signal, body: "{}" });
+  await evals.cases.delete("c", { signal });
+  expect(fetcher.mock.lastCall![1]!.signal).toBe(signal);
+});
+
 test("graph handles are local and map to the graph routes", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ runId: "r", items: [], nextCursor: "next" }));
   const client = new BeavoryClient({ baseURL: "http://test", fetch: fetcher });

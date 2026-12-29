@@ -174,6 +174,13 @@ describe("beavory dev", () => {
     const url = await Promise.race([printed.promise, done.then(() => { throw new Error("dev ended without an address"); })]);
     return { url, lines, opened, stop };
   }
+
+  it("does not open a browser with BROWSER=none, as in other dev tools", async () => {
+    const before = process.env.BROWSER;
+    process.env.BROWSER = "none";
+    try { expect((await dev("--port", "0")).opened).toEqual([]); }
+    finally { if (before === undefined) delete process.env.BROWSER; else process.env.BROWSER = before; }
+  });
   const open = () => listen((_incoming, response) => { response.end("[]"); });
   const guarded = () => listen((_incoming, response) => { response.writeHead(401).end(); });
 

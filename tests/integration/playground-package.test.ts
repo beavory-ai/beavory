@@ -17,8 +17,8 @@ it("packs the playground into the CLI, small and without its build dependencies"
       { cwd: resolve("packages/cli"), shell: process.platform === "win32" });
     const packed = JSON.parse(stdout) as { filename: string; files: { path: string }[] };
     const files = packed.files.map(file => file.path);
-    expect(files).toContain("dist/playground/index.html");
-    expect(files.filter(file => file.startsWith("dist/playground/") && /\.map$|\.test\.|\/tests?\//.test(file))).toEqual([]);
+    expect(files).toEqual(expect.arrayContaining(["dist/playground/command.js", "dist/playground-page/index.html"]));
+    expect(files.filter(file => file.startsWith("dist/playground-page/") && /\.map$|\.test\.|\/tests?\//.test(file))).toEqual([]);
     expect((await stat(resolve(directory, packed.filename))).size).toBeLessThan(MAX_PACKED_BYTES);
     const manifest = JSON.parse(await readFile("packages/cli/package.json", "utf8"));
     expect(Object.keys(manifest.dependencies)).toEqual(["@beavory/core"]);

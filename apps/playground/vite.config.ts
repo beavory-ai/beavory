@@ -11,5 +11,5 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: { proxy: { "/api": { target: PLAYGROUND_SERVER, changeOrigin: false } } },
   // The CLI serves the page, so it is built straight into that package.
-  build: { outDir: "../../packages/cli/dist/playground", emptyOutDir: true },
+  build: { outDir: "../../packages/cli/dist/playground-page", emptyOutDir: true },
 });

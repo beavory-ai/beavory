@@ -5,6 +5,8 @@ import { BeavoryCLIError, CLI_ERROR_CODE } from "../errors.js";
 import { isLoopback, startPlaygroundServer, type PlaygroundServer } from "./server.js";
 
 /** Where `beavory.listen()` serves by default. */
+/** `BROWSER=none`, as other dev tools read it. */
+const NO_BROWSER = "none";
 const DEFAULT_URL = "http://127.0.0.1:4117";
 const DEFAULT_PORT = 4118;
 const DEFAULT_HOST = "127.0.0.1";
@@ -26,13 +28,13 @@ export interface DevOptions {
 }
 
 /** Opens the playground on a running Beavory server; resolves once it is stopped. It never starts or imports a project. */
-export async function runDev({ args, print, open = openBrowser, assets = fileURLToPath(new URL("../playground", import.meta.url)), signal }: DevOptions): Promise<void> {
+export async function runDev({ args, print, open = openBrowser, assets = fileURLToPath(new URL("../playground-page", import.meta.url)), signal }: DevOptions): Promise<void> {
   const { target, port, host } = readArguments(args);
   const local = isLoopback(host);
   if (!local) await requireAuth(target);
   const server = await listen({ target, assets, port, host });
   print(`Beavory playground: ${server.url}\nServer: ${target.href.replace(/\/+$/, "")}\nPress Ctrl+C to stop.`);
-  if (local) open(server.url);
+  if (local && process.env.BROWSER !== NO_BROWSER) open(server.url);
   await stopped(signal);
   await server.close();
 }

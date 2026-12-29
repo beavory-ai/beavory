@@ -1,0 +1,191 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { Agent, Controller, createTool } from "@beavory/core";
+import { MockModel, type MockModelScript } from "@beavory/core/testing";
+import { BeavoryClient } from "@beavory/client";
+import { Beavory } from "@beavory/server";
+import { ChatStore, userMessage, type Chat, type ChatView } from "../src/lib/chat-store";
+
+const cleanup: (() => unknown)[] = [];
+afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
+
+/** Runs a server; `drop()` breaks every open response, as a lost network does. */
+async function start(scripts: readonly MockModelScript[], { sessions = true } = {}) {
+  let ran = 0;
+  const refund = createTool({
+    name: "refund", description: "Refund an order", inputSchema: z.object({ order: z.string() }),
+    payloadSchema: z.object({ question: z.string() }), responseSchema: z.object({ approved: z.boolean() }),
+    execute: (_input, context) => context.suspend({ question: "Refund?" }),
+    resume: answer => { ran++; return answer.approved ? "refunded" : "rejected"; },
+  });
+  const model = new MockModel(scripts);
+  const agent = new Agent({ id: "support", model, tools: { refund } });
+  const beavory = new Beavory(sessions ? { controllers: [new Controller({ id: "main", agent })] } : { agents: [agent] });
+  const host = await beavory.listen(0);
+  cleanup.push(() => host.shutdown());
+  const open = new Set<AbortController>();
+  const client = new BeavoryClient({
+    baseURL: host.url,
+    fetch: async (input, init) => {
+      const lost = new AbortController();
+      open.add(lost);
+      return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, lost.signal]) : lost.signal });
+    },
+  });
+  const [info] = await client.listAgents();
+  const newStore = () => { const store = new ChatStore(client); cleanup.push(() => store.dispose()); return store; };
+  return { client, model, info: info!, store: newStore(), newStore, ran: () => ran, drop: () => { for (const lost of open) lost.abort(); open.clear(); } };
+}
+const until = (chat: Chat, check: (view: ChatView) => void) => vi.waitFor(() => check(chat.get()), { timeout: 5000 });
+const texts = (view: ChatView) => (view.state?.messages ?? []).map(({ role, content }) =>
+  role + ": " + content.map(part => part.type === "text" ? part.text : part.type).join(""));
+const say = (text: string) => userMessage(text, []);
+const refundCall: MockModelScript = { toolCalls: [{ name: "refund", input: { order: "42" } }] };
+
+it("streams an answer and keeps it after the run ends", async () => {
+  const { store, info } = await start([{ text: ["Hel", "lo"] }]);
+  const chat = store.open(info, null);
+  const seen = new Set<string>();
+  chat.subscribe(() => { const last = chat.get().state?.currentMessage?.content[0]; if (last?.type === "text") seen.add(last.text); });
+  await chat.send(say("Hi"));
+  await until(chat, view => expect(view).toMatchObject({ connection: "live", error: null, state: { status: "completed" } }));
+  expect(texts(chat.get())).toEqual(["user: Hi", "assistant: Hello"]);
+  expect(chat.get().threadId).toBe(chat.get().state!.threadId);
+  expect(seen.size).toBeGreaterThan(0);
+  expect(store.open(info, chat.get().threadId)).toBe(chat);
+  expect((await chat.session!.thread.list()).items).toMatchObject([{ metadata: { title: "Hi" } }]);
+});
+
+it("opens a stored chat with its messages and pending approval", async () => {
+  const { store, newStore, info } = await start([refundCall]);
+  const chat = store.open(info, null);
+  await chat.send(say("Refund 42"));
+  await until(chat, view => expect(view.state?.status).toBe("suspended"));
+  const again = newStore().open(info, chat.get().threadId);
+  await until(again, view => expect(view.state).toMatchObject({ status: "suspended", interrupt: { payload: { question: "Refund?" } } }));
+  expect(texts(again.get())).toEqual(["user: Refund 42", "assistant: tool-call"]);
+});
+
+it("runs two chats at once without mixing them", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, model, info } = await start([{ text: "First", gate: gate.promise }, { text: "Second" }]);
+  const first = store.open(info, null), second = store.open(info, null);
+  await first.send(say("1"));
+  await vi.waitFor(() => expect(model.calls).toHaveLength(1));
+  await second.send(say("2"));
+  await until(second, view => expect(texts(view)).toEqual(["user: 2", "assistant: Second"]));
+  expect(first.get().state?.status).toBe("running");
+  gate.resolve();
+  await until(first, view => expect(texts(view)).toEqual(["user: 1", "assistant: First"]));
+});
+
+it("queues a message sent while the agent is running", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, info } = await start([{ text: "One", gate: gate.promise }, { text: "Two" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await chat.send(say("b"));
+  await until(chat, view => expect(view.state?.queuedInputs).toBe(1));
+  gate.resolve();
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: b", "assistant: Two"]));
+});
+
+it("stop cancels the run", async () => {
+  const { store, info } = await start([{ text: "never", gate: new Promise(() => { }) }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  await chat.stop();
+  await until(chat, view => expect(view.state?.status).toBe("cancelled"));
+});
+
+it("runs an approved tool once, and tells a second page that it was answered", async () => {
+  const { store, newStore, info, ran } = await start([refundCall, { text: "Done" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("Refund 42"));
+  await until(chat, view => expect(view.state?.status).toBe("suspended"));
+  const other = newStore().open(info, chat.get().threadId);
+  await until(other, view => expect(view.state?.interrupt).toBeTruthy());
+  const interrupt = other.get().state!.interrupt!;
+  await chat.answer(interrupt, { approved: true });
+  await until(other, view => expect(view.state?.status).toBe("completed"));
+  await expect(other.answer(interrupt, { approved: true })).rejects.toMatchObject({ remote: { code: "AlreadyResumed" } });
+  expect(ran()).toBe(1);
+});
+
+it("reconnects after the stream drops and shows what it missed", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, info, drop } = await start([{ text: "Late", gate: gate.promise }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  drop();
+  await until(chat, view => expect(view.connection).toBe("reconnecting"));
+  gate.resolve();
+  await until(chat, view => expect(view.connection).toBe("live"));
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: Late"]));
+});
+
+it("says that a chat is gone instead of trying forever", async () => {
+  const { store, info } = await start([]);
+  const chat = store.open(info, "missing");
+  await until(chat, view => expect(view).toMatchObject({ connection: "closed", error: { code: "ThreadNotFound" } }));
+});
+
+it("creates no thread before the first message", async () => {
+  const { store, info, client } = await start([]);
+  store.open(info, null);
+  const session = await client.getAgent(info.id).sessions.create();
+  expect((await session.thread.list()).items).toEqual([]);
+});
+
+it("keeps few streams open, because a browser limits them, and leaves the runs alone", async () => {
+  const { store, info } = await start([{ text: "1" }, { text: "2" }, { text: "3" }, { text: "4" }]);
+  const chats: Chat[] = [];
+  for (const text of ["a", "b", "c", "d"]) {
+    const chat = store.open(info, null);
+    chats.push(chat);
+    await chat.send(say(text));
+    await until(chat, view => expect(view.state?.status).toBe("completed"));
+  }
+  expect(chats.map(chat => chat.get().connection)).toEqual(["closed", "live", "live", "live"]);
+  const again = store.open(info, chats[0]!.get().threadId);
+  expect(again).not.toBe(chats[0]);
+  await until(again, view => expect(texts(view)).toEqual(["user: a", "assistant: 1"]));
+});
+
+it("chats with an agent without Sessions and sends earlier messages", async () => {
+  const { store, info, model, ran } = await start([{ text: "One" }, refundCall, { text: "Refunded" }, { text: "Bye" }], { sessions: false });
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One"]));
+  await chat.send(say("refund"));
+  await until(chat, view => expect(view.state?.status).toBe("suspended"));
+  await expect(chat.send(say("b"))).rejects.toThrow("answer");
+  await chat.answer(chat.get().state!.interrupt!, { approved: true });
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  expect(ran()).toBe(1);
+  await chat.send(say("bye"));
+  await until(chat, view => expect(texts(view).at(-1)).toBe("assistant: Bye"));
+  expect(texts(chat.get())).toHaveLength(8);
+  expect(model.calls.at(-1)!.messages.length).toBeGreaterThanOrEqual(7);
+  expect(chat.session).toBeNull();
+});
+
+it("continues without Sessions after a stopped answer", async () => {
+  const { store, info } = await start([{ text: "never", gate: new Promise(() => { }) }, { text: "Two" }], { sessions: false });
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  await chat.stop();
+  await until(chat, view => expect(view.state?.status).toBe("cancelled"));
+  await chat.send(say("b"));
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "user: b", "assistant: Two"]));
+});
+
+it("makes a user message with files, images apart", () => {
+  expect(userMessage("Look", [{ mediaType: "image/png", data: "AA==" }, { mediaType: "application/pdf", data: "BB==" }])).toEqual({
+    schemaVersion: 1, id: expect.any(String), role: "user",
+    content: [{ type: "text", text: "Look" }, { type: "image", mediaType: "image/png", data: "AA==" }, { type: "file", mediaType: "application/pdf", data: "BB==" }],
+  });
+});

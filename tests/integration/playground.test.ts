@@ -120,11 +120,11 @@ test("works on a phone's width and by keyboard", async context => {
     reached.push(await page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!));
     await page.keyboard.press("Tab");
   }
-  expect(reached).toEqual(expect.arrayContaining(["New chat", "History", "Configuration", "Trace", "Approve", "Reject", "Message"]));
+  expect(reached).toEqual(expect.arrayContaining(["Chats", "Configuration", "Trace", "Approve", "Reject", "Message"]));
   await page.getByRole("button", { name: "Trace", exact: true }).press("Enter");
-  await page.getByRole("dialog", { name: "Trace" }).getByText("Turn 1").waitFor();
+  await page.getByRole("dialog", { name: "Details" }).getByText("Turn 1").waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("dialog", { name: "Trace" }).waitFor({ state: "hidden" });
+  await page.getByRole("dialog", { name: "Details" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -143,5 +143,27 @@ test("another page of the menu keeps the draft", async context => {
   expect(new URL(page.url()).pathname).toBe("/agents/assistant");
   await page.goto(new URL("/tools", page.url()).href);
   await page.getByRole("heading", { name: "assistant" }).waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("starts with the run alone; the columns open, close and hide together", async context => {
+  const server = await start(SERVER, []);
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  const chats = page.getByRole("complementary", { name: "Chat list" }), details = page.getByRole("complementary", { name: "Details" });
+  await composer(page).waitFor();
+  expect([await chats.count(), await details.count()]).toEqual([0, 0]);
+  await page.getByRole("button", { name: "Chats", exact: true }).click();
+  await chats.getByRole("button", { name: "New chat" }).waitFor();
+  await page.getByRole("button", { name: "Configuration", exact: true }).click();
+  await details.getByRole("button", { name: "Agent: assistant" }).waitFor();
+  await details.getByRole("tab", { name: "Trace" }).click();
+  await page.getByRole("button", { name: "Hide the side columns" }).click();
+  expect([await chats.count(), await details.count()]).toEqual([0, 0]);
+  await page.getByRole("button", { name: "Show the side columns" }).click();
+  expect([await chats.count(), await details.count()]).toEqual([1, 1]);
+  await page.getByRole("button", { name: "Trace", exact: true }).click();
+  expect([await chats.count(), await details.count()]).toEqual([1, 0]);
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);

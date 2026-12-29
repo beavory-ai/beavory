@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { ChevronsUpDownIcon } from "lucide-react";
-import type { AgentInfo, BeavoryClient, ModelInfo, ToolInfo } from "@beavory/client";
+import type { AgentInfo, BeavoryClient, ModelInfo } from "@beavory/client";
 import { ModelSelector } from "@/components/ai-elements/model-selector";
-import { Tool, ToolContent, ToolHeader } from "@/components/ai-elements/tool";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Code, Json } from "@/features/chat/code";
+import { Code } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
-import { errorOf, type ChatStore } from "@/lib/chat-store";
+import { ToolTable } from "@/features/tools/tool-table";
+import type { ChatStore } from "@/lib/chat-store";
 import { describeForm, type FormValues } from "@/lib/json-form";
 
 const LIMITS = [["maxTurns", "Turns"], ["maxModelAttempts", "Model calls"], ["maxToolCalls", "Tool calls"], ["outputRetries", "Output retries"]] as const;
@@ -26,7 +26,6 @@ interface Props {
 }
 
 export function AgentPanel({ client, store, agents, agent, onAgent, settings, onSettings }: Props) {
-  const { tools, problem } = useTools(client, agent);
   const [models, setModels] = useState<readonly ModelInfo[]>([]);
   useEffect(() => {
     setModels([]);
@@ -63,8 +62,7 @@ export function AgentPanel({ client, store, agents, agent, onAgent, settings, on
         {instructions.map(section => <Code key={section.id} title={section.id} value={section.content} />)}
       </Section>
       <Section title="Tools">
-        {problem && <p role="alert" className="text-destructive">{problem}</p>}
-        <ToolCards tools={tools} />
+        <ToolTable client={client} agent={agent} narrow />
         <p className="text-xs text-muted-foreground">Tools added by plugins are not listed yet.</p>
       </Section>
       <Section title="Limits of a run">
@@ -74,45 +72,6 @@ export function AgentPanel({ client, store, agents, agent, onAgent, settings, on
       </Section>
     </div>
   );
-}
-
-/** The tools of every agent on the server. */
-export function ToolsPage({ client, agents }: { client: BeavoryClient; agents: readonly AgentInfo[] }) {
-  return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 text-sm">
-      <p className="text-muted-foreground">What each agent on this server can call. Tools added by plugins are not listed yet.</p>
-      {agents.map(agent => <AgentTools key={agent.id} client={client} agent={agent} />)}
-    </div>
-  );
-}
-function AgentTools({ client, agent }: { client: BeavoryClient; agent: AgentInfo }) {
-  const { tools, problem } = useTools(client, agent);
-  return <Section title={agent.id}>{problem ? <p role="alert" className="text-destructive">{problem}</p> : <ToolCards tools={tools} />}</Section>;
-}
-
-function ToolCards({ tools }: { tools: readonly ToolInfo[] | null }) {
-  if (tools?.length === 0) return <p className="text-muted-foreground">This agent has no tools of its own.</p>;
-  return tools?.map(tool => (
-    <Tool key={tool.name}>
-      <ToolHeader name={tool.name} />
-      <ToolContent>
-        <p className="wrap-anywhere">{tool.description}</p>
-        <Json title="Input" value={tool.inputJsonSchema} />
-        {tool.outputJsonSchema && <Json title="Output" value={tool.outputJsonSchema} />}
-      </ToolContent>
-    </Tool>
-  ));
-}
-
-function useTools(client: BeavoryClient, agent: AgentInfo): { tools: readonly ToolInfo[] | null; problem: string } {
-  const [tools, setTools] = useState<readonly ToolInfo[] | null>(null), [problem, setProblem] = useState("");
-  useEffect(() => {
-    let current = true;
-    setTools(null); setProblem("");
-    client.getAgent(agent.id).listTools().then(list => { if (current) setTools(list); }, error => { if (current) setProblem(errorOf(error).message); });
-    return () => { current = false; };
-  }, [client, agent]);
-  return { tools, problem };
 }
 
 function Picker({ label, value, ...props }: { label: string; value: string } & React.ComponentProps<typeof Button>) {

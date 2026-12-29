@@ -23,7 +23,7 @@ Server: http://127.0.0.1:4117
 Press Ctrl+C to stop.
 ```
 
-Your browser opens the page. Choose an agent in the configuration and send it an input.
+Your browser opens the page. Send the agent an input. Open **Configuration** to choose another agent.
 
 `beavory dev` does not start, build or restart your server. When the server stops, the page says so and tries again every two seconds. Restart it after a code change and continue in the same page.
 
@@ -39,13 +39,15 @@ Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
 ## Configuration
 
-The left column holds what the next run uses:
+The page starts with the run alone. Buttons at the top open columns beside it, and the last one hides or shows them all. **Chats**, at the left, lists the chats before and starts a new one. At the right, **Trace** and **Configuration** share a column.
+
+The configuration holds what the next run uses:
 
 - **Agent** and, when the server offers more than one, **Model**.
 - **Context**: the fields of the agent's `contextSchema`.
 - **Instructions**, **tools** and **limits** of the agent, to read. Change them in your code.
 
-The **Tools** page in the menu lists the tools of every agent with their schemas. Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet. On a narrow screen, buttons at the top open the configuration and the trace.
+The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Open a row for the full JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet.
 
 ## Run an agent
 
@@ -53,7 +55,7 @@ The **Tools** page in the menu lists the tools of every agent with their schemas
 - **Files**: attach them with the paper clip, or paste them.
 - **While the agent works**, a new message waits in the queue and is sent when the agent is free. **Stop** cancels the run.
 - **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.
-- **New chat** starts over, and **History** lists the chats before. Rename or delete them there.
+- **Chats** keeps the chats before. Rename or delete them there.
 - **Commands**: a tool that runs a command, such as `exec_command`, shows it in a terminal.
 
 Tools run for real: an agent that sends email in your application sends it from here too.
@@ -68,7 +70,7 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 ## Look inside a run
 
-**Trace**, at the right, shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer. The exact request a model received is not shown yet.
+**Trace** shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer. The exact request a model received is not shown yet.
 
 ## What is stored
 

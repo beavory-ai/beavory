@@ -21,6 +21,12 @@ it("draws what the server says of a graph: names of any kind, joins, routes and 
   expect(at("brand").y).toBeLessThan(at("publish").y);
   expect(Math.max(...points.map(({ y }) => y))).toBe(points.find(({ kind }) => kind === "end")!.y);
 });
+it("makes room for a node that grew", () => {
+  const graph = new Graph({ id: "g", state: {} }).node("a", nothing).node("b", nothing).start("a").edge("a", "b").edge("b", END).describe();
+  const place = (heights?: Record<string, number>) => { const { points } = drawGraph(graph, heights); return points.find(({ name }) => name === "b")!.y; };
+  const a = drawGraph(graph).points.find(({ name }) => name === "a")!.id;
+  expect(place({ [a]: 144 }) - place()).toBe(100);
+});
 it("still shows the nodes when it cannot read the lines", () => {
   expect(drawGraph({ nodes: ["a"], mermaid: "something else" })).toMatchObject({ points: expect.arrayContaining([expect.objectContaining({ kind: "node", name: "a" })]), lines: [] });
 });

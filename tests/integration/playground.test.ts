@@ -6,8 +6,11 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import Database from "libsql";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { z } from "zod";
+import { Agent } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { defineNodeInterruption, END, Graph, last, MemoryGraphStore } from "@beavory/graph";
 import { Beavory } from "@beavory/server";
 
@@ -82,6 +85,14 @@ test("approve after the server crashed and restarted, without reloading: the too
   expect(errors.filter(error => !error.startsWith("Failed to load resource"))).toEqual([]);
   await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
   await page.getByText("Trying again").waitFor({ state: "hidden" });
+  errors.length = 0;
+  // The lost server may have died with the chat in its hands, which the page says until that ends.
+  const database = new Database(join(folder, "db"));
+  database.prepare("UPDATE leases SET owner_token = 'lost', expires_at = ?").run(Date.now() + 3_000);
+  database.close();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Look again in a moment").waitFor();
+  await page.waitForTimeout(3_000);
   errors.length = 0;
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("server fixture answer").waitFor();
@@ -249,8 +260,9 @@ test("the traces page continues a run whose server was killed inside a tool, whi
 test("the dashboard leads to a graph, which is run, answered node by node and opened again on its drawing", async context => {
   const legal = defineNodeInterruption({ id: "legal", version: 1, responseSchema: z.boolean(), resolve: ok => ({ legal: ok }) });
   const brand = defineNodeInterruption({ id: "brand", version: 1, responseSchema: z.boolean(), resolve: ok => ({ brand: ok }) });
+  const writer = new Agent({ id: "writer", instructions: "Be exact.", model: new MockModel([{ text: "Yes" }]) });
   const graph = new Graph({ id: "article", state: { title: last(z.string()), legal: last(z.boolean().optional()), brand: last(z.boolean().optional()) } })
-    .node("ask legal", (_state, node) => node.suspend(legal)).node("ask brand", (_state, node) => node.suspend(brand))
+    .node("ask legal", async (_state, node) => { await writer.generate("Is it legal?", { signal: node.signal }); return node.suspend(legal); }).node("ask brand", (_state, node) => node.suspend(brand))
     .node("publish", ({ brand }) => { if (!brand) throw new Error("not allowed"); return {}; })
     .interruption(legal).interruption(brand).start(["ask legal", "ask brand"]).edge(["ask legal", "ask brand"], "publish").edge("publish", END);
   const host = await new Beavory({ graphs: [{ graph, store: new MemoryGraphStore() }] }).listen(0);
@@ -273,15 +285,17 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await drag(before.x, before.y - 150);
   await expect.poll(async () => Math.round((await legalNode.boundingBox())!.y - still.y)).toBeGreaterThan(40);
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  // The question is there without a click on its node.
-  await page.getByRole("heading", { name: "ask legal" }).waitFor();
-  await page.getByRole("button", { name: "Approve" }).click();
-  // The next question comes by itself.
-  await page.getByRole("heading", { name: "ask brand" }).waitFor();
+  // Each node asks its own question, in the drawing.
+  await page.getByRole("region", { name: "Approval" }).nth(1).waitFor();
+  await page.getByRole("button", { name: "Approve" }).first().click();
+  await page.getByText("The graph goes on when its other questions are answered too.").waitFor();
   await page.getByRole("button", { name: "Reject" }).click();
   await page.getByRole("button", { name: "publish, failed" }).waitFor();
   await page.getByRole("button", { name: "ask brand, done" }).waitFor();
   expect(new URL(page.url()).pathname).toMatch(/^\/graphs\/article\/runs\/./);
+  // The agent works inside its node.
+  await page.getByRole("button", { name: "test, succeeded" }).click();
+  await page.getByRole("region", { name: "What the model saw" }).getByText("Be exact.").waitFor();
   await page.reload();
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();

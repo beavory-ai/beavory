@@ -1,5 +1,6 @@
 import type { CheckpointData, ModelAttemptData, ThreadClient } from "@beavory/client";
 import { readAll } from "./read-all";
+import type { Run } from "./run-tree";
 
 type Execution = NonNullable<CheckpointData["execution"]>;
 export interface ModelRequestView {
@@ -15,6 +16,16 @@ export interface ModelRequestView {
 
 /** The hooks that get a request and give back another. */
 const CHANGING_HOOKS = ["context.prepare", "provider.request"];
+
+/** What a model call in a graph node was given; `null` when the run was too large to keep it. */
+export function recordedModelRequest({ graph, messages, turns }: Run, call: ModelAttemptData): ModelRequestView | null {
+  if (!graph?.request) return null;
+  const { instructions, tools, modelOptions, output } = graph.request, all = [...messages.values()];
+  // The answer of the turn may have come from another attempt.
+  const answers = turns.flatMap(({ steps }) => steps).flatMap(({ kind, record }) => kind === "model" && record.turnId === call.turnId ? [record.responseMessageId] : []);
+  const end = all.findIndex(({ id }) => answers.includes(id));
+  return { instructions: instructions.sections.map(({ id, content }) => ({ from: "agent", id, content })), messages: end < 0 ? all : all.slice(0, end), tools: tools.map(name => ({ name })), options: modelOptions, output, changedBy: [] };
+}
 
 /** What a model call was given, from the step stored just before it; `null` when that step is not there. */
 export async function readModelRequest(thread: ThreadClient, call: Pick<ModelAttemptData, "contextRevision" | "streamId" | "turnId">, agentId: string): Promise<ModelRequestView | null> {

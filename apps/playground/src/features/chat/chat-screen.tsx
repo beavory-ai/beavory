@@ -5,7 +5,7 @@ import { Marker, MarkerContent } from "@/components/ui/marker";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Approval } from "@/features/chat/approval";
+import { Approval, problemOf } from "@/features/chat/approval";
 import { Composer } from "@/features/chat/composer";
 import { ModelPicker } from "@/features/chat/model-picker";
 import type { Settings } from "@/features/inspector/agent-panel";
@@ -49,6 +49,11 @@ export function ChatScreen({ agent, chat, store, options, settings, onSettings, 
     setEditProblem("");
     try { await chat.recover(); } catch (problem) { setEditProblem(errorOf(problem).message); }
   };
+  /** Told here: a refused answer takes the question away for a moment, and what it said with it. */
+  const answer = async (...given: Parameters<typeof chat.answer>) => {
+    setEditProblem("");
+    try { await chat.answer(...given); } catch (problem) { setEditProblem(problemOf(problem)); }
+  };
   const edit = (messageId: string, text: string) => copy(() => store.editAndSend(agent, chat, messageId, userMessage(text, []), options()));
   if (connection === "closed" && error) return (
     <div className="grid flex-1 place-items-center p-6 text-center text-sm">
@@ -82,7 +87,7 @@ export function ChatScreen({ agent, chat, store, options, settings, onSettings, 
                   hint="Goes on from the last saved step. Finished tools do not run again." onAction={recover} />
               )}
               {editProblem && <p role="alert" className="text-sm text-destructive">{editProblem}</p>}
-              {state?.interrupt && <Approval key={state.interrupt.id} interrupt={state.interrupt} tools={state.tools} onAnswer={value => chat.answer(state.interrupt!, value)} />}
+              {state?.interrupt && <Approval key={state.interrupt.id} interrupt={state.interrupt} tools={state.tools} onAnswer={value => answer(state.interrupt!, value)} />}
             </MessageScrollerContent>
           </MessageScrollerViewport>
           <MessageScrollerButton />

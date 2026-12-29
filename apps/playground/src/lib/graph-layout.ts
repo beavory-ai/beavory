@@ -5,16 +5,17 @@ export interface GraphPoint { id: string; kind: "start" | "end" | "join" | "node
 export interface GraphLine { id: string; from: string; to: string; maybe: boolean }
 export interface GraphDrawing { points: GraphPoint[]; lines: GraphLine[] }
 
-export const NODE_WIDTH = 176, NODE_HEIGHT = 44, DOT_SIZE = 28;
-const ACROSS = 208, DOWN = 88;
+export const NODE_WIDTH = 288, NODE_HEIGHT = 44, DOT_SIZE = 28;
+const ACROSS = NODE_WIDTH + 40, GAP = 44;
 const START = "__start__", END = "__end__";
 const NODE_LINE = /^ {2}(\S+)\["/, JOIN_LINE = /^ {2}(\S+)\(\( \)\)$/, EDGE_LINE = /^ {2}(\S+) (-->|-\.->) (\S+)$/;
 
 /**
  * Where each node of a graph goes, from top to bottom in the order they can run. The server describes the lines only as
- * the Mermaid text of `Graph.toMermaid()`, which declares the nodes in the order of `nodes`.
+ * the Mermaid text of `Graph.toMermaid()`, which declares the nodes in the order of `nodes`. `heights` has the points,
+ * by id, that are not as tall as a node with only its name.
  */
-export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid">): GraphDrawing {
+export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid">, heights: Readonly<Record<string, number>> = {}): GraphDrawing {
   const text = mermaid.split("\n"), names = new Map<string, string>(), joins = new Set<string>(), lines: GraphLine[] = [];
   for (const line of text) {
     const node = NODE_LINE.exec(line)?.[1], join = JOIN_LINE.exec(line)?.[1], edge = EDGE_LINE.exec(line);
@@ -27,16 +28,20 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
   const ids = [START, ...names.keys(), ...joins, END], known = new Set(ids);
   const drawn = lines.filter(({ from, to }) => known.has(from) && known.has(to)), columns = columnsOf(ids, drawn);
   const kindOf = (id: string) => id === START ? "start" : id === END ? "end" : joins.has(id) ? "join" : "node";
+  const heightOf = (id: string) => kindOf(id) === "node" ? heights[id] ?? NODE_HEIGHT : DOT_SIZE;
   const placed = new Map<string, number>(), points: GraphPoint[] = [];
+  let top = 0;
   for (let column = 0; column <= Math.max(...columns.values()); column++) {
     // Beside what leads there, so that fewer lines cross.
     const beside = (id: string) => { const rows = drawn.filter(({ from, to }) => to === id && placed.has(from)).map(({ from }) => placed.get(from)!); return rows.length ? rows.reduce((sum, row) => sum + row, 0) / rows.length : 0; };
     const here = ids.filter(id => columns.get(id) === column).map(id => ({ id, row: beside(id) })).sort((a, b) => a.row - b.row);
+    const tallest = Math.max(0, ...here.map(({ id }) => heightOf(id)));
     here.forEach(({ id }, index) => {
-      const row = index - (here.length - 1) / 2, kind = kindOf(id), [width, height] = kind === "node" ? [NODE_WIDTH, NODE_HEIGHT] : [DOT_SIZE, DOT_SIZE];
+      const row = index - (here.length - 1) / 2, kind = kindOf(id), width = kind === "node" ? NODE_WIDTH : DOT_SIZE;
       placed.set(id, row);
-      points.push({ id, kind, name: names.get(id) ?? "", x: row * ACROSS - width / 2, y: column * DOWN + (NODE_HEIGHT - height) / 2 });
+      points.push({ id, kind, name: names.get(id) ?? "", x: row * ACROSS - width / 2, y: kind === "node" ? top : top + (tallest - DOT_SIZE) / 2 });
     });
+    top += tallest + GAP;
   }
   return { points, lines: drawn };
 }

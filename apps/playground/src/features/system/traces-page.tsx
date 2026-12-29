@@ -4,6 +4,7 @@ import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readRuns } from "@/features/inspector/run-panel";
+import { OwnRuns } from "@/features/graphs/own-runs";
 import { TraceView } from "@/features/inspector/trace-view";
 import { NotStored } from "@/features/system/not-stored";
 import { RunTable } from "@/features/system/run-table";
@@ -94,10 +95,10 @@ function AgentTrace({ store, agent, run, show }: { store: ChatStore; agent: Agen
 function GraphTrace({ client, run: { graphId, runId }, show }: { client: BeavoryClient; run: GraphRunData; show: Props["show"] }) {
   const [picked, setPicked] = useState<string | null>(null);
   const { value, problem } = usePolled(useCallback(async () => {
-    const stored = client.getGraph(graphId).runs.get(runId), [run, steps] = await Promise.all([stored.info(), readAll(options => stored.steps(options))]);
-    return graphTrace(graphId, storedProgress(run, steps), run);
+    const stored = client.getGraph(graphId).runs.get(runId), [run, steps, agents] = await Promise.all([stored.info(), readAll(options => stored.steps(options)), readAll(options => stored.agents(options))]);
+    return graphTrace(graphId, storedProgress(run, steps, agents), run);
   }, [client, graphId, runId]));
-  return <Trace problem={problem} open="Open the graph" onOpen={() => show({ page: "graphs", graphId, runId })}>{value && <TraceView root={value} picked={picked} onPick={setPicked} />}</Trace>;
+  return <Trace problem={problem} open="Open the graph" onOpen={() => show({ page: "graphs", graphId, runId })}>{value && <TraceView root={value} picked={picked} onPick={setPicked} action={item => <OwnRuns item={item} show={show} />} />}</Trace>;
 }
 
 function Trace({ problem, open, onOpen, children }: { problem: string; open: string; onOpen: () => void; children: React.ReactNode }) {

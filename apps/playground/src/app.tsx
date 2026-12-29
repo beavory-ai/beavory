@@ -85,7 +85,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                 <main className="flex min-h-0 flex-1 flex-col">
                   <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />
                   {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
-                    : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} show={show} />
+                    : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} locked={locked} show={show} />
                       : page === "traces" ? <TracesPage key={routePath(route)} client={client} store={store} agents={agents} locked={locked} filter={route.filter} show={show} />
                         : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
                           : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>

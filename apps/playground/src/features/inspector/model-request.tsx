@@ -7,13 +7,23 @@ import { Code, Json } from "@/features/chat/code";
 import { Media } from "@/features/chat/media";
 import { errorOf } from "@/lib/chat-store";
 import { json } from "@/lib/format";
-import { readModelRequest, type ModelRequestView } from "@/lib/model-request";
+import { readModelRequest, recordedModelRequest, type ModelRequestView } from "@/lib/model-request";
+import type { Run } from "@/lib/run-tree";
 import type { Part as ContentPart } from "@/lib/transcript";
 
 /** Runs `read` on the chat a trace belongs to. */
 export type ReadThread = <T>(read: (thread: ThreadClient) => Promise<T>) => Promise<T>;
 const ROLES = { system: "System", user: "User", assistant: "Agent", tool: "Tool result" } as const;
 const MAX_PREVIEW_CHARS = 160;
+
+const FROM_TOOL = <p className="text-muted-foreground">A tool or plugin made this call itself. What it sent is not stored.</p>;
+
+/** The same for a call in a graph node, which the graph's run holds. */
+export function RecordedModelRequest({ call, run }: { call: ModelAttemptData; run: Run }) {
+  if (call.purpose === "auxiliary") return FROM_TOOL;
+  const view = recordedModelRequest(run, call);
+  return view ? <Request view={view} /> : <p className="text-muted-foreground">This run was too large to keep its messages.</p>;
+}
 
 /** What this model call was given. Mount it again for another call. */
 export function ModelRequest({ call, agentId, thread }: { call: ModelAttemptData; agentId: string; thread: ReadThread }) {
@@ -25,7 +35,7 @@ export function ModelRequest({ call, agentId, thread }: { call: ModelAttemptData
     return () => { current = false; };
     // A stored request never changes, and `thread` is another function on each draw.
   }, [call.id]);
-  if (call.purpose === "auxiliary") return <p className="text-muted-foreground">A tool or plugin made this call itself. What it sent is not stored.</p>;
+  if (call.purpose === "auxiliary") return FROM_TOOL;
   if (problem) return <p role="alert" className="text-destructive">{problem}</p>;
   if (view === null) return <p className="text-muted-foreground">The step before this call is not stored, so its request is not known.</p>;
   return view && <Request view={view} />;

@@ -3,7 +3,7 @@ import { isBad, KIND_NAMES, KindIcon, StatusIcon, statusName } from "@/component
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Json } from "@/features/chat/code";
 import { Markdown } from "@/features/chat/markdown";
-import { Content, ModelRequest, type ReadThread } from "@/features/inspector/model-request";
+import { Content, ModelRequest, RecordedModelRequest, type ReadThread } from "@/features/inspector/model-request";
 import { duration, time, tokens } from "@/lib/format";
 import { timeSpan } from "@/lib/run-tree";
 import { whyClosed } from "@/lib/runs";
@@ -27,7 +27,7 @@ export function TraceView({ root, picked, onPick, thread, action }: Props) {
     <div className="@container h-full min-h-0 min-w-0">
       <div className="flex h-full min-h-0 flex-col @2xl:flex-row">
         <nav aria-label="Steps" className="max-h-2/5 shrink-0 overflow-y-auto border-b p-2 @2xl:max-h-none @2xl:w-72 @2xl:border-r @2xl:border-b-0"><Branch item={item} root={root} branch={root} onPick={onPick} /></nav>
-        <section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><Details key={item.id} item={item} root={root} thread={thread}>{action?.(item)}</Details></section>
+        <section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><StepDetails key={item.id} item={item} agentId={root.name} thread={thread}>{action?.(item)}</StepDetails></section>
       </div>
     </div>
   );
@@ -55,7 +55,8 @@ function Branch({ branch, item, root, onPick }: { branch: TraceItem; item: Trace
   );
 }
 
-function Details({ item, root, thread, children }: { item: TraceItem; root: TraceItem; thread?: ReadThread; children: React.ReactNode }) {
+/** All of one step. `agentId` and `thread` tell where the chat of an agent run is stored. */
+export function StepDetails({ item, agentId, thread, children }: { item: TraceItem; agentId?: string; thread?: ReadThread; children: React.ReactNode }) {
   const { source, name, status } = item;
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -68,7 +69,7 @@ function Details({ item, root, thread, children }: { item: TraceItem; root: Trac
       </header>
       <Trouble item={item} />
       {children}
-      <Got item={item} root={root} thread={thread} />
+      <Got item={item} agentId={agentId} thread={thread} />
       <Gave item={item} />
     </div>
   );
@@ -102,13 +103,16 @@ function Trouble({ item: { source, status } }: { item: TraceItem }) {
   );
 }
 
-function Got({ item: { source }, root, thread }: { item: TraceItem; root: TraceItem; thread?: ReadThread }) {
+function Got({ item: { source }, agentId = "", thread }: { item: TraceItem; agentId?: string; thread?: ReadThread }) {
   switch (source.kind) {
     case "agent": {
       const asked = source.run.messages.get(source.run.stream.triggerMessageId ?? "");
       return asked && <Part title="Input">{asked.content.map((part, index) => <Content key={index} part={part} />)}</Part>;
     }
-    case "model": return thread && <Part title="What the model saw"><ModelRequest key={source.record.id} call={source.record} agentId={root.name} thread={thread} /></Part>;
+    case "model": {
+      const { run, record } = source, request = run.graph ? <RecordedModelRequest call={record} run={run} /> : thread && <ModelRequest key={record.id} call={record} agentId={agentId} thread={thread} />;
+      return request && <Part title="What the model saw">{request}</Part>;
+    }
     case "tool": return <Part title="Input"><Json title="Arguments" value={source.record.arguments} /></Part>;
     case "graph": return source.run && <Part title="Input"><Json title="Input" value={source.run.input} />{source.run.context && <Json title="Context" value={source.run.context} />}</Part>;
     case "node": return source.before && <Part title="Input"><Json title="State before" value={source.before} /></Part>;

@@ -1,8 +1,10 @@
-import type { ModelAttemptData, SnapshotData, StreamData, ToolExecutionData, TurnData } from "@beavory/client";
+import type { GraphAgentData, ModelAttemptData, SnapshotData, StreamData, ToolExecutionData, TurnData } from "@beavory/client";
 
 export type Step = { children: Step[] } & ({ kind: "model"; record: ModelAttemptData } | { kind: "tool"; record: ToolExecutionData });
 type Message = SnapshotData["state"]["messages"][number];
-export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; turns: { turn: TurnData; steps: Step[] }[] }
+export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; turns: { turn: TurnData; steps: Step[] }[]; graph?: InGraph }
+/** Of an agent that a graph node ran. `stored`: the agent keeps its own runs, so the graph has only this link. */
+export type InGraph = Pick<GraphAgentData, "request" | "stored">;
 export interface RunData {
   streams: readonly StreamData[];
   turns: readonly TurnData[];
@@ -31,6 +33,11 @@ export function runTree({ streams, turns, attempts, tools, messages = [] }: RunD
     turns: turns.filter(turn => turn.streamId === stream.id).sort((a, b) => a.index - b.index)
       .map(turn => ({ turn, steps: top.filter(step => step.record.turnId === turn.id) })),
   }));
+}
+
+/** The run of an agent in a graph node. */
+export function graphAgentRun({ stream, turns, modelAttempts, toolExecutions, messages, request, stored }: GraphAgentData): Run {
+  return { ...runTree({ streams: [stream], turns, attempts: modelAttempts, tools: toolExecutions, messages: messages ?? [] })[0]!, graph: { request, stored } };
 }
 
 /** A step that has not started comes last. */

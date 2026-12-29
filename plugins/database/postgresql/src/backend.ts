@@ -32,7 +32,7 @@ import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
 import { initializeSchema, MESSAGES, recordTables } from "./schema.js";
 import { createRecordStore } from "./records.js";
 import { assertOwnership, createOwnership } from "./ownership.js";
-import { page, scopeFilter } from "./queries.js";
+import { page, scopeFilter, select } from "./queries.js";
 import {
   readVersions,
   writeRecords,
@@ -61,7 +61,7 @@ export async function createPostgresqlBackend(
     sql: string,
     values: unknown[],
   ): Promise<T | null> => {
-    const { rows } = await client.query(sql, values);
+    const rows = await select(client, sql, values);
     return rows[0] ? (immutable(rows[0].body) as T) : null;
   };
   const head = (client: Queryable, id: string) =>
@@ -78,7 +78,8 @@ export async function createPostgresqlBackend(
     );
   /** The receipt of a stored commit; one under the same id with another payload is a conflict. */
   const receipt = async (client: Queryable, id: string, fingerprint: string) => {
-    const { rows: [stored] } = await client.query(
+    const [stored] = await select(
+      client,
       `SELECT body,fingerprint FROM ${table("commits")} WHERE id=$1`,
       [id],
     );
@@ -244,11 +245,12 @@ export async function createPostgresqlBackend(
         const values: unknown[] = [],
           where = scopeFilter(query.scope, values);
         return (
-          await db.pool.query(
+          await select(
+            db.pool,
             `SELECT body FROM ${table("threads")} WHERE deleted=FALSE AND ${where} ORDER BY created_at,id COLLATE "C"`,
             values,
           )
-        ).rows.map((row) => immutable(row.body) as ThreadInfo);
+        ).map((row) => immutable(row.body) as ThreadInfo);
       },
       purge: (id, query = {}) =>
         storageTransaction(db,
@@ -296,7 +298,8 @@ export async function createPostgresqlBackend(
         }),
       list: (threadId) =>
         storageTransaction(db, async (client) => {
-          const { rows } = await client.query(
+          const rows = await select(
+            client,
             `SELECT body FROM ${table("checkpoints")} WHERE thread_id=$1 ORDER BY revision`,
             [threadId],
           );
@@ -329,7 +332,8 @@ export async function createPostgresqlBackend(
             fail(ERROR_CODE.THREAD_NOT_FOUND, "Thread does not match query");
           const { binding, cursor } = historyCursor(threadId, options, query),
             limit = limitOf(options.limit);
-          const { rows } = await client.query(
+          const rows = await select(
+            client,
             `SELECT id,revision,message_count FROM ${table("checkpoints")} WHERE thread_id=$1 AND id=$2`,
             [
               threadId,

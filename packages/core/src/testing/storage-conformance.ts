@@ -927,6 +927,45 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it("finds nothing under an id with U+0000, and stores it or refuses it as InvalidData", async () => {
+      const backend = await factory(), id = "a\u0000b";
+      try {
+        await new CommitCoordinator(backend).commit(initialBatch(), await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 }));
+        const none = { items: [], nextCursor: null };
+        expect(await backend.threads.get(id)).toBeNull();
+        for (const scope of [{ userId: id }, { [id]: "u" }] as Record<string, string>[]) {
+          const query = { scope };
+          expect(await backend.threads.list(query)).toEqual([]);
+          expect(await backend.threads.page(query)).toEqual(none);
+          await expect(backend.checkpoints.history("t1", {}, query)).rejects.toMatchObject({ code: "ThreadNotFound" });
+        }
+        await expect(backend.threads.purge(id)).rejects.toMatchObject({ code: "ThreadNotFound" });
+        expect(await backend.checkpoints.get(id)).toBeNull();
+        expect(await backend.checkpoints.list(id)).toEqual([]);
+        expect(await backend.checkpoints.page(id, {})).toEqual(none);
+        await expect(backend.checkpoints.history(id, {})).rejects.toMatchObject({ code: "ThreadNotFound" });
+        await expect(backend.checkpoints.history("t1", { atCheckpointId: id })).rejects.toMatchObject({ code: "CheckpointNotFound" });
+        expect(await backend.executions.listStreams({ agentId: id })).toEqual(none);
+        expect(await backend.executions.listRecords("streams", id)).toEqual([]);
+        expect(await backend.executions.listRecords("streams", "t1", { atCheckpointId: id })).toEqual([]);
+        for (const query of [undefined, { threadId: "t1" }, { threadId: id }, { atCheckpointId: id }])
+          expect(await backend.executions.get("streams", id, query)).toBeNull();
+        await expect(backend.executions.page("streams", id, {})).rejects.toMatchObject({ code: "CheckpointNotFound" });
+        expect(await backend.executions.page("turns", "t1", { streamId: id })).toEqual(none);
+        expect(await backend.sessions.get(id)).toBeNull();
+        expect(await backend.commits.lookupCommit(id)).toBeNull();
+        expect(await backend.records.get(id, "r")).toBeNull();
+        expect(await backend.records.get("notes", id)).toBeNull();
+        expect(await backend.records.list({ namespace: id })).toEqual(none);
+        const lease = { threadId: id, ownerToken: id, fencingToken: 1, expiresAt: new Date().toISOString() };
+        await expect(backend.ownership.renew(lease, 1000)).rejects.toMatchObject({ code: "OwnershipLost" });
+        await backend.ownership.release(lease);
+        for (const write of [
+          () => backend.ownership.acquire({ threadId: id, ownerToken: "owner", ttlMs: 1000 }),
+          () => backend.records.append({ namespace: "notes", id, data: 1 }),
+        ]) await write().catch((error: unknown) => expect(error).toMatchObject({ code: "InvalidData" }));
+      } finally { await backend.close(); }
+    });
     it("rejects lone surrogates like U+0000 in every kind of stored data before the backend stores it", async () => {
       const backend = await factory();
       const harness = await MockRuntime.create({ backend });

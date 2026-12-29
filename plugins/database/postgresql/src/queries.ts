@@ -10,9 +10,8 @@ import {
   type PageOptions,
   type Page,
 } from "@beavory/core";
+import { hasNul } from "./transaction.js";
 
-const NUL = "\u0000";
-const hasNul = (value: unknown): boolean => typeof value === "string" && value.includes(NUL);
 
 export function scopeFilter(scope: Scope = {}, values: unknown[], column = "body->'scope'"): string {
   normalizeScope(scope);
@@ -47,7 +46,8 @@ export async function page<T>(
     where += ` AND (${date},id COLLATE "C")${beyond}($${values.length - 1},$${values.length})`;
   }
   values.push(limit + 1);
-  const { rows } = await client.query(
+  const rows = await select(
+    client,
     `SELECT ${columns},${date} AS page_date FROM ${table} WHERE ${where} ORDER BY ${date}${order},id COLLATE "C"${order} LIMIT $${values.length}`,
     values,
   );

@@ -30,7 +30,7 @@ export const ChatList = memo(function ChatList({ agentId, chats, current, onOpen
         {chats.map(chat => (
           <li key={chat.id} className={cn("group flex items-center rounded-lg hover:bg-muted", chat.id === current && "bg-muted font-medium")}>
             {editing === chat.id ? <Rename title={titleOf(chat)} onDone={title => { setEditing(null); if (title) void onRename(chat.id, title); }} /> : <>
-              <a href={routePath({ agentId, threadId: chat.id })} aria-current={chat.id === current ? "page" : undefined}
+              <a href={routePath({ page: "agents", agentId, threadId: chat.id })} aria-current={chat.id === current ? "page" : undefined}
                 className="min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(chat.id); }}>
                 {titleOf(chat)}

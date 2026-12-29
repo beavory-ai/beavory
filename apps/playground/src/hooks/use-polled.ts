@@ -4,7 +4,7 @@ import { errorOf } from "@/lib/chat-store";
 const POLL_MS = 5_000;
 
 /** What `read` answers, asked again every few seconds while somebody looks. `read` must stay the same until its question changes. */
-export function usePolled<T>(read: () => Promise<T>): { value: T | null; problem: string; refresh: () => Promise<void> } {
+export function usePolled<T>(read: () => Promise<T>, everyMs = POLL_MS): { value: T | null; problem: string; refresh: () => Promise<void> } {
   const [answer, setAnswer] = useState<{ of: () => Promise<T>; value: T } | null>(null), [problem, setProblem] = useState("");
   const asked = useRef(0);
   const refresh = useCallback(async () => {
@@ -17,10 +17,10 @@ export function usePolled<T>(read: () => Promise<T>): { value: T | null; problem
     let timer: ReturnType<typeof setTimeout>, stopped = false;
     const next = async () => {
       if (!document.hidden) await refresh();
-      if (!stopped) timer = setTimeout(next, POLL_MS);
+      if (!stopped) timer = setTimeout(next, everyMs);
     };
     void next();
     return () => { stopped = true; asked.current++; clearTimeout(timer); };
-  }, [refresh]);
+  }, [refresh, everyMs]);
   return { value: answer?.of === read ? answer.value : null, problem, refresh };
 }

@@ -1,11 +1,11 @@
 ---
 title: Playground
-description: "Run your own agents in the browser, change their model and context, answer approvals, and see every run on your server."
+description: "Run your own agents and graphs in the browser, change their model and context, answer approvals, and see every run on your server."
 ---
 
 # Playground
 
-The playground is a web page for the agents on your Beavory server. Run an agent, answer it when it asks for approval, and open any run to see its model calls with their time and tokens, and its tool calls with their input and output.
+The playground is a web page for the agents and graphs on your Beavory server. Run one, answer it when it asks for approval, and open any run to see its model calls with their time and tokens, and its tool calls with their input and output.
 
 It comes with the CLI. Nothing is added to your project, and you need no account.
 
@@ -23,7 +23,7 @@ Server: http://127.0.0.1:4117
 Press Ctrl+C to stop.
 ```
 
-Your browser opens the page. Send the agent an input. Open **Configuration** to choose another agent.
+Your browser opens the **Dashboard**: what waits for approval, what was cut off, what failed in the last 24 hours, and the newest runs. Click **Run** beside an agent and send it an input, or beside a [graph](#run-a-graph).
 
 `beavory dev` does not start, build or restart your server. When the server stops, the page says so and tries again every two seconds. Restart it after a code change and continue in the same page.
 
@@ -39,11 +39,11 @@ Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
 ## Configuration
 
-The page starts with the run alone. Buttons at the top open columns beside it, and the last one hides or shows them all. **Chats**, at the left, lists the chats before and starts a new one. At the right, **Trace** and **Configuration** share a column.
+The **Agents** page starts with the run alone. Buttons at the top open columns beside it, and the last one hides or shows them all. **Chats**, at the left, lists the chats before and starts a new one. At the right, **Trace** and **Configuration** share a column.
 
 The configuration holds what the next run uses:
 
-- **Agent**.
+- **Agent**: choose another one here.
 - **Context**: the fields of the agent's `contextSchema`.
 - **Instructions**, **tools** and **limits** of the agent, to read. Change them in your code.
 
@@ -71,13 +71,23 @@ When a run [suspends](agents/suspend-and-resume.md), the chat shows what it wait
 
 With a [database](storage.md), a waiting approval survives a restart of the server. Approve it afterwards and the run continues from where it stopped.
 
+## Run a graph
+
+The **Graphs** page draws a [graph](graph/index.md) from left to right. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it.
+
+Fill in the input at the right and click **Run**. Each node shows whether it is running, done, waiting for a person or failed. Click a node for the update it returned, or to answer it when it waits. When several nodes wait, the graph goes on after the last answer.
+
+Choose an earlier run at the top to see it on the same drawing. **Stop** cancels a run. **Continue** goes on with one that failed or was cut off, from its last finished step. When a run fails while you watch, the page marks the node if only one was at work. The server does not store which node failed, so an older run shows only that it failed.
+
+The nodes run for real. The runs are kept in the [store](graph/storage.md) you registered the graph with.
+
 ## Look inside a run
 
 **Trace** shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer. The exact request a model received is not shown yet.
 
 ## See every run
 
-The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first. Filter them by agent, status and time, and click one for its trace. **Graphs** has the runs of your [graphs](graph/index.md), with the update of each step.
+The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first. Filter them by agent, status and time, and click one for its trace. **Graphs** has the runs of your [graphs](graph/index.md), with the update of each step, and opens them on their drawing.
 
 A run is **running** while a live server holds it. After a crash it shows as **cut off** once the lost server no longer owns it, up to 30 seconds later. Click it, then **Continue**:
 
@@ -100,7 +110,7 @@ With [`server.auth`](server/auth.md), people see and answer only the runs of the
 
 The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected in the configuration.
 
-To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given on the Approvals and Traces pages. They stay in your database like those of your application.
+To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given to an agent on the Approvals and Traces pages. They stay in your database like those of your application.
 
 Deleting a chat hides it from the lists; the data stays in your database.
 

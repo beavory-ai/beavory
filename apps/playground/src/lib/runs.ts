@@ -3,6 +3,7 @@ import type { GraphRunData, ListedStreamData, Page } from "@beavory/client";
 export const RUNS_PER_PAGE = 50;
 export const PERIODS = { "Any time": null, "Last hour": 3_600_000, "Last 24 hours": 86_400_000, "Last 7 days": 604_800_000 } as const;
 export type Period = keyof typeof PERIODS;
+export const sinceOf = (period: Period): number | null => PERIODS[period] === null ? null : Date.now() - PERIODS[period];
 
 /** Storage still says `running` after a crash, or `interrupted` from a recovery; nobody holds such a run any more. */
 export const CUT_OFF = "cut off";

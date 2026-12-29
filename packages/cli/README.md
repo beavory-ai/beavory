@@ -1,6 +1,6 @@
 # @beavory/cli
 
-Create Beavory projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. `beavory dev` opens a web playground for the agents on your running server. Requires Node.js 24.22.1 or newer.
+Create Beavory projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. `beavory dev` opens a web playground for the agents and graphs on your running server. Requires Node.js 24.22.1 or newer.
 
 CLI validation and scaffolding errors use `BeavoryCLIError`, extending core's
 `BeavoryError`. Core is installed as a runtime dependency of the CLI. Native
@@ -155,7 +155,7 @@ The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
 serve your runtime over HTTP/SSE, start it from your own code with
 `await beavory.listen()` on your `Beavory` runtime, or mount it in your app
 with an adapter. See the [server guide](../../examples/guide/docs/server/index.md).
-A future `beavory dev` will open a playground for looking at agents and runs.
+To run its agents and graphs in the browser, use `beavory dev`.
 
 ## Source organization
 

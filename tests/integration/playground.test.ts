@@ -7,6 +7,9 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
+import { z } from "zod";
+import { defineNodeInterruption, END, Graph, last, MemoryGraphStore } from "@beavory/graph";
+import { Beavory } from "@beavory/server";
 
 const SERVER = resolve("tests/fixtures/apps/server/dist/main.js"), CLI = resolve("packages/cli/dist/bin.js");
 const START_TIMEOUT_MS = 15_000, TEST_TIMEOUT_MS = 60_000;
@@ -54,7 +57,7 @@ async function openPage(target: string, viewport = DESKTOP): Promise<{ page: Pag
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(START_TIMEOUT_MS);
-  await page.goto(url);
+  await page.goto(new URL("/agents", url).href);
   return { page, errors };
 }
 const composer = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
@@ -206,7 +209,7 @@ test("the approvals page runs the tool once and tells a second person that it is
   await approval.getByText("Someone already answered this.").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
   // The chat it came from goes on by itself.
-  await page.getByRole("button", { name: "Playground", exact: true }).click();
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
@@ -235,3 +238,41 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   await trace.getByText("may or may not have done its work").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
 }, TEST_TIMEOUT_MS + LEASE_TIMEOUT_MS);
+
+test("the dashboard leads to a graph, which is run, answered node by node and opened again on its drawing", async context => {
+  const legal = defineNodeInterruption({ id: "legal", version: 1, responseSchema: z.boolean(), resolve: ok => ({ legal: ok }) });
+  const brand = defineNodeInterruption({ id: "brand", version: 1, responseSchema: z.boolean(), resolve: ok => ({ brand: ok }) });
+  const graph = new Graph({ id: "article", state: { title: last(z.string()), legal: last(z.boolean().optional()), brand: last(z.boolean().optional()) } })
+    .node("ask legal", (_state, node) => node.suspend(legal)).node("ask brand", (_state, node) => node.suspend(brand))
+    .node("publish", ({ brand }) => { if (!brand) throw new Error("not allowed"); return {}; })
+    .interruption(legal).interruption(brand).start(["ask legal", "ask brand"]).edge(["ask legal", "ask brand"], "publish").edge("publish", END);
+  const host = await new Beavory({ graphs: [{ graph, store: new MemoryGraphStore() }] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await page.getByText("This server has no agents.").waitFor();
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("button", { name: "Waiting for approval 0" }).waitFor();
+  await page.getByRole("button", { name: "Run article" }).click();
+  await page.getByRole("textbox", { name: "title" }).fill("Mice");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "ask legal, waiting for a person" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Answered. The graph goes on").waitFor();
+  await page.getByRole("button", { name: "ask brand, waiting for a person" }).click();
+  await page.getByRole("button", { name: "Reject" }).click();
+  await page.getByRole("button", { name: "publish, failed" }).waitFor();
+  await page.getByRole("button", { name: "ask brand, done" }).waitFor();
+  expect(new URL(page.url()).pathname).toMatch(/^\/graphs\/article\/runs\/./);
+  await page.reload();
+  await page.getByText("The server does not say which node failed.").waitFor();
+  await page.getByRole("button", { name: "ask legal, done" }).click();
+  await page.getByText("Update in step 1").waitFor();
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("button", { name: "Failed in 24 hours 1" }).click();
+  await page.getByRole("row", { name: "failed article" }).click();
+  await page.getByRole("button", { name: "Open the graph" }).click();
+  await page.getByRole("button", { name: "ask legal, done" }).waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);

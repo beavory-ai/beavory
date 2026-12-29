@@ -1,20 +1,43 @@
-/** The address of the page: `/agents/<agent>` for a new chat, `/agents/<agent>/chats/<thread>` for a stored one, and `/tools`, `/traces` or `/approvals` for another page. */
-export type PageId = "traces" | "approvals" | "tools";
-export interface Route { agentId: string | null; threadId: string | null; page?: PageId }
+/** What the address of the page names. */
+export type Route =
+  | { page: "dashboard" | "approvals" | "tools" }
+  /** No agent: the one that is open, or the first. No thread: a new chat. */
+  | { page: "agents"; agentId: string | null; threadId: string | null }
+  | { page: "graphs"; graphId: string | null; runId: string | null }
+  | { page: "traces"; filter?: TraceFilter };
+export type PageId = Route["page"];
+/** What the list starts with; the page checks the values. */
+export interface TraceFilter { kind?: string; status?: string; period?: string }
 
-const AGENTS = "agents", CHATS = "chats";
-const PAGES: readonly string[] = ["traces", "approvals", "tools"] satisfies PageId[];
+const CHATS = "chats", RUNS = "runs", FILTERS = ["kind", "status", "period"] as const;
 
-export function parseRoute(pathname: string): Route {
-  const [first, agentId, chats, threadId] = pathname.split("/").filter(Boolean).map(decode);
-  if (first && PAGES.includes(first)) return { agentId: null, threadId: null, page: first as PageId };
-  if (first !== AGENTS || !agentId) return { agentId: null, threadId: null };
-  return { agentId, threadId: chats === CHATS && threadId ? threadId : null };
+/** `address` is the path with its query. Anything unknown opens the dashboard. */
+export function parseRoute(address: string): Route {
+  const [path = "", search] = address.split("?", 2);
+  const [page, id, list, item] = path.split("/").filter(Boolean).map(decode);
+  switch (page) {
+    case "approvals":
+    case "tools": return { page };
+    case "agents": return { page, agentId: id ?? null, threadId: list === CHATS && item ? item : null };
+    case "graphs": return { page, graphId: id ?? null, runId: list === RUNS && item ? item : null };
+    case "traces": {
+      const query = new URLSearchParams(search), filter = Object.fromEntries(FILTERS.flatMap(key => query.has(key) ? [[key, query.get(key)!]] : []));
+      return Object.keys(filter).length ? { page, filter } : { page };
+    }
+    default: return { page: "dashboard" };
+  }
 }
-export function routePath({ agentId, threadId, page }: Route): string {
-  if (page) return `/${page}`;
-  if (agentId === null) return "/";
-  return `/${AGENTS}/${encodeURIComponent(agentId)}` + (threadId === null ? "" : `/${CHATS}/${encodeURIComponent(threadId)}`);
+export function routePath(route: Route): string {
+  switch (route.page) {
+    case "dashboard": return "/";
+    case "agents": return path("agents", route.agentId, CHATS, route.threadId);
+    case "graphs": return path("graphs", route.graphId, RUNS, route.runId);
+    case "traces": return "/traces" + (route.filter ? "?" + new URLSearchParams({ ...route.filter }) : "");
+    default: return "/" + route.page;
+  }
+}
+function path(page: string, id: string | null, list: string, item: string | null): string {
+  return "/" + (id === null ? [page] : item === null ? [page, id] : [page, id, list, item]).map(encodeURIComponent).join("/");
 }
 /** A half-written `%` in the address is not worth an error page. */
 function decode(segment: string): string { try { return decodeURIComponent(segment); } catch { return segment; } }

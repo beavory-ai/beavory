@@ -1,11 +1,11 @@
 import { useId } from "react";
+import { Choice } from "@/components/choice";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { FORM_VALUE, type FormField, type FormValues, type JsonForm } from "@/lib/json-form";
 import { json } from "@/lib/format";
 
-export const SELECT_CLASS = "h-8 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring";
 const YES_NO = [["Yes", true], ["No", false]] as const;
 
 interface Props { form: JsonForm; values: FormValues; onChange: (values: FormValues) => void; jsonLabel: string }
@@ -43,10 +43,7 @@ function FieldInput({ id, field, value, onChange }: { id: string; field: FormFie
   const options = "options" in field ? field.options.map(option => [typeof option === "string" ? option : json(option), option] as const) : YES_NO;
   const selected = options.findIndex(([, option]) => option === value);
   return (
-    <select id={id} aria-describedby={described} className={SELECT_CLASS} aria-required={field.required} value={selected < 0 ? "" : selected}
-      onChange={event => onChange(event.target.value === "" ? undefined : options[Number(event.target.value)]![1])}>
-      <option value="">Choose</option>
-      {options.map(([label], index) => <option key={index} value={index}>{label}</option>)}
-    </select>
+    <Choice id={id} describedBy={described} required={field.required} className="w-full" value={selected < 0 ? "" : String(selected)}
+      onChange={value => onChange(value === "" ? undefined : options[Number(value)]![1])} options={[["", "Choose"], ...options.map(([label], index) => [String(index), label] as const)]} />
   );
 }

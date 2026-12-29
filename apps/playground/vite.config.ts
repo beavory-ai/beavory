@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -6,7 +7,11 @@ import { defineConfig } from "vite";
 /** Where `beavory dev` serves the API during `vite dev`. */
 const PLAYGROUND_SERVER = "http://127.0.0.1:4118";
 
+/** The page has no version of its own: it is part of the CLI. */
+const { version } = JSON.parse(readFileSync(new URL("../../packages/cli/package.json", import.meta.url), "utf8")) as { version: string };
+
 export default defineConfig({
+  define: { CLI_VERSION: JSON.stringify(version) },
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: { proxy: { "/api": { target: PLAYGROUND_SERVER, changeOrigin: false } } },

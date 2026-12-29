@@ -306,13 +306,14 @@ test("the plugins page tells what a plugin added once the agent ran, and a chose
   await page.keyboard.press("Escape");
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor), light = await background();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("radio", { name: "Dark" }).check();
+  const choose = async (name: string) => { await page.getByRole("combobox", { name: "Theme" }).click(); await page.getByRole("option", { name }).click(); };
+  await choose("Dark");
   const dark = await background();
   expect(dark).not.toBe(light);
   await page.reload();
-  await page.getByRole("radio", { name: "Dark", checked: true }).waitFor();
+  await page.getByRole("combobox", { name: "Theme" }).getByText("Dark").waitFor();
   expect(await background()).toBe(dark);
-  await page.getByRole("radio", { name: "System" }).check();
+  await choose("System");
   expect(await background()).toBe(light);
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await background()).toBe(dark);

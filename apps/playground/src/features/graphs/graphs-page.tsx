@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BeavoryClient, GraphInfo, GraphRunData, JsonObject, JsonValue } from "@beavory/client";
 import { ArrowLeftIcon, PlayIcon, SquareIcon } from "lucide-react";
+import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Approval, problemOf } from "@/features/chat/approval";
 import { Json } from "@/features/chat/code";
-import { JsonFormFields, SELECT_CLASS } from "@/features/chat/json-form-fields";
+import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { GraphCanvas } from "@/features/graphs/graph-canvas";
 import { usePolled } from "@/hooks/use-polled";
 import { errorOf } from "@/lib/chat-store";
@@ -85,12 +86,12 @@ function GraphView({ client, graphs, graph, runId, show }: { client: BeavoryClie
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
-        <select aria-label="Graph" className={SELECT_CLASS + " w-auto max-w-60"} value={graphId} onChange={event => show({ page: "graphs", graphId: event.target.value, runId: null })}>{graphs.map(({ id }) => <option key={id} value={id}>{id}</option>)}</select>
-        <select aria-label="Run" className={SELECT_CLASS + " w-auto max-w-72"} value={runId ?? ""} onChange={event => show({ page: "graphs", graphId, runId: event.target.value || null })}>
-          <option value="">New run</option>
-          {runId !== null && !runs?.items.some(item => item.runId === runId) && <option value={runId}>{runId}</option>}
-          {runs?.items.map(item => <option key={item.runId} value={item.runId}>{time(item.createdAt)}, {graphStatusOf(item) === WAITING ? "waiting" : graphStatusOf(item)}</option>)}
-        </select>
+        <Choice label="Graph" className="max-w-60" value={graphId} onChange={graphId => show({ page: "graphs", graphId, runId: null })} options={graphs.map(({ id }) => [id, id])} />
+        <Choice label="Run" className="max-w-80" value={runId ?? ""} onChange={id => show({ page: "graphs", graphId, runId: id || null })} options={[
+          ["", "New run"],
+          ...(runId !== null && !runs?.items.some(item => item.runId === runId) ? [[runId, runId] as const] : []),
+          ...(runs?.items ?? []).map(item => [item.runId, `${time(item.createdAt)}, ${graphStatusOf(item) === WAITING ? "waiting" : graphStatusOf(item)}`] as const),
+        ]} />
         <span role="status" className={progress.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{statusText(progress.status)}</span>
         {runId !== null && (running || progress.status === "suspended") && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(async () => { await client.getGraph(graphId).runs.get(runId).abort({ reason: STOP_REASON }); await refresh(); })}><SquareIcon />Stop</Button>}
         {runId !== null && run && !following && canContinue(progress) && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(() => go({ recover: { runId } }, { scope: run.scope }, progress))}>Continue</Button>}

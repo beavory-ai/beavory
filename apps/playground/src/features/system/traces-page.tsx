@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import type { AgentInfo, BeavoryClient, GraphRunData, ListedStreamData } from "@beavory/client";
+import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Json } from "@/features/chat/code";
-import { SELECT_CLASS } from "@/features/chat/json-form-fields";
 import { readRuns, RunView } from "@/features/inspector/run-panel";
 import { NotStored } from "@/features/system/not-stored";
 import { RunTable } from "@/features/system/run-table";
@@ -48,9 +48,9 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
     )}>
       <div className="flex flex-wrap items-center gap-2">
         <Tabs value={kind} onValueChange={value => { choose(setKind)(value as Kind); setOwner(ALL); }}><TabsList><TabsTrigger value="agents" className="px-3">Agents</TabsTrigger><TabsTrigger value="graphs" className="px-3">Graphs</TabsTrigger></TabsList></Tabs>
-        <Filter label={kind === "agents" ? "Agent" : "Graph"} value={owner} onChange={choose(setOwner)} options={[[ALL, kind === "agents" ? "All agents" : "All graphs"], ...(owners ?? []).map(id => [id, id] as const)]} />
-        <Filter label="Status" value={status} onChange={value => choose(setStatus)(value as Status)} options={[[ALL, "Any status"], ...STATUSES.map(value => [value, value === WAITING ? "waiting for a person" : value] as const)]} />
-        <Filter label="Time" value={period} onChange={value => choose(setPeriod)(value as Period)} options={Object.keys(PERIODS).map(value => [value, value] as const)} />
+        <Choice label={kind === "agents" ? "Agent" : "Graph"} value={owner} onChange={choose(setOwner)} options={[[ALL, kind === "agents" ? "All agents" : "All graphs"], ...(owners ?? []).map(id => [id, id] as const)]} />
+        <Choice label="Status" value={status} onChange={value => choose(setStatus)(value as Status)} options={[[ALL, "Any status"], ...STATUSES.map(value => [value, value === WAITING ? "waiting for a person" : value] as const)]} />
+        <Choice label="Time" value={period} onChange={value => choose(setPeriod)(value as Period)} options={Object.keys(PERIODS).map(value => [value, value] as const)} />
       </div>
       {(problem || (kind === "graphs" && graphsProblem)) && <p role="alert" className="text-destructive">{problem || graphsProblem}</p>}
       {kind === "agents" && <NotStored agents={agents} />}
@@ -61,10 +61,6 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
       {runs?.more && <Button variant="outline" size="sm" className="self-center" onClick={() => setLimit(limit + RUNS_PER_PAGE)}>Show more</Button>}
     </Split>
   );
-}
-
-function Filter({ label, value, options, onChange }: { label: string; value: string; options: readonly (readonly [value: string, text: string])[]; onChange: (value: string) => void }) {
-  return <select aria-label={label} className={SELECT_CLASS + " w-auto max-w-52"} value={value} onChange={event => onChange(event.target.value)}>{options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select>;
 }
 
 function Continue({ onContinue }: { onContinue: () => Promise<void> }) {

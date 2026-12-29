@@ -90,7 +90,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                         : page === "approvals" ? <ApprovalsPage client={client} store={store} agents={agents} locked={locked} />
                           : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
                             : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
-                              : page === "settings" ? <SettingsPage />
+                              : page === "settings" ? <SettingsPage connection={connection} />
                                 : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
                 </main>
               )}

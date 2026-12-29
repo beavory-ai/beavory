@@ -4,7 +4,7 @@ import { BotIcon, WrenchIcon } from "lucide-react";
 import { Task, TaskContent, TaskTrigger } from "@/components/ai-elements/task";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Json } from "@/features/chat/code";
-import { SELECT_CLASS } from "@/features/chat/json-form-fields";
+import { Choice } from "@/components/choice";
 import { usePicked } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat } from "@/lib/chat-store";
 import { duration, time, tokens } from "@/lib/format";
@@ -46,9 +46,8 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
   return (
     <div className="flex flex-col gap-3">
       {runs.length > 1 && (
-        <select aria-label="Run" className={SELECT_CLASS} value={run.stream.id} onChange={event => setPicked(event.target.value)}>
-          {runs.map(({ stream }, index) => <option key={stream.id} value={stream.id}>Run {runs.length - index}, {time(stream.startedAt)}, {stream.status}</option>)}
-        </select>
+        <Choice label="Run" className="w-full" value={run.stream.id} onChange={setPicked}
+          options={runs.map(({ stream }, index) => [stream.id, `Run ${runs.length - index}, ${time(stream.startedAt)}, ${stream.status}`])} />
       )}
       <RunView key={run.stream.id} run={run} />
     </div>

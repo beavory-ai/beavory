@@ -4,7 +4,7 @@ import { BotIcon, WrenchIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceTitle } from "@/components/ui/trace";
 import { Json } from "@/features/chat/code";
-import { useStore } from "@/hooks/use-store";
+import { usePicked } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat } from "@/lib/chat-store";
 import { duration, time, tokens } from "@/lib/format";
 import { runTree, type Run, type Step } from "@/lib/run-tree";
@@ -14,13 +14,13 @@ const FAILED: ReadonlySet<string> = new Set(["failed", "denied", "interrupted"])
 
 /** `shown` are the messages of the answer the user asked about; its run is opened. */
 export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean; shown: readonly string[] }) {
-  const { state, threadId } = useStore(chat);
+  const threadId = usePicked(chat, view => view.threadId), running = usePicked(chat, view => isRunning(view.state));
   const [runs, setRuns] = useState<readonly Run[] | null>(null), [problem, setProblem] = useState("");
   // Read again when a run starts, waits or ends, not for each word of an answer.
-  const moment = `${state?.streamId}:${state?.status}`;
+  const moment = usePicked(chat, ({ state }) => state && `${state.streamId}:${state.status}`);
   useEffect(() => {
     const session = chat.session;
-    if (!session || !threadId || !state) return;
+    if (!session || !threadId || !moment) return;
     let current = true;
     const thread = session.thread.get(threadId);
     Promise.all([
@@ -33,7 +33,7 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
   }, [chat, threadId, moment]);
   if (!stored) return <p className="text-sm text-muted-foreground">Runs of this agent are not stored. Register it through a Controller to keep them.</p>;
   if (problem) return <p role="alert" className="text-sm text-destructive">{problem}</p>;
-  if (!runs?.length) return <p className="text-sm text-muted-foreground">{isRunning(state) ? "Running" : "Send a message to see what the agent does, step by step."}</p>;
+  if (!runs?.length) return <p className="text-sm text-muted-foreground">{running ? "Running" : "Send a message to see what the agent does, step by step."}</p>;
   const chosen = runs.find(run => run.stream.outputMessageIds.some(id => shown.includes(id))) ?? runs[0];
   return <div className="flex flex-col gap-3">{runs.map(run => <RunView key={run.stream.id + (run === chosen)} run={run} open={run === chosen} />)}</div>;
 }

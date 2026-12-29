@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { MoreHorizontalIcon } from "lucide-react";
 import type { ThreadData } from "@beavory/client";
 import {
@@ -7,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { shouldSend } from "@/lib/composer";
 import { routePath } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,7 @@ interface Props {
   onRemove: (threadId: string) => Promise<void>;
 }
 
-export function ChatList({ agentId, chats, current, onOpen, onRename, onRemove }: Props) {
+export const ChatList = memo(function ChatList({ agentId, chats, current, onOpen, onRename, onRemove }: Props) {
   const [editing, setEditing] = useState<string | null>(null), [removing, setRemoving] = useState<ThreadData | null>(null);
   return (
     <>
@@ -62,7 +63,7 @@ export function ChatList({ agentId, chats, current, onOpen, onRename, onRemove }
       </AlertDialog>
     </>
   );
-}
+});
 
 /** Enter or leaving the field saves, Escape does not. */
 function Rename({ title, onDone }: { title: string; onDone: (title: string | null) => void }) {
@@ -71,7 +72,7 @@ function Rename({ title, onDone }: { title: string; onDone: (title: string | nul
       onBlur={event => { const value = event.target.value.trim(); onDone(value === title ? null : value || null); }}
       onKeyDown={event => {
         if (event.key === "Escape") event.currentTarget.value = title;
-        if ((event.key === "Enter" && !event.nativeEvent.isComposing) || event.key === "Escape") event.currentTarget.blur();
+        if (shouldSend({ key: event.key, shiftKey: false, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode }) || event.key === "Escape") event.currentTarget.blur();
       }} />
   );
 }

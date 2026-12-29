@@ -23,10 +23,12 @@ interface Props {
   context: FormValues;
   onContext: (values: FormValues) => void;
   onEdited: (copy: Chat) => void;
+  /** A message reached the server, maybe after the user opened another chat. */
+  onSent: () => void;
   onShowRun: (messageIds: readonly string[]) => void;
 }
 
-export function ChatScreen({ agent, chat, store, context, onContext, onEdited, onShowRun }: Props) {
+export function ChatScreen({ agent, chat, store, context, onContext, onEdited, onSent, onShowRun }: Props) {
   const { state, connection, error, threadId } = useStore(chat);
   const [models, setModels] = useState<readonly ModelInfo[]>([]), [modelId, setModelId] = useState<string | null>(null);
   const [editProblem, setEditProblem] = useState("");
@@ -87,7 +89,7 @@ export function ChatScreen({ agent, chat, store, context, onContext, onEdited, o
       </MessageScrollerProvider>
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
         <Composer running={running} models={models} modelId={modelId} onModel={setModelId}
-          onSend={async (text, files) => { await chat.send(userMessage(text, files), options()); }} onStop={() => chat.stop()}>
+          onSend={async (text, files) => { await chat.send(userMessage(text, files), options()); onSent(); }} onStop={() => chat.stop()}>
           {connection === "reconnecting" && <p role="status" className="text-xs text-muted-foreground">Reconnecting to the server</p>}
           {!!state?.queuedInputs && <p role="status" className="text-xs text-muted-foreground">Queued: {state.queuedInputs}. Sent when the agent is free.</p>}
           {contextForm && (

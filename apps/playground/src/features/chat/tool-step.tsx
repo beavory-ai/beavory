@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { CheckIcon, CircleDashedIcon, HandIcon, WrenchIcon, XIcon, type LucideIcon } from "lucide-react";
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceTitle } from "@/components/ui/trace";
 import { Json } from "@/features/chat/code";
@@ -5,7 +6,8 @@ import { Media } from "@/features/chat/media";
 import type { ToolPart } from "@/lib/transcript";
 
 const STATUS: Readonly<Record<ToolPart["status"], { label: string; icon: LucideIcon; tone?: string }>> = {
-  none: { label: "did not run", icon: CircleDashedIcon },
+  none: { label: "no result", icon: CircleDashedIcon },
+  finished: { label: "finished", icon: CheckIcon },
   pending: { label: "waiting", icon: CircleDashedIcon },
   running: { label: "running", icon: WrenchIcon },
   resuming: { label: "continuing", icon: WrenchIcon },
@@ -29,7 +31,7 @@ export function ToolStep({ tool }: { tool: ToolPart }) {
       <TraceCollapsibleContent className="flex flex-col gap-2">
         <Json title="Arguments" value={tool.arguments ?? {}} />
         {tool.error && <p className="text-destructive"><code>{tool.error.code}</code> {tool.error.message}</p>}
-        {tool.result?.map((part, index) => part.type === "text" ? <Json key={index} title="Result" value={readable(part.text)} />
+        {tool.result?.map((part, index) => part.type === "text" ? <TextResult key={index} text={part.text} />
           : part.type === "data" ? <Json key={index} title="Result" value={part.data} />
             : "mediaType" in part ? <Media key={index} {...part} /> : null)}
       </TraceCollapsibleContent>
@@ -37,6 +39,8 @@ export function ToolStep({ tool }: { tool: ToolPart }) {
   );
 }
 
+/** Parsed once, not with each word of the answer below it. */
+const TextResult = memo(function TextResult({ text }: { text: string }) { return <Json title="Result" value={readable(text)} />; });
 /** Tools often answer JSON as text; indented it can be read. */
 function readable(text: string): unknown {
   if (!/^\s*[[{]/.test(text)) return text;

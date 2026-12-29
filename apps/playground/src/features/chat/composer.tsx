@@ -22,24 +22,28 @@ interface Props {
 export function Composer({ running, models, modelId, onModel, onSend, onStop, children }: Props) {
   const [text, setText] = useState(""), [files, setFiles] = useState<readonly Item[]>([]);
   const [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
-  const picker = useRef<HTMLInputElement>(null), form = useRef<HTMLFormElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  /** The files as they are now, for an action that started before the last render. */
+  const held = useRef<readonly Item[]>([]), reading = useRef(Promise.resolve());
+  const hold = (next: readonly Item[]) => { held.current = next; setFiles(next); };
   const empty = !text.trim() && !files.length;
   const attempt = async (action: () => Promise<void>) => {
     setProblem("");
     try { await action(); } catch (error) { setProblem(errorOf(error).message); }
   };
-  const attach = (added: readonly File[]) => attempt(async () => {
-    const read = await readFiles(added, files.reduce((total, file) => total + file.bytes, 0));
-    setFiles(current => [...current, ...read]);
-  });
-  // The text stays in the box until the server has it.
+  // One after the other, so each counts the files before it.
+  const attach = (added: readonly File[]) => reading.current = reading.current.then(() => attempt(async () => {
+    const read = await readFiles(added, held.current.reduce((total, file) => total + file.bytes, 0));
+    hold([...held.current, ...read]);
+  }));
+  // The text stays in the box until the server has it, and what was written meanwhile stays too.
   const send = () => attempt(async () => {
     if (empty || busy) return;
     setBusy(true);
-    try { await onSend(text, files); setText(""); setFiles([]); } finally { setBusy(false); }
+    try { await onSend(text, files); setText(now => now === text ? "" : now); hold(held.current.filter(file => !files.includes(file))); } finally { setBusy(false); }
   });
   return (
-    <form ref={form} className="flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void send(); }}
+    <form className="flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void send(); }}
       onDragOver={event => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void attach([...event.dataTransfer.files]); } }}>
       {children}
@@ -55,7 +59,7 @@ export function Composer({ running, models, modelId, onModel, onSend, onStop, ch
                     <AttachmentDescription>{Math.ceil(file.bytes / KIB)} KB</AttachmentDescription>
                   </AttachmentContent>
                   <AttachmentActions>
-                    <AttachmentAction aria-label={"Remove " + file.name} onClick={() => setFiles(files.filter(other => other !== file))}><XIcon /></AttachmentAction>
+                    <AttachmentAction aria-label={"Remove " + file.name} onClick={() => hold(files.filter(other => other !== file))}><XIcon /></AttachmentAction>
                   </AttachmentActions>
                 </Attachment>
               ))}
@@ -66,7 +70,7 @@ export function Composer({ running, models, modelId, onModel, onSend, onStop, ch
           value={text} onChange={event => setText(event.target.value)}
           onPaste={event => { if (event.clipboardData.files.length) { event.preventDefault(); void attach([...event.clipboardData.files]); } }}
           onKeyDown={event => {
-            if (!shouldSend({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing })) return;
+            if (!shouldSend({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode })) return;
             event.preventDefault();
             void send();
           }} />

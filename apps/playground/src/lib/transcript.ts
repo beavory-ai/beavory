@@ -11,8 +11,8 @@ export interface ToolPart {
   name: string;
   /** Missing while the model still writes them. */
   arguments: JsonObject | undefined;
-  /** `none`: the call has no result and does not run, as after a stop. */
-  status: State["tools"][number]["status"] | "none";
+  /** An earlier run's messages do not say how a tool ended: `finished` has a result, which may be a refusal, `none` has not. */
+  status: State["tools"][number]["status"] | "finished" | "none";
   result: readonly Part[] | null;
   error: { code: string; message: string } | null;
 }
@@ -37,7 +37,7 @@ export function transcript({ messages, tools }: Pick<State, "messages" | "tools"
       const tool = live.get(part.toolCallId), result = results.get(part.toolCallId) ?? tool?.result?.content ?? null;
       answer.parts.push({
         type: "tool", id: part.toolCallId, name: part.toolName, arguments: part.arguments, result,
-        status: tool?.status ?? (result ? "succeeded" : "none"), error: tool?.error ?? null,
+        status: tool?.status ?? (result ? "finished" : "none"), error: tool?.error ?? null,
       });
     }
   }

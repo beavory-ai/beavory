@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockLine, CodeBlockTitle,
@@ -10,7 +10,7 @@ import { json } from "@/lib/format";
 const MAX_SHOWN_CHARS = 100_000;
 const MAX_HIGHLIGHTED_CHARS = 20_000;
 
-export function Code({ value, language, title }: { value: string; language?: string; title?: string }) {
+export const Code = memo(function Code({ value, language, title }: { value: string; language?: string; title?: string }) {
   const [all, setAll] = useState(false);
   const cut = !all && value.length > MAX_SHOWN_CHARS;
   const shown = cut ? value.slice(0, MAX_SHOWN_CHARS) : value;
@@ -26,12 +26,14 @@ export function Code({ value, language, title }: { value: string; language?: str
       {cut && <Button variant="link" size="sm" onClick={() => setAll(true)}>Show all</Button>}
     </CodeBlock>
   );
-}
+});
 
 function Highlighted({ value, language }: { value: string; language: string }) {
   return useHighlightedCode(value, language).map((line, index) => <CodeBlockLine key={index}>{line}</CodeBlockLine>);
 }
 
 export function Json({ value, title }: { value: unknown; title: string }) {
-  return typeof value === "string" ? <Code value={value} title={title} /> : <Code value={json(value)} language="json" title={title} />;
+  // State events bring equal values as new objects, so the text decides whether there is something to draw.
+  const text = useMemo(() => typeof value === "string" ? value : json(value), [value]);
+  return <Code value={text} language={typeof value === "string" ? undefined : "json"} title={title} />;
 }

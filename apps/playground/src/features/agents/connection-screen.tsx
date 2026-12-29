@@ -6,6 +6,12 @@ import { Spinner } from "@/components/ui/spinner";
 import type { Connection, ConnectionState } from "@/lib/connection";
 import logo from "@/logo.svg";
 
+/** Loading the page again forgets the token and everything the last user saw. */
+export function signOut(): void {
+  try { sessionStorage.clear(); } catch { /* A browser that blocks site data kept nothing. */ }
+  location.assign("/");
+}
+
 /** What the page shows while there is no server to talk to, or the server wants to know who asks. */
 export function ConnectionScreen({ connection, state }: { connection: Connection; state: Exclude<ConnectionState, { status: "ready" }> }) {
   switch (state.status) {
@@ -19,14 +25,15 @@ export function ConnectionScreen({ connection, state }: { connection: Connection
     case "forbidden": return (
       <Frame title="You may not use this server">
         <p>Your sign-in works, but the server does not allow this user. Its developer decides who may.</p>
-        <Button variant="outline" onClick={() => void connection.signOut()}>Sign in as someone else</Button>
+        <Button variant="outline" onClick={signOut}>Sign in as someone else</Button>
       </Frame>
     );
-    case "unauthorized": return <SignIn connection={connection} rejected={state.rejected} />;
+    case "unauthorized": return <SignIn connection={connection} rejected={state.rejected} again={state.agents.length > 0} />;
   }
 }
 
-function SignIn({ connection, rejected }: { connection: Connection; rejected: boolean }) {
+/** `again`: the server stopped accepting the token while the page was in use. */
+function SignIn({ connection, rejected, again }: { connection: Connection; rejected: boolean; again: boolean }) {
   const [token, setToken] = useState(""), [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -43,6 +50,7 @@ function SignIn({ connection, rejected }: { connection: Connection; rejected: bo
         {rejected && <p role="alert" className="text-destructive">The server did not accept this key or token.</p>}
         <p id="token-help">The one your server's sign-in accepts. This tab forgets it when you close it.</p>
         <Button type="submit" disabled={busy}>{busy ? "Signing in" : "Sign in"}</Button>
+        {again && <Button type="button" variant="outline" onClick={signOut}>Sign in as someone else</Button>}
       </form>
     </Frame>
   );

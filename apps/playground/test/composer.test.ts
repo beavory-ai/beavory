@@ -6,6 +6,8 @@ it("sends on Enter only, and not while an input method is composing", () => {
   expect(shouldSend({ key: "Enter", shiftKey: true, isComposing: false })).toBe(false);
   expect(shouldSend({ key: "Enter", shiftKey: false, isComposing: true })).toBe(false);
   expect(shouldSend({ key: "a", shiftKey: false, isComposing: false })).toBe(false);
+  // Safari ends the composition before it reports the Enter that confirmed it.
+  expect(shouldSend({ key: "Enter", shiftKey: false, isComposing: false, keyCode: 229 })).toBe(false);
 });
 
 it("reads files as base64 with their type", async () => {

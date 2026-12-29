@@ -15,7 +15,7 @@ it("joins an answer over several model calls and puts each result in its call", 
     { kind: "user", id: "1", parts: [text("Refund")] },
     {
       kind: "answer", id: "2", messageIds: ["2", "4"], parts: [
-        text("Sure"), { type: "tool", id: "c1", name: "refund", arguments: { order: "42" }, status: "succeeded", result: [text("refunded")], error: null }, text("Done"),
+        text("Sure"), { type: "tool", id: "c1", name: "refund", arguments: { order: "42" }, status: "finished", result: [text("refunded")], error: null }, text("Done"),
       ]
     },
     { kind: "user", id: "5", parts: [text("Thanks")] },

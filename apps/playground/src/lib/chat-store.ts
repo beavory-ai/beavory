@@ -13,6 +13,8 @@ const STOP_REASON = "Stopped in the playground";
 const IMAGE_PREFIX = "image/";
 const MAX_TITLE_CHARS = 60;
 const CHATS_PER_PAGE = 100;
+/** What the server takes in one request. */
+const MAX_BODY_BYTES = 16 * 1024 * 1024;
 /** Tells the page's own Session, which never chats, from the others in the database. */
 const OWN_SESSION = { createdBy: "playground" };
 
@@ -26,6 +28,8 @@ export interface ChatView {
   /** Why the chat closed by itself; a failed action rejects instead. */
   error: ChatError | null;
 }
+/** Remembers Session ids over a reload, as `sessionStorage` does. */
+export type Memory = Pick<Storage, "getItem" | "setItem">;
 export interface SendOptions { model?: ModelRef; context?: JsonObject }
 export interface Chat {
   get(): ChatView;
@@ -63,17 +67,39 @@ abstract class BaseChat {
   }
 }
 
+/** Whether anybody looks: a followed chat holds a connection, and a browser has six for all its tabs. */
+class Activity {
+  private pausing = new AbortController();
+  private resumed: PromiseWithResolvers<void> | null = null;
+  /** Aborts when the page stops looking. */
+  get signal(): AbortSignal { return this.pausing.signal; }
+  get active(): boolean { return this.resumed === null; }
+  set(active: boolean): void {
+    if (active === this.active) return;
+    if (!active) { this.resumed = Promise.withResolvers(); this.pausing.abort(); return; }
+    this.pausing = new AbortController();
+    this.resumed!.resolve();
+    this.resumed = null;
+  }
+  async wait(): Promise<void> { await this.resumed?.promise; }
+}
+
 class SessionChat extends BaseChat implements Chat {
   session: SessionClient | null = null;
   private opening: Promise<SessionClient> | undefined;
   private following = false;
-  constructor(agent: AgentClient, threadId: string | null) {
+  constructor(agent: AgentClient, threadId: string | null, private readonly activity: Activity, private readonly memory: Memory) {
     super(agent, threadId);
     if (threadId !== null) void this.follow();
   }
   async send(input: MessageData, options: SendOptions = {}): Promise<void> {
+    const known = this.view.threadId !== null;
     const session = await this.open(titleOf(input));
     void this.follow();
+    // A Session queues behind its own run only; behind another one's the message would fail, seen by nobody.
+    // The page may not have heard yet that its own run ended, so the server says whether one still runs.
+    if (known && (!this.view.state || isRunning(this.view.state)) && (await session.info()).idle && isRunning(await session.state.get()))
+      throw new Error("This chat is being answered from another window. Send your message when that is done.");
     await session.followUp(input, options);
   }
   async answer(interrupt: Interrupt, value: JsonValue): Promise<void> {
@@ -90,11 +116,21 @@ class SessionChat extends BaseChat implements Chat {
   /** A Session has one selected Thread, so each chat has its own. */
   private open(title?: string): Promise<SessionClient> {
     return this.opening ??= (async () => {
-      const session = this.session ??= await this.agent.sessions.create();
-      if (this.view.threadId !== null) await session.thread.switch(this.view.threadId);
-      else this.update({ threadId: (await session.thread.create({ title })).id });
+      const { threadId } = this.view, known = threadId === null ? null : await this.remembered(threadId);
+      const session = this.session = known ?? this.session ?? await this.agent.sessions.create();
+      if (threadId === null) this.update({ threadId: (await session.thread.create({ title })).id });
+      else if (!known) await session.thread.switch(threadId);
+      this.memory.setItem(memoryKey(this.agent.id, this.view.threadId), session.id);
       return session;
     })().catch(error => { this.opening = undefined; throw error; });
+  }
+  /** The Session this tab used for the chat before: its queue may still wait, and it saves a new one for each look. */
+  private async remembered(threadId: string): Promise<SessionClient | null> {
+    const id = this.memory.getItem(memoryKey(this.agent.id, threadId));
+    if (!id) return null;
+    const session = this.agent.sessions.get(id);
+    try { return (await session.info()).selectedThreadId === threadId ? session : null; }
+    catch (error) { if (isNotFound(error)) return null; throw error; }
   }
   private async follow(): Promise<void> {
     if (this.following) return;
@@ -102,9 +138,11 @@ class SessionChat extends BaseChat implements Chat {
     const { signal } = this.closing;
     let delay = RETRY_MS;
     while (!signal.aborted) {
+      if (!this.activity.active) { await this.activity.wait(); delay = RETRY_MS; continue; }
+      const looking = AbortSignal.any([signal, this.activity.signal]);
       try {
         // The first event is the whole current state, so nothing missed needs its own read.
-        for await (const { payload: { state } } of await (await this.open()).state.stream({ signal })) {
+        for await (const { payload: { state } } of await (await this.open()).state.stream({ signal: looking })) {
           delay = RETRY_MS;
           this.update({ state, threadId: state.threadId ?? this.view.threadId, connection: "live" });
         }
@@ -116,9 +154,9 @@ class SessionChat extends BaseChat implements Chat {
           return;
         }
       }
-      if (signal.aborted) return;
+      if (looking.aborted) continue;
       this.update({ connection: "reconnecting" });
-      await sleep(delay, signal);
+      await sleep(delay, looking);
       delay = Math.min(delay * 2, MAX_RETRY_MS);
     }
   }
@@ -131,8 +169,9 @@ class MemoryChat extends BaseChat implements Chat {
   private busy = false;
   async send(input: MessageData, options: SendOptions = {}): Promise<void> {
     if (this.view.state?.interrupt) throw new Error("The agent waits for your answer first");
-    const before = finished(this.view.state?.messages ?? []);
-    await this.run(() => this.agent.stream([...before, input], options));
+    const messages = [...finished(this.view.state?.messages ?? []), input];
+    if (new Blob([JSON.stringify(messages)]).size > MAX_BODY_BYTES) throw new Error("This chat is too large to send again with its files. Start a new chat");
+    await this.run(() => this.agent.stream(messages, options));
   }
   answer({ id, threadId, streamId }: Interrupt, value: JsonValue): Promise<void> {
     return this.run(() => this.agent.stream({ resume: { interrupt: { id, threadId, streamId }, value } }));
@@ -166,15 +205,23 @@ export class ChatStore {
   private chats: { agentId: string; stored: boolean; chat: Chat }[] = [];
   /** Lists, renames, deletes and forks need a Session, but not one with a selected chat. */
   private readonly own = new Map<string, Promise<SessionClient>>();
-  constructor(private readonly client: BeavoryClient) { }
-  /** `null` starts a new chat. The same thread gives the same chat while the page still follows it. */
-  open(agent: AgentInfo, threadId: string | null): Chat {
+  private readonly activity = new Activity();
+  constructor(private readonly client: BeavoryClient, private readonly memory: Memory) { }
+  /** `false` while the page is hidden or the server is away: nothing is followed then. Runs go on. */
+  setActive(active: boolean): void { this.activity.set(active); }
+  /**
+   * `null` starts a new chat, but an agent without Sessions keeps its one chat, which only this page has, unless `fresh`.
+   * The same thread gives the same chat while the page still follows it.
+   */
+  open(agent: AgentInfo, threadId: string | null, fresh = false): Chat {
+    const stored = !!agent.links.sessions;
+    if (!stored && fresh) this.chats.find(entry => entry.agentId === agent.id)?.chat.close();
     this.chats = this.chats.filter(({ chat }) => chat.get().connection !== "closed");
-    const known = threadId === null ? undefined : this.chats.find(entry => entry.agentId === agent.id && entry.chat.get().threadId === threadId);
+    const known = stored && threadId === null ? undefined : this.chats.find(entry => entry.agentId === agent.id && (!stored || entry.chat.get().threadId === threadId));
     const client = this.client.getAgent(agent.id);
     const entry = known ?? {
-      agentId: agent.id, stored: !!agent.links.sessions,
-      chat: agent.links.sessions ? new SessionChat(client, threadId) : new MemoryChat(client, null),
+      agentId: agent.id, stored,
+      chat: stored ? new SessionChat(client, threadId, this.activity, this.memory) : new MemoryChat(client, null),
     };
     this.chats = [...this.chats.filter(other => other !== entry), entry];
     // An agent without Sessions has its only copy here.
@@ -207,7 +254,9 @@ export class ChatStore {
   async editAndSend(agent: AgentInfo, chat: Chat, messageId: string, input: MessageData, options?: SendOptions): Promise<Chat> {
     const { state, threadId } = chat.get();
     const messages = state?.messages ?? [];
-    const before = messages[messages.findIndex(message => message.id === messageId) - 1];
+    const index = messages.findIndex(message => message.id === messageId);
+    if (index < 0) throw new Error("This message is not in this chat any more");
+    const before = messages[index - 1];
     const copy = before && threadId ? await this.withSession(agent, session => session.thread.fork({ threadId, atMessageId: before.id })) : null;
     const edited = this.open(agent, copy?.id ?? null);
     await edited.send(input, options);
@@ -215,18 +264,23 @@ export class ChatStore {
   }
   /** A server that restarted without its data does not know the Session any more, so a 404 tries once with a new one. */
   private async withSession<T>(agent: AgentInfo, action: (session: SessionClient) => Promise<T>): Promise<T> {
+    const { sessions } = this.client.getAgent(agent.id), key = memoryKey(agent.id, null), id = this.memory.getItem(key);
+    if (id && !this.own.has(agent.id)) this.own.set(agent.id, Promise.resolve(sessions.get(id)));
     const known = this.own.get(agent.id);
     try { if (known) return await action(await known); }
     catch (error) { if (!isNotFound(error)) throw error; }
     if (!known || this.own.get(agent.id) === known) {
-      const created = this.client.getAgent(agent.id).sessions.create({ metadata: OWN_SESSION });
+      const created = sessions.create({ metadata: OWN_SESSION });
       this.own.set(agent.id, created);
-      created.catch(() => { if (this.own.get(agent.id) === created) this.own.delete(agent.id); });
+      created.then(session => this.memory.setItem(key, session.id), () => { if (this.own.get(agent.id) === created) this.own.delete(agent.id); });
     }
     return action(await this.own.get(agent.id)!);
   }
   dispose(): void { for (const { chat } of this.chats.splice(0)) chat.close(); }
 }
+
+/** `null` is the page's own Session. */
+const memoryKey = (agentId: string, threadId: string | null): string => JSON.stringify(["session", agentId, threadId]);
 
 /** `crypto.randomUUID` is missing on a page served over plain HTTP from another machine. */
 function newId(): string { return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join(""); }

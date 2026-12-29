@@ -40,9 +40,14 @@ it("takes JSON for everything else", () => {
 
 it("leaves out unset optional fields, and keeps false and 0", () => {
   const form = describe(z.object({
-    note: z.string().optional(), name: z.string(), count: z.number().optional(), other: z.number().optional(), ok: z.boolean().optional(), yes: z.boolean(), size: z.enum(["s"]).optional(),
+    note: z.string().optional(), name: z.string(), count: z.number().optional(), other: z.number().optional(), ok: z.boolean().optional(), size: z.enum(["s"]).optional(),
   }));
-  expect(readForm(form, { count: "0", ok: false, other: "", note: "" })).toEqual({ name: "", count: 0, ok: false, yes: false });
-  expect(readForm(form, { name: "x", size: "s" })).toEqual({ name: "x", yes: false, size: "s" });
+  expect(readForm(form, { count: "0", ok: false, other: "", note: "" })).toEqual({ name: "", count: 0, ok: false });
+  expect(readForm(form, { name: "x", size: "s" })).toEqual({ name: "x", size: "s" });
   expect(() => readForm(form, { count: "1x" })).toThrow("count");
+});
+
+it("never answers a required choice for the user", () => {
+  for (const type of [z.boolean(), z.number(), z.enum(["s"])]) expect(() => readForm(describe(z.object({ agree: type })), {})).toThrow("agree is required");
+  expect(readForm(describe(z.object({ agree: z.boolean() })), { agree: false })).toEqual({ agree: false });
 });

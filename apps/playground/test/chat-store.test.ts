@@ -39,8 +39,10 @@ async function start(scripts: readonly MockModelScript[], { sessions = true } = 
     },
   });
   const [info] = await client.listAgents();
-  const newStore = () => { const store = new ChatStore(client); cleanup.push(() => store.dispose()); return store; };
-  return { client, model, replace, info: info!, store: newStore(), newStore, ran: () => ran, drop: () => { for (const lost of open) lost.abort(); open.clear(); } };
+  /** What one browser tab keeps over a reload. */
+  const tab = () => { const kept = new Map<string, string>(); return { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } }; };
+  const newStore = (memory = tab()) => { const store = new ChatStore(client, memory); cleanup.push(() => store.dispose()); return store; };
+  return { client, model, replace, tab, info: info!, store: newStore(), newStore, ran: () => ran, drop: () => { for (const lost of open) lost.abort(); open.clear(); } };
 }
 const until = (chat: Chat, check: (view: ChatView) => void) => vi.waitFor(() => check(chat.get()), { timeout: 5000 });
 const texts = (view: ChatView) => (view.state?.messages ?? []).map(({ role, content }) =>
@@ -247,4 +249,100 @@ it("lists again after the server forgot the page's own Session", async () => {
   expect(items).toMatchObject([{ metadata: { createdBy: "playground" } }]);
   await store.models(info);
   expect((await client.getAgent(info.id).sessions.list()).items).toHaveLength(1);
+});
+
+it("refuses a message while another page's run answers, instead of losing it", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, newStore, info } = await start([{ text: "One", gate: gate.promise }, { text: "Two" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  const other = newStore().open(info, chat.get().threadId);
+  await expect(other.send(say("b"))).rejects.toThrow("another window");
+  gate.resolve();
+  await until(other, view => expect(view.state?.status).toBe("completed"));
+  await other.send(say("b"));
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: b", "assistant: Two"]));
+});
+
+it("a reload continues in the same Session, so its queue and new messages still run", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { newStore, tab, client, info } = await start([{ text: "One", gate: gate.promise }, { text: "Two" }, { text: "Three" }]);
+  const memory = tab(), before = newStore(memory).open(info, null);
+  await before.send(say("a"));
+  await before.send(say("b"));
+  const store = newStore(memory), after = store.open(info, before.get().threadId);
+  await until(after, view => expect(view.state?.queuedInputs).toBe(1));
+  await after.send(say("c"));
+  gate.resolve();
+  await until(after, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: b", "assistant: Two", "user: c", "assistant: Three"]));
+  await store.list(info);
+  await newStore(memory).list(info);
+  expect((await client.getAgent(info.id).sessions.list()).items).toHaveLength(2);
+});
+
+it("follows nothing while the page is hidden, and shows what it missed", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, info } = await start([{ text: "Late", gate: gate.promise }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  store.setActive(false);
+  gate.resolve();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(chat.get().state?.status).toBe("running");
+  store.setActive(true);
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: Late"]));
+});
+
+it("tries again at once when the server is back", async () => {
+  const { store, info, drop } = await start([{ text: "1" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  drop();
+  await until(chat, view => expect(view.connection).toBe("reconnecting"));
+  store.setActive(false);
+  store.setActive(true);
+  await vi.waitFor(() => expect(chat.get().connection).toBe("live"), { timeout: 700 });
+});
+
+it("keeps the chat of an agent without Sessions until a new one is asked for", async () => {
+  const { store, info } = await start([{ text: "One" }], { sessions: false });
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  expect(store.open(info, null)).toBe(chat);
+  expect(store.open(info, null, true)).not.toBe(chat);
+  expect(chat.get().connection).toBe("closed");
+});
+
+it("says that a chat without Sessions is too large for one request", async () => {
+  const { store, model, info } = await start([{ text: "One" }], { sessions: false });
+  await expect(store.open(info, null).send(say("x".repeat(16 * 1024 * 1024)))).rejects.toThrow("new chat");
+  expect(model.calls).toHaveLength(0);
+});
+
+it("does not start another chat when the edited message is gone", async () => {
+  const { store, info } = await start([{ text: "1" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  await expect(store.editAndSend(info, chat, "missing", say("b"))).rejects.toThrow("not in this chat");
+  expect(await store.list(info)).toHaveLength(1);
+});
+
+it("sends when the run has ended but the page has not heard of it yet", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, info } = await start([{ text: "One", gate: gate.promise }, { text: "Two" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  store.setActive(false);
+  gate.resolve();
+  await vi.waitFor(async () => expect((await chat.session!.info()).idle).toBe(true));
+  expect(chat.get().state?.status).toBe("running");
+  await chat.send(say("b"));
+  store.setActive(true);
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: b", "assistant: Two"]));
 });

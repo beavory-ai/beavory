@@ -49,17 +49,23 @@ function AnswerPartView({ part }: { part: AnswerPart }) {
 /** `onEdit` sends the new text in a copy of the chat; without it the message cannot be edited. */
 export function UserMessage({ entry, onEdit }: { entry: EntryOf<"user">; onEdit?: (text: string) => Promise<void> }) {
   const text = entry.parts.map(part => part.type === "text" ? part.text : "").join("");
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const send = async () => {
+    if (busy || !draft?.trim()) return;
+    setBusy(true);
+    // The screen says what went wrong; the text stays.
+    try { await onEdit!(draft); setDraft(null); } catch { /* shown */ } finally { setBusy(false); }
+  };
   if (draft !== null && onEdit) return (
-    <form className="flex flex-col gap-2" onSubmit={event => { event.preventDefault(); if (draft.trim()) void onEdit(draft).then(() => setDraft(null), () => { }); }}>
+    <form className="flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void send(); }}>
       <Textarea aria-label="Edit message" autoFocus value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
         if (event.key === "Escape") setDraft(null);
-        if (shouldSend({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing })) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
+        if (shouldSend({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing, keyCode: event.keyCode })) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
       }} />
       <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
         <span className="mr-auto">Sends in a copy. This chat stays as it is.</span>
         <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)}>Cancel</Button>
-        <Button type="submit" size="sm">Send</Button>
+        <Button type="submit" size="sm" disabled={busy}>Send</Button>
       </div>
     </form>
   );

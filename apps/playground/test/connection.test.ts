@@ -44,7 +44,7 @@ it("notices from any request that the server or the playground stopped, and keep
   await vi.advanceTimersByTimeAsync(2000);
   answer = () => Promise.reject(new TypeError("Failed to fetch"));
   await expect(connection.client.getAgent("support" as string).listTools()).rejects.toThrow();
-  expect(connection.get()).toMatchObject({ status: "offline", message: "The playground is not running. Start it again with beavory dev." });
+  expect(connection.get()).toMatchObject({ status: "offline", message: "The playground is not running. Start it again with beavory dev" });
 });
 
 it("does not take a request the page cancelled for a stopped server", async () => {
@@ -57,25 +57,24 @@ it("does not take a request the page cancelled for a stopped server", async () =
 it("asks for a token on 401, sends it as Bearer and reports a rejected one", async () => {
   answer = () => error(401, "Unauthorized");
   await connection.check();
-  expect(connection.get()).toEqual({ status: "unauthorized", rejected: false });
+  expect(connection.get()).toEqual({ status: "unauthorized", rejected: false, agents: [] });
   await connection.signIn(" key ");
   expect(requests.at(-1)!.headers.get("authorization")).toBe("Bearer key");
-  expect(connection.get()).toEqual({ status: "unauthorized", rejected: true });
+  expect(connection.get()).toEqual({ status: "unauthorized", rejected: true, agents: [] });
   answer = () => json(200, AGENTS);
   await connection.signIn("right");
   expect(connection.get().status).toBe("ready");
   await connection.client.listAgents();
   expect(requests.at(-1)!.headers.get("authorization")).toBe("Bearer right");
   answer = () => error(401, "Unauthorized");
-  await connection.signOut();
-  expect(requests.at(-1)!.headers.has("authorization")).toBe(false);
-  expect(connection.get()).toEqual({ status: "unauthorized", rejected: false });
+  await expect(connection.client.listAgents()).rejects.toThrow();
+  expect(connection.get()).toEqual({ status: "unauthorized", rejected: true, agents: AGENTS });
 });
 
 it("refuses a token that cannot be a header without sending it", async () => {
   await connection.signIn("a\nb");
   expect(requests).toHaveLength(0);
-  expect(connection.get()).toEqual({ status: "unauthorized", rejected: true });
+  expect(connection.get()).toEqual({ status: "unauthorized", rejected: true, agents: [] });
 });
 
 it("is forbidden on 403 and does not retry", async () => {
@@ -100,4 +99,20 @@ it("keeps trying when a server that was down first answers with a failure", asyn
   answer = () => json(200, AGENTS);
   await vi.advanceTimersByTimeAsync(2000);
   expect(connection.get().status).toBe("ready");
+});
+
+it("stays ready when a model provider fails, which the server also answers with 502", async () => {
+  await connection.check();
+  answer = () => error(502, "ProviderError");
+  await expect(connection.client.getAgent("support" as string).listTools()).rejects.toThrow();
+  expect(connection.get().status).toBe("ready");
+});
+
+it("lets only the agent list decide that nothing is allowed", async () => {
+  await connection.check();
+  answer = () => error(502, "ServerUnreachable");
+  await connection.check();
+  answer = () => error(403, "Forbidden");
+  await expect(connection.client.getAgent("support" as string).listTools()).rejects.toThrow();
+  expect(connection.get().status).toBe("offline");
 });

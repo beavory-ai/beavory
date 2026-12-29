@@ -7,8 +7,11 @@ const CHUNK_BYTES = 0x8000;
 
 export interface Attachment { name: string; bytes: number; mediaType: string; data: string }
 
-export function shouldSend({ key, shiftKey, isComposing }: { key: string; shiftKey: boolean; isComposing: boolean }): boolean {
-  return key === "Enter" && !shiftKey && !isComposing;
+/** `keyCode` of a key an input method handled: Safari reports the Enter that confirms a word only by it. */
+const INPUT_METHOD_KEY = 229;
+
+export function shouldSend({ key, shiftKey, isComposing, keyCode }: { key: string; shiftKey: boolean; isComposing: boolean; keyCode?: number }): boolean {
+  return key === "Enter" && !shiftKey && !isComposing && keyCode !== INPUT_METHOD_KEY;
 }
 
 /** `usedBytes` is what the message already holds. */

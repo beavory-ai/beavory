@@ -50,7 +50,9 @@ export function readForm(form: JsonForm, values: FormValues): JsonValue {
       return [[field.path, number]];
     }
     if (!field.required) return [];
-    return field.kind === "text" ? [[field.path, ""]] : field.kind === "boolean" ? [[field.path, false]] : [];
+    // An empty text is a value; anything else must be the user's own choice.
+    if (field.kind === "text") return [[field.path, ""]];
+    throw new Error(`${field.label} is required`);
   }));
 }
 

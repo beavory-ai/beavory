@@ -57,14 +57,18 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 ## Look inside a run
 
-The panel on the right has two tabs:
+The button at the top right opens a panel with two tabs:
 
 - **Runs** lists the runs of this chat, newest first. A run shows its status, time and tokens, and its turns. Open a tool call for its arguments and output, or a model call for its time, tokens and why it ended. The exact request a model received is not shown yet.
 - **Agent** shows the model, the tools with their input schemas, the instructions and the limits of a run. Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet.
 
 ## What is stored
 
-The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. Deleting a chat hides it from the lists; the data stays in your database.
+The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected at the top left.
+
+To talk to your server, the page creates Sessions: one for its lists and one for each chat a browser tab opens. They stay in your database like those of your application.
+
+Deleting a chat hides it from the lists; the data stays in your database.
 
 ## Host it for your team
 

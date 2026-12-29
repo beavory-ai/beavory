@@ -27,7 +27,7 @@ export class Beavory<
   declare readonly "~types": BeavoryTypes<A, C, G>;
   private listening = false;
   constructor(options: BeavoryOptions<A, C, G, User>) {
-    fields(options, ["agents", "controllers", "graphs", "server"]);
+    fields(options, ["agents", "controllers", "graphs", "evals", "server"]);
     for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
     const config = options.server ?? {};

@@ -60,6 +60,9 @@ export const ROUTE_PARAM = {
   GRAPH_ID: "graphId",
   RUN_ID: "runId",
   CALL_ID: "callId",
+  DATASET_ID: "datasetId",
+  CASE_ID: "caseId",
+  EXPERIMENT_ID: "experimentId",
 } as const;
 
 /** `@beavory/graph` error codes the server maps to HTTP statuses; owned here so the server needs no graph import. */
@@ -67,6 +70,16 @@ export const GRAPH_ERROR_CODE = {
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
   INVALID: "GraphInvalid",
+} as const;
+
+/** `@beavory/evals` error codes, as above. */
+export const EVAL_ERROR_CODE = {
+  DATASET_NOT_FOUND: "EvalDatasetNotFound",
+  CASE_NOT_FOUND: "EvalCaseNotFound",
+  EXPERIMENT_NOT_FOUND: "EvalExperimentNotFound",
+  RESULT_NOT_FOUND: "EvalResultNotFound",
+  CONFLICT: "EvalConflict",
+  CHANGED: "EvalChanged",
 } as const;
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
@@ -108,13 +121,14 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,
     SERVER_ERROR_CODE.GRAPH_NOT_FOUND, SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
     "CheckpointNotFound", "InterruptNotFound", SERVER_ERROR_CODE.STREAM_NOT_FOUND, "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
+    EVAL_ERROR_CODE.DATASET_NOT_FOUND, EVAL_ERROR_CODE.CASE_NOT_FOUND, EVAL_ERROR_CODE.EXPERIMENT_NOT_FOUND, EVAL_ERROR_CODE.RESULT_NOT_FOUND,
   ].map(code => [code, HTTP_STATUS.NOT_FOUND] as const),
   ...[
     HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", SERVER_ERROR_CODE.CANCELLED,
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, EVAL_ERROR_CODE.CONFLICT, EVAL_ERROR_CODE.CHANGED,
     "EffectKeyConflict", "RecoveryUnsupported",
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
   // A provider adapter yielded parts out of order or with broken identity: an upstream fault, like provider errors.

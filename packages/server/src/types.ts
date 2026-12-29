@@ -61,6 +61,17 @@ export interface GraphRegistration {
   graph: ServerGraph;
   store: ServerGraphStore;
 }
+type EvalOperations<K extends string> = { [Operation in K]: StoreMethod };
+/** What the server uses of an `Evals` of `@beavory/evals`; structural, as graphs are. Its store stays developer-owned. */
+export interface ServerEvals {
+  /** Each must be registered in the same Beavory. */
+  readonly agents: readonly AnyAgent[];
+  readonly datasets: EvalOperations<"create" | "get" | "list" | "update" | "delete">;
+  readonly cases: EvalOperations<"create" | "createFromRun" | "get" | "list" | "update" | "delete">;
+  readonly experiments: EvalOperations<"start" | "get" | "list" | "results" | "answer" | "continue" | "cancel" | "compare" | "delete">;
+  /** Called on shutdown: it stops the running experiments, which can then continue. */
+  close(): Promise<void>;
+}
 export interface BeavoryOptions<
   A extends readonly AnyAgent[] = readonly Agent[],
   C extends readonly AnyController[] = readonly Controller[],
@@ -70,6 +81,7 @@ export interface BeavoryOptions<
   agents?: A;
   controllers?: C;
   graphs?: G;
+  evals?: ServerEvals;
   server?: ServerOptions<User>;
 }
 

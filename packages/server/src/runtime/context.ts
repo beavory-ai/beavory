@@ -93,7 +93,8 @@ export class RuntimeContext {
     return this.disposal ??= (async () => {
       // A string reason, so a cancelled run records it as its message, as an Agent does.
       this.graphShutdown.abort(SHUT_DOWN_MESSAGE);
-      await Promise.allSettled(this.graphRuns);
+      // Before the Agents, which running experiments use.
+      await Promise.allSettled([...this.graphRuns, this.registry.evals?.close()]);
       await this.initialization.catch(() => { });
       this.hub.close();
       this.disposing = true;

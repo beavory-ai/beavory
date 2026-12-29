@@ -39,6 +39,7 @@
   },
   "peerDependencies": {
     "@beavory/core": "workspace:^",
+    "@beavory/evals": "workspace:^",
     "@beavory/graph": "workspace:^",
     "@types/express": ">=4 <6",
     "express": ">=4 <6",
@@ -48,6 +49,7 @@
   "devDependencies": {
     "@hono/node-server": "2.1.6",
     "@beavory/core": "workspace:*",
+    "@beavory/evals": "workspace:*",
     "@beavory/graph": "workspace:*",
     "@types/express": "^5.0.6",
     "express": "^5.3.0",
@@ -63,6 +65,9 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependenciesMeta": {
+    "@beavory/evals": {
+      "optional": true
+    },
     "@beavory/graph": {
       "optional": true
     },

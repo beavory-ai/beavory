@@ -71,9 +71,31 @@ const GRAPH_STREAM_HEADERS = { [ID_HEADER.RUN_ID]: idHeader("The run's id") };
 /** GraphCallOptions as JSON; a resume or recover names its run in `resume.runId` or `recover.runId`. */
 const graphResumeOptions: Record<string, Schema> = { maxSteps: positiveInteger, scope: object, context: object };
 const graphAnswer = shape({ interrupt: shape({ id: string }, ["id"]), value: {} }, ["interrupt", "value"]);
+const modelSelection: Schema = { anyOf: [string, ref("ModelRef")] };
+const evalContent: Record<string, Schema> = {
+  input: { anyOf: [string, array(ref("Message"))] }, context: nullableObject, toolResults: array(object), approvals: array(object), expected: object, metadata: nullableObject,
+};
+const evalDataset: Record<string, Schema> = { description: nullableString, scorers: array(string) };
+const evalContinue: Record<string, Schema> = { model: modelSelection, concurrency: positiveInteger, scope: object };
+const EVALS = /^\/api\/evals\//;
+const EVAL_DATASETS = "/api/evals/datasets", EVAL_DATASET = EVAL_DATASETS + "/:datasetId", EVAL_EXPERIMENT = "/api/evals/experiments/:experimentId";
+/** The bodies of the evals routes. A POST with `creates` answers 201; the other writes answer 200 with what they changed. */
+const evalWrites: Record<string, { body: Schema; creates?: boolean }> = {
+  ["POST " + EVAL_DATASETS]: { body: shape({ id: string, agentId: string, ...evalDataset, scope: object }, ["agentId"]), creates: true },
+  ["PATCH " + EVAL_DATASET]: { body: shape({ ...evalDataset, scope: object }) },
+  [`POST ${EVAL_DATASET}/cases`]: { body: shape({ id: string, ...evalContent, scope: object }, ["input"]), creates: true },
+  [`POST ${EVAL_DATASET}/cases/from-run`]: { body: shape({ streamId: string, scope: object }, ["streamId"]), creates: true },
+  "PATCH /api/evals/cases/:caseId": { body: shape({ ...evalContent, scope: object }) },
+  [`POST ${EVAL_DATASET}/experiments`]: { body: shape({ ...evalContinue, modelOptions: object, repeat: positiveInteger }), creates: true },
+  [`POST ${EVAL_EXPERIMENT}/answer`]: { body: shape({ resultId: string, answers: array(object), ...evalContinue }, ["resultId", "answers"]) },
+  [`POST ${EVAL_EXPERIMENT}/continue`]: { body: shape(evalContinue) },
+  [`POST ${EVAL_EXPERIMENT}/cancel`]: { body: shape({ scope: object }) },
+};
 const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
 
 function requestSchema(path: string, method: string): Schema | undefined {
+  const evalWrite = evalWrites[`${method} ${path}`];
+  if (evalWrite) return evalWrite.body;
   const scoped = { id: string, scope: object, metadata: object };
   if (GRAPH_RUN.test(path)) return {
     oneOf: [
@@ -110,6 +132,8 @@ function requestSchema(path: string, method: string): Schema | undefined {
 
 function success(path: string, method: string): { status: number; schema?: Schema; streaming?: boolean; events?: boolean } {
   if (GRAPH_STREAM.test(path)) return { status: 200, streaming: true, events: true };
+  const evalWrite = evalWrites[`${method} ${path}`];
+  if (evalWrite) return { status: evalWrite.creates ? 201 : 200, schema: object };
   if (GRAPH_RUN.test(path)) return { status: 200, schema: ref("GraphOutcome") };
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
   if (path.endsWith("/state/stream") || /\/agents\/:agentId\/stream$/.test(path)) return { status: 200, streaming: true };
@@ -122,7 +146,7 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (path === "/api/agents/:agentId") return { status: 200, schema: agent };
   if (path.endsWith("/tools")) return { status: 200, schema: array(tool) };
   if (path === "/api/graphs" || path.endsWith("/models")) return { status: 200, schema: array(object) };
-  if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps|runs\/:runId\/agents)$/.test(path)) return { status: 200, schema: ref("Page") };
+  if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps|runs\/:runId\/agents|datasets|cases|experiments|results)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };
 }
 
@@ -137,16 +161,18 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       const paged = success(route.path, route.method).schema?.$ref === "#/components/schemas/Page";
       const query = [...(paged ? ["limit", "cursor"] : []),
       ...(/\/api\/agents\/:agentId\/(sessions(?:\/:sessionId(?:\/(?:queue|models?|state(?:\/stream)?|threads(?:\/.+)?))?)?|records\/:namespace(?:\/:recordId)?|streams)$/.test(route.path) ? ["scope"] : []),
-      ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) ? ["scope"] : []),
+      ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) || EVALS.test(route.path) ? ["scope"] : []),
+      ...(route.path === EVAL_DATASETS ? ["agentId"] : []),
+      ...(route.path === EVAL_EXPERIMENT + "/compare" ? ["baselineId"] : []),
       ...(route.path === "/api/graphs/:graphId/runs" ? ["status"] : []),
       ...(route.path.endsWith("/history") ? ["atCheckpointId"] : []),
-      ...(/\/(streams|turns|model-attempts|tool-executions|interrupts)$/.test(route.path) ? ["status"] : [])];
+      ...(/\/(streams|turns|model-attempts|tool-executions|interrupts|results)$/.test(route.path) ? ["status"] : [])];
       for (const name of query) parameters.push({
-        name, in: "query", required: false, schema: name === "limit" ? { type: "integer", minimum: 1, maximum: 200 } : string,
+        name, in: "query", required: name === "baselineId", schema: name === "limit" ? { type: "integer", minimum: 1, maximum: 200 } : string,
         ...(name === "scope" ? { description: "JSON-encoded scope object" } : {})
       });
     }
-    if (route.method === "DELETE" && route.path === "/api/graphs/:graphId/runs/:runId")
+    if (route.method === "DELETE" && (route.path === "/api/graphs/:graphId/runs/:runId" || EVALS.test(route.path)))
       parameters.push({ name: "scope", in: "query", required: false, schema: string, description: "JSON-encoded scope object" });
     if (route.method === "DELETE" && route.path.endsWith("/:threadId")) parameters.push({
       name: "permanent", in: "query", required: false, schema: { type: "boolean" },

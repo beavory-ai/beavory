@@ -363,6 +363,9 @@ importers:
       '@beavory/core':
         specifier: workspace:*
         version: link:../core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../evals
       '@beavory/graph':
         specifier: workspace:*
         version: link:../graph

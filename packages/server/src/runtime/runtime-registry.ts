@@ -1,10 +1,16 @@
 import { Agent, Controller, type Records } from "@beavory/core";
 import { invalid, isDotSegment } from "./validation.js";
-import type { GraphRegistration, BeavoryOptions } from "../types.js";
+import type { GraphRegistration, BeavoryOptions, ServerEvals } from "../types.js";
 
 const GRAPH_STORE_METHODS = ["create", "claim", "renew", "step", "finish", "get", "list", "steps", "agents", "delete", "close"] as const;
 /** `describe` for HTTP descriptors and `stream` for runs. */
 const GRAPH_METHODS = ["describe", "stream"] as const;
+
+const EVAL_METHODS = {
+  datasets: ["create", "get", "list", "update", "delete"],
+  cases: ["create", "createFromRun", "get", "list", "update", "delete"],
+  experiments: ["start", "get", "list", "results", "answer", "continue", "cancel", "compare", "delete"],
+} as const satisfies { [Group in "datasets" | "cases" | "experiments"]: readonly (keyof ServerEvals[Group])[] };
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();
@@ -12,6 +18,7 @@ export class RuntimeRegistry {
   readonly agentControllers = new Map<string, string>();
   readonly records = new Map<string, Records>();
   readonly graphs = new Map<string, GraphRegistration>();
+  readonly evals: ServerEvals | undefined;
   private readonly independentAgents: readonly Agent[];
 
   constructor(options: BeavoryOptions<any, any, any, any>) {
@@ -36,6 +43,15 @@ export class RuntimeRegistry {
         invalid("Duplicate or invalid graph registration");
       this.graphs.set(graph.id, { graph, store });
     }
+    const { evals } = options;
+    if (evals !== undefined) {
+      if (!evals || !Array.isArray(evals.agents) || typeof evals.close !== "function" ||
+        Object.entries(EVAL_METHODS).some(([group, methods]) => methods.some(method => typeof (evals as any)[group]?.[method] !== "function")))
+        invalid("Invalid evals registration");
+      for (const agent of evals.agents)
+        if (this.agents.get(agent.id) !== agent) invalid(`Agent ${agent.id} of evals is not registered`);
+    }
+    this.evals = evals;
     if (!this.agents.size && !this.graphs.size) invalid("Register at least one Agent, Controller or graph");
   }
 

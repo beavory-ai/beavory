@@ -1227,3 +1227,20 @@ it("rejects a resume without an interrupt object with InvalidConfiguration, as r
     await expect(session.resume(null as never)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "Call options must be an object" });
   } finally { await controller.dispose(); }
 });
+
+it("keeps showing the stored execution after a refused recover, because another Session still runs it", async () => {
+  const gate = Promise.withResolvers<void>();
+  const model = new MockModel([{ text: "One", gate: gate.promise }]);
+  const controller = new Controller({ id: "main", agent: new Agent({ id: "a", model }) });
+  await controller.initialize();
+  const owner = await controller.createSession(), other = await controller.createSession();
+  const thread = await owner.thread.create();
+  const { streamId } = await owner.followUp("Hi");
+  await vi.waitFor(() => expect(model.calls).toHaveLength(1));
+  await other.thread.switch(thread.id);
+  expect(other.state.get()).toMatchObject({ status: "running", streamId });
+  await expect(other.recover({ streamId })).rejects.toMatchObject({ code: "OwnerActive" });
+  await vi.waitFor(() => expect(other.state.get()).toMatchObject({ status: "running", streamId, error: null }));
+  gate.resolve();
+  await controller.dispose();
+});

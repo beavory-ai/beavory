@@ -82,6 +82,7 @@ import {
 } from "./state/thread-operations.js";
 
 const ERROR_CODE = {
+  OWNER_ACTIVE: "OwnerActive",
   THREAD_NOT_SELECTED: "ThreadNotSelected",
   SESSION_BUSY: "SessionBusy",
   CANCELLED: "Cancelled",
@@ -1035,7 +1036,11 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         limits,
         outputSchema: options.outputSchema,
         signal: options.signal,
-      }, false);
+      }, false).catch(async (error) => {
+        // Another owner still runs it, so it did not fail: show what is stored again.
+        if (errorInfo(error).code === ERROR_CODE.OWNER_ACTIVE) await this.restoreState().then(() => this.publishState(), () => { });
+        throw error;
+      });
     }, true);
   }
   async resume<M extends ModelSelection = ModelSelection>(

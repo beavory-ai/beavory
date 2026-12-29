@@ -256,6 +256,16 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("button", { name: "Waiting for approval 0" }).waitFor();
   await page.getByRole("button", { name: "Run article" }).click();
   await page.getByRole("textbox", { name: "title" }).fill("Mice");
+  // A node can be dragged alone, and the background with all of them.
+  const publish = page.getByRole("button", { name: "publish", exact: true }), legalNode = page.getByRole("button", { name: "ask legal", exact: true });
+  const drag = async (x: number, y: number) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 40, y + 60, { steps: 5 }); await page.mouse.up(); };
+  const [before, still] = [(await publish.boundingBox())!, (await legalNode.boundingBox())!];
+  await drag(before.x + 20, before.y + 10);
+  await expect.poll(async () => Math.round((await publish.boundingBox())!.y - before.y)).toBeGreaterThan(40);
+  expect((await legalNode.boundingBox())!.y).toBeCloseTo(still.y, 0);
+  expect(await publish.getAttribute("aria-pressed")).toBe("false");
+  await drag(before.x, before.y - 150);
+  await expect.poll(async () => Math.round((await legalNode.boundingBox())!.y - still.y)).toBeGreaterThan(40);
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "ask legal, waiting for a person" }).click();
   await page.getByRole("button", { name: "Approve" }).click();

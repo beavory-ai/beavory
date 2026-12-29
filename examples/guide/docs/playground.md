@@ -73,7 +73,7 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 ## Run a graph
 
-The **Graphs** page draws a [graph](graph/index.md) from left to right. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it.
+The **Graphs** page draws a [graph](graph/index.md) from left to right. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
 
 Fill in the input at the right and click **Run**. Each node shows whether it is running, done, waiting for a person or failed. Click a node for the update it returned, or to answer it when it waits. When several nodes wait, the graph goes on after the last answer.
 

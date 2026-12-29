@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeProps } from "@xyflow/react";
+import { useCallback, useMemo, useState } from "react";
+import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeChangeset, type NodeProps, type XYPosition } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { GraphInfo } from "@beavory/client";
 import { CircleCheckIcon, CircleXIcon, ClockIcon } from "lucide-react";
@@ -17,15 +17,21 @@ type DotData = { kind: "start" | "end" | "join" };
 export function GraphCanvas({ graph, nodes: progress, picked, onPick }: { graph: Pick<GraphInfo, "nodes" | "mermaid">; nodes: ReadonlyMap<string, NodeProgress>; picked: string | null; onPick: (name: string | null) => void }) {
   // As text: a graph that was read again is another object.
   const drawing = useMemo(() => drawGraph(graph), [graph.mermaid]);
+  /** Where the user dragged a node to. */
+  const [moved, setMoved] = useState<Readonly<Record<string, XYPosition>>>({});
+  const onNodesChange = useCallback((changes: NodeChangeset) => {
+    const places = drawing.points.flatMap(({ id }) => changes.getForNode(id)).flatMap(change => change.type === "position" && change.position ? [[change.id, change.position] as const] : []);
+    if (places.length) setMoved(now => ({ ...now, ...Object.fromEntries(places) }));
+  }, [drawing]);
   const nodes = useMemo(() => drawing.points.map(({ id, kind, name, x, y }): Node => ({
-    id, position: { x, y }, ...(kind === "node" ? { type: "step", data: { name, status: progress.get(name)?.status ?? null, picked: name === picked, onPick }, width: NODE_WIDTH, height: NODE_HEIGHT } : { type: "dot", data: { kind }, width: DOT_SIZE, height: DOT_SIZE }),
-  })), [drawing, progress, picked, onPick]);
+    id, position: moved[id] ?? { x, y }, ...(kind === "node" ? { type: "step", data: { name, status: progress.get(name)?.status ?? null, picked: name === picked, onPick }, width: NODE_WIDTH, height: NODE_HEIGHT } : { type: "dot", data: { kind }, width: DOT_SIZE, height: DOT_SIZE }),
+  })), [drawing, moved, progress, picked, onPick]);
   const edges = useMemo(() => drawing.lines.map(({ id, from, to, maybe }): Edge => ({
     id, source: from, target: to, type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed }, style: maybe ? { strokeDasharray: "4 4" } : undefined,
   })), [drawing]);
   return (
     <ReactFlow className="[--xy-background-color:transparent]" nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} fitView fitViewOptions={FIT} minZoom={0.2}
-      nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} onPaneClick={() => onPick(null)}>
+      onNodesChange={onNodesChange} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} onPaneClick={() => onPick(null)}>
       <Background />
       <Controls showInteractive={false} />
     </ReactFlow>
@@ -38,8 +44,7 @@ function StepNode({ data }: NodeProps) {
     <>
       <Handle type="target" position={Position.Left} className="invisible" />
       <button type="button" aria-label={status ? `${name}, ${STATUS_TEXT[status]}` : name} aria-pressed={picked} onClick={() => onPick(name)}
-        // React Flow takes the pointer away from nodes that cannot be dragged.
-        className={"nopan pointer-events-auto flex size-full cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 "
+        className={"flex size-full cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 "
           + (picked ? "border-foreground " : status === "failed" ? "border-destructive " : status ? "border-muted-foreground " : "")}>
         <span className="min-w-0 flex-1 truncate">{name}</span>
         {status === "running" ? <Spinner className="size-3.5" /> : status === "done" ? <CircleCheckIcon className="size-3.5 shrink-0" /> : status === "waiting" ? <ClockIcon className="size-3.5 shrink-0" /> : status === "failed" && <CircleXIcon className="size-3.5 shrink-0 text-destructive" />}

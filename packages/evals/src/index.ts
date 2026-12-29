@@ -6,3 +6,4 @@ export { defineScorer, type Scorer, type ScorerInput, type ScorerOptions, type S
 export { judge, type JudgeOptions } from "./judge.js";
 export { Evals, type ContinueExperimentOptions, type EvalsOptions, type RunExperimentOptions } from "./evals.js";
 export type { EvalAnswer } from "./validation.js";
+export type { EvalComparison, EvalSpread, EvalVerdict } from "./compare.js";

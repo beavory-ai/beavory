@@ -1,5 +1,6 @@
 import { BeavoryError, canonicalJson, fail, type Agent, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
 import { createHash } from "node:crypto";
+import { compareExperiments, type EvalComparison } from "./compare.js";
 import { EVAL_ERROR_CODE, evalError, INVALID_CONFIGURATION } from "./errors.js";
 import { ExperimentRun, pagesOf } from "./experiment-run.js";
 import { TRIAL, trialAgent } from "./run-case.js";
@@ -77,6 +78,8 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     continue(id: string, options?: ContinueExperimentOptions): Promise<EvalExperiment>;
     /** Finished results stay. `EvalConflict` while another process runs it. */
     cancel(id: string, query?: StateQuery): Promise<EvalExperiment>;
+    /** Which cases got worse, and per criterion whether the difference is more than chance. */
+    compare(baselineId: string, id: string, query?: StateQuery): Promise<EvalComparison>;
     delete(id: string, query?: StateQuery): Promise<boolean>;
   };
   readonly #store: EvalStore;
@@ -126,6 +129,10 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       answer: (id, answer, options) => this.#answer(id, answer, options),
       continue: (id, options) => this.#continue(id, options),
       cancel: (id, query) => this.#cancel(id, query),
+      compare: async (baselineId, id, query) => {
+        const [baseline, experiment] = await Promise.all([baselineId, id].map(async (one) => await store.getExperiment(one, query) ?? experimentNotFound(one)));
+        return compareExperiments(store, baseline!, experiment!);
+      },
       delete: (id, query) => store.deleteExperiment(id, query),
     };
   }

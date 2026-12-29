@@ -7,7 +7,8 @@ import { runCase } from "./run-case.js";
 import type { Scorer } from "./scorer.js";
 
 const LEASE_RENEW_INTERVAL_MS = EVAL_LEASE_MS / 3;
-const PAGE_LIMIT = 200;
+/** A result may hold a long conversation. */
+const RESULTS_PAGE_LIMIT = 50;
 const INVALID_DATA = "InvalidData";
 
 export interface ExperimentRunOptions {
@@ -86,7 +87,7 @@ export class ExperimentRun {
   async #work(): Promise<{ caseId: string; repetition: number; waiting: boolean }[]> {
     const { id, caseIds, repeat, summary } = this.#experiment, stored = new Map<string, EvalResult["status"]>();
     if (summary.passed + summary.failed + summary.errors + summary.waiting)
-      for await (const result of pagesOf((cursor) => this.#options.store.listResults({ experimentId: id, limit: PAGE_LIMIT, cursor }))) stored.set(result.id, result.status);
+      for await (const result of resultsOf(this.#options.store, id)) stored.set(result.id, result.status);
     return caseIds.flatMap((caseId) => Array.from({ length: repeat }, (_, repetition) => ({ caseId, repetition, status: stored.get(resultId(id, caseId, repetition)) })))
       .filter(({ status }) => status === undefined || status === EVAL_RESULT_STATUS.WAITING)
       .map(({ caseId, repetition, status }) => ({ caseId, repetition, waiting: status !== undefined }));
@@ -133,6 +134,10 @@ const broken = (caseId: string, repetition: number, error: ErrorInfo): SaveEvalR
 function caught(run: () => never): ErrorInfo {
   try { return run(); } catch (error) { return errorInfo(error); }
 }
+
+/** Every result of an experiment. */
+export const resultsOf = (store: EvalStore, experimentId: string): AsyncIterable<EvalResult> =>
+  pagesOf((cursor) => store.listResults({ experimentId, limit: RESULTS_PAGE_LIMIT, cursor }));
 
 /** Every item of a listing. */
 export async function* pagesOf<T>(read: (cursor: string | undefined) => Promise<{ items: readonly T[]; nextCursor: string | null }>): AsyncIterable<T> {

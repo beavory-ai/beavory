@@ -53,6 +53,13 @@ it("runs at most `concurrency` cases at a time", async () => {
   expect(most).toBe(4);
 });
 
+it("refuses counts that would exhaust memory", async () => {
+  const { evals } = await setup(hello(1));
+  for (const count of [{ repeat: 1001 }, { concurrency: 1001 }, { repeat: 0 }, { concurrency: 1.5 }])
+    await expect(evals.experiments.start({ datasetId: "d", ...count })).rejects.toEqual(code("InvalidConfiguration"));
+  expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([]);
+});
+
 it("start resolves while it runs", async () => {
   let open!: () => void;
   const { evals } = await setup([{ text: "Hi", gate: new Promise((done) => { open = done; }) }]);

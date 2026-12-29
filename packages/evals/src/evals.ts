@@ -15,6 +15,8 @@ import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetCh
 
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_REPEAT = 1;
+/** Of `repeat` and `concurrency`. A server's callers choose them, and each unit costs memory. */
+const MAX_COUNT = 1_000;
 const PAGE_LIMIT = 200;
 const DISPOSED = "Disposed";
 
@@ -30,7 +32,7 @@ export interface EvalsOptions<A extends AnyAgent = AnyAgent> {
 export interface ContinueExperimentOptions {
   /** Only for an adapter that the agent cannot find again by its reference. */
   model?: ModelSelection;
-  /** How many cases run at a time; 4 by default. */
+  /** How many cases run at a time; 4 by default, at most 1000. */
   concurrency?: number;
   /** Finds only a dataset or experiment that matches it. */
   scope?: Scope;
@@ -42,7 +44,7 @@ export interface RunExperimentOptions extends ContinueExperimentOptions {
   /** Instead of the agent's own. */
   model?: ModelSelection;
   modelOptions?: JsonObject;
-  /** How often each case runs; 1 by default. */
+  /** How often each case runs; 1 by default, at most 1000. */
   repeat?: number;
 }
 type Paged<Q> = Omit<Q, "datasetId" | "experimentId">;
@@ -264,5 +266,5 @@ export class Evals<A extends AnyAgent = AnyAgent> {
 const closedWhileRunning = () => new BeavoryError(DISPOSED, "Evals was closed while the experiment ran; continue it");
 
 function requireCount(value: number, name: string): void {
-  if (!Number.isSafeInteger(value) || value < 1) fail(INVALID_CONFIGURATION, `${name} must be an integer of at least 1`);
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_COUNT) fail(INVALID_CONFIGURATION, `${name} must be an integer from 1 to ${MAX_COUNT}`);
 }

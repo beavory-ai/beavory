@@ -64,7 +64,7 @@ export class ExperimentRun {
     try {
       const work = await this.#work();
       const worker = async () => {
-        for (let item = work.shift(); item; item = work.shift()) {
+        for (const item of work) {
           this.#stop.signal.throwIfAborted();
           await this.#runOne(item);
         }
@@ -84,13 +84,18 @@ export class ExperimentRun {
   }
 
   /** What has no result or a waiting one, case by case. */
-  async #work(): Promise<{ caseId: string; repetition: number; waiting: boolean }[]> {
+  async #work(): Promise<Iterable<{ caseId: string; repetition: number; waiting: boolean }>> {
     const { id, caseIds, repeat, summary } = this.#experiment, stored = new Map<string, EvalResult["status"]>();
     if (summary.passed + summary.failed + summary.errors + summary.waiting)
       for await (const result of resultsOf(this.#options.store, id)) stored.set(result.id, result.status);
-    return caseIds.flatMap((caseId) => Array.from({ length: repeat }, (_, repetition) => ({ caseId, repetition, status: stored.get(resultId(id, caseId, repetition)) })))
-      .filter(({ status }) => status === undefined || status === EVAL_RESULT_STATUS.WAITING)
-      .map(({ caseId, repetition, status }) => ({ caseId, repetition, waiting: status !== undefined }));
+    // One iterator for all workers, made as they take from it.
+    return (function* () {
+      for (const caseId of caseIds)
+        for (let repetition = 0; repetition < repeat; repetition++) {
+          const status = stored.get(resultId(id, caseId, repetition));
+          if (status === undefined || status === EVAL_RESULT_STATUS.WAITING) yield { caseId, repetition, waiting: status !== undefined };
+        }
+    })();
   }
 
   async #runOne({ caseId, repetition, waiting }: { caseId: string; repetition: number; waiting: boolean }): Promise<void> {

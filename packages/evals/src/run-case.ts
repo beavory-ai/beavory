@@ -1,6 +1,6 @@
 import {
-  aggregateUsage, canonicalJson, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type ErrorInfo, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
-  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type Scope, type StateTool, type StreamOutcome, type Tool, type UsageSummary,
+  aggregateUsage, canonicalJson, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
+  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type Scope, type StateTool, type StreamOutcome, type StreamStatus, type Tool, type ToolExecutionRecord, type UsageSummary,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { checkExpected } from "./expected.js";
@@ -130,21 +130,12 @@ export interface TrialAgent {
 /** Core's `TrialRun`. */
 export interface StoredRun {
   agentId: string;
-  status: string;
+  status: StreamStatus;
   context: JsonObject | null;
   input: MessageData[];
-  tools: readonly StoredTool[];
+  tools: readonly ToolExecutionRecord[];
   interrupts: readonly InterruptRecord[];
   pluginStates: readonly { readonly namespace: string; readonly data: JsonValue }[];
-}
-interface StoredTool {
-  id: string;
-  toolName: string;
-  arguments: JsonObject;
-  status: string;
-  output: JsonValue | null;
-  result: MessageData | null;
-  error: ErrorInfo | null;
 }
 /** What core puts on an Agent for experiments. */
 export const trialAgent = (agent: Agent<any, any, any>): TrialAgent => (agent as unknown as { [TRIAL]: TrialAgent })[TRIAL];

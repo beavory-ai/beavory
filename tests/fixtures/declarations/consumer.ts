@@ -4,6 +4,7 @@ export * as coreTool from "@beavory/core/tool";
 export * as coreTesting from "@beavory/core/testing";
 export * as client from "@beavory/client";
 export * as codeMode from "@beavory/code-mode";
+export * as evals from "@beavory/evals";
 export * as graph from "@beavory/graph";
 export * as libsql from "@beavory/libsql";
 export * as logger from "@beavory/logger";

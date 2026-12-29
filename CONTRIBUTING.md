@@ -166,7 +166,7 @@ Graph, and the backends on RAG, so those must be on npm before them. Workspace
 and Code Mode peer on Sandbox.
 
 No package is on npm under the `@beavory` scope yet, so the first release of each is
-manual (see below), in this order: `core` and `client`; then `graph`, `rag`, `openai`,
+manual (see below), in this order: `core` and `client`; then `graph`, `evals`, `rag`, `openai`,
 `opentelemetry`, `typesafe`, `logger` and `sandbox`; then `server`, `workspace`,
 `code-mode`, `libsql`, `mongodb` and `postgresql`; then the `auth-*` packages; and last
 `cli`, whose scaffolds pin the versions above.

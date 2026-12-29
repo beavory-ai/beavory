@@ -1,4 +1,4 @@
-import type { ErrorInfo, Instruction, JsonObject, JsonValue, MessageData, ModelRef, ModelResponse, Scope, UsageSummary } from "@beavory/core";
+import type { ContentPart, ErrorInfo, Instruction, JsonObject, JsonValue, MessageData, ModelRef, ModelResponse, Scope, UsageSummary } from "@beavory/core";
 
 /** What a tool returned, or its failure, for a call with these arguments or with any. A tool that Code Mode calls is named by its path, `<namespace>.<tool>`. */
 export type SavedToolResult = { tool: string } & ({ arguments: JsonObject; anyArguments?: false } | { arguments?: undefined; anyArguments: true })
@@ -170,8 +170,10 @@ export interface EvalResult {
   createdAt: string;
 }
 
-/** What a waiting result already paid for: model answers with the digest of their request, and results of real tools. */
+/** What a waiting result already paid for, given to it again when it continues. */
 export interface EvalReplay {
+  /** Model answers with the digest of their request. */
   models: { request: string; response: ModelResponse }[];
-  tools: SavedToolResult[];
+  /** What the real tools did, in the order of their calls. */
+  tools: { tool: string; arguments: JsonObject; result: { output: JsonValue } | { content: ContentPart[] } | { error: string } | { suspended: JsonValue } }[];
 }

@@ -23,7 +23,7 @@ const result = (caseId: string, status: SaveEvalResult["status"], over: Partial<
   messages: [], tools: [{ tool: "refund", arguments: { order: 1 }, status: "succeeded", output: { ok: true }, error: null, real: false }], checks: [], scores: [], waitingFor: [],
   usage: usage(10), judgeUsage: aggregateUsage([]), durationMs: 5, error: null, ...over,
 });
-const REPLAY: EvalReplay = { models: [], tools: [{ tool: "look_up", arguments: { order: 1 }, output: "found" }] };
+const REPLAY: EvalReplay = { models: [], tools: [{ tool: "look_up", arguments: { order: 1 }, result: { output: "found" } }] };
 
 /** Shared behavior every EvalStore implementation must pass. */
 export function evalStoreConformance(name: string, factory: () => Promise<EvalStore>): void {

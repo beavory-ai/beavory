@@ -4,6 +4,7 @@ import { BotIcon, WrenchIcon } from "lucide-react";
 import { Task, TaskContent, TaskTrigger } from "@/components/ai-elements/task";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Json } from "@/features/chat/code";
+import { ModelRequest, type ReadThread } from "@/features/inspector/model-request";
 import { Choice } from "@/components/choice";
 import { usePicked } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat } from "@/lib/chat-store";
@@ -23,7 +24,7 @@ export async function readRuns(thread: ThreadClient): Promise<Run[]> {
 }
 
 /** The trace of one run, the latest unless the user picked another. `shown` are the messages of the answer they asked about. */
-export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean; shown: readonly string[] }) {
+export function RunPanel({ chat, agentId, stored, shown }: { chat: Chat; agentId: string; stored: boolean; shown: readonly string[] }) {
   const threadId = usePicked(chat, view => view.threadId), running = usePicked(chat, view => isRunning(view.state)), streamId = usePicked(chat, view => view.state?.streamId ?? null);
   const [runs, setRuns] = useState<readonly Run[] | null>(null), [problem, setProblem] = useState(""), [picked, setPicked] = useState<string | null>(null);
   // Read again when a message or a tool changes, not for each word of an answer.
@@ -49,12 +50,14 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
         <Choice label="Run" className="w-full" value={run.stream.id} onChange={setPicked}
           options={runs.map(({ stream }, index) => [stream.id, `Run ${runs.length - index}, ${time(stream.startedAt)}, ${stream.status}`])} />
       )}
-      <RunView key={run.stream.id} run={run} />
+      <RunView key={run.stream.id} run={run} agentId={agentId} thread={read => read(chat.session!.thread.get(run.stream.threadId))} />
     </div>
   );
 }
 
-export function RunView({ run: { stream, turns } }: { run: Run }) {
+interface Source { agentId: string; thread: ReadThread }
+
+export function RunView({ run: { stream, turns }, ...source }: { run: Run } & Source) {
   const { inputTokens, outputTokens } = stream.directUsage.metrics;
   const totals = [["Time", duration(stream.durationMs)], ["Tokens in", tokens(inputTokens.knownTotal)], ["Tokens out", tokens(outputTokens.knownTotal)]] as const;
   return (
@@ -69,14 +72,14 @@ export function RunView({ run: { stream, turns } }: { run: Run }) {
       {turns.map(({ turn, steps }) => (
         <Task key={turn.id}>
           <TaskTrigger title={`Turn ${turn.index + 1}`} />
-          <TaskContent>{steps.map(step => <StepView key={step.record.id} step={step} stream={stream} />)}</TaskContent>
+          <TaskContent>{steps.map(step => <StepView key={step.record.id} step={step} stream={stream} {...source} />)}</TaskContent>
         </Task>
       ))}
     </div>
   );
 }
 
-function StepView({ step, stream }: { step: Step; stream: StreamData }) {
+function StepView({ step, stream, ...source }: { step: Step; stream: StreamData } & Source) {
   const { record, children } = step, failed = FAILED.has(record.status), span = timeSpan(stream, record);
   const Icon = step.kind === "model" ? BotIcon : WrenchIcon;
   return (
@@ -92,13 +95,13 @@ function StepView({ step, stream }: { step: Step; stream: StreamData }) {
         </CollapsibleTrigger>
         <CollapsibleContent className="flex min-w-0 flex-col gap-2 p-1.5 text-xs">
           {record.error && <Problem {...record.error} />}
-          {step.kind === "model" ? <ModelDetails record={step.record} /> : <>
+          {step.kind === "model" ? <><ModelDetails record={step.record} /><ModelRequest call={step.record} {...source} /></> : <>
             <Json title="Input" value={step.record.arguments} />
             {(step.record.output ?? step.record.result) !== null && <Json title="Output" value={step.record.output ?? step.record.result!.content} />}
           </>}
         </CollapsibleContent>
       </Collapsible>
-      {children.length > 0 && <div className="ml-3 flex flex-col border-l pl-1.5">{children.map(child => <StepView key={child.record.id} step={child} stream={stream} />)}</div>}
+      {children.length > 0 && <div className="ml-3 flex flex-col border-l pl-1.5">{children.map(child => <StepView key={child.record.id} step={child} stream={stream} {...source} />)}</div>}
     </>
   );
 }

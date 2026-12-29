@@ -84,7 +84,7 @@ function AgentTrace({ store, agent, run, show }: { store: ChatStore; agent: Agen
   return (
     <>
       {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-      {value && <RunView run={value} />}
+      {value && <RunView run={value} agentId={agent.id} thread={read => store.read(agent, threadId, read)} />}
       <Button variant="outline" size="sm" className="self-start" onClick={() => show({ page: "agents", agentId: agent.id, threadId })}>Open the chat</Button>
     </>
   );

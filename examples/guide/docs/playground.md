@@ -87,7 +87,9 @@ The nodes run for real. The runs are kept in the [store](graph/storage.md) you r
 
 ## Look inside a run
 
-**Trace** shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer. The exact request a model received is not shown yet.
+**Trace** shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
+
+**What the model saw**, inside a model call, opens what that call was given: the instructions, every message, the names of the tools, the model options and the required output. It is read from the step stored before the call. When a plugin has a hook that may change the request after that, the drawer names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
 
 ## See every run
 

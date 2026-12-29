@@ -287,6 +287,25 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
+test("a model call in the trace opens what the model was given", async context => {
+  const folder = await directory();
+  const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: join(folder, "effect"), BEAVORY_FIXTURE_SUSPEND: "tool" });
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await send(page, "Do the work");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await page.getByRole("button", { name: "Traces", exact: true }).click();
+  await page.getByRole("row").nth(1).getByRole("button").first().click();
+  await page.locator("[data-slot=collapsible-trigger]", { has: page.locator(".lucide-bot") }).first().click();
+  await page.getByRole("button", { name: "What the model saw" }).click();
+  const drawer = page.getByRole("dialog", { name: "What the model saw" });
+  await drawer.getByRole("region", { name: "Tools" }).getByText("work", { exact: true }).waitFor();
+  await drawer.getByRole("region", { name: "Messages" }).getByRole("button", { name: /User.*Do the work/ }).click();
+  await drawer.getByLabel("Text").getByText("Do the work").waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
 test("the plugins page tells what a plugin added once the agent ran, and a chosen theme stays", async context => {
   const folder = await directory();
   const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: join(folder, "effect"), BEAVORY_FIXTURE_SUSPEND: "tool" });

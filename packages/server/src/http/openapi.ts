@@ -122,7 +122,7 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (path === "/api/agents/:agentId") return { status: 200, schema: agent };
   if (path.endsWith("/tools")) return { status: 200, schema: array(tool) };
   if (path === "/api/graphs" || path.endsWith("/models")) return { status: 200, schema: array(object) };
-  if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps)$/.test(path)) return { status: 200, schema: ref("Page") };
+  if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps|runs\/:runId\/agents)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };
 }
 

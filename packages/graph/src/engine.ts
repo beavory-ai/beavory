@@ -4,6 +4,7 @@ import { GRAPH_ERROR_CODE, BeavoryGraphError, type GraphErrorCode } from "./erro
 import {
   GRAPH_EVENT, GRAPH_OUTCOME_STATUS, GRAPH_STOP_REASON, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
 } from "./events.js";
+import { recordedSignal } from "./agent-runs.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
 import { interruptionKey, Suspend } from "./interruption.js";
 import { checkJsonUpdate, checkStep, checkUpdate, mergeStep } from "./state.js";
@@ -215,7 +216,7 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       wake();
     };
     const ctx: NodeContext<any, JsonObject | null> = {
-      signal,
+      signal: recordedSignal(signal, (agent) => { if (!done) push({ type: GRAPH_EVENT.NODE_AGENT, step: cursor.step, node, agent }); }),
       step: cursor.step,
       context: cursor.context,
       progress: (value: unknown) => {

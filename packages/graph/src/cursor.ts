@@ -11,6 +11,9 @@ export const graphRunsBinding = (query: GraphRunsQuery): string =>
 export const graphStepsBinding = (graphId: string, runId: string, scope?: Scope): string =>
   canonicalJson({ graphId, runId, scope: scope ?? {} });
 
+export const graphAgentsBinding = (graphId: string, runId: string, scope?: Scope): string =>
+  canonicalJson({ agentsOf: { graphId, runId }, scope: scope ?? {} });
+
 /** Where a run listing continues: after `[createdAt, runId]`, or null without a cursor. */
 export function graphRunsAfter(options: PageOptions, binding: string): [string, string] | null {
   const after = cursorAfter(options, binding);
@@ -25,6 +28,14 @@ export function graphStepsAfter(options: PageOptions, binding: string): number |
   if (after === null) return null;
   if (!Number.isSafeInteger(after) || (after as number) < 0) invalidCursor();
   return after as number;
+}
+
+/** Where an Agent run listing continues: after `[step, startedAt, id]`, or null without a cursor. */
+export function graphAgentsAfter(options: PageOptions, binding: string): [number, string, string] | null {
+  const after = cursorAfter(options, binding);
+  if (after === null) return null;
+  if (!Array.isArray(after) || after.length !== 3 || !Number.isSafeInteger(after[0]) || after[0] < 0 || typeof after[1] !== "string" || typeof after[2] !== "string") invalidCursor();
+  return after as [number, string, string];
 }
 
 // Cursors are plain encoded JSON a client can rewrite, so their position is checked before it reaches a query.

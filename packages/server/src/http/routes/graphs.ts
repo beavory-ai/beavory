@@ -1,5 +1,5 @@
-import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, BeavoryError, type JsonObject, type Scope } from "@beavory/core";
-import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus, GraphStore } from "@beavory/graph";
+import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, BeavoryError, type ErrorInfo, type JsonObject, type Scope } from "@beavory/core";
+import type { AgentRunUpdate, GraphAgentRecord, GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus, GraphStore } from "@beavory/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
   bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
@@ -32,7 +32,7 @@ const GRAPH_INPUTS = ["input", "resume", "recover"] as const;
 export const RUN_STATUSES = [
   RUN_STATUS.RUNNING, RUN_STATUS.SUSPENDED, RUN_STATUS.COMPLETED, RUN_STATUS.STOPPED, RUN_STATUS.FAILED, RUN_STATUS.CANCELLED,
 ] as const satisfies readonly GraphRunStatus[];
-const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
+const GRAPH_EVENT = { STARTED: "graph.started", NODE_AGENT: "node.agent", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
 const OUTCOME_STATUS = { FAILED: "failed" } as const;
 const DELETED_RUN_REASON = "Graph run deleted";
 
@@ -79,7 +79,17 @@ function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
 function wireOutcome({ checkpoint: _checkpoint, ...outcome }: GraphOutcome) {
   return { ...outcome, error: safeError(outcome.error) };
 }
+const withSafeError = <T extends { error: ErrorInfo | null }>(record: T): T => ({ ...record, error: safeError(record.error) });
+/** An Agent run with safe errors, as the thread routes send an Agent's records. */
+function publicAgent(run: GraphAgentRecord): GraphAgentRecord {
+  return {
+    ...run, stream: withSafeError(run.stream), turns: run.turns.map(withSafeError), modelAttempts: run.modelAttempts.map(withSafeError),
+    toolExecutions: run.toolExecutions.map(withSafeError),
+  };
+}
+const publicAgentUpdate = (update: AgentRunUpdate) => ({ ...update, records: update.records.map(entry => ({ ...entry, data: withSafeError<{ error: ErrorInfo | null }>(entry.data) })) });
 function wireEvent(event: GraphEvent): WireEvent {
+  if (event.type === GRAPH_EVENT.NODE_AGENT) return { ...event, agent: publicAgentUpdate(event.agent) };
   return event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END ? { ...event, outcome: wireOutcome(event.outcome) } : event;
 }
 /** A run id names a URL segment and a percent-encoded header. */
@@ -227,6 +237,15 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     required(await store.get(graph.id, runId, { scope }));
     return json(await store.steps(graph.id, runId, { ...options, scope }));
+  });
+  app.get(RUN_PATH + "/agents", async c => {
+    const options = query(c, SCOPED_PAGE_QUERY_FIELDS);
+    const scope = scoped(c.scope, options.scope);
+    const { graph, store } = registration(c);
+    const runId = c.param(ROUTE_PARAM.RUN_ID)!;
+    required(await store.get(graph.id, runId, { scope }));
+    const page = await store.agents(graph.id, runId, { ...options, scope }) as { items: GraphAgentRecord[]; nextCursor: string | null };
+    return json({ ...page, items: page.items.map(publicAgent) });
   });
   app.post(RUN_PATH + "/abort", async c => {
     const value = await body(c, ["reason", "scope"], false);

@@ -29,7 +29,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     `GET ${THREAD_PATH}`, `PATCH ${THREAD_PATH}`, `DELETE ${THREAD_PATH}`, `POST ${THREAD_PATH}/fork`,
     ...["snapshot", "history", "checkpoints", "checkpoints/:checkpointId", "streams", "streams/:streamId", "turns", "model-attempts", "tool-executions", "interrupts", "interrupts/:interruptId"].map(path => `GET ${THREAD_PATH}/${path}`),
     `POST ${a}/records/:namespace`, `GET ${a}/records/:namespace`, `GET ${a}/records/:namespace/:recordId`,
-    "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`,
+    "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`, `GET ${run}/agents`,
     `POST ${g}/calls/:callId/abort`, `POST ${run}/abort`, `DELETE ${run}`,
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
@@ -70,6 +70,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(op(runPath + "/abort", "post").requestBody!.content["application/json"].schema.properties).toHaveProperty("scope");
   expect(Object.keys(op(runPath + "/abort", "post").responses)).toContain("204");
   expect(op(graphPath + "/runs", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "limit", "cursor", "scope", "status"]);
+  expect(op(runPath + "/agents", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "limit", "cursor", "scope"]);
   expect(op(runPath + "/steps", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "limit", "cursor", "scope"]);
   expect(op(runPath, "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
   expect(Object.keys(op(runPath, "delete").responses)).toContain("204");

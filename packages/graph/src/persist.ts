@@ -1,7 +1,8 @@
 import { systemClock, BeavoryError, type JsonObject, type JsonValue } from "@beavory/core";
+import { applyAgentUpdate, storedAgentRun } from "./agent-runs.js";
 import { cancelReasonOf, checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
 import { GRAPH_ERROR_CODE, BeavoryGraphError } from "./errors.js";
-import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type StepEntry } from "./events.js";
+import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type AgentRunEntry, type GraphEventShape, type StepEntry } from "./events.js";
 import type { GraphDefinition } from "./graph.js";
 import { GRAPH_RUN_LEASE_MS } from "./run-state.js";
 import { checkJsonUpdate } from "./state.js";
@@ -130,6 +131,9 @@ export async function* persist(
   // The step being run: a resumed step starts with the stored updates of its non-suspended nodes.
   let nodes = resumed ? [...resumed.pending.nodes] : [];
   let updates: Record<string, unknown> = resumed ? { ...resumed.pending.updates } : {};
+  /** The Agents that ran in this step so far. */
+  let agents = new Map<string, AgentRunEntry>();
+  const ranAgents = () => agents.size ? { agents: [...agents.values()].map(storedAgentRun) } : {};
   const finish = async (outcome: GraphRunOutcome): Promise<void> => {
     finished = true;
     stopHeartbeat();
@@ -143,11 +147,16 @@ export async function* persist(
   try {
     for await (let event of events) {
       if (fenced) throw fenced;
-      if (event.type === GRAPH_EVENT.STEP_START) { nodes = event.nodes; updates = {}; }
+      if (event.type === GRAPH_EVENT.STEP_START) { nodes = event.nodes; updates = {}; agents = new Map(); }
+      else if (event.type === GRAPH_EVENT.NODE_AGENT) {
+        const { agent } = event, run = applyAgentUpdate(agents.get(agent.streamId), event.step, event.node, agent);
+        if (run) agents.set(run.id, run);
+      }
       else if (event.type === GRAPH_EVENT.NODE_END) updates[event.node] = event.update;
       else if (event.type === GRAPH_EVENT.STEP_END) {
-        const entry = jsonOf<StepEntry<JsonObject>>({ index: event.step, nodes, updates, state: event.state });
+        const entry = jsonOf<StepEntry<JsonObject>>({ index: event.step, nodes, updates, state: event.state, ...ranAgents() });
         await write(() => store.step(graphId, runId, version, entry));
+        agents = new Map();
       }
       else if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) {
         if (event.type === GRAPH_EVENT.SUSPENDED) {
@@ -161,14 +170,14 @@ export async function* persist(
         const { outcome } = event;
         try {
           if (outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED) await finish({
-            status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint!,
+            status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint!, ...ranAgents(),
           });
           else await finish(outcome.status === GRAPH_OUTCOME_STATUS.COMPLETED
-            ? { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(outcome.state) }
+            ? { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(outcome.state), ...ranAgents() }
             // A failed outcome always has its error, a cancelled or stopped one its reason.
             : outcome.status === GRAPH_OUTCOME_STATUS.FAILED
-              ? { status: outcome.status, error: outcome.error! }
-              : { status: outcome.status, reason: outcome.reason! });
+              ? { status: outcome.status, error: outcome.error!, ...ranAgents() }
+              : { status: outcome.status, reason: outcome.reason!, ...ranAgents() });
         } catch (error) {
           if (fenced || outcome.status === GRAPH_OUTCOME_STATUS.FAILED) throw error;
           // A store can refuse a large final state or checkpoint yet accept a small failure, so the run does not stay running.

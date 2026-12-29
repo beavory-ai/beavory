@@ -67,7 +67,7 @@ const STATE: Record<StateName, CollectionSchema> = {
   commits: { name: "commits", indexes: [{ key: { threadId: 1 } }] },
 };
 
-const GRAPH: Record<"runs" | "steps", CollectionSchema> = {
+const GRAPH: Record<"runs" | "steps" | "agents", CollectionSchema> = {
   runs: {
     name: "graph_runs", indexes: [
       { key: { graphId: 1, sortDate: -1, runId: -1 } },
@@ -76,6 +76,7 @@ const GRAPH: Record<"runs" | "steps", CollectionSchema> = {
     ],
   },
   steps: { name: "graph_steps", indexes: [{ key: { graphId: 1, runId: 1, index: 1 } }] },
+  agents: { name: "graph_agents", indexes: [{ key: { graphId: 1, runId: 1, index: 1, sortDate: 1, id: 1 } }] },
 };
 
 const VECTOR_COLLECTIONS = "vector_collections";

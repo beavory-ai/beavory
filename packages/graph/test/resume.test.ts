@@ -297,7 +297,7 @@ describe("recover a crashed run", () => {
 
   it("a store without renew is refused when the call starts", () => {
     const { renew: _renew, ...methods } = Object.fromEntries(
-      (["create", "claim", "renew", "step", "finish", "get", "list", "steps", "delete", "close"] as const).map((name) => [name, async () => undefined]));
+      (["create", "claim", "renew", "step", "finish", "get", "list", "steps", "agents", "delete", "close"] as const).map((name) => [name, async () => undefined]));
     expect(() => chain().stream({}, { store: methods as never })).toThrow(code("InvalidConfiguration"));
   });
 

@@ -55,7 +55,7 @@ Both take one `GraphCallOptions`: `{ store?, runId?, scope?, context?, signal?, 
 
 | Member | Use |
 |---|---|
-| `signal` | an AbortSignal for cancellation |
+| `signal` | an AbortSignal for cancellation; an Agent called with it is recorded: `node.agent` events and `store.agents(graphId, runId)` |
 | `step` | the step index |
 | `context` | the run's context parsed by `contextSchema`, `null` without one |
 | `progress(value)` | live `node.progress` stream events, parsed by the node's `progressSchema` (any JSON without one) |
@@ -114,7 +114,7 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 
 ## Implement a store
 
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+A `GraphStore` keeps one record per run, one per completed step and one per Agent that a node ran. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter`/`graphAgentsAfter` and the `graphRunsBinding`/`graphStepsBinding`/`graphAgentsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@beavory/graph/testing";

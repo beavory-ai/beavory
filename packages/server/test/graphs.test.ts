@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last } from "@beavory/graph";
-import { DEFAULT_CANCEL_REASON } from "@beavory/core";
+import { Agent, DEFAULT_CANCEL_REASON } from "@beavory/core";
+import { MockModel } from "@beavory/core/testing";
 import { Beavory, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
@@ -30,7 +31,7 @@ describe("graph registration", () => {
     expect(() => new Beavory({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
     // Only what the HTTP descriptor reads: without stream, the first run would be a 500.
     expect(() => new Beavory({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
-    const { steps: _steps, ...partial } = { create: 1, claim: 1, renew: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, delete: 1, close: 1 };
+    const { steps: _steps, ...partial } = { create: 1, claim: 1, renew: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, agents: 1, delete: 1, close: 1 };
     const missing = Object.fromEntries(Object.keys(partial).map((key) => [key, () => undefined]));
     expect(() => new Beavory({ graphs: [{ graph: linear(), store: missing as never }] })).toThrow(invalid);
     expect(() => new Beavory({ graphs: {} as never })).toThrow(invalid);
@@ -439,6 +440,7 @@ describe("graph routes", () => {
     expect((await call(base, "GET", undefined, "u1")).data.scope).toEqual({ userId: "u1" });
     expect((await call(base, "GET", undefined, "u2")).status).toBe(404);
     expect((await call(base + "/steps", "GET", undefined, "u2")).status).toBe(404);
+    expect((await call(base + "/agents", "GET", undefined, "u2")).status).toBe(404);
     const resume = { runId: run.data.runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] };
     expect((await call("/api/graphs/approval/run", "POST", { resume }, "u2")).status).toBe(404);
     expect((await call(base, "DELETE", undefined, "u2")).status).toBe(404);
@@ -474,6 +476,25 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/three/runs/${runId}`, "DELETE")).status).toBe(204);
     expect((await call(`/api/graphs/three/runs/${runId}`)).status).toBe(404);
     expect((await call(`/api/graphs/three/runs/${runId}`, "DELETE")).status).toBe(404);
+  });
+
+  it("sends the Agents of a run, live and stored, without the text of their errors", async () => {
+    const agent = new Agent({ id: "graph-writer", model: new MockModel([{ text: "ok" }, { error: new Error("secret host 10.0.0.1") }] as never) });
+    const graph = new Graph({ id: "writes", state: { v: last(z.string().optional()) } })
+      .node("a", async (_state, { signal }) => ({ v: (await agent.generate("one", { signal })).text }))
+      .node("b", async (_state, { signal }) => { await agent.generate("two", { signal }); }).edge("a", "b").edge("b", END).start("a");
+    const { url, call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const response = await fetch(url + "/api/graphs/writes/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "r" } }) });
+    const live = await response.text();
+    expect(live).toContain("event: node.agent");
+    const { data } = await call("/api/graphs/writes/runs/r/agents");
+    expect(data.items).toMatchObject([
+      { node: "a", step: 0, agentId: "graph-writer", stream: { status: "completed", error: null } }, { node: "b", step: 1, stream: { status: "failed", error: { code: expect.any(String) } } },
+    ]);
+    expect(live + JSON.stringify(data)).not.toContain("secret host");
+    const page = (await call("/api/graphs/writes/runs/r/agents?limit=1")).data;
+    expect((await call("/api/graphs/writes/runs/r/agents?limit=1&cursor=" + encodeURIComponent(page.nextCursor))).data.items).toMatchObject([{ node: "b" }]);
+    expect((await call("/api/graphs/writes/runs/none/agents")).status).toBe(404);
   });
 
   it("a stream whose store breaks after graph.started ends with a safe failed graph.end", async () => {

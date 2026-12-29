@@ -594,3 +594,40 @@ export interface GraphStepRecord {
   state: JsonObject;
   createdAt: string;
 }
+
+/** What every model call of an Agent run was given beside the messages before it. */
+export interface AgentRunRequest {
+  instructions: Instruction;
+  tools: string[];
+  modelOptions: JsonObject | null;
+  output: ExecutionOutput | null;
+}
+export interface GraphAgentRecord {
+  graphId: string;
+  runId: string;
+  step: number;
+  node: string;
+  /** The id of its stream. */
+  id: string;
+  agentId: string;
+  /** True for an Agent with a Controller: its own storage has the rest, under `stream.threadId` and `id`. */
+  stored: boolean;
+  /** Null when `stored`, or when the run was too large to keep. */
+  request: AgentRunRequest | null;
+  stream: StreamRecord;
+  turns: TurnRecord[];
+  modelAttempts: ModelAttemptRecord[];
+  toolExecutions: ToolExecutionRecord[];
+  /** Null when the run was too large to keep; its tool executions then have no arguments and results. */
+  messages: MessageData[] | null;
+}
+type AgentRecordOf<K extends string, T> = { kind: K; id: string; threadId: string; data: T };
+/** What a step of an Agent execution changed. */
+export interface AgentRunUpdate {
+  streamId: string;
+  agentId: string;
+  stored: boolean;
+  request?: AgentRunRequest;
+  records: (AgentRecordOf<"streams", StreamRecord> | AgentRecordOf<"turns", TurnRecord> | AgentRecordOf<"model_attempts", ModelAttemptRecord> | AgentRecordOf<"tool_executions", ToolExecutionRecord>)[];
+  messages: MessageData[];
+}

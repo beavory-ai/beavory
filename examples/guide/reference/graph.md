@@ -394,6 +394,7 @@ Returns a frozen `NodeInterruption`, which adds `responseJsonSchema` and `payloa
 | `STARTED` | `graph.started` | `graphId`, `runId`, `startedAt` | First event, once the run is created or claimed; with a store, `startedAt` is the stored run's `createdAt`. |
 | `STEP_START` | `step.start` | `step`, `nodes` | A step begins with these nodes. A resumed step has none. |
 | `NODE_PROGRESS` | `node.progress` | `step`, `node`, `progress` | A node called `ctx.progress(value)`; `progress` is the `progressSchema` output. |
+| `NODE_AGENT` | `node.agent` | `step`, `node`, `agent` | An Agent called with `ctx.signal` moved on. `agent` is an `AgentRunUpdate`: `streamId`, `agentId`, `stored`, `request` (in the first one), `records` (new or changed, each whole) and new `messages`. |
 | `NODE_END` | `node.end` | `step`, `node`, `update` | A node finished with this update, in finishing order. On resume, an answered node's update from `resolve`. |
 | `STEP_END` | `step.end` | `step`, `state` | The step's updates merged into `state`. |
 | `SUSPENDED` | `graph.suspended` | `outcome` | The last event of a run that paused. The paused step has no `step.end`. |
@@ -440,7 +441,7 @@ Each alias takes `typeof graph`, so no type argument is written by hand:
 
 A checkpoint is plain JSON that holds the whole state and context. Keep it in the process or in a store, and never accept one from a client: the server strips it from every response.
 
-`StepEntry` is a step as `GraphStore.step` receives it: `index`, `nodes`, `updates` (by node, as each node returned it) and `state` after the step.
+`StepEntry` is a step as `GraphStore.step` receives it: `index`, `nodes`, `updates` (by node, as each node returned it), `state` after the step and `agents`, the Agents its nodes ran, if any.
 
 ### Constants
 
@@ -463,6 +464,7 @@ interface GraphStore {
   get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null>;
   list(query: GraphRunsQuery): Promise<Page<GraphRun>>;
   steps(graphId: string, runId: string, query?: StateQuery & PageOptions): Promise<Page<GraphStepRecord>>;
+  agents(graphId: string, runId: string, query?: StateQuery & PageOptions): Promise<Page<GraphAgentRecord>>;
   delete(graphId: string, runId: string, query?: StateQuery): Promise<boolean>;
   close(): Promise<void>;
 }
@@ -478,6 +480,7 @@ interface GraphStore {
 | `get` | The run, or `null` if it does not exist or does not match `scope`. |
 | `list` | The graph's runs, newest created first (descending `createdAt`, then `runId`), filtered by `status` and `scope`. `GraphRunsQuery` is `{ graphId, status?, scope?, limit?, cursor? }`. |
 | `steps` | A run's steps in index order; an empty page if the run does not match `scope`. |
+| `agents` | A run's [Agents](#graphagentrecord) by step, start and id; an empty page if the run does not match `scope`. `step` and `finish` store them with the step or outcome that carries them (`agents`), in the same transaction. |
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
 | `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |
 
@@ -525,7 +528,23 @@ How a stored run behaves:
 | `FAILED` | `failed` | Failed with `error`; a recover may retry it. |
 | `CANCELLED` | `cancelled` | Aborted. |
 
-`GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }`, `{ status: "failed", error }` or `{ status: "cancelled" | "stopped", reason }`, each with an optional `context`: when set, it replaces the run's stored context. A resume sets it to the context it ran with. A failed run's stored `reason` is its error's code.
+### GraphAgentRecord
+
+One Agent that a node called with `ctx.signal`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `graphId`, `runId`, `step`, `node` | `string`, `string`, `number`, `string` | Where it ran. |
+| `id`, `agentId` | `string` | Its stream id and the Agent's id. |
+| `stored` | `boolean` | `true` for an Agent with a Controller: its own storage has the rest, under `stream.threadId` and `id`. |
+| `request` | `AgentRunRequest \| null` | What each model call was given beside the messages: `instructions`, `tools`, `modelOptions` and `output`. |
+| `stream` | `StreamRecord` | Its status, times and usage. |
+| `turns`, `modelAttempts`, `toolExecutions` | `TurnRecord[]`, `ModelAttemptRecord[]`, `ToolExecutionRecord[]` | Its turns, model calls and tool calls. |
+| `messages` | `MessageData[] \| null` | Its messages. |
+
+A run of over 4,000,000 characters of JSON is kept without its request, messages, output and tool data: `request` and `messages` are `null`. `AgentRunEntry` is the record without `graphId` and `runId`, as `GraphStore.step` and `finish` receive it.
+
+`GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }`, `{ status: "failed", error }` or `{ status: "cancelled" | "stopped", reason }`, each with an optional `agents`, the Agents of a step that did not finish, and an optional `context`: when set, it replaces the run's stored context. A resume sets it to the context it ran with. A failed run's stored `reason` is its error's code.
 
 ### MemoryGraphStore
 
@@ -543,7 +562,7 @@ A `GraphStore` in process memory, for tests and development. Runs are lost when 
 | `createPostgresqlGraphStore(options)` | `@beavory/postgresql/graph` | `pool` (required): a `pg` `Pool`; `schema`: PostgreSQL schema, default `beavory`. |
 | `createMongoDBGraphStore(options)` | `@beavory/mongodb/graph` | `database` (required): a MongoDB `Db`; `namespace`: collection name prefix. Needs a replica set or sharded deployment. |
 
-Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs` and `graph_steps`. The options are the package's storage options. Set `namespace` or `schema` when something of your own already has one of these names; otherwise opening fails with `InvalidConfiguration`. `@beavory/graph` is an optional peer dependency of each package.
+Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs`, `graph_steps` and `graph_agents`. The options are the package's storage options. Set `namespace` or `schema` when something of your own already has one of these names; otherwise opening fails with `InvalidConfiguration`. `@beavory/graph` is an optional peer dependency of each package.
 
 ### Store-author helpers
 
@@ -556,15 +575,17 @@ Every write bumps `version`, and `claim`, `renew`, `step` and `finish` must writ
 | `prepareGraphRun(run: CreateGraphRun): GraphRun` | Builds a new `running` run with a generated `runId` if none is given, `context` (or `null`), a lease and a random starting version. |
 | `claimGraphRun(run, version): GraphRun` | The claimed run, with a new lease. Throws `GraphRunConflict` unless it is at `version` and `suspended` or `failed`, or `running` with an expired or missing lease. A `failed` run's `reason` and `error` are cleared. |
 | `renewGraphRun(run, version): GraphRun` | The run with a new lease and the next version. Throws `GraphRunConflict` unless it is `running` at `version`. |
-| `stepGraphRun(run, version, step): { run, step }` | The changed run and the `GraphStepRecord` to store. Throws `GraphRunConflict` unless it is `running` at `version`. |
-| `finishGraphRun(run, version, outcome): GraphRun` | The finished run, with the outcome's `context` when it has one, its `reason` (a failed run's error code) and, when failed, its `error`. Throws `GraphRunConflict` unless it is `running` at `version`. |
+| `stepGraphRun(run, version, step): { run, step, agents }` | The changed run, the `GraphStepRecord` and the `GraphAgentRecord`s to store; an Agent with a stored id replaces it. Throws `GraphRunConflict` unless it is `running` at `version`. |
+| `finishGraphRun(run, version, outcome): { run, agents }` | The finished run, with the outcome's `context` when it has one, its `reason` (a failed run's error code) and, when failed, its `error`, and the `GraphAgentRecord`s to store. Throws `GraphRunConflict` unless it is `running` at `version`. |
 | `graphRunNotFound(runId): never` | Throws `GraphRunNotFound`. |
 | `graphRunAlreadyExists(runId): never` | Throws `GraphRunConflict` for a duplicate `runId`. |
 | `graphStepAlreadyExists(runId, index): never` | Throws `GraphRunConflict` for a step index already stored. |
 | `graphRunsBinding(query): string` | The binding of a run listing; a cursor only continues the query that made it. |
 | `graphStepsBinding(graphId, runId, scope?): string` | The binding of a step listing. |
+| `graphAgentsBinding(graphId, runId, scope?): string` | The binding of an Agent listing. |
 | `graphRunsAfter(options, binding): [createdAt, runId] \| null` | Where a run listing continues. Throws `InvalidCursor` for a cursor of another query or a rewritten position. |
 | `graphStepsAfter(options, binding): number \| null` | Where a step listing continues: after this step index. Throws `InvalidCursor` like `graphRunsAfter`. |
+| `graphAgentsAfter(options, binding)` | Where an Agent listing continues: after this `[step, startedAt, id]`, or `null`. |
 | `graphPage(rows, limit, binding, key): Page<T>` | Builds a page from up to `limit + 1` ordered rows; the extra row only signals a next page. |
 
 ## graphStoreConformance()

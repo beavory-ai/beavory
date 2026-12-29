@@ -166,7 +166,7 @@ function stateTables(prefix: string): Table[] {
   ];
 }
 
-export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps", AGENTS: "graph_agents" } as const;
 
 /** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema(db: Database): Promise<void> {
@@ -181,6 +181,11 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
       name: GRAPH_TABLE.STEPS,
       columns: ["graph_id TEXT NOT NULL", "run_id TEXT NOT NULL", "step_index INTEGER NOT NULL", "body TEXT NOT NULL"],
       constraints: ["PRIMARY KEY(graph_id,run_id,step_index)"],
+    },
+    {
+      name: GRAPH_TABLE.AGENTS,
+      columns: ["graph_id TEXT NOT NULL", "run_id TEXT NOT NULL", "step_index INTEGER NOT NULL", "started_at TEXT NOT NULL", "id TEXT NOT NULL", "body TEXT NOT NULL"],
+      constraints: ["PRIMARY KEY(graph_id,run_id,step_index,id)"],
     },
   ]));
 }

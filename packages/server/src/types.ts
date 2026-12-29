@@ -55,7 +55,7 @@ type StoreMethod = (...args: any[]) => Promise<any>;
 /** The `GraphStore` methods of `@beavory/graph`; the store stays developer-owned and is never closed by Beavory. */
 export interface ServerGraphStore {
   create: StoreMethod; claim: StoreMethod; renew: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;
-  list: StoreMethod; steps: StoreMethod; delete: StoreMethod; close: StoreMethod;
+  list: StoreMethod; steps: StoreMethod; agents: StoreMethod; delete: StoreMethod; close: StoreMethod;
 }
 export interface GraphRegistration {
   graph: ServerGraph;

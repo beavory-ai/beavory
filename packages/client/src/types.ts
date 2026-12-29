@@ -4,7 +4,7 @@ import type {
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
-  MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
+  MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord, GraphAgentRecord, AgentRunUpdate,
 } from "./wire.js";
 import type { z } from "zod";
 import type { RequestOptions } from "./transport.js";
@@ -156,6 +156,8 @@ export type ExecutionReceipt = Serialized<WireExecutionReceipt>;
 
 export type GraphRunData = Serialized<GraphRun>;
 export type GraphStepData = Serialized<GraphStepRecord>;
+/** An Agent run of a node, from `runs.get(runId).agents()`. */
+export type GraphAgentData = Serialized<GraphAgentRecord>;
 export type GraphInterruptData = Serialized<GraphInterrupt>;
 export type GraphOutcomeData<G extends GraphTypes = UntypedGraph> = Serialized<GraphOutcome<G["state"], G["interrupt"]>>;
 export type { GraphRunStatus, GraphOutcomeStatus };
@@ -199,6 +201,8 @@ export type GraphStreamEvent<G extends GraphTypes = UntypedGraph> =
   | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: readonly string[] }
   | { type: "node.progress"; step: number; node: string; progress: JsonValue }
+  /** What a step of an Agent changed that the node called with `ctx.signal`: new or changed records, each whole, and new messages. */
+  | { type: "node.agent"; step: number; node: string; agent: Serialized<AgentRunUpdate> }
   | { type: "node.end"; step: number; node: string; update: JsonObject }
   | { type: "step.end"; step: number; state: Serialized<G["state"]> }
   | { type: "graph.suspended"; outcome: GraphOutcomeData<G> }

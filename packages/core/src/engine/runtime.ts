@@ -16,6 +16,8 @@ export interface ExecutionRuntime {
   readonly hooks: PluginHost;
   /** `false` when nothing can read the state between two steps: an execution then stores only its suspensions and what follows them. */
   readonly storesSteps?: false;
+  /** The hooks belong to a Controller, so ending this runtime leaves them alone. */
+  readonly sharedHooks?: true;
   report(error: ErrorInfo, context?: EventContext): void;
 }
 

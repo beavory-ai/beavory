@@ -1,3 +1,4 @@
+import { TRIAL } from "../engine/trial-symbol.js";
 import type { z } from "zod";
 import { fail, requireId } from "../errors.js";
 import {
@@ -204,6 +205,8 @@ export class Tool<
     if (definition.exclusive !== undefined && typeof definition.exclusive !== "boolean")
       fail(INVALID_CONFIGURATION, "Tool exclusive must be a boolean");
     this.exclusive = definition.exclusive ?? false;
+    // Kept when an Agent gives the tool another name.
+    if (TRIAL in definition) Object.assign(this, { [TRIAL]: definition[TRIAL] });
     if (definition.retry !== undefined) {
       const retry = definition.retry;
       if (typeof retry !== "object" || retry === null)

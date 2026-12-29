@@ -22,6 +22,8 @@ import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import type { PluginHost } from "./plugins/host.js";
+import { trialAgent, trialOf, type TrialAgent } from "./engine/trial.js";
+import { TRIAL } from "./engine/trial-symbol.js";
 import type { RegistryLease } from "./plugins/registry.js";
 import {
   createDelivery,
@@ -352,6 +354,7 @@ export class Agent<
   readonly contextSchema: z.ZodType | undefined;
   /** The input side of `contextSchema` as frozen JSON Schema, `null` without one. */
   readonly contextJsonSchema: JsonObject | null;
+  /** @internal */ readonly [TRIAL]: TrialAgent = trialAgent(this, () => this.controller);
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
     if (this.controller)
@@ -498,7 +501,7 @@ export class Agent<
     return resumeAgent(
       this,
       { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
-      this.controller,
+      trialOf(options.signal) ? undefined : this.controller,
     ) as TypedStream<M, T, C, S>;
   }
   async generate<

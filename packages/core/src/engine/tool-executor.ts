@@ -25,6 +25,7 @@ import { abortable, checkCancelled } from "./abort.js";
 import { isSuspension } from "./interrupt.js";
 import { ToolSuspension } from "../tools/suspension.js";
 import { waitForTool, suspendWaitingTool } from "./tool-suspension.js";
+import { trialOf, trialTool } from "./trial.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
 
@@ -369,46 +370,44 @@ export async function callTools(
         let progressQueue: Promise<void> = Promise.resolve();
         try {
           dispatched = true;
-          const completed = await executeTool(
-            tool,
-            input,
-            {
-              ...context.services(frame, record.id, record.toolName),
-              signal: frame.sink.controller.signal,
-              ...(tool.contextSchema ? { context: tool.checkContext(position.context) } : {}),
-              threadId: frame.cp.threadId,
-              streamId: frame.stream.id,
-              turnId: record.turnId,
-              toolExecutionId: record.id,
-              ...(tool.progressSchema
-                ? {
-                  progress: (value: unknown) => {
-                    if (settled) return;
-                    const progress = tool.checkProgress(value);
-                    progressQueue = progressQueue.then(() =>
-                      context.hook(
-                        frame,
-                        toolHooks.progress,
-                        {
-                          toolExecutionId: record.id,
-                          toolCallId: record.toolCallId,
-                          toolName: record.toolName,
-                          progress,
-                        },
-                        record.id,
-                      ),
-                    ).catch((error) => context.report(error));
-                  },
-                }
-                : {}),
-              suspend: (payload?: unknown) => {
-                const suspension = new ToolSuspension(tool.checkPayload(payload));
-                checked.add(suspension);
-                return suspension;
-              },
-            } as ToolExecutionContext,
-            continuing ? record.response : undefined,
-          ).finally(async () => {
+          const toolContext = {
+            ...context.services(frame, record.id, record.toolName),
+            signal: frame.sink.controller.signal,
+            ...(tool.contextSchema ? { context: tool.checkContext(position.context) } : {}),
+            threadId: frame.cp.threadId,
+            streamId: frame.stream.id,
+            turnId: record.turnId,
+            toolExecutionId: record.id,
+            ...(tool.progressSchema
+              ? {
+                progress: (value: unknown) => {
+                  if (settled) return;
+                  const progress = tool.checkProgress(value);
+                  progressQueue = progressQueue.then(() =>
+                    context.hook(
+                      frame,
+                      toolHooks.progress,
+                      {
+                        toolExecutionId: record.id,
+                        toolCallId: record.toolCallId,
+                        toolName: record.toolName,
+                        progress,
+                      },
+                      record.id,
+                    ),
+                  ).catch((error) => context.report(error));
+                },
+              }
+              : {}),
+            suspend: (payload?: unknown) => {
+              const suspension = new ToolSuspension(tool.checkPayload(payload));
+              checked.add(suspension);
+              return suspension;
+            },
+          } as ToolExecutionContext;
+          const execute = (given: ToolExecutionContext) => executeTool(tool, input, given, continuing ? record.response : undefined);
+          const trial = trialOf(frame.request.signal);
+          const completed = await (trial ? trialTool(trial, tool, record.arguments, toolContext, execute) : execute(toolContext)).finally(async () => {
             settled = true;
             await untilAborted(progressQueue, frame.sink.controller.signal);
           });

@@ -1,0 +1,124 @@
+import type { Agent } from "../agent.js";
+import type { Controller } from "../controller.js";
+import type { JsonObject } from "../helpers/json.js";
+import type { MessageData } from "../messages/message.js";
+import type { ModelAdapter, ModelChunk, ModelRequest } from "../models/contract.js";
+import { createMemoryBackend } from "../state/memory-backend.js";
+import { StateQueries } from "../state/queries.js";
+import type { InterruptRecord, Scope } from "../state/schema.js";
+import { guardStorage } from "../state/storage-errors.js";
+import type { StorageBackend } from "../state/storage-ports.js";
+import type { StreamStatus, ToolExecutionRecord } from "../trace/records.js";
+import { completion, type Tool, type ToolCompletion, type ToolExecutionContext } from "../tools/tool.js";
+import type { ExecutionRuntime } from "./runtime.js";
+import { TRIAL } from "./trial-symbol.js";
+
+/** Answers the tools and models of a call that must not act for real. */
+export interface AgentTrial {
+  /** What the tool would return, or a throw as its failure. `run` runs the tool for real and gives its checked completion. */
+  tool(call: { tool: string; arguments: JsonObject; parent: string | null }, run: () => Promise<unknown>): Promise<unknown>;
+  /** A model call of the agent's own loop; `run` calls the model. Auxiliary calls are not asked for. */
+  model(request: ModelRequest, run: () => AsyncIterable<ModelChunk>): AsyncIterable<ModelChunk>;
+}
+/** A stored execution, as a trial repeats it. */
+export interface TrialRun {
+  agentId: string;
+  status: StreamStatus;
+  context: JsonObject | null;
+  /** The conversation before the execution and its input. */
+  input: MessageData[];
+  tools: ToolExecutionRecord[];
+  interrupts: InterruptRecord[];
+}
+/** What every Agent carries under TRIAL. */
+export interface TrialAgent {
+  /** The tools of the Agent and of its plugins. */
+  tools(): readonly Tool[];
+  /** Null when no execution of that id is stored in the scope. */
+  readRun(streamId: string, scope?: Scope): Promise<TrialRun | null>;
+}
+
+export function trialOf(signal: AbortSignal | undefined): AgentTrial | undefined {
+  return (signal as { [TRIAL]?: AgentTrial } | undefined)?.[TRIAL];
+}
+
+/** The Controller's plugins over memory storage, so a trial leaves nothing in the developer's database. */
+export function trialRuntime(controller: Controller): ExecutionRuntime {
+  const backend = guardStorage(createMemoryBackend());
+  return {
+    id: controller.id, backend, queries: new StateQueries(backend), hooks: controller.hooks, sharedHooks: true, storesSteps: false,
+    report: (error, context) => controller.report(error, context),
+  };
+}
+
+/** The tool's completion as the trial answers it. A tool that asks the trial itself runs, with the trial on its context. */
+export async function trialTool(
+  trial: AgentTrial,
+  tool: Tool,
+  args: JsonObject,
+  context: ToolExecutionContext,
+  run: (context: ToolExecutionContext) => Promise<ToolCompletion>,
+): Promise<ToolCompletion> {
+  if (TRIAL in tool) return run({ ...context, [TRIAL]: trial } as ToolExecutionContext);
+  let real: ToolCompletion | undefined;
+  const value = await trial.tool({ tool: tool.name, arguments: args, parent: null }, async () => (real = await run(context)));
+  return real !== undefined && value === real ? real : completion(await tool.checkResult(value));
+}
+
+/** The adapter with its calls handed to the trial. */
+export function trialModel(trial: AgentTrial, adapter: ModelAdapter): ModelAdapter {
+  return {
+    ref: adapter.ref, validate: (request) => adapter.validate(request),
+    stream: (request, context) => trial.model(request, () => adapter.stream(request, context)),
+  };
+}
+
+export async function readTrialRun({ executions, threads, checkpoints }: StorageBackend, queries: StateQueries, streamId: string, scope?: Scope): Promise<TrialRun | null> {
+  const stream = await executions.get("streams", streamId);
+  const thread = stream && await queries.getThread(stream.threadId, { scope });
+  if (!stream || !thread) return null;
+  const { messages } = (await checkpoints.get((await threads.get(thread.id))!.currentCheckpointId))!.state;
+  const first = messages.findIndex(({ id }) => stream.outputMessageIds.includes(id));
+  const trigger = messages.findIndex(({ id }) => id === stream.triggerMessageId);
+  const [tools, interrupts] = await Promise.all([executions.listRecords("tool_executions", thread.id), executions.listRecords("interrupts", thread.id)]);
+  return {
+    agentId: stream.agentId, status: stream.status, context: await contextOf(checkpoints, thread.id, streamId, stream.startedAt),
+    input: messages.slice(0, first < 0 ? trigger + 1 : first),
+    tools: tools.filter((tool) => tool.streamId === streamId), interrupts: interrupts.filter((interrupt) => interrupt.streamId === streamId),
+  };
+}
+
+/** The context is only in the checkpoints made while the execution ran. */
+async function contextOf(checkpoints: StorageBackend["checkpoints"], threadId: string, streamId: string, startedAt: string): Promise<JsonObject | null> {
+  // shortcut: reads the checkpoint list from the start of the Thread, give the stream record its context if long chats make this slow.
+  for (let cursor: string | undefined; ;) {
+    const page = await checkpoints.page(threadId, { cursor });
+    for (const { id, createdAt } of page.items) {
+      if (createdAt < startedAt) continue;
+      const execution = (await checkpoints.get(id))?.execution;
+      if (execution?.streamId === streamId) return execution.context;
+    }
+    if (!page.nextCursor) return null;
+    cursor = page.nextCursor;
+  }
+}
+
+/** What an Agent carries under TRIAL; `controller` is read when asked, since an Agent is bound after it is made. */
+export function trialAgent(agent: Agent<any, any, any>, controller: () => Controller | undefined): TrialAgent {
+  return {
+    tools: () => {
+      const bound = controller();
+      if (!bound) return agent.listTools();
+      bound.requireReady();
+      const lease = bound.hooks.capture();
+      const tools = lease.list("tool");
+      void lease.release();
+      return tools;
+    },
+    readRun: async (streamId, scope) => {
+      const bound = controller();
+      bound?.requireReady();
+      return bound ? readTrialRun(bound.backend, bound.queries, streamId, scope) : null;
+    },
+  };
+}

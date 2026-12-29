@@ -4,5 +4,6 @@ packages:
   - plugins/*
   - plugins/database/*
   - tests/fixtures/apps/*
+  - apps/*
 minimumReleaseAgeExclude:
   - openai@7.34.0

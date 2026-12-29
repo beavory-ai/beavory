@@ -30,7 +30,7 @@ const controller = new Controller({
         context.interruptions.register(approval);
         context.tools.register(createTool({
           name: "work", description: "Persist one effect", inputSchema: z.object({}),
-          execute() { appendFileSync(process.env.BEAVORY_FIXTURE_EFFECT!, "effect\n"); return "done"; }
+          execute() { appendFileSync(process.env.BEAVORY_FIXTURE_EFFECT!, "effect\n"); return process.env.BEAVORY_FIXTURE_HANG ? new Promise<string>(() => { }) : "done"; }
         }));
         // "tool" asks before the tool runs, anything else after it.
         if (process.env.BEAVORY_FIXTURE_SUSPEND === "tool") context.hook(tool.before, (_event, execution) => execution.suspend(approval));

@@ -1,6 +1,6 @@
 ---
 title: Playground
-description: "Run your own agents in the browser, change their model and context, answer their approvals and trace every step."
+description: "Run your own agents in the browser, change their model and context, answer approvals, and see every run on your server."
 ---
 
 # Playground
@@ -75,11 +75,32 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 **Trace** shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer. The exact request a model received is not shown yet.
 
+## See every run
+
+The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first. Filter them by agent, status and time, and click one for its trace. **Graphs** has the runs of your [graphs](graph/index.md), with the update of each step.
+
+A run is **running** while a live server holds it. After a crash it shows as **cut off** once the lost server no longer owns it, up to 30 seconds later. Click it, then **Continue**:
+
+| The server stopped | What Continue does |
+| --- | --- |
+| Between two steps | The run goes on. Finished steps do not run again. |
+| Inside a tool with [`recovery`](agents/tools.md#recover-a-tool-call) | The tool recovers as your code says, and the run goes on. |
+| Inside another tool | The run closes. The tool may or may not have done its work, so it does not run again. |
+| During a model call | The page says that the agent needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover). |
+
+## Approve for the whole server
+
+The **Approvals** page lists everything that waits for a person, from every agent and graph. The longest waiting come first, up to 50 runs of each agent and graph at a time. Each row shows the tool, its arguments and what your code passed. Answer a short yes or no in the row, or click the row to read all of it first. Longer questions and forms open with **Review**.
+
+Approving runs the tool for real. Two people can look at the same approval: the first answer counts, the second person reads that it is answered, and the tool runs once. A graph that asks several questions at once goes on when all are answered.
+
+With [`server.auth`](server/auth.md), people see and answer only the runs of their own scope. Agents without a Controller store no runs, so both pages leave them out.
+
 ## What is stored
 
 The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected in the configuration.
 
-To talk to your server, the page creates Sessions: one for its lists and one for each chat a browser tab opens. They stay in your database like those of your application.
+To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given on the Approvals and Traces pages. They stay in your database like those of your application.
 
 Deleting a chat hides it from the lists; the data stays in your database.
 

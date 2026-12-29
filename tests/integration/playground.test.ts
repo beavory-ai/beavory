@@ -10,6 +10,8 @@ import { chromium, type Browser, type Page } from "playwright-core";
 
 const SERVER = resolve("tests/fixtures/apps/server/dist/main.js"), CLI = resolve("packages/cli/dist/bin.js");
 const START_TIMEOUT_MS = 15_000, TEST_TIMEOUT_MS = 60_000;
+/** A crashed server holds its run for up to 30 seconds. */
+const LEASE_TIMEOUT_MS = 45_000;
 const PHONE = { width: 375, height: 740 }, DESKTOP = { width: 1440, height: 900 };
 
 const cleanup: (() => unknown)[] = [];
@@ -182,3 +184,54 @@ test("chooses the model and the effort in the message box, and says when a provi
   await box.getByRole("alert").getByText("This provider does not support effort selection").waitFor();
   await box.getByRole("button", { name: "Effort: default" }).waitFor();
 }, TEST_TIMEOUT_MS);
+
+test("the approvals page runs the tool once and tells a second person that it is answered", async context => {
+  const folder = await directory(), effect = join(folder, "effect");
+  const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: effect, BEAVORY_FIXTURE_SUSPEND: "tool" });
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await send(page, "Do the work");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  const other = await page.context().browser()!.newPage({ viewport: DESKTOP });
+  await other.goto(new URL("/approvals", page.url()).href);
+  await other.getByRole("cell", { name: "work", exact: true }).click();
+  const approval = other.getByRole("complementary", { name: "Approval" });
+  await approval.getByText("This runs the tool for real.").waitFor();
+  expect(existsSync(effect)).toBe(false);
+  await page.getByRole("button", { name: "Approvals", exact: true }).click();
+  await page.getByRole("row", { name: "work" }).getByRole("button", { name: "Approve" }).click();
+  await page.getByText("Nothing waits for you.").waitFor();
+  await approval.getByRole("button", { name: "Approve" }).click();
+  await approval.getByText("Someone already answered this.").waitFor();
+  expect(await readFile(effect, "utf8")).toBe("effect\n");
+  // The chat it came from goes on by itself.
+  await page.getByRole("button", { name: "Playground", exact: true }).click();
+  await page.getByRole("button", { name: "Approve" }).waitFor({ state: "hidden" });
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("the traces page continues a run whose server was killed inside a tool, which does not run again", async context => {
+  const folder = await directory(), effect = join(folder, "effect");
+  const env = { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: effect, BEAVORY_FIXTURE_SUSPEND: "tool" };
+  const server = await start(SERVER, [], { ...env, BEAVORY_FIXTURE_HANG: "1" });
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page } = opened;
+  await send(page, "Do the work");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect.poll(() => existsSync(effect), { timeout: START_TIMEOUT_MS }).toBe(true);
+  await page.getByRole("button", { name: "Traces", exact: true }).click();
+  // Its server is alive, so there is nothing to continue.
+  await page.getByRole("cell", { name: "running" }).click();
+  const trace = page.getByRole("complementary", { name: "Trace" });
+  await trace.getByText("Turn 1").waitFor();
+  expect(await trace.getByRole("button", { name: "Continue" }).count()).toBe(0);
+  await stop(server.child);
+  await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
+  await page.getByRole("cell", { name: "cut off" }).waitFor({ timeout: LEASE_TIMEOUT_MS });
+  await trace.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("cell", { name: "cancelled" }).waitFor();
+  await trace.getByText("may or may not have done its work").waitFor();
+  expect(await readFile(effect, "utf8")).toBe("effect\n");
+}, TEST_TIMEOUT_MS + LEASE_TIMEOUT_MS);

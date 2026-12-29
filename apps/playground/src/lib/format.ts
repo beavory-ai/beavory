@@ -11,4 +11,7 @@ export function duration(ms: number | null): string {
 }
 export const tokens = (value: number | null): string => value === null ? "" : count.format(value);
 export const time = (value: string): string => date.format(new Date(value));
-export const json = (value: unknown): string => JSON.stringify(value, null, 2) ?? "";
+/** Characters nobody sees, or that turn the text after them around: they could make an argument look like another one. */
+const HIDDEN = /[\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
+/** Still the same JSON, with hidden characters written out. */
+export const json = (value: unknown, indent = 2): string => (JSON.stringify(value, null, indent) ?? "").replace(HIDDEN, char => "\\u" + char.charCodeAt(0).toString(16));

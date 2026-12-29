@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ExecutionListOptions, Page, StreamData } from "@beavory/client";
+import type { StreamData, ThreadClient } from "@beavory/client";
 import { BotIcon, WrenchIcon } from "lucide-react";
 import { Task, TaskContent, TaskTrigger } from "@/components/ai-elements/task";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -8,10 +8,19 @@ import { SELECT_CLASS } from "@/features/chat/json-form-fields";
 import { usePicked } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat } from "@/lib/chat-store";
 import { duration, time, tokens } from "@/lib/format";
+import { readAll } from "@/lib/read-all";
+import { whyClosed } from "@/lib/runs";
 import { runTree, timeSpan, type Run, type Step } from "@/lib/run-tree";
 
-const RECORDS_PER_PAGE = 100;
-const FAILED: ReadonlySet<string> = new Set(["failed", "denied", "interrupted"]);
+export const FAILED: ReadonlySet<string> = new Set(["failed", "denied", "interrupted"]);
+
+export async function readRuns(thread: ThreadClient): Promise<Run[]> {
+  const [streams, turns, attempts, tools] = await Promise.all([
+    readAll(options => thread.listStreams(options)), readAll(options => thread.listTurns(options)),
+    readAll(options => thread.listModelAttempts(options)), readAll(options => thread.listToolExecutions(options)),
+  ]);
+  return runTree({ streams, turns, attempts, tools });
+}
 
 /** The trace of one run, the latest unless the user picked another. `shown` are the messages of the answer they asked about. */
 export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean; shown: readonly string[] }) {
@@ -24,12 +33,8 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
     const session = chat.session;
     if (!session || !threadId || !moment) return;
     let current = true;
-    const thread = session.thread.get(threadId);
-    Promise.all([
-      readAll(options => thread.listStreams(options)), readAll(options => thread.listTurns(options)),
-      readAll(options => thread.listModelAttempts(options)), readAll(options => thread.listToolExecutions(options)),
-    ]).then(([streams, turns, attempts, tools]) => {
-      if (current) { setRuns(runTree({ streams, turns, attempts, tools })); setProblem(""); }
+    readRuns(session.thread.get(threadId)).then(read => {
+      if (current) { setRuns(read); setProblem(""); }
     }, error => { if (current) setProblem(errorOf(error).message); });
     return () => { current = false; };
   }, [chat, threadId, moment]);
@@ -50,7 +55,7 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
   );
 }
 
-function RunView({ run: { stream, turns } }: { run: Run }) {
+export function RunView({ run: { stream, turns } }: { run: Run }) {
   const { inputTokens, outputTokens } = stream.directUsage.metrics;
   const totals = [["Time", duration(stream.durationMs)], ["Tokens in", tokens(inputTokens.knownTotal)], ["Tokens out", tokens(outputTokens.knownTotal)]] as const;
   return (
@@ -60,6 +65,8 @@ function RunView({ run: { stream, turns } }: { run: Run }) {
         {totals.map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="mt-1 tabular-nums">{value || "–"}</dd></div>)}
       </dl>
       {stream.error && <Problem {...stream.error} />}
+      {stream.status === "cancelled" && <p className="text-muted-foreground">{whyClosed(stream.reason)}</p>}
+      {stream.status === "stopped" && stream.reason && <p className="text-muted-foreground">The agent stopped: {stream.reason}</p>}
       {turns.map(({ turn, steps }) => (
         <Task key={turn.id}>
           <TaskTrigger title={`Turn ${turn.index + 1}`} />
@@ -109,15 +116,4 @@ function ModelDetails({ record }: { record: Extract<Step, { kind: "model" }>["re
 
 function Problem({ code, message }: { code: string; message: string }) {
   return <p className="wrap-anywhere text-destructive"><code>{code}</code> {message}</p>;
-}
-
-async function readAll<T>(list: (options: ExecutionListOptions<never>) => Promise<Page<T>>): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await list({ cursor, limit: RECORDS_PER_PAGE });
-    items.push(...page.items);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return items;
 }

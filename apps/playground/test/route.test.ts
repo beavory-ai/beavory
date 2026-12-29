@@ -7,7 +7,7 @@ it("reads and writes the address, any id included", () => {
   expect(parseRoute("/agents/%E0%A4%A/chats")).toEqual({ agentId: "%E0%A4%A", threadId: null });
   expect(parseRoute("/other")).toEqual({ agentId: null, threadId: null });
 });
-it("the tools page has its own address", () => {
-  expect(parseRoute("/tools")).toEqual({ agentId: null, threadId: null, page: "tools" });
+it("every other page has its own address", () => {
+  for (const page of ["tools", "traces", "approvals"]) expect(parseRoute("/" + page)).toEqual({ agentId: null, threadId: null, page });
   expect(routePath({ agentId: "support", threadId: "t", page: "tools" })).toBe("/tools");
 });

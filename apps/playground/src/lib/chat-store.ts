@@ -1,9 +1,11 @@
 import {
   BeavoryClientError, type AgentClient, type AgentInfo, type BeavoryClient, type CreateThreadOptions, type JsonObject, type JsonValue,
-  type ModelInfo, type ModelRef, type SessionClient, type State, type StateStream, type ThreadData,
+  type ModelInfo, type ModelRef, type SessionClient, type State, type StateStream, type StreamData, type ThreadClient, type ThreadData,
 } from "@beavory/client";
 
 const RETRY_MS = 1_000;
+/** How often it asks whether a run that somebody answered or continued has ended. */
+const RELEASE_MS = 5_000;
 const MAX_RETRY_MS = 15_000;
 /** A browser opens at most six connections to one address, shared by all its tabs, and each followed chat holds one. */
 const MAX_FOLLOWED_CHATS = 3;
@@ -117,11 +119,7 @@ class SessionChat extends BaseChat implements Chat {
   async recover(): Promise<void> {
     const streamId = this.view.state?.streamId;
     if (!streamId) throw new Error("There is no run to continue");
-    try { await (await this.open()).recover({ streamId }); }
-    catch (error) {
-      const why = error instanceof BeavoryClientError && error.remote && RECOVER_REFUSED[error.remote.code];
-      throw why ? new Error(why, { cause: error }) : error;
-    }
+    await recoverRun(await this.open(), streamId);
     this.update({ detached: false });
   }
   async stop(): Promise<void> { await this.session?.abort({ reason: STOP_REASON }); }
@@ -231,6 +229,7 @@ export class ChatStore {
   /** Lists, renames, deletes and forks need a Session, but not one with a selected chat. */
   private readonly own = new Map<string, Promise<SessionClient>>();
   private readonly activity = new Activity();
+  private readonly closing = new AbortController();
   constructor(private readonly client: BeavoryClient, private readonly memory: Memory) { }
   /** `false` while the page is hidden or the server is away: nothing is followed then. Runs go on. */
   setActive(active: boolean): void { this.activity.set(active); }
@@ -266,6 +265,40 @@ export class ChatStore {
       } while (cursor);
       return chats.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     });
+  }
+  /** Goes on with a run of any chat that lost its server; a finished tool does not run again. */
+  recover(agent: AgentInfo, { id, threadId, scope }: Pick<StreamData, "id" | "threadId" | "scope">): Promise<void> {
+    return this.onThread(agent, threadId, scope, session => recoverRun(session, id));
+  }
+  answer(agent: AgentInfo, scope: StreamData["scope"], interrupt: { id: string; threadId: string }, value: JsonValue): Promise<void> {
+    return this.onThread(agent, interrupt.threadId, scope, async session => { await session.resume({ interrupt, value }); });
+  }
+  /**
+   * Acts on somebody's chat with a Session of its own, so the Session that chat is open in keeps its thread. It has the
+   * scope of the run, which its tools see.
+   */
+  private async onThread(agent: AgentInfo, threadId: string, scope: StreamData["scope"], action: (session: SessionClient) => Promise<void>): Promise<void> {
+    const session = await this.client.getAgent(agent.id).sessions.create({ scope, metadata: OWN_SESSION });
+    try {
+      await session.thread.switch(threadId);
+      await action(session);
+    } catch (error) {
+      session.dispose().catch(() => { });
+      throw error;
+    }
+    void this.release(session);
+  }
+  /** The run goes on in this Session, and a live Session stays in the server's memory. */
+  private async release(session: SessionClient): Promise<void> {
+    try {
+      do await sleep(RELEASE_MS, this.closing.signal);
+      while (!this.closing.signal.aborted && !(await session.info()).idle);
+      await session.dispose();
+    } catch { /* The server is away or let go of it already. */ }
+  }
+  /** Reads a stored chat without following it. */
+  read<T>(agent: AgentInfo, threadId: string, action: (thread: ThreadClient) => Promise<T>): Promise<T> {
+    return this.withSession(agent, session => action(session.thread.get(threadId)));
   }
   models(agent: AgentInfo): Promise<readonly ModelInfo[]> { return this.withSession(agent, session => session.model.list()); }
   /** What an effort means to the provider of `model`, asked with the page's own Session: the chat's may be running. */
@@ -315,7 +348,7 @@ export class ChatStore {
     }
     return action(await this.own.get(agent.id)!);
   }
-  dispose(): void { for (const { chat } of this.chats.splice(0)) chat.close(); }
+  dispose(): void { this.closing.abort(); for (const { chat } of this.chats.splice(0)) chat.close(); }
 }
 
 /** `null` is the page's own Session. */
@@ -338,6 +371,14 @@ export function userMessage(text: string, files: readonly { mediaType: string; d
 function titleOf(input: MessageData): string | undefined {
   const text = input.content.map(part => part.type === "text" ? part.text : "").join(" ").replace(/\s+/g, " ").trim();
   return (text.length > MAX_TITLE_CHARS ? text.slice(0, MAX_TITLE_CHARS).toWellFormed().trimEnd() + "…" : text) || undefined;
+}
+
+async function recoverRun(session: SessionClient, streamId: string): Promise<void> {
+  try { await session.recover({ streamId }); }
+  catch (error) {
+    const why = error instanceof BeavoryClientError && error.remote && RECOVER_REFUSED[error.remote.code];
+    throw why ? new Error(why, { cause: error }) : error;
+  }
 }
 
 const isNotFound = (error: unknown): boolean => error instanceof BeavoryClientError && error.status === NOT_FOUND;

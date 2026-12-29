@@ -12,9 +12,10 @@ import type { Settings } from "@/features/inspector/agent-panel";
 import { AnswerMessage, UserMessage } from "@/features/chat/message";
 import { useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, userMessage, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
+import { whyClosed } from "@/lib/runs";
 import { transcript } from "@/lib/transcript";
 
-const UNSAFE_FORK = "UnsafeForkPoint", TOOL_OUTCOME_UNKNOWN = "ToolOutcomeUnknown";
+const UNSAFE_FORK = "UnsafeForkPoint";
 
 interface Props {
   agent: AgentInfo;
@@ -137,7 +138,7 @@ function Outcome({ state, waiting }: { state: State; waiting: boolean }) {
       </div>
     );
     case "stopped": return <p className="text-sm text-muted-foreground">The agent stopped: {state.reason}</p>;
-    case "cancelled": return <p className="text-sm text-muted-foreground">{state.reason === TOOL_OUTCOME_UNKNOWN ? "This run is closed. A tool was cut off and may or may not have done its work, so it was not run again. Check before you ask for it again." : state.reason ?? "Stopped"}</p>;
+    case "cancelled": return <p className="text-sm text-muted-foreground">{whyClosed(state.reason)}</p>;
     case "interrupted": return <p role="alert" className="text-sm text-muted-foreground">This run was cut off before it finished, for example by a restart.</p>;
     default: return null;
   }

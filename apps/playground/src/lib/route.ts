@@ -1,11 +1,13 @@
-/** The address of the page: `/agents/<agent>` for a new chat, `/agents/<agent>/chats/<thread>` for a stored one, `/tools` for the tools. */
-export interface Route { agentId: string | null; threadId: string | null; page?: "tools" }
+/** The address of the page: `/agents/<agent>` for a new chat, `/agents/<agent>/chats/<thread>` for a stored one, and `/tools`, `/traces` or `/approvals` for another page. */
+export type PageId = "traces" | "approvals" | "tools";
+export interface Route { agentId: string | null; threadId: string | null; page?: PageId }
 
-const AGENTS = "agents", CHATS = "chats", TOOLS = "tools";
+const AGENTS = "agents", CHATS = "chats";
+const PAGES: readonly string[] = ["traces", "approvals", "tools"] satisfies PageId[];
 
 export function parseRoute(pathname: string): Route {
   const [first, agentId, chats, threadId] = pathname.split("/").filter(Boolean).map(decode);
-  if (first === TOOLS) return { agentId: null, threadId: null, page: TOOLS };
+  if (first && PAGES.includes(first)) return { agentId: null, threadId: null, page: first as PageId };
   if (first !== AGENTS || !agentId) return { agentId: null, threadId: null };
   return { agentId, threadId: chats === CHATS && threadId ? threadId : null };
 }

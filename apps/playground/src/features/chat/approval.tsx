@@ -1,14 +1,23 @@
 import { useState } from "react";
-import type { JsonValue, State } from "@beavory/client";
+import type { JsonObject, JsonValue } from "@beavory/client";
 import { Confirmation, ConfirmationAction, ConfirmationActions, ConfirmationTitle } from "@/components/ai-elements/confirmation";
 import { Json } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { errorOf, type Interrupt } from "@/lib/chat-store";
 import { describeForm, FORM_VALUE, readForm, type FormValues } from "@/lib/json-form";
 
-const ALREADY_RESUMED = "AlreadyResumed";
+/** The first is an agent's. A graph refuses the rest: it runs, it ended, or it asks something else now. */
+const ANSWERED: ReadonlySet<string> = new Set(["AlreadyResumed", "GraphRunConflict", "InterruptNotFound"]);
+/** Another process holds the run, which most often means that it has just got its answer. */
+const OWNER_ACTIVE = "OwnerActive";
+export const problemOf = (error: unknown): string => {
+  const { code, message } = errorOf(error);
+  return ANSWERED.has(code) ? "Someone already answered this." : code === OWNER_ACTIVE ? "This run is going on right now, perhaps with an answer from someone else. Look again in a moment." : message;
+};
 
-export function Approval({ interrupt, tools, onAnswer }: { interrupt: Interrupt; tools: State["tools"]; onAnswer: (value: JsonValue) => Promise<void> }) {
+export interface AskingTool { id: string; toolName: string; arguments: JsonObject }
+export type Question = Pick<Interrupt, "kind" | "payload" | "responseJsonSchema" | "actionRef">;
+export function Approval({ interrupt, tools, asker = "agent", onAnswer }: { interrupt: Question; tools: readonly AskingTool[]; asker?: "agent" | "graph"; onAnswer: (value: JsonValue) => Promise<void> }) {
   const [values, setValues] = useState<FormValues>({}), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   const form = describeForm(interrupt.responseJsonSchema);
   const action = interrupt.actionRef as { toolExecutionId?: string; toolName?: string } | null;
@@ -19,15 +28,13 @@ export function Approval({ interrupt, tools, onAnswer }: { interrupt: Interrupt;
   const answer = async (given: FormValues) => {
     setProblem(""); setBusy(true);
     try { await onAnswer(readForm(form, given)); }
-    catch (error) {
-      const { code, message } = errorOf(error);
-      setProblem(code === ALREADY_RESUMED ? "Someone already answered this." : message);
-    } finally { setBusy(false); }
+    catch (error) { setProblem(problemOf(error)); }
+    finally { setBusy(false); }
   };
   return (
     <Confirmation role="region" aria-label="Approval">
       <ConfirmationTitle>
-        {!name ? "The agent asks you" : asksItself ? <><code className="font-mono">{name}</code> asks you</> : <>Run <code className="font-mono">{name}</code>?</>}
+        {!name ? `The ${asker} asks you` : asksItself ? <><code className="font-mono">{name}</code> asks you</> : <>Run <code className="font-mono">{name}</code>?</>}
       </ConfirmationTitle>
       {name && <p className="text-muted-foreground">{asksItself ? "The tool continues with your answer, for real." : "This runs the tool for real."}</p>}
       {hasContent(interrupt.payload) && <Json title={name && !asksItself ? "Details" : "Question"} value={interrupt.payload} />}
@@ -46,4 +53,4 @@ export function Approval({ interrupt, tools, onAnswer }: { interrupt: Interrupt;
   );
 }
 
-function hasContent(value: JsonValue): boolean { return value !== null && (typeof value !== "object" || Object.keys(value).length > 0); }
+export function hasContent(value: JsonValue): boolean { return value !== null && (typeof value !== "object" || Object.keys(value).length > 0); }

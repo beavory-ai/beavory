@@ -405,3 +405,31 @@ it("marks a run that nobody here drives, and does not take it from its live owne
   await until(other, view => expect(view).toMatchObject({ detached: false, state: { status: "completed" } }));
   expect(model.calls).toHaveLength(1);
 });
+
+it("answers a run of another chat without touching the Session it is open in, and only once", async () => {
+  const { store, newStore, client, info, ran } = await start([refundCall, { text: "Done" }, { text: "Still here" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("Refund 42"));
+  await until(chat, view => expect(view.state?.status).toBe("suspended"));
+  const [run] = (await client.getAgent("support").listStreams({ status: "suspended" })).items, session = chat.session!;
+  const interrupt = chat.get().state!.interrupt!, approver = newStore();
+  expect(run).toMatchObject({ threadId: chat.get().threadId, owned: false });
+  await approver.answer(info, run!.scope, interrupt, { approved: true });
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  await expect(newStore().answer(info, run!.scope, interrupt, { approved: true })).rejects.toMatchObject({ remote: { code: "AlreadyResumed" } });
+  expect(ran()).toBe(1);
+  expect(await session.info()).toMatchObject({ selectedThreadId: chat.get().threadId });
+  await chat.send(say("And now?"));
+  await until(chat, view => expect(texts(view).at(-1)).toBe("assistant: Still here"));
+});
+it("acts on a run with the scope of that run, which its tools see", async () => {
+  const { store, client, info } = await start([refundCall, { text: "Done" }]);
+  const sessions = client.getAgent("support").sessions, own = await sessions.create({ scope: { userId: "an" } });
+  await own.thread.create({});
+  await own.followUp(say("Refund 42"));
+  await vi.waitFor(async () => expect((await own.state.get()).interrupt).not.toBeNull(), { timeout: 5000 });
+  const [run] = (await client.getAgent("support").listStreams()).items;
+  await store.answer(info, run!.scope, (await own.state.get()).interrupt!, { approved: true });
+  expect((await sessions.list({ scope: { userId: "an" } })).items).toHaveLength(2);
+  expect((await sessions.list()).items.every(({ scope }) => scope.userId === "an")).toBe(true);
+});

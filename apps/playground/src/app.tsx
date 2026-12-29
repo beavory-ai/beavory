@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ListTreeIcon, LogOutIcon, Maximize2Icon, MessagesSquareIcon, Minimize2Icon, PlayIcon, PlusIcon, SlidersHorizontalIcon, WrenchIcon, type LucideIcon } from "lucide-react";
+import { ActivityIcon, CircleCheckBigIcon, ListTreeIcon, LogOutIcon, Maximize2Icon, MessagesSquareIcon, Minimize2Icon, PlayIcon, PlusIcon, SlidersHorizontalIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
+import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar,
 } from "@/components/ui/sidebar";
@@ -12,6 +12,8 @@ import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
+import { ApprovalsPage } from "@/features/system/approvals-page";
+import { TracesPage } from "@/features/system/traces-page";
 import { ChatList, titleOf } from "@/features/threads/chat-list";
 import { ToolsPage } from "@/features/tools/tool-table";
 import { useMedia } from "@/hooks/use-media";
@@ -27,7 +29,7 @@ const DETAILS_BESIDE = "(min-width: 64rem)";
 const CHATS_BESIDE = "(min-width: 80rem)";
 type DetailsTab = "trace" | "config";
 const MENU_WIDTH = { "--sidebar-width": "12rem" } as React.CSSProperties;
-const PAGES = [["Playground", PlayIcon, undefined], ["Tools", WrenchIcon, "tools"]] as const;
+const PAGES = [["Playground", PlayIcon, undefined], ["Traces", ActivityIcon, "traces"], ["Approvals", CircleCheckBigIcon, "approvals"], ["Tools", WrenchIcon, "tools"]] as const;
 const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
 interface Open { agentId: string; chat: Chat; key: number }
 
@@ -176,10 +178,12 @@ function Shell({ connection, store, agents, agent, open: { chat, key }, page, sh
         <Menu page={page} locked={locked} signedIn={connection.signedIn} onPage={next => go({ agentId: agent.id, threadId, page: next }, chat)} />
         <div className="flex min-w-0 flex-1 flex-col">
           {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
-          {page === "tools" && (
+          {page && (
             <main className="flex min-h-0 flex-1 flex-col">
-              <Bar title="Tools" />
-              <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={connection.client} agents={agents} /></div>
+              <Bar title={PAGES.find(([, , id]) => id === page)![0]} />
+              {page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={connection.client} agents={agents} /></div>
+                : page === "traces" ? <TracesPage client={connection.client} store={store} agents={agents} locked={locked} onChat={(agentId, id) => go({ agentId, threadId: id })} />
+                  : <ApprovalsPage client={connection.client} store={store} agents={agents} locked={locked} />}
             </main>
           )}
           <div className="flex min-h-0 min-w-0 flex-1" hidden={page !== undefined}>
@@ -244,17 +248,6 @@ function Bar({ title, children }: { title: string; children?: React.ReactNode })
       <h2 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h2>
       {children}
     </header>
-  );
-}
-
-function Side({ side, title, open, onOpen, children }: { side: "left" | "right"; title: string; open: boolean; onOpen: (open: boolean) => void; children: React.ReactNode }) {
-  return (
-    <Sheet open={open} onOpenChange={onOpen}>
-      <SheetContent side={side} className={"gap-0 " + (side === "left" ? "pt-10" : "")}>
-        <SheetHeader className="sr-only"><SheetTitle>{title}</SheetTitle><SheetDescription>{title}</SheetDescription></SheetHeader>
-        {children}
-      </SheetContent>
-    </Sheet>
   );
 }
 

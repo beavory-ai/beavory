@@ -16,6 +16,11 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const SEARCH_RESULT_LIMIT = 10;
 // Search runs on the host, synchronously for KeywordToolSearch, so a huge query could block it past the timeout.
 const MAX_QUERY_LENGTH = 1000;
+// Core's `engine/trial-symbol.ts`: a trial (an evaluation) on the execution context answers the inner tools instead of running them.
+const TRIAL = Symbol.for("beavory.agentTrial");
+interface Trial {
+  tool(call: { tool: string; arguments: JsonValue; parent: string }, run: () => Promise<unknown>): Promise<unknown>;
+}
 const SEARCH = `${CODEMODE}.search`;
 const DESCRIBE = `${CODEMODE}.describe`;
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -116,6 +121,10 @@ function pendingPayload(path: string, tool: Tool, input: JsonValue, marker: Mark
   if ("$codeModeApproval" in marker) return { tool: path, input, kind: "approval", ...invalid };
   return { tool: path, input, kind: "suspension", payload: marker.$codeModeSuspended, responseJsonSchema: tool.responseJsonSchema, ...invalid };
 }
+
+type Completion = Awaited<ReturnType<Tool["execute"]>>;
+/** Runs an inner tool and returns its message, its suspension or, answered by a trial, its value. */
+type Perform = (run: () => Promise<Completion>) => Promise<unknown>;
 
 function size(value: unknown): number {
   return JSON.stringify(value)?.length ?? 0;
@@ -356,7 +365,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     // The wrappers return the message with the validated value; a script sees the message.
     // Like the engine: a suspension inner.suspend did not build is checked here, so a tool without a responseSchema fails.
     const built = new WeakSet<ToolSuspension>();
-    const unwrapped = (tool: Tool, completion: Awaited<ReturnType<Tool["execute"]>>) =>
+    const unwrapped = (tool: Tool, completion: Completion) =>
       completion instanceof ToolSuspension
         ? built.has(completion) ? completion : new ToolSuspension(tool.checkPayload(completion.payload))
         : completion.message;
@@ -365,14 +374,14 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       return { value: capped(path, result instanceof ToolMessage ? toolValue(result) : result as JsonValue) };
     };
     // Applies the held response to the call that needs a person.
-    const answer = async (path: string, tool: Tool, n: number, input: unknown, inner: ToolExecutionContext, marker: Marker): Promise<Stored> => {
+    const answer = async (path: string, tool: Tool, n: number, input: unknown, inner: ToolExecutionContext, perform: Perform, marker: Marker): Promise<Stored> => {
       const value = held!.value;
       held = undefined;
       if ("$codeModeApproval" in marker) {
         const parsed = APPROVAL_RESPONSE.safeParse(value);
         if (!parsed.success) return { $codeModeApproval: true, invalidResponse: z.prettifyError(parsed.error) };
         if (!parsed.data.approved) end(new BeavoryCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
-        return track(path, n, async () => toStored(path, unwrapped(tool, await tool.execute(input, inner))));
+        return track(path, n, async () => toStored(path, await perform(() => tool.execute(input, inner))));
       }
       // A suspension is stored only after checkPayload, which requires a responseSchema; one removed since the pause cannot check the answer.
       if (tool.responseSchema === undefined) invalidConfiguration(`${path} has no responseSchema, so its answer cannot be checked.`);
@@ -380,20 +389,20 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
       const resume = tool.resume;
       if (resume === undefined) return toStored(path, await tool.checkResult(parsed.data));
-      return track(path, n, async () => toStored(path, unwrapped(tool, await resume(parsed.data, input, inner))));
+      return track(path, n, async () => toStored(path, await perform(() => resume(parsed.data, input, inner))));
     };
     // Every call before the one the run paused at was journaled, so a call with no stored outcome while a response is held means divergence.
-    const journaledCall = async (path: string, tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext): Promise<JsonValue> => {
+    const journaledCall = async (path: string, tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext, perform: Perform): Promise<JsonValue> => {
       const base = `${context.toolExecutionId}:${n}`;
       let stored = await step(base, path, raw, async () => {
         if (held !== undefined) end(diverged(`The script made a call to ${path} that it did not make before pausing.`));
         if (approval.has(path)) return { $codeModeApproval: true };
-        return track(path, n, async () => toStored(path, unwrapped(tool, await tool.execute(input, inner))));
+        return track(path, n, async () => toStored(path, await perform(() => tool.execute(input, inner))));
       });
       for (let r = 0; !("value" in stored); r++) {
         if (held === undefined) end(new PendingCall(pendingPayload(path, tool, raw, stored)));
         const marker = stored;
-        stored = await step(`${base}:resume:${r}`, path, raw, () => answer(path, tool, n, input, inner, marker));
+        stored = await step(`${base}:resume:${r}`, path, raw, () => answer(path, tool, n, input, inner, perform, marker));
       }
       return stored.value;
     };
@@ -401,7 +410,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     const call = async (path: string, tool: Tool, n: number, input: JsonValue): Promise<JsonValue> => {
       signal.throwIfAborted();
       if (size(input) > MAX_VALUE_LENGTH) end(tooLarge(`The input of ${path}`));
-      const { progress: _outer, suspend: _suspend, context: executionContext, ...base } = context;
+      const { progress: _outer, suspend: _suspend, context: executionContext, [TRIAL]: trial, ...base } = context as typeof context & { [TRIAL]?: Trial };
       // Like the engine's context: context and progress exist only for a tool that declares their schema.
       // Inner tools are not registry tools, so admission never checks their contextSchema; a mismatch fails this call.
       const inner = {
@@ -422,13 +431,19 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       // The declaration shows the model what the tool takes without another round to look it up.
       if (!parsed.success)
         throw scriptError(parsed.error.name, `Invalid input for ${path}:\n${z.prettifyError(parsed.error)}\n${renderToolDeclaration(path, tool, approval.has(path))}`);
+      const perform: Perform = async (run) => {
+        if (!trial) return unwrapped(tool, await run());
+        let real: Completion | undefined;
+        const value = await trial.tool({ tool: path, arguments: input, parent: context.toolExecutionId }, async () => (real = await run()));
+        return real !== undefined && value === real ? unwrapped(tool, real) : tool.checkResult(value);
+      };
       // Journaled results are checked against the cap before they are stored.
-      if (journaled) return journaledCall(path, tool, n, input, parsed.data, inner);
+      if (journaled) return journaledCall(path, tool, n, input, parsed.data, inner, perform);
       return track(path, n, async () => {
-        const completed = unwrapped(tool, await tool.execute(parsed.data, inner));
+        const stored = toStored(path, await perform(() => tool.execute(parsed.data, inner)));
         // Only without a journal: a tool that can suspend makes every journaled run journaled.
-        if (completed instanceof ToolSuspension) throw new Error(`${path} needs a person to continue; approval in scripts needs CodeModePlugin.`);
-        return capped(path, toolValue(completed));
+        if (!("value" in stored)) throw new Error(`${path} needs a person to continue; approval in scripts needs CodeModePlugin.`);
+        return stored.value;
       });
     };
     const fns: CodeFunctions = {
@@ -488,7 +503,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       ? sandboxes.use(context.toolExecutionId, context.signal, (sandbox) => run(inSandbox(sandbox), code, context, response))
       : run(runner, code, context, response);
 
-  return createTool({
+  const tool = createTool({
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,
@@ -502,4 +517,6 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     // Core passes the raw response, not the payload; the journal finds the call it answers.
     resume: (response, { code }, context) => start(code, context, { value: response }),
   });
+  Object.assign(tool, { [TRIAL]: { paths: [...byPath.keys()] } });
+  return tool;
 }

@@ -81,9 +81,9 @@ function Tools({ client, agent, children }: { client: BeavoryClient; agent: Agen
           {shown && <>
             <SheetHeader className="border-b pr-12">
               <SheetTitle className="font-mono text-sm wrap-anywhere">{shown.name}</SheetTitle>
-              <SheetDescription className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap wrap-anywhere">{shown.description}</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
+              <Labelled title="Description"><SheetDescription className="whitespace-pre-wrap text-foreground wrap-anywhere">{shown.description}</SheetDescription></Labelled>
               <Labelled title="Input"><Fields schema={shown.inputJsonSchema} /></Labelled>
               <Labelled title="Output"><Fields schema={shown.outputJsonSchema} /></Labelled>
               {/* `{}` says that the tool takes no answer. */}

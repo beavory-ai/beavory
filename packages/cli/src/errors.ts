@@ -8,6 +8,7 @@ export const CLI_ERROR_CODE = {
   UNSAFE_PATH: "UnsafePath",
   INVALID_TEMPLATE: "InvalidTemplate",
   INVALID_CONFIGURATION: "InvalidConfiguration",
+  SERVER_UNREACHABLE: "ServerUnreachable",
 } as const;
 
 export class BeavoryCLIError extends BeavoryError {

@@ -1,0 +1,129 @@
+import { afterEach, expect, test } from "vitest";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium, type Browser, type Page } from "playwright-core";
+
+const SERVER = resolve("tests/fixtures/apps/server/dist/main.js"), CLI = resolve("packages/cli/dist/bin.js");
+const START_TIMEOUT_MS = 15_000, TEST_TIMEOUT_MS = 60_000;
+const PHONE = { width: 375, height: 740 }, DESKTOP = { width: 1440, height: 900 };
+
+const cleanup: (() => unknown)[] = [];
+afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
+
+/** Resolves with the first address the process prints. */
+function start(entry: string, args: readonly string[], env: Record<string, string> = {}): Promise<{ url: string; child: ChildProcess }> {
+  const child = spawn(process.execPath, [entry, ...args], { env: { ...process.env, ...env } });
+  cleanup.push(() => stop(child));
+  return new Promise((done, fail) => {
+    let output = "";
+    const read = (data: Buffer) => { output += data; const url = /http:\/\/127\.0\.0\.1:\d+/.exec(output)?.[0]; if (url) done({ url, child }); };
+    child.stdout.on("data", read);
+    child.stderr.on("data", data => { output += data; });
+    child.once("exit", () => fail(new Error("Stopped early: " + output)));
+    setTimeout(() => fail(new Error("Did not start: " + output)), START_TIMEOUT_MS).unref();
+  });
+}
+/** Ends it at once, as a crash does. */
+async function stop(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(done => child.once("exit", done));
+  child.kill("SIGKILL");
+  await exited;
+}
+async function directory(): Promise<string> {
+  const path = await mkdtemp(join(tmpdir(), "beavory-playground-"));
+  cleanup.push(() => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  return path;
+}
+/** The playground of `target` in Chrome, with every error its console shows. */
+async function openPage(target: string, viewport = DESKTOP): Promise<{ page: Page; errors: string[] } | undefined> {
+  let browser: Browser;
+  try { browser = await chromium.launch({ channel: "chrome" }); }
+  catch (error) { if (process.env.CI) throw error; return undefined; }
+  cleanup.push(() => browser.close());
+  // The next free port, which the command prints.
+  const { url } = await start(CLI, ["dev", "--url", target, "--port", "0"], { BROWSER: "none" });
+  const page = await browser.newPage({ viewport }), errors: string[] = [];
+  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(START_TIMEOUT_MS);
+  await page.goto(url);
+  return { page, errors };
+}
+const composer = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
+async function send(page: Page, text: string): Promise<void> {
+  await composer(page).fill(text);
+  await page.keyboard.press("Enter");
+}
+
+test("approve after the server crashed and restarted, without reloading: the tool runs once", async context => {
+  const folder = await directory(), effect = join(folder, "effect");
+  const env = { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: effect, BEAVORY_FIXTURE_SUSPEND: "tool" };
+  const server = await start(SERVER, [], env);
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await send(page, "Do the work");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  expect(existsSync(effect)).toBe(false);
+  await stop(server.child);
+  await page.getByText(`No Beavory server at ${server.url}`).waitFor();
+  // The browser itself reports each request that met the stopped server.
+  expect(errors.filter(error => !error.startsWith("Failed to load resource"))).toEqual([]);
+  await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
+  await page.getByText("Trying again").waitFor({ state: "hidden" });
+  errors.length = 0;
+  await page.getByRole("button", { name: "Approve" }).click();
+  await page.getByText("server fixture answer").waitFor();
+  expect(await readFile(effect, "utf8")).toBe("effect\n");
+  await page.reload();
+  await page.getByText("server fixture answer").waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("never loads a remote image or runs HTML from the model", async context => {
+  const requested: string[] = [];
+  const pixels = createServer((request, response) => { requested.push(request.url!); response.end(); });
+  await new Promise<void>(done => pixels.listen(0, "127.0.0.1", done));
+  cleanup.push(() => new Promise(done => { pixels.close(done); pixels.closeAllConnections(); }));
+  const pixel = `http://127.0.0.1:${(pixels.address() as AddressInfo).port}/pixel.png`;
+  const answer = `![a chart](${pixel})\n\n<img src=x onerror="document.title='changed'">\n\n<script>document.title='changed'</script>\n\nthe end`;
+  const server = await start(SERVER, [], { BEAVORY_FIXTURE_ANSWER: answer });
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await send(page, "Show a chart");
+  await page.getByText("the end").waitFor();
+  expect(await page.getByRole("link", { name: "a chart", exact: true }).getAttribute("href")).toBe(pixel);
+  expect(await page.title()).toBe("Beavory Playground");
+  expect(requested).toEqual([]);
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("works on a phone's width and by keyboard", async context => {
+  const folder = await directory();
+  const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: join(folder, "effect"), BEAVORY_FIXTURE_SUSPEND: "tool" });
+  const opened = await openPage(server.url, PHONE);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await send(page, "Do the work with a_name_that_is_far_too_long_to_fit_in_one_line_of_a_small_phone_screen_and_has_no_spaces");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
+  await page.getByRole("button", { name: "Chats" }).focus();
+  const reached: string[] = [];
+  for (let step = 0; step < 20; step++) {
+    reached.push(await page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!));
+    await page.keyboard.press("Tab");
+  }
+  expect(reached).toEqual(expect.arrayContaining(["Chats", "Details", "Approve", "Reject", "Message"]));
+  await page.getByRole("button", { name: "Details" }).press("Enter");
+  await page.getByRole("tab", { name: "Agent" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: "Agent" }).waitFor({ state: "hidden" });
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);

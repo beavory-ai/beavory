@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import Database from "libsql";
 import { appendFileSync } from "node:fs";
 import { z } from "zod";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, createTool, defineInterruption, ToolDecision, turn } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, createTool, defineInterruption, ToolDecision, tool, turn } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { LibsqlStoragePlugin } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
@@ -15,7 +15,7 @@ const model = new MockModel(process.env.BEAVORY_FIXTURE_SUSPEND && !process.env.
   response: {
     message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "work", toolCallId: "work-call", arguments: {} }])),
   }
-}] : [{ text: "server fixture answer" }, { text: "second answer" }]);
+}] : [{ text: process.env.BEAVORY_FIXTURE_ANSWER ?? "server fixture answer" }, { text: "second answer" }]);
 const approval = defineInterruption({
   id: "continue", version: 1,
   responseSchema: z.boolean(),
@@ -32,7 +32,9 @@ const controller = new Controller({
           name: "work", description: "Persist one effect", inputSchema: z.object({}),
           execute() { appendFileSync(process.env.BEAVORY_FIXTURE_EFFECT!, "effect\n"); return "done"; }
         }));
-        context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval); });
+        // "tool" asks before the tool runs, anything else after it.
+        if (process.env.BEAVORY_FIXTURE_SUSPEND === "tool") context.hook(tool.before, (_event, execution) => execution.suspend(approval));
+        else context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval); });
       },
     }] : [])],
 });

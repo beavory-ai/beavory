@@ -12,6 +12,7 @@ const components: Components = {
   img: ({ src, alt }) => typeof src === "string" && REMOTE.test(src)
     ? <a href={src} target="_blank" rel="noreferrer noopener">{alt || src}</a>
     : <span>{alt}</span>,
+  table: ({ children }) => <div className="typeset-scroll"><table>{children}</table></div>,
   pre: ({ children }) => {
     const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : { children };
     return <Code value={String(code.children ?? "").replace(/\n$/, "")} language={LANGUAGE.exec(code.className ?? "")?.[1]} />;
@@ -21,7 +22,7 @@ const components: Components = {
 /** Text of a model: Markdown without raw HTML. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
-    <div className="prose-chat min-w-0 wrap-anywhere">
+    <div className="typeset typeset-chat min-w-0 wrap-anywhere">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{text}</ReactMarkdown>
     </div>
   );

@@ -20,7 +20,7 @@ const experiment = (datasetId: string, scope: CreateEvalExperiment["scope"] = {}
 });
 const result = (caseId: string, status: SaveEvalResult["status"], over: Partial<SaveEvalResult> = {}): SaveEvalResult => ({
   caseId, repetition: 0, status, case: { input: "hi", context: null, toolResults: [], approvals: [], expected: {}, metadata: null }, text: "hello", output: null,
-  messages: [], tools: [{ tool: "refund", arguments: { order: 1 }, output: { ok: true }, error: null, real: false }], checks: [], scores: [], waitingFor: [],
+  messages: [], tools: [{ tool: "refund", arguments: { order: 1 }, status: "succeeded", output: { ok: true }, error: null, real: false }], checks: [], scores: [], waitingFor: [],
   usage: usage(10), judgeUsage: aggregateUsage([]), durationMs: 5, error: null, ...over,
 });
 const REPLAY: EvalReplay = { models: [], tools: [{ tool: "look_up", arguments: { order: 1 }, output: "found" }] };
@@ -166,7 +166,7 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
     it("keeps a result that is too large without its messages, tool data and replay", withStore(async (store) => {
       const { id, version } = await started(store);
       const huge = "x".repeat(MAX_RESULT_CHARS);
-      const { result: saved } = await store.saveResult(id, version, result("c1", "waiting", { tools: [{ tool: "refund", arguments: { huge }, output: huge, error: null, real: true }] }), REPLAY);
+      const { result: saved } = await store.saveResult(id, version, result("c1", "waiting", { tools: [{ tool: "refund", arguments: { huge }, status: "succeeded", output: huge, error: null, real: true }] }), REPLAY);
       expect(saved).toMatchObject({ text: "hello", messages: null, tools: [{ tool: "refund", arguments: {}, output: null, real: true }] });
       expect(await store.getReplay(saved.id)).toBeNull();
     }));

@@ -19,10 +19,11 @@ export interface Expected {
   /** Texts the answer has, without regard to case. */
   includes?: string[];
   excludes?: string[];
-  /** Successful calls; `arguments` lists only those that must be equal. */
+  /** Calls the tools got, also those that failed there; `arguments` lists only those that must be equal. */
   calls?: { tool: string; arguments?: JsonObject }[];
   /** `calls` must happen in this order; others may lie between. */
   callsInOrder?: boolean;
+  /** Tools the agent must not try to call. */
   notCalls?: string[];
   /** A model answer. It is not compared; `judge` and own scorers receive it. */
   answer?: JsonValue;
@@ -132,6 +133,8 @@ export interface EvalCheck {
 export interface EvalToolCall {
   tool: string;
   arguments: JsonObject;
+  /** `denied`: a plugin or a person refused it, so the tool never got it. */
+  status: "succeeded" | "failed" | "denied";
   output: JsonValue | null;
   /** Why it failed or was denied; null for a successful call. */
   error: string | null;

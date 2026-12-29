@@ -21,6 +21,7 @@ import {
   compareOrdinal,
   pageRows,
   recordBinding,
+  streamsBinding,
   historyCursor,
   limitOf,
   encodeCursor,
@@ -317,6 +318,22 @@ export function createMemoryBackend(
       },
     },
     executions: {
+      listStreams: async (query) => {
+        guard();
+        const now = Date.parse(clock.now());
+        const rows = allRecords()
+          .flatMap((entry) => entry.kind === "streams" ? [entry.data] : [])
+          .filter((stream) => stream.agentId === query.agentId && matchesScope(stream.scope, query.scope) &&
+            (query.status === undefined || stream.status === query.status));
+        const page = pageRows(rows, query, streamsBinding(query), true);
+        return {
+          ...page,
+          items: page.items.map((stream) => {
+            const lease = leases.get(stream.threadId);
+            return immutable({ ...stream, owned: lease !== undefined && Date.parse(lease.expiresAt) > now });
+          }),
+        };
+      },
       page: async (kind, threadId, query) => {
         guard();
         checkKind(kind);

@@ -145,6 +145,8 @@ export type SnapshotData = CheckpointData & {
 export type CheckpointSummary = Serialized<CheckpointInfo>;
 export type HistoryPage = Serialized<HistoryDataPage>;
 export type StreamData = Serialized<StreamRecord>;
+/** `owned`: a live server holds the Thread. A `running` execution that is not owned was cut off and can be recovered. */
+export type ListedStreamData = StreamData & { owned: boolean };
 export type TurnData = Serialized<TurnRecord>;
 export type ModelAttemptData = Serialized<ModelAttemptRecord>;
 export type ToolExecutionData = Serialized<ToolExecutionRecord>;

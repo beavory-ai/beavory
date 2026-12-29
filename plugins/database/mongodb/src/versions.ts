@@ -66,7 +66,7 @@ function version(
   data: object,
   position: number | null = null,
 ): Row {
-  const value = data as { streamId?: string; turnId?: string; status?: string; createdAt?: string; startedAt?: string };
+  const value = data as { agentId?: string; streamId?: string; turnId?: string; status?: string; createdAt?: string; startedAt?: string };
   return {
     _id: canonicalJson([threadId, kind, id, revision]),
     threadId,
@@ -78,6 +78,7 @@ function version(
     streamId: value.streamId ?? null,
     turnId: value.turnId ?? null,
     status: value.status ?? null,
+    ...(kind === "streams" ? { agentId: value.agentId } : {}),
     sortDate: value.createdAt ?? value.startedAt ?? "",
     body: canonicalJson(data),
   };

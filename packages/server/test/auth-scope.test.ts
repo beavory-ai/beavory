@@ -87,3 +87,18 @@ test("Thread selection and writes inherit the authorized Session boundary", asyn
   expect((await request("bob", bp + "/threads/" + thread.id, "PATCH", { title: "stolen" })).status).toBe(404);
   expect((await request("bob", bp + "/threads/" + thread.id + "?permanent=true", "DELETE")).status).toBe(404);
 });
+
+test("a caller lists the Agent's executions of its own scope only", async () => {
+  const { path } = await setup();
+  for (const user of ["alice", "bob"]) {
+    const session = path + "/sessions/" + (await request(user, path + "/sessions", "POST", {})).data.id;
+    await request(user, session + "/threads", "POST", {});
+    expect((await request(user, session + "/follow-up", "POST", { input: "hello" })).status).toBe(202);
+    await expect.poll(async () => (await request(user, session + "/state")).data.status).not.toBe("running");
+  }
+  const { items } = (await request("alice", path + "/streams")).data;
+  expect(items).toEqual([expect.objectContaining({ scope: { userId: "alice" }, agentId: expect.any(String), owned: expect.any(Boolean) })]);
+  expect((await request("alice", path + "/streams?status=running")).data.items).toEqual([]);
+  expect((await request("alice", path + "/streams?scope=" + encodeURIComponent(JSON.stringify({ userId: "bob" })))).status).toBe(403);
+  expect((await request("alice", path + "/streams?agentId=other")).status).toBe(400);
+});

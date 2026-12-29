@@ -21,7 +21,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
   const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
-    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
+    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, `GET ${a}/streams`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
     `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
     ...["dispose", "follow-up", "resume", "recover", "signals", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
     ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),

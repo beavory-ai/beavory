@@ -165,6 +165,7 @@ export async function execute(
       fail("RegistrationConflict", "Stream ID already exists: " + streamId);
     const stream: StreamRecord = {
       id: streamId,
+      agentId: execution.agent.id,
       threadId: request.threadId,
       scope: head.scope,
       triggerMessageId: null,

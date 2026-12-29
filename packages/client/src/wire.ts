@@ -187,6 +187,7 @@ export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord, 
 }
 
 export interface StreamRecord {
+  agentId: string;
   directAgentId?: string;
   outputMessageIds: readonly string[];
   id: string;

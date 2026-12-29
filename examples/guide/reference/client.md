@@ -131,6 +131,16 @@ The Agent's tools, each with its `name`, `description` and JSON Schemas (`ToolIn
 
 Route: `GET /tools`.
 
+### listStreams()
+
+```ts
+listStreams(options?: ExecutionListOptions<StreamData["status"]>): Promise<Page<ListedStreamData>>
+```
+
+This Agent's executions on every Thread, newest first. `owned` says whether a live server holds the Thread: a `"running"` execution that is not owned was cut off. An Agent without a Controller stores no runs, and the server answers 404 `SessionsNotSupported`.
+
+Route: `GET /streams`.
+
 ### generate()
 
 ```ts

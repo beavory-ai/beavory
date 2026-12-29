@@ -25,7 +25,7 @@ async function toolHistory() {
   const records: RecordEntry[] = [{
     kind: "streams", id: "active", threadId: thread.id,
     data: {
-      id: "active", threadId: thread.id, scope: {}, status: "suspended", triggerMessageId: null,
+      id: "active", agentId: "agent", threadId: thread.id, scope: {}, status: "suspended", triggerMessageId: null,
       startedAt: previous.createdAt, endedAt: null, durationMs: null, reason: null, error: null,
       outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
     },

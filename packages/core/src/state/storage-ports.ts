@@ -13,6 +13,8 @@ import type {
   RecordKind,
   RecordTypes,
   StateQuery,
+  StreamsQuery,
+  ListedStream,
   PluginStateSnapshot,
   ThreadState,
 } from "./schema.js";
@@ -53,6 +55,8 @@ export interface ThreadStore {
   list(query?: StateQuery): Promise<readonly ThreadInfo[]>;
 }
 export interface ExecutionStore {
+  /** Across Threads that are not deleted, newest `startedAt` first and then by descending id. */
+  listStreams(query: StreamsQuery): Promise<Page<ListedStream>>;
   page<K extends RecordKind>(
     kind: K,
     threadId: string,

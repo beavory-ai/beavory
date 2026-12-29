@@ -117,6 +117,16 @@ Lists stored Session records for this Agent as `{ items, nextCursor }`. These ar
 | `revision` | `number` |
 | `createdAt`, `updatedAt` | `string` (ISO time) |
 
+### listStreams()
+
+```ts
+listStreams(query?: { status?: StreamStatus; scope?: Scope; limit?: number; cursor?: string }): Promise<Page<ListedStream>>
+```
+
+Lists this Agent's executions on every Thread that is not deleted, newest first, as `{ items, nextCursor }`. `limit` defaults to 50 and must be between 1 and 200 (`InvalidConfiguration`). A cursor belongs to its `status` and `scope`; with others it is `InvalidCursor`.
+
+Each item is a `StreamRecord` with `owned`: whether a live process holds the Thread. After a crash an execution stays `"running"` in storage. When it is not `owned`, continue it with [`session.recover()`](session.md#recover).
+
 ### plugins.attach()
 
 ```ts

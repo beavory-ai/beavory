@@ -26,16 +26,18 @@ export async function page<T>(
   date: string,
   map: (row: any) => T = (row) => immutable(row.body),
   columns = "*",
+  newestFirst = false,
 ): Promise<Page<T>> {
+  const [beyond, order] = newestFirst ? ["<", " DESC"] : [">", ""];
   const after = pageAfter(options, binding),
     limit = limitOf(options.limit);
   if (after) {
     values.push(after[0], after[1]);
-    where += ` AND (${date},id COLLATE "C")>($${values.length - 1},$${values.length})`;
+    where += ` AND (${date},id COLLATE "C")${beyond}($${values.length - 1},$${values.length})`;
   }
   values.push(limit + 1);
   const { rows } = await client.query(
-    `SELECT ${columns},${date} AS page_date FROM ${table} WHERE ${where} ORDER BY ${date},id COLLATE "C" LIMIT $${values.length}`,
+    `SELECT ${columns},${date} AS page_date FROM ${table} WHERE ${where} ORDER BY ${date}${order},id COLLATE "C"${order} LIMIT $${values.length}`,
     values,
   );
   const selected = rows.slice(0, limit),

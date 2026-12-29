@@ -155,7 +155,14 @@ function stateTables(prefix: string): Table[] {
       { name: "position", on: "(thread_id,position) WHERE to_revision IS NULL" },
     ]),
     // executions.get(kind, id) without a Thread looks records up by ID alone.
-    ...recordTables.map((name) => versioned(name, [{ name: "id", on: "(id) WHERE to_revision IS NULL" }])),
+    ...recordTables.map((name) => versioned(name, [
+      { name: "id", on: "(id) WHERE to_revision IS NULL" },
+      // executions.listStreams reads one Agent's executions across Threads.
+      ...(name === "streams" ? [
+        { name: "agent", on: "(json_extract(body,'$.agentId'),sort_date,id) WHERE to_revision IS NULL" },
+        { name: "agent_status", on: "(json_extract(body,'$.agentId'),status,sort_date,id) WHERE to_revision IS NULL" },
+      ] : []),
+    ])),
   ];
 }
 

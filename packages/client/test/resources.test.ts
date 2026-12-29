@@ -35,6 +35,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => agent.abort("run", { scope: { team: "a" } }), "POST", A + "/streams/run/abort", { scope: { team: "a" } }],
     [() => agent.sessions.create({ id: "new" }), "POST", A + "/sessions", { id: "new" }],
     [() => agent.sessions.list({ limit: 2 }), "GET", A + "/sessions?limit=2"],
+    [() => agent.listStreams({ status: "suspended", limit: 2 }), "GET", A + "/streams?status=suspended&limit=2"],
     [() => agent.records.append({ namespace: "notes", data: { a: 1 } }), "POST", A + "/records/notes", { data: { a: 1 } }],
     [() => agent.records.get("notes", "r"), "GET", A + "/records/notes/r"],
     [() => agent.records.list({ namespace: "notes", limit: 2 }), "GET", A + "/records/notes?limit=2"],

@@ -44,6 +44,9 @@ const STATE: Record<StateName, CollectionSchema> = {
       { key: { threadId: 1, kind: 1, toRevision: 1, position: 1 } },
       { key: { threadId: 1, kind: 1, sortDate: 1, id: 1 } },
       { key: { kind: 1, id: 1, toRevision: 1 } },
+      // executions.listStreams reads one Agent's executions across Threads; only they have an agentId.
+      { key: { agentId: 1, toRevision: 1, sortDate: -1, id: -1 }, partialFilterExpression: { agentId: { $exists: true } } },
+      { key: { agentId: 1, toRevision: 1, status: 1, sortDate: -1, id: -1 }, partialFilterExpression: { agentId: { $exists: true } } },
     ],
   },
   sessions: {

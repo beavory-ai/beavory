@@ -96,6 +96,7 @@ A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instruc
 get<K extends RecordKind>(kind: K, id: string, options?: { threadId?: string; atCheckpointId?: string }): Promise<RecordTypes[K] | null>
 page<K extends RecordKind>(kind: K, threadId: string, query: RecordQuery): Promise<Page<RecordTypes[K]>>
 listRecords<K extends RecordKind>(kind: K, threadId: string, options?: { atCheckpointId?: string }): Promise<readonly RecordTypes[K][]>
+listStreams(query: StreamsQuery): Promise<Page<ListedStream>>
 ```
 
 Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `StreamRecord.output` is the parsed structured output of a stream that completed with an `outputSchema`, and `null` otherwise. `RecordQuery` filters by `streamId`, `turnId` and `status` (a plain string; `Thread.list*()` narrows it to the record kind's status union), and adds `atCheckpointId` and paging.

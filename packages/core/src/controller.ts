@@ -30,7 +30,7 @@ import type { StorageBackend } from "./state/storage-ports.js";
 import { recordMap, registerRecord, type RecordDefinition } from "./state/records.js";
 import type { StreamStatus } from "./trace/records.js";
 import { StateQueries } from "./state/queries.js";
-import type { PageOptions, StateQuery } from "./state/schema.js";
+import type { PageOptions, StateQuery, StreamsQuery } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
 import { Session, type SessionOptions } from "./session.js";
 import { isModelAdapter } from "./models/stream.js";
@@ -405,6 +405,11 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
   listSessions(query: StateQuery & PageOptions = {}) {
     this.requireReady();
     return this.backend.sessions.page({ ...query, agentId: this.agent.id });
+  }
+  /** Executions of this Agent across all Threads, newest first. */
+  listStreams(query: Omit<StreamsQuery, "agentId"> = {}) {
+    this.requireReady();
+    return this.backend.executions.listStreams({ ...query, agentId: this.agent.id });
   }
   dispose(): Promise<void> {
     if (this.disposal) {

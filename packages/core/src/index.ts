@@ -105,6 +105,7 @@ export {
   pageAfter,
   pageRows,
   recordBinding,
+  streamsBinding,
   historyCursor,
   type HistoryPage,
 } from "./state/queries.js";

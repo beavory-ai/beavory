@@ -53,6 +53,10 @@ export async function mongoPage<T>(
     .sort({ sortDate: 1, id: 1 })
     .limit(limit + 1)
     .toArray();
+  return pageOf(rows, limit, binding, map);
+}
+/** `rows` holds one row more than `limit` when another page follows. */
+export function pageOf<T>(rows: readonly Row[], limit: number, binding: string, map: (row: Row) => T): Page<T> {
   const selected = rows.slice(0, limit),
     last = selected.at(-1);
   return {

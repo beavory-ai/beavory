@@ -3,6 +3,7 @@ import {
   canonicalJson,
   buildThreadInfo,
   recordBinding,
+  streamsBinding,
   validateSession,
   type SessionRecord,
   commitFingerprint,
@@ -15,6 +16,7 @@ import {
   type ThreadInfo,
   type RecordKind,
   type RecordTypes,
+  type ListedStream,
   type PluginStateSnapshot,
 } from "@beavory/core";
 import { initializeSchema, recordTables } from "./schema.js";
@@ -221,6 +223,22 @@ export async function createLibsqlBackend(
         ).map((r) => hydrateCheckpoint(db, r.body)), "read"),
     },
     executions: {
+      listStreams: async (query) => transaction(db, () => {
+        const scope = scopePredicate(query.scope), streams = db.prefix + "streams";
+        return sqlPage<ListedStream>(
+          db,
+          "streams",
+          `to_revision IS NULL AND json_extract(body,'$.agentId')=? AND ${scope.sql}${query.status === undefined ? "" : " AND status=?"}` +
+          ` AND EXISTS(SELECT 1 FROM ${db.prefix}threads t WHERE t.id=${streams}.thread_id AND t.deleted=0)`,
+          [query.agentId, ...scope.values, ...(query.status === undefined ? [] : [query.status])],
+          query,
+          streamsBinding(query),
+          "sort_date",
+          (row) => immutable<ListedStream>({ ...JSON.parse(row.body), owned: row.owned === 1 }),
+          `id,body,EXISTS(SELECT 1 FROM ${db.prefix}leases l WHERE l.thread_id=${streams}.thread_id AND l.expires_at>${databaseNow(db)}) AS owned`,
+          true,
+        );
+      }, "read"),
       page: async (kind, threadId, query) => transaction(db, () => {
         checkKind(kind);
         const cp = checkpointRow(

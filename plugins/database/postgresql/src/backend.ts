@@ -7,6 +7,7 @@ import {
   canonicalJson,
   buildThreadInfo,
   recordBinding,
+  streamsBinding,
   validateSession,
   commitFingerprint,
   validateBatch,
@@ -23,6 +24,7 @@ import {
   type Checkpoint,
   type RecordKind,
   type RecordTypes,
+  type ListedStream,
   type PluginStateSnapshot,
   type MessageData,
 } from "@beavory/core";
@@ -359,6 +361,26 @@ export async function createPostgresqlBackend(
         }),
     },
     executions: {
+      listStreams: async (query) => {
+        const values: unknown[] = [query.agentId], streams = table("streams");
+        let where = `to_revision IS NULL AND body->>'agentId'=$1 AND ${scopeFilter(query.scope, values)}`;
+        if (query.status !== undefined) {
+          values.push(query.status);
+          where += ` AND status=$${values.length}`;
+        }
+        return page<ListedStream>(
+          db.pool,
+          streams,
+          `${where} AND EXISTS(SELECT 1 FROM ${table("threads")} t WHERE t.id=${streams}.thread_id AND t.deleted=FALSE)`,
+          values,
+          query,
+          streamsBinding(query),
+          "sort_date",
+          (row) => immutable<ListedStream>({ ...row.body, owned: row.owned }),
+          `id,body,EXISTS(SELECT 1 FROM ${table("leases")} l WHERE l.thread_id=${streams}.thread_id AND l.expires_at>clock_timestamp()) AS owned`,
+          true,
+        );
+      },
       listRecords: (kind, threadId, query) =>
         storageTransaction(db, (client) =>
           records(client, kind, threadId, query?.atCheckpointId),

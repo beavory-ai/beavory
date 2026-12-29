@@ -3,8 +3,17 @@
 @import "./shadcn.css";
 @import "./typeset.css";
 
-/* Follows the device. */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+/* Follows the device until the user chooses a theme. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme="dark"] *) {
+    @slot;
+  }
+}
 
 @theme inline {
   --font-heading: var(--font-sans);
@@ -44,52 +53,34 @@
 
 /* Greys only: colour is for errors and code. */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --radius: 0.5rem;
-  --background: #FFFFFF;
-  --foreground: #18181B;
-  --card: #FFFFFF;
-  --card-foreground: #18181B;
-  --popover: #FFFFFF;
-  --popover-foreground: #18181B;
-  --primary: #18181B;
-  --primary-foreground: #FAFAFA;
-  --secondary: #F4F4F5;
-  --secondary-foreground: #18181B;
-  --muted: #F4F4F5;
-  --muted-foreground: #63636B;
-  --accent: #F4F4F5;
-  --accent-foreground: #18181B;
-  --destructive: #B42335;
-  --border: #E4E4E7;
-  --input: #D4D4D8;
-  --ring: #71717A;
-  --sidebar: #FAFAFA;
+  --background: light-dark(#FFFFFF, #0F0F11);
+  --foreground: light-dark(#18181B, #F4F4F5);
+  --card: light-dark(#FFFFFF, #18181B);
+  --card-foreground: light-dark(#18181B, #F4F4F5);
+  --popover: light-dark(#FFFFFF, #18181B);
+  --popover-foreground: light-dark(#18181B, #F4F4F5);
+  --primary: light-dark(#18181B, #F4F4F5);
+  --primary-foreground: light-dark(#FAFAFA, #18181B);
+  --secondary: light-dark(#F4F4F5, #27272A);
+  --secondary-foreground: light-dark(#18181B, #F4F4F5);
+  --muted: light-dark(#F4F4F5, #27272A);
+  --muted-foreground: light-dark(#63636B, #A1A1AA);
+  --accent: light-dark(#F4F4F5, #27272A);
+  --accent-foreground: light-dark(#18181B, #F4F4F5);
+  --destructive: light-dark(#B42335, #FF8A96);
+  --border: light-dark(#E4E4E7, #2A2A2E);
+  --input: light-dark(#D4D4D8, #3F3F46);
+  --ring: light-dark(#71717A, #8E8E96);
+  --sidebar: light-dark(#FAFAFA, #141416);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --background: #0F0F11;
-    --foreground: #F4F4F5;
-    --card: #18181B;
-    --card-foreground: #F4F4F5;
-    --popover: #18181B;
-    --popover-foreground: #F4F4F5;
-    --primary: #F4F4F5;
-    --primary-foreground: #18181B;
-    --secondary: #27272A;
-    --secondary-foreground: #F4F4F5;
-    --muted: #27272A;
-    --muted-foreground: #A1A1AA;
-    --accent: #27272A;
-    --accent-foreground: #F4F4F5;
-    --destructive: #FF8A96;
-    --border: #2A2A2E;
-    --input: #3F3F46;
-    --ring: #8E8E96;
-    --sidebar: #141416;
-  }
+[data-theme="light"] {
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 @layer base {

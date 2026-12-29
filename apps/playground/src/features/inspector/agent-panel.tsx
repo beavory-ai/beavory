@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Code } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
+import { PluginBadges } from "@/features/plugins/plugins-page";
 import { ToolBadges } from "@/features/tools/tool-table";
+import type { ChatStore } from "@/lib/chat-store";
 import { describeForm, type FormValues } from "@/lib/json-form";
 
 const LIMITS = [["maxTurns", "Turns"], ["maxModelAttempts", "Model calls"], ["maxToolCalls", "Tool calls"], ["outputRetries", "Output retries"]] as const;
@@ -14,6 +16,7 @@ export interface Settings { context: FormValues; model: ModelInfo | null; effort
 
 interface Props {
   client: BeavoryClient;
+  store: ChatStore;
   agents: readonly AgentInfo[];
   agent: AgentInfo;
   onAgent: (id: string) => void;
@@ -21,7 +24,7 @@ interface Props {
   onSettings: (settings: Partial<Settings>) => void;
 }
 
-export function AgentPanel({ client, agents, agent, onAgent, settings, onSettings }: Props) {
+export function AgentPanel({ client, store, agents, agent, onAgent, settings, onSettings }: Props) {
   const form = agent.contextJsonSchema && describeForm(agent.contextJsonSchema);
   const instructions = agent.instructions.sections.filter(section => section.content);
   return (
@@ -42,9 +45,9 @@ export function AgentPanel({ client, agents, agent, onAgent, settings, onSetting
         {instructions.map(section => <Code key={section.id} title={section.id} value={section.content} />)}
       </Section>
       <Section title="Tools">
-        <ToolBadges client={client} agent={agent} />
-        <p className="text-xs text-muted-foreground">Tools added by plugins are not listed yet.</p>
+        <ToolBadges client={client} store={store} agent={agent} />
       </Section>
+      <Section title="Plugins"><PluginBadges client={client} store={store} agent={agent} /></Section>
       <Section title="Limits of a run">
         <dl className="grid grid-cols-[1fr_auto] gap-1">
           {LIMITS.map(([key, label]) => <div key={key} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{agent.limits[key]}</dd></div>)}

@@ -45,9 +45,13 @@ The configuration holds what the next run uses:
 
 - **Agent**: choose another one here.
 - **Context**: the fields of the agent's `contextSchema`.
-- **Instructions**, **tools** and **limits** of the agent, to read. Change them in your code.
+- **Instructions**, **tools**, **plugins** and **limits** of the agent, to read. Change them in your code.
 
-The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet.
+The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that plugins add are listed by name, with their plugin.
+
+The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index.md) adds to an agent: its tools and the events it hooks into. Click a plugin to see which hooks can change or stop a run, which only watch, and what the plugin can ask a person. The page reads this from the agent's newest run, so run the agent once first, and again after you change its plugins. A plugin that only stores records is not listed. Add or remove plugins in your code.
+
+**Settings** has the theme of the page: the one of your device, light or dark.
 
 ## Run an agent
 

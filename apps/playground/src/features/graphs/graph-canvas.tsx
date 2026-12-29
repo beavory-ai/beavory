@@ -10,6 +10,8 @@ import type { NodeProgress, NodeStatus } from "@/lib/graph-progress";
 const STATUS_TEXT: Readonly<Record<NodeStatus, string>> = { running: "running", done: "done", waiting: "waiting for a person", failed: "failed" };
 const NODE_TYPES = { step: StepNode, dot: DotNode };
 const FIT = { padding: "8%", maxZoom: 1 } as const;
+/** React Flow would follow the device, whatever theme was chosen. */
+const PAGE_COLORS = { colorScheme: "inherit" };
 const NO_WATERMARK = { hideAttribution: true };
 
 type StepData = { name: string; status: NodeStatus | null; picked: boolean; onPick: (name: string) => void };
@@ -31,7 +33,7 @@ export function GraphCanvas({ graph, nodes: progress, picked, onPick }: { graph:
     id, source: from, target: to, type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed }, style: maybe ? { strokeDasharray: "4 4" } : undefined,
   })), [drawing]);
   return (
-    <ReactFlow proOptions={NO_WATERMARK} className="[--xy-background-color:transparent]" nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} fitView fitViewOptions={FIT} minZoom={0.2}
+    <ReactFlow proOptions={NO_WATERMARK} style={PAGE_COLORS} className="[--xy-background-color:transparent]" nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} fitView fitViewOptions={FIT} minZoom={0.2}
       onNodesChange={onNodesChange} nodesConnectable={false} nodesFocusable={false} edgesFocusable={false} elementsSelectable={false} onPaneClick={() => onPick(null)}>
       <Background />
       <Controls showInteractive={false} />

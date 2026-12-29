@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIcon, BotIcon, CircleCheckBigIcon, LayoutDashboardIcon, LogOutIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, CircleCheckBigIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
 import { Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -9,6 +9,8 @@ import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
 import { GraphsPage } from "@/features/graphs/graphs-page";
 import type { Settings } from "@/features/inspector/agent-panel";
+import { PluginsPage } from "@/features/plugins/plugins-page";
+import { SettingsPage } from "@/features/settings/settings-page";
 import { ApprovalsPage } from "@/features/system/approvals-page";
 import { TracesPage } from "@/features/system/traces-page";
 import { ToolsPage } from "@/features/tools/tool-table";
@@ -26,6 +28,8 @@ const PAGES = [
   ["Traces", ActivityIcon, { page: "traces" }],
   ["Approvals", CircleCheckBigIcon, { page: "approvals" }],
   ["Tools", WrenchIcon, { page: "tools" }],
+  ["Plugins", PlugIcon, { page: "plugins" }],
+  ["Settings", SettingsIcon, { page: "settings" }],
 ] as const satisfies readonly (readonly [string, unknown, Route])[];
 const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
 const address = () => parseRoute(location.pathname + location.search);
@@ -84,8 +88,10 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                     : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} show={show} />
                       : page === "traces" ? <TracesPage key={routePath(route)} client={client} store={store} agents={agents} locked={locked} filter={route.filter} show={show} />
                         : page === "approvals" ? <ApprovalsPage client={client} store={store} agents={agents} locked={locked} />
-                          : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} agents={agents} /></div>
-                            : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
+                          : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
+                            : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
+                              : page === "settings" ? <SettingsPage />
+                                : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
                 </main>
               )}
               {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={page === "agents"} show={show}
@@ -102,21 +108,27 @@ export function App({ connection, store }: { connection: Connection; store: Chat
 function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean; signedIn: boolean; show: (route: Route) => void }) {
   const { setOpenMobile } = useSidebar();
   useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
+  const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
+    <SidebarMenuItem key={title}>
+      <SidebarMenuButton tooltip={title} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); show(route); }}><Icon /><span>{title}</span></SidebarMenuButton>
+    </SidebarMenuItem>
+  );
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader><div className="flex h-7 items-center gap-2 overflow-hidden px-1 text-sm font-medium"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
           <SidebarMenu>
-            {PAGES.map(([title, Icon, route]) => (
-              <SidebarMenuItem key={title}>
-                <SidebarMenuButton tooltip={title} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); show(route); }}><Icon /><span>{title}</span></SidebarMenuButton>
-              </SidebarMenuItem>
-            ))}
+            {PAGES.filter(([, , { page }]) => page !== "settings").map(item)}
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
-      {signedIn && <SidebarFooter><SidebarMenu><SidebarMenuItem><SidebarMenuButton tooltip="Sign out" onClick={signOut}><LogOutIcon /><span>Sign out</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarFooter>}
+      <SidebarFooter>
+        <SidebarMenu>
+          {PAGES.filter(([, , { page }]) => page === "settings").map(item)}
+          {signedIn && <SidebarMenuItem><SidebarMenuButton tooltip="Sign out" onClick={signOut}><LogOutIcon /><span>Sign out</span></SidebarMenuButton></SidebarMenuItem>}
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   );
 }

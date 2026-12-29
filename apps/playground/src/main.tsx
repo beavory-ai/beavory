@@ -3,8 +3,10 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/app";
 import { ChatStore, type Memory } from "@/lib/chat-store";
 import { Connection } from "@/lib/connection";
+import { applyTheme, savedTheme } from "@/lib/theme";
 import "@/styles.css";
 
+applyTheme(savedTheme());
 const connection = new Connection({ baseURL: location.origin });
 const store = new ChatStore(connection.client, tabMemory());
 const look = () => store.setActive(!document.hidden && connection.get().status === "ready");

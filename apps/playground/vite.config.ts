@@ -11,5 +11,6 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: { proxy: { "/api": { target: PLAYGROUND_SERVER, changeOrigin: false } } },
   // The CLI serves the page, so it is built straight into that package.
-  build: { outDir: "../../packages/cli/dist/playground-page", emptyOutDir: true },
+  // These browsers know light-dark(); rewritten for older ones, it would not follow the theme inside React Flow.
+  build: { outDir: "../../packages/cli/dist/playground-page", emptyOutDir: true, cssTarget: ["chrome123", "firefox120", "safari17.5"] },
 });

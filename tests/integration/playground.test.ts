@@ -286,3 +286,35 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("button", { name: "ask legal, done" }).waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
+
+test("the plugins page tells what a plugin added once the agent ran, and a chosen theme stays", async context => {
+  const folder = await directory();
+  const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: join(folder, "effect"), BEAVORY_FIXTURE_SUSPEND: "tool" });
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  await page.getByText("Run this agent once to see its plugins.").waitFor();
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await send(page, "Do the work");
+  await page.getByRole("button", { name: "Approve" }).waitFor();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("row", { name: "work Added by the plugin approval" }).waitFor();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
+  await page.getByRole("button", { name: "approval", exact: true }).click();
+  await page.getByRole("dialog", { name: "approval" }).getByText("tool.before").waitFor();
+  await page.keyboard.press("Escape");
+  const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor), light = await background();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("radio", { name: "Dark" }).check();
+  const dark = await background();
+  expect(dark).not.toBe(light);
+  await page.reload();
+  await page.getByRole("radio", { name: "Dark", checked: true }).waitFor();
+  expect(await background()).toBe(dark);
+  await page.getByRole("radio", { name: "System" }).check();
+  expect(await background()).toBe(light);
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await background()).toBe(dark);
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);

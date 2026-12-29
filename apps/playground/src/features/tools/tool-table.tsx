@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Json } from "@/features/chat/code";
-import { errorOf } from "@/lib/chat-store";
+import { usePlugins } from "@/hooks/use-plugins";
+import { errorOf, type ChatStore } from "@/lib/chat-store";
 import { schemaFields } from "@/lib/schema-fields";
 
 const SCHEMAS = [
@@ -13,15 +14,19 @@ const SCHEMAS = [
   ["Context schema", "contextJsonSchema"], ["Schema of what it asks", "payloadJsonSchema"], ["Schema of the answer", "responseJsonSchema"],
 ] as const;
 
+interface Source { client: BeavoryClient; store: ChatStore; agent: AgentInfo }
+/** A plugin's tool, of which the server tells no more. */
+interface AddedTool { name: string; plugin: string }
+
 /** The tools of every agent on the server. */
-export function ToolsPage({ client, agents }: { client: BeavoryClient; agents: readonly AgentInfo[] }) {
+export function ToolsPage({ client, store, agents }: { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[] }) {
   return (
     <div className="flex w-full flex-col gap-6 p-4 text-sm">
-      <p className="text-muted-foreground">What each agent on this server can call. Tools added by plugins are not listed yet.</p>
+      <p className="text-muted-foreground">What each agent on this server can call. The server does not list the tools of plugins, so those come from the agent's newest run, by name only.</p>
       {agents.map(agent => (
         <section key={agent.id} className="flex min-w-0 flex-col gap-2">
           <h3 className="font-medium">{agent.id}</h3>
-          <ToolTable client={client} agent={agent} />
+          <ToolTable client={client} store={store} agent={agent} />
         </section>
       ))}
     </div>
@@ -29,9 +34,9 @@ export function ToolsPage({ client, agents }: { client: BeavoryClient; agents: r
 }
 
 /** Each tool in a row; its name opens the whole of it. */
-export function ToolTable({ client, agent }: { client: BeavoryClient; agent: AgentInfo }) {
+export function ToolTable(source: Source) {
   return (
-    <Tools client={client} agent={agent}>{(tools, open) => (
+    <Tools {...source}>{(tools, open, added) => (
       <div className="min-w-0 rounded-md border">
         <Table className="min-w-3xl table-fixed">
           <TableHeader>
@@ -46,6 +51,12 @@ export function ToolTable({ client, agent }: { client: BeavoryClient; agent: Age
                 <TableCell><Fields schema={tool.outputJsonSchema} /></TableCell>
               </TableRow>
             ))}
+            {added.map(({ name, plugin }) => (
+              <TableRow key={name} className="[&>td]:align-top [&>td]:whitespace-normal">
+                <TableCell className="font-mono text-xs wrap-anywhere">{name}</TableCell>
+                <TableCell colSpan={3} className="text-muted-foreground">Added by the plugin <code className="font-mono">{plugin}</code></TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </div>
@@ -54,28 +65,30 @@ export function ToolTable({ client, agent }: { client: BeavoryClient; agent: Age
 }
 
 /** Only the names, for a side column: a description can be long. */
-export function ToolBadges({ client, agent }: { client: BeavoryClient; agent: AgentInfo }) {
+export function ToolBadges(source: Source) {
   return (
-    <Tools client={client} agent={agent}>{(tools, open) => (
+    <Tools {...source}>{(tools, open, added) => (
       <ul className="flex flex-wrap gap-1.5">
         {tools.map(tool => (
           <li key={tool.name} className="min-w-0"><Badge variant="outline" className="max-w-full font-mono font-normal hover:bg-muted" render={<button type="button" onClick={() => open(tool)} />}><span className="truncate">{tool.name}</span></Badge></li>
         ))}
+        {added.map(({ name, plugin }) => <li key={name} className="min-w-0"><Badge variant="secondary" title={"Added by the plugin " + plugin} className="max-w-full font-mono font-normal"><span className="truncate">{name}</span></Badge></li>)}
       </ul>
     )}</Tools>
   );
 }
 
-function Tools({ client, agent, children }: { client: BeavoryClient; agent: AgentInfo; children: (tools: readonly ToolInfo[], open: (tool: ToolInfo) => void) => React.ReactNode }) {
-  const { tools, problem } = useTools(client, agent);
+function Tools({ client, store, agent, children }: Source & { children: (tools: readonly ToolInfo[], open: (tool: ToolInfo) => void, added: readonly AddedTool[]) => React.ReactNode }) {
+  const { tools, problem } = useTools(client, agent), found = usePlugins(client, store, agent).value?.plugins ?? [];
+  const added = found.flatMap(plugin => plugin.tools.map(name => ({ name, plugin: plugin.id })));
   // The tool stays while its drawer slides out.
   const [shown, setShown] = useState<ToolInfo | null>(null), [open, setOpen] = useState(false);
   if (problem) return <p role="alert" className="text-destructive">{problem}</p>;
   if (!tools) return null;
-  if (!tools.length) return <p className="text-muted-foreground">This agent has no tools of its own.</p>;
+  if (!tools.length && !added.length) return <p className="text-muted-foreground">This agent has no tools of its own.</p>;
   return (
     <>
-      {children(tools, tool => { setShown(tool); setOpen(true); })}
+      {children(tools, tool => { setShown(tool); setOpen(true); }, added)}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
           {shown && <>

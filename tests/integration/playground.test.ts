@@ -167,3 +167,18 @@ test("starts with the run alone; the columns open, close and hide together", asy
   expect([await chats.count(), await details.count()]).toEqual([1, 0]);
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
+
+test("chooses the model and the effort in the message box, and says when a provider has no effort", async context => {
+  const server = await start(SERVER, []);
+  const opened = await openPage(server.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page } = opened;
+  const box = page.locator("form").filter({ has: composer(page) });
+  await box.getByRole("button", { name: /^Model: / }).click();
+  await page.getByPlaceholder("Search models").waitFor();
+  await page.keyboard.press("Escape");
+  await box.getByRole("button", { name: "Effort: default" }).click();
+  await page.getByRole("menuitemradio", { name: "high", exact: true }).click();
+  await box.getByRole("alert").getByText("This provider does not support effort selection").waitFor();
+  await box.getByRole("button", { name: "Effort: default" }).waitFor();
+}, TEST_TIMEOUT_MS);

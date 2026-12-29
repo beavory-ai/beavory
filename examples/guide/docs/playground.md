@@ -43,18 +43,21 @@ The page starts with the run alone. Buttons at the top open columns beside it, a
 
 The configuration holds what the next run uses:
 
-- **Agent** and, when the server offers more than one, **Model**.
+- **Agent**.
 - **Context**: the fields of the agent's `contextSchema`.
 - **Instructions**, **tools** and **limits** of the agent, to read. Change them in your code.
 
-The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Open a row for the full JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet.
+The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that [plugins](../plugins/plugins-and-hooks/index.md) add are not listed yet.
 
 ## Run an agent
 
 - **Answers** appear while the model writes them, with its reasoning and each tool call. Click a tool to see its input and output.
-- **Files**: attach them with the paper clip, or paste them.
+- **Model** and **Effort**, beside the send button, apply to the next messages. **Default** leaves the effort to the agent. A model can refuse a level, and the run then fails with its message. An agent without Sessions always uses its own model.
+- **Files**: attach them with the plus button, or paste them.
 - **While the agent works**, a new message waits in the queue and is sent when the agent is free. **Stop** cancels the run.
 - **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.
+- **Restore**, after each earlier answer, is a checkpoint: it continues from that point in a copy of the chat, and the original stays.
+- **Continue** appears when a run failed or was cut off, for example because the server crashed. The run goes on from its last saved step, and finished tools do not run again. After a crash this works once the lost process no longer owns the run, up to 30 seconds later. A run cut off during a model call needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover).
 - **Chats** keeps the chats before. Rename or delete them there.
 - **Commands**: a tool that runs a command, such as `exec_command`, shows it in a terminal.
 

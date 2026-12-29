@@ -28,7 +28,7 @@ const CHATS_BESIDE = "(min-width: 80rem)";
 type DetailsTab = "trace" | "config";
 const MENU_WIDTH = { "--sidebar-width": "12rem" } as React.CSSProperties;
 const PAGES = [["Playground", PlayIcon, undefined], ["Tools", WrenchIcon, "tools"]] as const;
-const OWN_SETTINGS: Settings = { context: {}, model: null };
+const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
 interface Open { agentId: string; chat: Chat; key: number }
 
 export function App({ connection, store }: { connection: Connection; store: ChatStore }) {
@@ -74,7 +74,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
       {/* Still there while the user signs in again, with what they were writing. */}
       <div className="h-full" hidden={locked}>
         <Shell connection={connection} store={store} agents={agents} agent={agent} open={open} page={route.page} show={show}
-          settings={settings[agent.id] ?? OWN_SETTINGS} onSettings={values => setSettings({ ...settings, [agent.id]: values })} />
+          settings={settings[agent.id] ?? OWN_SETTINGS} onSettings={values => setSettings(now => ({ ...now, [agent.id]: { ...(now[agent.id] ?? OWN_SETTINGS), ...values } }))} />
       </div>
     </>
   );
@@ -83,7 +83,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
 interface ShellProps {
   connection: Connection; store: ChatStore; agents: readonly AgentInfo[]; agent: AgentInfo; open: Open; page: Route["page"];
   show: (route: Route, chat?: Chat, replace?: boolean) => void;
-  settings: Settings; onSettings: (settings: Settings) => void;
+  settings: Settings; onSettings: (settings: Partial<Settings>) => void;
 }
 
 function Shell({ connection, store, agents, agent, open: { chat, key }, page, show, settings, onSettings }: ShellProps) {
@@ -140,6 +140,7 @@ function Shell({ connection, store, agents, agent, open: { chat, key }, page, sh
       const context = form ? readForm(form, settings.context) : undefined;
       return {
         ...(profile ? { model: { providerId: profile.providerId, modelId: profile.modelId } } : {}),
+        ...(settings.effort ? { modelOptions: settings.effort.options } : {}),
         ...(context === undefined ? {} : { context: context as SendOptions["context"] }),
       };
     } catch (error) {
@@ -161,7 +162,7 @@ function Shell({ connection, store, agents, agent, open: { chat, key }, page, sh
       <div className="flex h-11 shrink-0 items-center border-b px-3"><TabsList><TabsTrigger value="trace" className="px-3">Trace</TabsTrigger><TabsTrigger value="config" className="px-3">Configuration</TabsTrigger></TabsList></div>
       <TabsContent value="trace" className="min-h-0 overflow-y-auto p-3"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
       <TabsContent value="config" className="min-h-0 overflow-y-auto p-3">
-        <AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ agentId, threadId: null })} settings={settings} onSettings={onSettings} />
+        <AgentPanel client={connection.client} agents={agents} agent={agent} onAgent={agentId => go({ agentId, threadId: null })} settings={settings} onSettings={onSettings} />
       </TabsContent>
     </Tabs>
   );
@@ -194,7 +195,7 @@ function Shell({ connection, store, agents, agent, open: { chat, key }, page, sh
                   </Button>
                 )}
               </Bar>
-              <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} onSent={() => void latest.current.refresh()}
+              <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
                 onEdited={copy => show({ agentId: agent.id, threadId: copy.get().threadId }, copy)}
                 onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
             </main>

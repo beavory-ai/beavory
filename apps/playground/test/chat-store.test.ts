@@ -346,3 +346,62 @@ it("sends when the run has ended but the page has not heard of it yet", async ()
   store.setActive(true);
   await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: b", "assistant: Two"]));
 });
+
+it("sends a message with the chosen effort, in the options of the provider", async () => {
+  const { store, info, model } = await start([{ text: "one" }, { text: "two" }]);
+  await expect(store.effortOptions(info, null, "high")).rejects.toMatchObject({ remote: { code: "UnsupportedOption" } });
+  Object.assign(model, { effortOptions: (level: string, options: object) => ({ ...options, reasoning_effort: level }) });
+  expect(await store.effortOptions(info, null, "low")).toEqual({ reasoning_effort: "low" });
+  const [listed] = await store.models(info);
+  const modelOptions = await store.effortOptions(info, listed!.profile, "high");
+  const chat = store.open(info, null);
+  await chat.send(say("Hi"), { modelOptions });
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  await chat.send(say("Again"));
+  await until(chat, view => expect(texts(view)).toHaveLength(4));
+  expect(model.calls.map(call => call.options)).toEqual([{ reasoning_effort: "high" }, undefined]);
+});
+
+it("restores a checkpoint in a copy that ends there, and keeps the chat", async () => {
+  const { store, info } = await start([{ text: "1" }, { text: "2" }, { text: "new 2" }]);
+  const chat = store.open(info, null);
+  for (const text of ["a", "b"]) {
+    await chat.send(say(text));
+    await until(chat, view => { expect(view.state?.status).toBe("completed"); expect(texts(view)).toContain("user: " + text); });
+  }
+  const copy = await store.restore(info, chat, chat.get().state!.messages[1]!.id);
+  await until(copy, view => expect(texts(view)).toEqual(["user: a", "assistant: 1"]));
+  await copy.send(say("c"));
+  await until(copy, view => expect(texts(view)).toEqual(["user: a", "assistant: 1", "user: c", "assistant: new 2"]));
+  expect(texts(chat.get())).toEqual(["user: a", "assistant: 1", "user: b", "assistant: 2"]);
+});
+
+it("continues a run that failed from its last step", async () => {
+  const { store, info, model } = await start([{ error: new Error("provider down") }, { text: "Hello" }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("failed"));
+  await chat.recover();
+  await until(chat, view => expect(view.state?.status).toBe("completed"));
+  expect(texts(chat.get())).toEqual(["user: a", "assistant: Hello"]);
+  expect(model.calls).toHaveLength(2);
+});
+
+it("marks a run that nobody here drives, and does not take it from its live owner", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, newStore, info, model } = await start([{ text: "One", gate: gate.promise }]);
+  const chat = store.open(info, null);
+  await chat.send(say("a"));
+  await until(chat, view => expect(view.state?.status).toBe("running"));
+  const other = newStore().open(info, chat.get().threadId);
+  await until(other, view => expect(view.detached).toBe(true));
+  expect(chat.get().detached).toBe(false);
+  const seen: (string | undefined)[] = [];
+  other.subscribe(() => seen.push(other.get().state?.status));
+  await expect(other.recover()).rejects.toThrow("still has an owner");
+  await vi.waitFor(() => expect(seen).toContain("failed"));
+  await until(other, view => expect(view).toMatchObject({ detached: true, state: { status: "running", error: null } }));
+  gate.resolve();
+  await until(other, view => expect(view).toMatchObject({ detached: false, state: { status: "completed" } }));
+  expect(model.calls).toHaveLength(1);
+});

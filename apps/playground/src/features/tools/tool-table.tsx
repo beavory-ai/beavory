@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useState } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { AgentInfo, BeavoryClient, JsonObject, ToolInfo } from "@beavory/client";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Json } from "@/features/chat/code";
 import { errorOf } from "@/lib/chat-store";
@@ -27,52 +28,71 @@ export function ToolsPage({ client, agents }: { client: BeavoryClient; agents: r
   );
 }
 
-/** `narrow` keeps input and output inside the opened row, for a side panel. */
-export function ToolTable({ client, agent, narrow = false }: { client: BeavoryClient; agent: AgentInfo; narrow?: boolean }) {
+/** Each tool in a row; its name opens the whole of it. */
+export function ToolTable({ client, agent }: { client: BeavoryClient; agent: AgentInfo }) {
+  return (
+    <Tools client={client} agent={agent}>{(tools, open) => (
+      <div className="min-w-0 rounded-md border">
+        <Table className="min-w-3xl table-fixed">
+          <TableHeader>
+            <TableRow><TableHead className="w-1/5">Tool</TableHead><TableHead>Description</TableHead><TableHead className="w-[28%]">Input</TableHead><TableHead className="w-[28%]">Output</TableHead></TableRow>
+          </TableHeader>
+          <TableBody>
+            {tools.map(tool => (
+              <TableRow key={tool.name} className="[&>td]:align-top [&>td]:whitespace-normal">
+                <TableCell><Button variant="link" size="xs" className="h-auto max-w-full p-0 text-left font-mono whitespace-normal wrap-anywhere" onClick={() => open(tool)}>{tool.name}</Button></TableCell>
+                <TableCell><p className="line-clamp-4 wrap-anywhere">{tool.description}</p></TableCell>
+                <TableCell><Fields schema={tool.inputJsonSchema} /></TableCell>
+                <TableCell><Fields schema={tool.outputJsonSchema} /></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    )}</Tools>
+  );
+}
+
+/** Only the names, for a side column: a description can be long. */
+export function ToolBadges({ client, agent }: { client: BeavoryClient; agent: AgentInfo }) {
+  return (
+    <Tools client={client} agent={agent}>{(tools, open) => (
+      <ul className="flex flex-wrap gap-1.5">
+        {tools.map(tool => (
+          <li key={tool.name} className="min-w-0"><Badge variant="outline" className="max-w-full font-mono font-normal hover:bg-muted" render={<button type="button" onClick={() => open(tool)} />}><span className="truncate">{tool.name}</span></Badge></li>
+        ))}
+      </ul>
+    )}</Tools>
+  );
+}
+
+function Tools({ client, agent, children }: { client: BeavoryClient; agent: AgentInfo; children: (tools: readonly ToolInfo[], open: (tool: ToolInfo) => void) => React.ReactNode }) {
   const { tools, problem } = useTools(client, agent);
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (name: string) => setOpen(now => { const next = new Set(now); if (!next.delete(name)) next.add(name); return next; });
+  // The tool stays while its drawer slides out.
+  const [shown, setShown] = useState<ToolInfo | null>(null), [open, setOpen] = useState(false);
   if (problem) return <p role="alert" className="text-destructive">{problem}</p>;
   if (!tools) return null;
   if (!tools.length) return <p className="text-muted-foreground">This agent has no tools of its own.</p>;
   return (
-    <div className="min-w-0 rounded-md border">
-      <Table className={narrow ? "table-fixed" : "min-w-3xl table-fixed"}>
-        <TableHeader>
-          <TableRow>
-            <TableHead className={narrow ? "w-1/2" : "w-1/5"}>Tool</TableHead>
-            <TableHead>Description</TableHead>
-            {!narrow && <><TableHead className="w-[28%]">Input</TableHead><TableHead className="w-[28%]">Output</TableHead></>}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {tools.map(tool => (
-            <Fragment key={tool.name}>
-              <TableRow className="[&>td]:align-top [&>td]:whitespace-normal">
-                <TableCell>
-                  <Button variant="ghost" size="xs" className="-ml-1 h-auto max-w-full justify-start py-0.5 text-left font-mono whitespace-normal" aria-expanded={open.has(tool.name)} onClick={() => toggle(tool.name)}>
-                    <ChevronRightIcon className={open.has(tool.name) ? "rotate-90" : undefined} /><span className="min-w-0 wrap-anywhere">{tool.name}</span>
-                  </Button>
-                </TableCell>
-                <TableCell className="wrap-anywhere">{tool.description}</TableCell>
-                {!narrow && <><TableCell><Fields schema={tool.inputJsonSchema} /></TableCell><TableCell><Fields schema={tool.outputJsonSchema} /></TableCell></>}
-              </TableRow>
-              {open.has(tool.name) && (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={narrow ? 2 : 4} className="p-3 whitespace-normal">
-                    <div className="flex min-w-0 flex-col gap-3">
-                      {narrow && <><Labelled title="Input"><Fields schema={tool.inputJsonSchema} /></Labelled><Labelled title="Output"><Fields schema={tool.outputJsonSchema} /></Labelled></>}
-                      {/* `{}` says that the tool takes no answer. */}
-                      {SCHEMAS.map(([title, key]) => tool[key] && Object.keys(tool[key]).length > 0 && <Json key={key} title={title} value={tool[key]} />)}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              )}
-            </Fragment>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+    <>
+      {children(tools, tool => { setShown(tool); setOpen(true); })}
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent className="data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
+          {shown && <>
+            <SheetHeader className="border-b pr-12">
+              <SheetTitle className="font-mono text-sm wrap-anywhere">{shown.name}</SheetTitle>
+              <SheetDescription className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap wrap-anywhere">{shown.description}</SheetDescription>
+            </SheetHeader>
+            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
+              <Labelled title="Input"><Fields schema={shown.inputJsonSchema} /></Labelled>
+              <Labelled title="Output"><Fields schema={shown.outputJsonSchema} /></Labelled>
+              {/* `{}` says that the tool takes no answer. */}
+              {SCHEMAS.map(([title, key]) => shown[key] && Object.keys(shown[key]).length > 0 && <Json key={key} title={title} value={shown[key]} />)}
+            </div>
+          </>}
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
 

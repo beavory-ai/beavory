@@ -15,6 +15,11 @@ const MAX_TITLE_CHARS = 60;
 const CHATS_PER_PAGE = 100;
 /** What the server takes in one request. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
+/** What the server's codes mean to somebody who pressed "Continue". */
+const RECOVER_REFUSED: Readonly<Record<string, string>> = {
+  OwnerActive: "The run still has an owner. After a crash that lasts up to 30 seconds, so try again shortly. If another window runs it, wait there.",
+  RecoveryRequired: "The run was cut off during a model call. The model is not asked twice unless the agent has a model.recover hook. Stop this run and send your message again.",
+};
 /** Tells the page's own Session, which never chats, from the others in the database. */
 const OWN_SESSION = { createdBy: "playground" };
 
@@ -25,17 +30,21 @@ export interface ChatView {
   threadId: string | null;
   state: State | null;
   connection: "live" | "reconnecting" | "closed";
+  /** The run is going on without this chat's Session: another window drives it, or its server was lost. */
+  detached: boolean;
   /** Why the chat closed by itself; a failed action rejects instead. */
   error: ChatError | null;
 }
 /** Remembers Session ids over a reload, as `sessionStorage` does. */
 export type Memory = Pick<Storage, "getItem" | "setItem">;
-export interface SendOptions { model?: ModelRef; context?: JsonObject }
+export interface SendOptions { model?: ModelRef; modelOptions?: JsonObject; context?: JsonObject }
 export interface Chat {
   get(): ChatView;
   subscribe(listener: () => void): () => void;
   send(input: MessageData, options?: SendOptions): Promise<void>;
   answer(interrupt: Interrupt, value: JsonValue): Promise<void>;
+  /** Continues the last run after it failed or was cut off; a finished tool does not run again. */
+  recover(): Promise<void>;
   stop(): Promise<void>;
   /** Stops following; a run continues on the server. */
   close(): void;
@@ -50,7 +59,7 @@ abstract class BaseChat {
   protected readonly closing = new AbortController();
   private readonly listeners = new Set<() => void>();
   constructor(protected readonly agent: AgentClient, threadId: string | null) {
-    this.view = { threadId, state: null, connection: "live", error: null };
+    this.view = { threadId, state: null, connection: "live", detached: false, error: null };
   }
   get(): ChatView { return this.view; }
   subscribe(listener: () => void): () => void {
@@ -105,6 +114,16 @@ class SessionChat extends BaseChat implements Chat {
   async answer(interrupt: Interrupt, value: JsonValue): Promise<void> {
     await (await this.open()).resume({ interrupt, value });
   }
+  async recover(): Promise<void> {
+    const streamId = this.view.state?.streamId;
+    if (!streamId) throw new Error("There is no run to continue");
+    try { await (await this.open()).recover({ streamId }); }
+    catch (error) {
+      const why = error instanceof BeavoryClientError && error.remote && RECOVER_REFUSED[error.remote.code];
+      throw why ? new Error(why, { cause: error }) : error;
+    }
+    this.update({ detached: false });
+  }
   async stop(): Promise<void> { await this.session?.abort({ reason: STOP_REASON }); }
   override close(): void {
     if (this.closing.signal.aborted) return;
@@ -142,9 +161,14 @@ class SessionChat extends BaseChat implements Chat {
       const looking = AbortSignal.any([signal, this.activity.signal]);
       try {
         // The first event is the whole current state, so nothing missed needs its own read.
-        for await (const { payload: { state } } of await (await this.open()).state.stream({ signal: looking })) {
+        const session = await this.open();
+        let running = false;
+        for await (const { payload: { state } } of await session.state.stream({ signal: looking })) {
           delay = RETRY_MS;
-          this.update({ state, threadId: state.threadId ?? this.view.threadId, connection: "live" });
+          // Asked when a run begins to show, not at each of its events.
+          const detached = isRunning(state) && (running ? this.view.detached : (await session.info()).idle);
+          running = isRunning(state);
+          this.update({ detached, state, threadId: state.threadId ?? this.view.threadId, connection: "live" });
         }
       } catch (error) {
         if (signal.aborted) return;
@@ -176,6 +200,7 @@ class MemoryChat extends BaseChat implements Chat {
   answer({ id, threadId, streamId }: Interrupt, value: JsonValue): Promise<void> {
     return this.run(() => this.agent.stream({ resume: { interrupt: { id, threadId, streamId }, value } }));
   }
+  async recover(): Promise<void> { throw new Error("This agent stores no run to continue"); }
   async stop(): Promise<void> { await this.stream?.abort(STOP_REASON); }
   override close(): void {
     super.close();
@@ -243,12 +268,27 @@ export class ChatStore {
     });
   }
   models(agent: AgentInfo): Promise<readonly ModelInfo[]> { return this.withSession(agent, session => session.model.list()); }
+  /** What an effort means to the provider of `model`, asked with the page's own Session: the chat's may be running. */
+  effortOptions(agent: AgentInfo, model: ModelRef | null, level: string): Promise<JsonObject> {
+    return this.withSession(agent, async session => {
+      // A listed profile is a ModelRef with more fields, which the server refuses.
+      const { providerId, modelId } = model ?? agent.model;
+      await session.model.switch({ providerId, modelId });
+      await session.model.setEffort(level);
+      return (await session.model.info()).options ?? {};
+    });
+  }
   rename(agent: AgentInfo, threadId: string, title: string): Promise<void> {
     return this.withSession(agent, session => session.thread.rename(title, { threadId }));
   }
   async remove(agent: AgentInfo, threadId: string): Promise<void> {
     await this.withSession(agent, session => session.thread.delete({ threadId }));
     for (const { chat } of this.chats.filter(entry => entry.agentId === agent.id && entry.chat.get().threadId === threadId)) chat.close();
+  }
+  /** A copy of the chat that ends with `messageId`; the chat itself stays as it is. */
+  async restore(agent: AgentInfo, chat: Chat, messageId: string): Promise<Chat> {
+    const threadId = chat.get().threadId!;
+    return this.open(agent, (await this.withSession(agent, session => session.thread.fork({ threadId, atMessageId: messageId }))).id);
   }
   /** Sends `input` in a copy of the chat that ends before `messageId`; the chat itself stays as it is. */
   async editAndSend(agent: AgentInfo, chat: Chat, messageId: string, input: MessageData, options?: SendOptions): Promise<Chat> {
@@ -257,8 +297,7 @@ export class ChatStore {
     const index = messages.findIndex(message => message.id === messageId);
     if (index < 0) throw new Error("This message is not in this chat any more");
     const before = messages[index - 1];
-    const copy = before && threadId ? await this.withSession(agent, session => session.thread.fork({ threadId, atMessageId: before.id })) : null;
-    const edited = this.open(agent, copy?.id ?? null);
+    const edited = before && threadId ? await this.restore(agent, chat, before.id) : this.open(agent, null);
     await edited.send(input, options);
     return edited;
   }

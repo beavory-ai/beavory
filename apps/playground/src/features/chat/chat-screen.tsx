@@ -1,42 +1,54 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { AgentInfo, State } from "@beavory/client";
+import { Button } from "@/components/ui/button";
+import { Marker, MarkerContent } from "@/components/ui/marker";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Approval } from "@/features/chat/approval";
 import { Composer } from "@/features/chat/composer";
+import { ModelPicker } from "@/features/chat/model-picker";
+import type { Settings } from "@/features/inspector/agent-panel";
 import { AnswerMessage, UserMessage } from "@/features/chat/message";
 import { useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, userMessage, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
 import { transcript } from "@/lib/transcript";
 
-const UNSAFE_FORK = "UnsafeForkPoint";
+const UNSAFE_FORK = "UnsafeForkPoint", TOOL_OUTCOME_UNKNOWN = "ToolOutcomeUnknown";
 
 interface Props {
   agent: AgentInfo;
   chat: Chat;
   store: ChatStore;
-  /** The model and context set beside the chat; throws when a value is missing or wrong. */
+  /** What the next run uses instead of the agent's own; throws when a value is missing or wrong. */
   options: () => SendOptions;
+  settings: Settings;
+  onSettings: (settings: Partial<Settings>) => void;
   onEdited: (copy: Chat) => void;
   /** A message reached the server, maybe after the user opened another chat. */
   onSent: () => void;
   onShowRun: (messageIds: readonly string[]) => void;
 }
 
-export function ChatScreen({ agent, chat, store, options, onEdited, onSent, onShowRun }: Props) {
-  const { state, connection, error, threadId } = useStore(chat);
+export function ChatScreen({ agent, chat, store, options, settings, onSettings, onEdited, onSent, onShowRun }: Props) {
+  const { state, connection, detached, error, threadId } = useStore(chat);
   const [editProblem, setEditProblem] = useState("");
   const stored = agent.links.sessions !== undefined;
   const entries = useMemo(() => state ? transcript(state) : [], [state]);
-  const edit = async (messageId: string, text: string) => {
+  const copy = async (make: () => Promise<Chat>) => {
     setEditProblem("");
-    try { onEdited(await store.editAndSend(agent, chat, messageId, userMessage(text, []), options())); }
+    try { onEdited(await make()); }
     catch (problem) {
       const { code, message } = errorOf(problem);
-      setEditProblem(code === UNSAFE_FORK ? "This message cannot be edited: a tool call before it has no result." : message);
+      setEditProblem(code === UNSAFE_FORK ? "The chat cannot continue from there: a tool call before it has no result." : message);
       throw problem;
     }
   };
+  const recover = async () => {
+    setEditProblem("");
+    try { await chat.recover(); } catch (problem) { setEditProblem(errorOf(problem).message); }
+  };
+  const edit = (messageId: string, text: string) => copy(() => store.editAndSend(agent, chat, messageId, userMessage(text, []), options()));
   if (connection === "closed" && error) return (
     <div className="grid flex-1 place-items-center p-6 text-center text-sm">
       <p role="alert">This chat is not on the server any more.<br /><span className="text-muted-foreground">{error.message}</span></p>
@@ -51,14 +63,24 @@ export function ChatScreen({ agent, chat, store, options, onEdited, onSent, onSh
             <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-4" aria-busy={running}>
               {!state && (threadId ? <Spinner className="mx-auto" aria-label="Opening the chat" /> : <Welcome agent={agent} stored={stored} />)}
               {entries.map(entry => (
-                <MessageScrollerItem key={entry.id} messageId={entry.id} scrollAnchor={entry.kind === "user"}>
-                  {entry.kind === "user"
-                    ? <UserMessage entry={entry} onEdit={stored && entry.parts.every(part => part.type === "text") ? text => edit(entry.id, text) : undefined} />
-                    : <AnswerMessage entry={entry} running={running && entry === entries.at(-1)} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined} />}
-                </MessageScrollerItem>
+                <Fragment key={entry.id}>
+                  <MessageScrollerItem messageId={entry.id} scrollAnchor={entry.kind === "user"}>
+                    {entry.kind === "user"
+                      ? <UserMessage entry={entry} onEdit={stored && entry.parts.every(part => part.type === "text") ? text => edit(entry.id, text) : undefined} />
+                      : <AnswerMessage entry={entry} running={running && entry === entries.at(-1)} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined} />}
+                  </MessageScrollerItem>
+                  {stored && entry.kind === "answer" && entry !== entries.at(-1) && (
+                    <Checkpoint label="Checkpoint" action="Restore" hint="Continue from here in a copy. This chat stays as it is."
+                      onAction={() => copy(() => store.restore(agent, chat, entry.messageIds.at(-1)!)).catch(() => { })} />
+                  )}
+                </Fragment>
               ))}
+              {state && <Outcome state={state} waiting={running && !detached && entries.at(-1)?.kind === "user"} />}
+              {stored && (detached || state?.status === "failed" || state?.status === "interrupted") && (
+                <Checkpoint label={state?.status === "failed" ? "Stopped at the last finished step" : "This run may have been cut off"} action="Continue"
+                  hint="Goes on from the last saved step. Finished tools do not run again." onAction={recover} />
+              )}
               {editProblem && <p role="alert" className="text-sm text-destructive">{editProblem}</p>}
-              {state && <Outcome state={state} waiting={running && entries.at(-1)?.kind === "user"} />}
               {state?.interrupt && <Approval key={state.interrupt.id} interrupt={state.interrupt} tools={state.tools} onAnswer={value => chat.answer(state.interrupt!, value)} />}
             </MessageScrollerContent>
           </MessageScrollerViewport>
@@ -67,12 +89,29 @@ export function ChatScreen({ agent, chat, store, options, onEdited, onSent, onSh
       </MessageScrollerProvider>
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
         <Composer running={running}
-          onSend={async (text, files) => { await chat.send(userMessage(text, files), options()); onSent(); }} onStop={() => chat.stop()}>
+          onSend={async (text, files) => { await chat.send(userMessage(text, files), options()); onSent(); }} onStop={() => chat.stop()}
+          controls={attempt => <ModelPicker store={store} agent={agent} settings={settings} onSettings={onSettings} attempt={attempt} />}>
           {connection === "reconnecting" && <p role="status" className="text-xs text-muted-foreground">Reconnecting to the server</p>}
           {!!state?.queuedInputs && <p role="status" className="text-xs text-muted-foreground">Queued: {state.queuedInputs}. Sent when the agent is free.</p>}
         </Composer>
       </div>
     </div>
+  );
+}
+
+/** After AI Elements' Checkpoint; Beavory restores in a copy, so nothing is lost. */
+function Checkpoint({ label, action, hint, onAction }: { label: string; action: string; hint: string; onAction: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Marker variant="separator">
+      <MarkerContent className="inline-flex items-center gap-2 text-xs">
+        {label}
+        <Tooltip>
+          <TooltipTrigger render={<Button size="xs" variant="outline" className="rounded-full" disabled={busy} onClick={() => { setBusy(true); void onAction().finally(() => setBusy(false)); }}>{action}</Button>} />
+          <TooltipContent>{hint}</TooltipContent>
+        </Tooltip>
+      </MarkerContent>
+    </Marker>
   );
 }
 
@@ -98,7 +137,7 @@ function Outcome({ state, waiting }: { state: State; waiting: boolean }) {
       </div>
     );
     case "stopped": return <p className="text-sm text-muted-foreground">The agent stopped: {state.reason}</p>;
-    case "cancelled": return <p className="text-sm text-muted-foreground">{state.reason ?? "Stopped"}</p>;
+    case "cancelled": return <p className="text-sm text-muted-foreground">{state.reason === TOOL_OUTCOME_UNKNOWN ? "This run is closed. A tool was cut off and may or may not have done its work, so it was not run again. Check before you ask for it again." : state.reason ?? "Stopped"}</p>;
     case "interrupted": return <p role="alert" className="text-sm text-muted-foreground">This run was cut off before it finished, for example by a restart.</p>;
     default: return null;
   }

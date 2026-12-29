@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowUpIcon, PaperclipIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
 import { PromptInput, PromptInputButton, PromptInputFooter, PromptInputHeader, PromptInputTextarea, PromptInputTools } from "@/components/ai-elements/prompt-input";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentGroup, AttachmentTitle } from "@/components/ui/attachment";
 import { errorOf } from "@/lib/chat-store";
@@ -11,10 +11,12 @@ interface Props {
   running: boolean;
   onSend: (text: string, files: readonly Item[]) => Promise<void>;
   onStop: () => Promise<void>;
+  /** What stands beside the send button; `attempt` shows the error of an action. */
+  controls: (attempt: (action: () => Promise<void>) => Promise<void>) => ReactNode;
   children?: ReactNode;
 }
 
-export function Composer({ running, onSend, onStop, children }: Props) {
+export function Composer({ running, onSend, onStop, controls, children }: Props) {
   const [text, setText] = useState(""), [files, setFiles] = useState<readonly Item[]>([]);
   const [problem, setProblem] = useState(""), [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -72,12 +74,13 @@ export function Composer({ running, onSend, onStop, children }: Props) {
           }} />
         <PromptInputFooter>
           <PromptInputTools>
-            <PromptInputButton aria-label="Attach files" onClick={() => picker.current?.click()}><PaperclipIcon /></PromptInputButton>
+            <PromptInputButton variant="outline" className="rounded-full" aria-label="Attach files" onClick={() => picker.current?.click()}><PlusIcon /></PromptInputButton>
             <input ref={picker} type="file" multiple hidden onChange={event => { void attach([...event.target.files ?? []]); event.target.value = ""; }} />
           </PromptInputTools>
           <PromptInputTools>
-            {running && <PromptInputButton variant="outline" aria-label="Stop" onClick={() => void attempt(onStop)}><SquareIcon className="fill-current" /></PromptInputButton>}
-            <PromptInputButton type="submit" variant="default" aria-label="Send" disabled={empty || busy}><ArrowUpIcon /></PromptInputButton>
+            {controls(attempt)}
+            {running && <PromptInputButton variant="outline" className="rounded-full" aria-label="Stop" onClick={() => void attempt(onStop)}><SquareIcon className="fill-current" /></PromptInputButton>}
+            <PromptInputButton type="submit" variant="default" className="rounded-full" aria-label="Send" disabled={empty || busy}><ArrowUpIcon /></PromptInputButton>
           </PromptInputTools>
         </PromptInputFooter>
       </PromptInput>

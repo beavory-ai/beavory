@@ -40,7 +40,7 @@ own document, so a conversation can exceed MongoDB's 16 MiB document limit. Each
 individual message, record, checkpoint metadata or plugin state must still fit that
 native limit. Large commits are also subject to MongoDB transaction resource/time limits.
 
-State, graph and vector storage share your application's database, so a name can be
+State, graph, evaluation and vector storage share your application's database, so a name can be
 taken. Each kind of storage creates its collections, their indexes and a marker document
 in the `schema` collection in one transaction, so all of them exist or none does. Opening
 fails with `InvalidConfiguration`, names the collection and changes nothing when:
@@ -100,6 +100,10 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 ## Graph runs
 
 `@beavory/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs`, `graph_steps` and `graph_agents` collections (prefixed by `namespace`) the first time it opens, with the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
+
+## Evaluations
+
+`@beavory/mongodb/evals` exports `createMongoDBEvalStore({ database, namespace? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments` and `eval_results` collections (prefixed by `namespace`) the first time it opens. It has the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Two processes never run the same experiment, and one can continue what another left. See [Test agents with evals](../../../packages/evals/README.md#stores).
 
 ## Independent vector storage
 

@@ -52,7 +52,7 @@ it.skipIf(!supportsSpawn)(
     }
   },
 );
-it.skipIf(!supportsSpawn).each(["state", "graph", "vector"])(
+it.skipIf(!supportsSpawn).each(["state", "graph", "evals", "vector"])(
   "lets several processes open the same empty databases for %s storage at once",
   async (kind) => {
     const directory = await mkdtemp(join(tmpdir(), "beavory-open-"));

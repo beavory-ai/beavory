@@ -257,6 +257,39 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
       constraints: ["PRIMARY KEY(graph_id,run_id,step_index,id)"],
     },
   ];
+  await openTables(db, tables);
+}
+
+export const EVAL_TABLE = { DATASETS: "eval_datasets", CASES: "eval_cases", EXPERIMENTS: "eval_experiments", RESULTS: "eval_results" } as const;
+
+/** Evaluation tables; created on demand by the eval store, so other applications never get them. */
+export async function initializeEvalSchema(db: Database): Promise<void> {
+  await openTables(db, [
+    {
+      name: EVAL_TABLE.DATASETS,
+      columns: [`id TEXT COLLATE "C" PRIMARY KEY`, `agent_id TEXT COLLATE "C" NOT NULL`, `created_at TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL"],
+      indexes: [{ name: "page", on: "(created_at,id)" }, { name: "agent", on: "(agent_id,created_at,id)" }, { name: "scope", on: " USING GIN ((body->'scope'))" }],
+    },
+    {
+      name: EVAL_TABLE.CASES,
+      columns: [`id TEXT COLLATE "C" PRIMARY KEY`, `dataset_id TEXT COLLATE "C" NOT NULL`, `created_at TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL"],
+      indexes: [{ name: "page", on: "(dataset_id,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.EXPERIMENTS,
+      columns: [`id TEXT COLLATE "C" PRIMARY KEY`, `dataset_id TEXT COLLATE "C" NOT NULL`, `created_at TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL", "state JSONB NOT NULL"],
+      indexes: [{ name: "page", on: "(dataset_id,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.RESULTS,
+      columns: [`id TEXT COLLATE "C" PRIMARY KEY`, `experiment_id TEXT COLLATE "C" NOT NULL`, "status TEXT NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL", "replay JSONB"],
+      indexes: [{ name: "page", on: "(experiment_id,created_at,id)" }, { name: "status", on: "(experiment_id,status,created_at,id)" }],
+    },
+  ]);
+}
+
+/** Opens tables that one transaction creates together. */
+async function openTables(db: Database, tables: readonly Table[]): Promise<void> {
   await openStorage(db, async (client) => {
     const objects = await readObjects(client, db, tables);
     assertNames(db, objects, tables);

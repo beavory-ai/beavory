@@ -248,6 +248,31 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       expect(await store.getReplay(kept.id)).toEqual(REPLAY);
     }));
 
+    it("never leaves a case or an experiment behind a dataset that is deleted at the same time", withStore(async (store) => {
+      for (const make of [(datasetId: string) => store.createExperiment(experiment(datasetId)), (datasetId: string) => store.createCase({ datasetId, input: "x" })])
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const { id } = await store.createDataset({ agentId: AGENT });
+          const [made, deleted] = await Promise.allSettled([make(id), store.deleteDataset(id)]);
+          const left = [...(await store.listExperiments({ datasetId: id })).items, ...(await store.listCases({ datasetId: id })).items];
+          if (await store.getDataset(id)) {
+            expect(deleted).toMatchObject({ status: "rejected", reason: { code: "EvalConflict" } });
+            expect(made.status).toBe("fulfilled");
+          } else {
+            if (made.status === "rejected") expect(made.reason).toEqual(code("EvalDatasetNotFound"));
+            expect(left).toEqual([]);
+          }
+        }
+    }));
+
+    it("makes many cases at the same time", withStore(async (store) => {
+      const { id } = await store.createDataset({ agentId: AGENT });
+      await Promise.all(Array.from({ length: 30 }, (_, index) => store.createCase({ id: `c${index}`, datasetId: id, input: "x" })));
+      expect((await store.listCases({ datasetId: id, limit: 200 })).items).toHaveLength(30);
+      const same = await Promise.allSettled(Array.from({ length: 4 }, () => store.createCase({ id: "same", datasetId: id, input: "x" })));
+      expect(same.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      for (const one of same) if (one.status === "rejected") expect(one.reason).toEqual(code("EvalConflict"));
+    }));
+
     it("hides every record from another scope", withStore(async (store) => {
       const { id, version, datasetId } = await started(store, { ...SCOPE, team: "x" });
       await store.createCase({ id: "c1", datasetId, input: "x" }, { scope: SCOPE });

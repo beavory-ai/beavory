@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { createTestDatabase } from "./database-fixture.js";
 import { createLibsqlBackend } from "../src/index.js";
+import { createLibsqlEvalStore } from "../src/evals.js";
 import { createLibsqlGraphStore } from "../src/graph.js";
 import { LibsqlVectorStore } from "../src/vector.js";
 
@@ -14,6 +15,7 @@ const embedding = {
 const open = {
   state: (database: Database.Database, namespace?: string): Promise<unknown> => createLibsqlBackend({ database, namespace }),
   graph: (database: Database.Database, namespace?: string): Promise<unknown> => createLibsqlGraphStore({ database, namespace }),
+  evals: (database: Database.Database, namespace?: string): Promise<unknown> => createLibsqlEvalStore({ database, namespace }),
   vector: async (database: Database.Database, namespace?: string): Promise<unknown> => new LibsqlVectorStore({ database, namespace, embedding }),
 };
 type Kind = keyof typeof open;
@@ -43,6 +45,8 @@ it.each<[Kind, string, string]>([
   ["state", "threads_page", "CREATE TABLE posts(id TEXT); CREATE INDEX threads_page ON posts(id)"],
   ["graph", "graph_runs", "CREATE TABLE graph_runs(id INTEGER PRIMARY KEY)"],
   ["graph", "graph_runs_status", "CREATE VIEW graph_runs_status AS SELECT 1 AS id"],
+  ["evals", "eval_cases", "CREATE TABLE eval_cases(id INTEGER PRIMARY KEY)"],
+  ["evals", "eval_results_page", "CREATE VIEW eval_results_page AS SELECT 1 AS id"],
   ["vector", "vectors", "CREATE TABLE vectors(id INTEGER PRIMARY KEY)"],
   ["vector", "vector_models", "CREATE TABLE posts(id TEXT); CREATE INDEX vector_models ON posts(id)"],
 ])("refuses to open %s storage when the application holds %s", async (kind, name, sql) => {
@@ -66,8 +70,8 @@ it("leaves the rows of the application's table and names the prefixed table when
   expect(database.prepare("SELECT id FROM sessions").all()).toEqual([{ id: 7 }]);
 });
 
-it.each([["state", "graph", "vector"], ["graph", "vector", "state"], ["vector", "state", "graph"]] as const)(
-  "opens %s, %s and %s storage in one database, again and again", async (...kinds) => {
+it.each([["state", "graph", "evals", "vector"], ["evals", "graph", "vector", "state"], ["vector", "state", "evals", "graph"]] as const)(
+  "opens %s, %s, %s and %s storage in one database, again and again", async (...kinds) => {
     const database = createTestDatabase(":memory:");
     // Tables of the old layout are not Beavory's any more.
     database.exec("CREATE TABLE beavory_threads(id TEXT); INSERT INTO beavory_threads VALUES('old')");

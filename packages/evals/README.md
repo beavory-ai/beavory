@@ -141,7 +141,15 @@ Cases are compared only where input, context and `expected` are the same. Cases 
 
 ## Stores
 
-`MemoryEvalStore` keeps everything in the process, for tests and scripts. To write your own, implement `EvalStore`: read the record, apply the rule for the write (`prepareEvalCase`, `claimEvalExperiment`, `saveEvalResult` and so on, exported from `@beavory/evals`) and store what it returns in one transaction. Page with `evalBinding`, `evalAfter` and `evalPage`. Check it with the shared suite, which needs `vitest`:
+`MemoryEvalStore` keeps everything in the process, for tests and scripts. To keep it, use the store of a database package, on a connection of your own:
+
+| Database | Store |
+|---|---|
+| libSQL | `createLibsqlEvalStore({ database })` from `@beavory/libsql/evals` |
+| PostgreSQL | `createPostgresqlEvalStore({ pool })` from `@beavory/postgresql/evals` |
+| MongoDB | `createMongoDBEvalStore({ database })` from `@beavory/mongodb/evals` |
+
+To write your own, implement `EvalStore`: read the record, apply the rule for the write (`prepareEvalCase`, `claimEvalExperiment`, `saveEvalResult` and so on, exported from `@beavory/evals`) and store what it returns in one transaction. Page with `evalBinding`, `evalAfter` and `evalPage`. Check it with the shared suite, which needs `vitest`:
 
 ```ts
 import { evalStoreConformance } from "@beavory/evals/testing";

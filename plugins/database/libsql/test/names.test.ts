@@ -2,6 +2,7 @@ import type Database from "libsql";
 import { expect, it } from "vitest";
 import { createTestDatabase } from "./database-fixture.js";
 import { createLibsqlBackend } from "../src/index.js";
+import { createLibsqlEvalStore } from "../src/evals.js";
 import { createLibsqlGraphStore } from "../src/graph.js";
 import { LibsqlVectorStore } from "../src/vector.js";
 
@@ -17,6 +18,7 @@ const names = (database: Database.Database) => (database.prepare("SELECT name FR
 
 async function openAll(database: Database.Database, namespace?: string) {
   await createLibsqlBackend({ database, namespace });
+  await createLibsqlEvalStore({ database, namespace });
   await createLibsqlGraphStore({ database, namespace });
   await new LibsqlVectorStore({ database, namespace, embedding }).insert([{ text: "text", format: "text", metadata: {} }]);
 }
@@ -25,7 +27,7 @@ it("names tables and indexes without a beavory prefix, with and without a namesp
   const plain = createTestDatabase(":memory:"), named = createTestDatabase(":memory:");
   await openAll(plain);
   await openAll(named, "app");
-  expect(names(plain)).toEqual(expect.arrayContaining(["sessions", "sessions_page", "graph_runs", "graph_steps", "vectors", "vector_models"]));
+  expect(names(plain)).toEqual(expect.arrayContaining(["sessions", "sessions_page", "eval_cases", "graph_runs", "graph_steps", "vectors", "vector_models"]));
   expect(names(plain).filter((name) => /beavory/i.test(name))).toEqual([]);
   expect(names(named)).toEqual(names(plain).map((name) => "app_" + name));
 });

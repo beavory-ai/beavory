@@ -408,6 +408,9 @@ importers:
       '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../../../packages/evals
       '@beavory/graph':
         specifier: workspace:*
         version: link:../../../packages/graph
@@ -426,6 +429,9 @@ importers:
       '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../../../packages/evals
       '@beavory/graph':
         specifier: workspace:*
         version: link:../../../packages/graph
@@ -444,6 +450,9 @@ importers:
       '@beavory/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../../../packages/evals
       '@beavory/graph':
         specifier: workspace:*
         version: link:../../../packages/graph

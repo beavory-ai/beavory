@@ -2,6 +2,7 @@ import Database from "libsql";
 import { join } from "node:path";
 import { once } from "node:events";
 import { createLibsqlBackend } from "@beavory/libsql";
+import { createLibsqlEvalStore } from "@beavory/libsql/evals";
 import { createLibsqlGraphStore } from "@beavory/libsql/graph";
 import { LibsqlVectorStore } from "@beavory/libsql/vector";
 
@@ -13,6 +14,7 @@ const embedding = {
 const open: Record<string, (database: Database.Database) => unknown> = {
   state: (database) => createLibsqlBackend({ database }),
   graph: (database) => createLibsqlGraphStore({ database }),
+  evals: (database) => createLibsqlEvalStore({ database }),
   vector: (database) => new LibsqlVectorStore({ database, embedding }),
 };
 const [kind, directory, count] = process.argv.slice(2) as [string, string, string];

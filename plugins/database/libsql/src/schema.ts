@@ -190,6 +190,41 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
   ]));
 }
 
+export const EVAL_TABLE = {
+  DATASETS: "eval_datasets", CASES: "eval_cases", EXPERIMENTS: "eval_experiments", PROGRESS: "eval_progress", RESULTS: "eval_results",
+} as const;
+
+/** Evaluation tables; created on demand by the eval store, so other applications never get them. */
+export async function initializeEvalSchema(db: Database): Promise<void> {
+  transaction(db, () => createTables(db, [
+    {
+      name: EVAL_TABLE.DATASETS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "agent_id TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(created_at,id)" }, { name: "agent", on: "(agent_id,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.CASES,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "dataset_id TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(dataset_id,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.EXPERIMENTS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "dataset_id TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(dataset_id,created_at,id)" }],
+    },
+    // Apart from its experiment: SQLite writes a whole row again for each change.
+    {
+      name: EVAL_TABLE.PROGRESS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "body TEXT NOT NULL"],
+    },
+    {
+      name: EVAL_TABLE.RESULTS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "experiment_id TEXT NOT NULL", "status TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL", "replay TEXT"],
+      indexes: [{ name: "page", on: "(experiment_id,created_at,id)" }, { name: "status", on: "(experiment_id,status,created_at,id)" }],
+    },
+  ]));
+}
+
 /** Vector tables shared by every collection; the vector store calls it inside its opening transaction. */
 export function initializeVectorSchema(db: Database): void {
   createTables(db, [

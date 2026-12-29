@@ -19,6 +19,10 @@ compatible peer dependency, shared with the application.
 
 `@beavory/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs`, `graph_steps` and `graph_agents` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
 
+## Evaluations
+
+`@beavory/libsql/evals` exports `createLibsqlEvalStore({ database, namespace? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_progress` and `eval_results` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Two processes never run the same experiment, and one can continue what another left. See [Test agents with evals](../../../packages/evals/README.md#stores).
+
 ## Independent vector storage
 
 `LibsqlVectorStore` embeds and stores content independently from agent state.
@@ -347,12 +351,12 @@ This is an early 0.x release. See the
 
 The current layout is schema v1, recorded in the namespaced `schema`
 metadata table without writing global `PRAGMA user_version`. The first opening
-creates all tables of state, graph or vector storage in one transaction; a later
+creates all tables of state, graph, evaluation or vector storage in one transaction; a later
 one keeps the data. There is no migration. Without `namespace` the names are plain:
 `threads`, `sessions`, `messages` and so on. `namespace: "app"` creates
 `app_threads`, for example, and prefixes all tables and indexes.
 If one of your own tables, views or indexes already has a name Beavory needs, opening
-state, graph or vector storage fails with `InvalidConfiguration`, names it and
+state, graph, evaluation or vector storage fails with `InvalidConfiguration`, names it and
 changes nothing; set `namespace` to resolve it. The tables of
 one storage count as Beavory's only when all of them exist with the columns Beavory
 creates, so a database that lost one of them is refused too. Namespaces must match

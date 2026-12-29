@@ -1,6 +1,7 @@
 import type { Db } from "mongodb";
 import { expect, it } from "vitest";
 import { createMongoDBBackend } from "../src/index.js";
+import { createMongoDBEvalStore } from "../src/evals.js";
 import { createMongoDBGraphStore } from "../src/graph.js";
 import { MongoDBVectorStore } from "../src/vector.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
@@ -17,6 +18,7 @@ const embedding = {
 
 async function openAll(database: Db, namespace?: string) {
   await createMongoDBBackend({ database, namespace });
+  await createMongoDBEvalStore({ database, namespace });
   await createMongoDBGraphStore({ database, namespace });
   for (const collection of ["default", "x".repeat(200)]) {
     const store = new MongoDBVectorStore({ database, namespace, embedding, collection });
@@ -31,7 +33,7 @@ it.skipIf(!uri)("names collections and indexes without a beavory prefix, with an
   await openAll(plain);
   await openAll(named, "app");
   const names = await collections(plain);
-  expect(names).toEqual(expect.arrayContaining(["schema", "threads", "sessions", "graph_runs", "graph_steps", "vector_collections"]));
+  expect(names).toEqual(expect.arrayContaining(["schema", "threads", "sessions", "eval_cases", "graph_runs", "graph_steps", "vector_collections"]));
   expect(names.filter((name) => /^v_[0-9a-f]{40}$/.test(name))).toHaveLength(2);
   const indexes = (await Promise.all(names.map((name) => plain.collection(name).indexes()))).flat().map(({ name }) => name);
   expect(indexes).toEqual(expect.arrayContaining(["sequence", "native"]));

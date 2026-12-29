@@ -11,7 +11,7 @@ const SCHEMA = "schema";
 /** Marks the documents of the schema collection as Beavory's: the application can have a collection of that name. */
 const OWNER = "beavory";
 /** The ids of the markers: each kind of storage has one, written in the transaction that creates its collections. */
-const STORAGE_KIND = { STATE: "state", GRAPH: "graph", VECTORS: "vectors" } as const;
+const STORAGE_KIND = { STATE: "state", GRAPH: "graph", EVALS: "evals", VECTORS: "vectors" } as const;
 type StorageKind = (typeof STORAGE_KIND)[keyof typeof STORAGE_KIND];
 /** `listCollections` calls everything else a view or a time series. */
 const COLLECTION_TYPE = "collection";
@@ -79,6 +79,24 @@ const GRAPH: Record<"runs" | "steps" | "agents", CollectionSchema> = {
   agents: { name: "graph_agents", indexes: [{ key: { graphId: 1, runId: 1, index: 1, sortDate: 1, id: 1 } }] },
 };
 
+const EVALS: Record<"datasets" | "cases" | "experiments" | "results", CollectionSchema> = {
+  datasets: {
+    name: "eval_datasets", indexes: [
+      { key: { sortDate: 1, _id: 1 } },
+      { key: { agentId: 1, sortDate: 1, _id: 1 } },
+      { key: { scopeTokens: 1, sortDate: 1, _id: 1 } },
+    ],
+  },
+  cases: { name: "eval_cases", indexes: [{ key: { datasetId: 1, sortDate: 1, _id: 1 } }] },
+  experiments: { name: "eval_experiments", indexes: [{ key: { datasetId: 1, sortDate: 1, _id: 1 } }] },
+  results: {
+    name: "eval_results", indexes: [
+      { key: { experimentId: 1, sortDate: 1, _id: 1 } },
+      { key: { experimentId: 1, status: 1, sortDate: 1, _id: 1 } },
+    ],
+  },
+};
+
 const VECTOR_COLLECTIONS = "vector_collections";
 const SEQUENCE_INDEX: IndexDescription = { key: { sequence: 1 }, name: "sequence", unique: true };
 /** `{ text: "text" }`, written as `listIndexes` returns it. */
@@ -97,6 +115,13 @@ export async function initializeGraphSchema(db: Database): Promise<Record<keyof 
   await assertTransactions(db);
   await retryOpening(() => openParts(db, [kindOf(STORAGE_KIND.GRAPH, Object.values(GRAPH))]));
   return collectionsOf(db, GRAPH);
+}
+
+/** Evaluation collections; created on demand by the eval store, so other applications never get them. */
+export async function initializeEvalSchema(db: Database): Promise<Record<keyof typeof EVALS, Collection<Row>>> {
+  await assertTransactions(db);
+  await retryOpening(() => openParts(db, [kindOf(STORAGE_KIND.EVALS, Object.values(EVALS))]));
+  return collectionsOf(db, EVALS);
 }
 
 function collectionsOf<K extends string>({ database, prefix }: Database, schemas: Record<K, CollectionSchema>): Record<K, Collection<Row>> {

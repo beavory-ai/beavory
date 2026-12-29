@@ -60,14 +60,14 @@ they require a real PostgreSQL server and schema creation privileges.
 
 Tables and indexes have plain names inside the configured schema, for example
 `threads`, `sessions` and the index `threads_page`. The schema may already hold tables
-of your own, as `public` does. State, graph and vector storage each check their names
+of your own, as `public` does. State, graph, evaluation and vector storage each check their names
 before creating anything: either all of their tables exist with Beavory's columns, or
 none does. When one of your tables, views, indexes, sequences or types has a needed
 name, or one of Beavory's tables is missing, opening fails with `InvalidConfiguration`,
 names it and changes nothing. Set `schema` to give Beavory a schema of its own.
 
 The physical schema is versioned in `schema_metadata` (version 1). Creating what is
-missing is serialized by an advisory lock per schema, shared by state, graph and vector
+missing is serialized by an advisory lock per schema, shared by state, graph, evaluation and vector
 storage; opening complete storage takes no such lock and works in a read-only session.
 An unsupported version fails with `InvalidConfiguration` and changes nothing. Each backend versions its own physical layout independently
 of the Beavory state contracts and npm package versions.
@@ -92,6 +92,10 @@ stored state, with `InvalidData` before PostgreSQL sees them.
 ## Graph runs
 
 `@beavory/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs`, `graph_steps` and `graph_agents` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
+
+## Evaluations
+
+`@beavory/postgresql/evals` exports `createPostgresqlEvalStore({ pool, schema? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments` and `eval_results` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Two processes never run the same experiment, and one can continue what another left. See [Test agents with evals](../../../packages/evals/README.md#stores).
 
 ## Independent vector storage
 

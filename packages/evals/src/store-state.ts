@@ -15,7 +15,7 @@ import {
 export const EVAL_LEASE_MS = 300_000;
 // Fits a 32-bit INTEGER column with room for 2^30 writes.
 const MAX_INITIAL_VERSION = 2 ** 30;
-/** A longer result loses its messages, the arguments and outputs of its tools, and its replay; MongoDB takes 16 MB per document. */
+/** A longer result loses its messages, the arguments and outputs of its tools, and all of its replay but the usage; MongoDB takes 16 MB per document. */
 export const MAX_RESULT_CHARS = 4_000_000;
 /** The statuses a claim takes: a crashed or failed experiment continues, a waiting one was answered or is cancelled. */
 const CLAIMABLE: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING, EVAL_EXPERIMENT_STATUS.WAITING, EVAL_EXPERIMENT_STATUS.FAILED];
@@ -83,7 +83,7 @@ export function saveResult(experiment: EvalExperiment, version: number, value: S
   let kept = value.status === EVAL_RESULT_STATUS.WAITING ? replay : null;
   if (JSON.stringify([result, kept]).length > MAX_RESULT_CHARS) {
     result = { ...result, messages: null, tools: result.tools.map((tool) => ({ ...tool, arguments: {}, output: null })) };
-    kept = null;
+    kept = kept && { models: [], tools: [], unusedUsage: result.usage };
   }
   result = storable(result);
   let summary = experiment.summary;

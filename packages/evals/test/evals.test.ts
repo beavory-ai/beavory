@@ -1,9 +1,10 @@
-import { Agent, Controller, createTool, type Tool } from "@beavory/core";
+import { Agent, Controller, createTool, HumanMessage, type Tool } from "@beavory/core";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { CodeModePlugin } from "@beavory/code-mode";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineScorer, Evals, judge, MemoryEvalStore, type EvalExperiment, type EvalsOptions } from "../src/index.js";
+import * as entry from "../src/index.js";
 import { EVAL_LEASE_MS } from "../src/store-state.js";
 
 let ids = 0;
@@ -43,7 +44,7 @@ it("runs every case as often as asked and counts", async () => {
 
 it("runs at most `concurrency` cases at a time", async () => {
   let now = 0, most = 0;
-  const slow = defineScorer({ id: "slow", score: async () => { most = Math.max(most, ++now); await new Promise((done) => setTimeout(done, 5)); now--; return 1; } });
+  const slow = defineScorer({ id: "slow", score: async () => { most = Math.max(most, ++now); await new Promise((done) => setTimeout(done, 50)); now--; return 1; } });
   const { evals } = await setup(hello(12), { cases: 6, scorers: [slow], scorerIds: ["slow"] });
   await evals.experiments.run({ datasetId: "d", concurrency: 2 });
   expect(most).toBe(2);
@@ -313,4 +314,53 @@ it("checks what it is given", async () => {
     () => evals.cases.update("c0", { input: 5 as never }), () => evals.experiments.answer("e", { resultId: "r", answers: [] }),
   ])
     await expect(write()).rejects.toEqual(code("InvalidData"));
+});
+
+it("keeps hold of a run it took over from itself", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  try {
+    let scoring = 0;
+    const store = new MemoryEvalStore(), { evals } = await setup(hello(2), { store, scorers: [defineScorer({ id: "stuck", score: () => { scoring++; return new Promise<number>(() => { }); } })], scorerIds: ["stuck"] });
+    const { id } = await evals.experiments.start({ datasetId: "d" });
+    await vi.waitFor(() => expect(scoring).toBe(1));
+    // The computer slept.
+    vi.setSystemTime(Date.now() + EVAL_LEASE_MS + 1);
+    await evals.experiments.continue(id);
+    await vi.waitFor(() => expect(scoring).toBe(2));
+    await vi.advanceTimersByTimeAsync(EVAL_LEASE_MS / 3 + 1);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(await evals.experiments.cancel(id)).toMatchObject({ status: "cancelled" });
+  } finally { vi.useRealTimers(); }
+});
+
+it("takes message instances and undefined optional fields", async () => {
+  const { evals } = await setup([]), result = { tool: "refund", output: 1, error: undefined };
+  const evalCase = await evals.cases.create({ datasetId: "d", input: [new HumanMessage("Hi")], toolResults: [{ ...result, arguments: undefined, anyArguments: true }, { ...result, arguments: { order: 1 } }] } as never);
+  expect(evalCase).toMatchObject({ input: [{ role: "user", content: [{ text: "Hi" }] }], toolResults: [{ tool: "refund", anyArguments: true, output: 1 }, { arguments: { order: 1 }, output: 1 }] });
+  await expect(evals.cases.create({ datasetId: "d", input: "x", metadata: { when: new Date() } as never })).rejects.toEqual(code("InvalidData"));
+  expect((await evals.cases.create({ datasetId: "d", input: "x", toolResults: [{ tool: "refund", anyArguments: true, error: "" }] })).toolResults).toEqual([{ tool: "refund", anyArguments: true, error: "" }]);
+});
+
+it("refuses a scorer named twice in a dataset", async () => {
+  const { evals } = await setup([]);
+  await expect(evals.datasets.update("d", { scorers: ["a", "a"] })).rejects.toEqual(code("InvalidData"));
+});
+
+it("keeps an experiment's failure when an answer is refused", async () => {
+  const store = new MemoryEvalStore(), { evals } = await setup([call(1)], { cases: 2, store }), read = store.getCase.bind(store);
+  const broken = vi.spyOn(store, "getCase").mockImplementation(async (id, query) => { if (id === "c1") throw new Error("Database is gone"); return read(id, query); });
+  await expect(evals.experiments.run({ datasetId: "d", concurrency: 1 })).rejects.toThrow("Database is gone");
+  broken.mockRestore();
+  const [failed] = (await evals.experiments.list({ datasetId: "d" })).items, [result] = (await evals.experiments.results(failed!.id)).items;
+  await evals.cases.delete("c0");
+  await expect(evals.experiments.answer(failed!.id, { resultId: result!.id, answers: [{ tool: "refund", anyArguments: true, output: 1 }] })).rejects.toEqual(code("EvalCaseNotFound"));
+  expect(await evals.experiments.get(failed!.id)).toMatchObject({ status: "failed", error: { message: "Database is gone" } });
+});
+
+it("exports the rules a store of one's own needs", () => {
+  for (const name of [
+    "prepareEvalDataset", "changeEvalDataset", "prepareEvalCase", "changeEvalCase", "answerEvalCase", "prepareEvalExperiment", "claimEvalExperiment", "renewEvalExperiment", "saveEvalResult",
+    "finishEvalExperiment", "evalResultId", "evalDatasetNotFound", "evalCaseNotFound", "evalExperimentNotFound", "evalAlreadyExists", "evalDatasetInUse", "evalBinding", "evalAfter", "evalPage",
+  ])
+    expect((entry as Record<string, unknown>)[name], name).toBeTypeOf("function");
 });

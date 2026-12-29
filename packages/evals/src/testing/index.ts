@@ -23,7 +23,7 @@ const result = (caseId: string, status: SaveEvalResult["status"], over: Partial<
   messages: [], tools: [{ toolName: "refund", arguments: { order: 1 }, status: "succeeded", output: { ok: true }, error: null, real: false }], checks: [], scores: [], waitingFor: [],
   usage: usage(10), judgeUsage: aggregateUsage([]), durationMs: 5, error: null, ...over,
 });
-const REPLAY: EvalReplay = { models: [], tools: [{ tool: "look_up", arguments: { order: 1 }, result: { output: "found" } }] };
+const REPLAY: EvalReplay = { unusedUsage: aggregateUsage([]), models: [], tools: [{ tool: "look_up", arguments: { order: 1 }, result: { output: "found" } }] };
 
 /** Shared behavior every EvalStore implementation must pass. */
 export function evalStoreConformance(name: string, factory: () => Promise<EvalStore>): void {
@@ -168,7 +168,8 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       const huge = "x".repeat(MAX_RESULT_CHARS);
       const { result: saved } = await store.saveResult(id, version, result("c1", "waiting", { tools: [{ toolName: "refund", arguments: { huge }, status: "succeeded", output: huge, error: null, real: true }] }), REPLAY);
       expect(saved).toMatchObject({ text: "hello", messages: null, tools: [{ toolName: "refund", arguments: {}, output: null, real: true }] });
-      expect(await store.getReplay(saved.id)).toBeNull();
+      // It pays for its models again, so what it already paid is kept.
+      expect(await store.getReplay(saved.id)).toEqual({ models: [], tools: [], unusedUsage: saved.usage });
     }));
 
     it("claims a waiting, failed or abandoned experiment and nothing else", withFakeDate(async (store) => {

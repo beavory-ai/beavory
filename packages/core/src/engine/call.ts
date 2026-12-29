@@ -20,8 +20,10 @@ const MISSING_PROVIDER = "MissingProvider";
 const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable model instance";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 
-/** Reads the selection against the Agent's default model; an adapter of the same connection changes model itself. */
-/** The model a selection means for the Agent; throws when nothing can run it. */
+/**
+ * The model a selection means for the Agent, read against its default model; an adapter of the same connection changes
+ * model itself. Throws when nothing can run it.
+ */
 export function chooseModel(
   agent: Agent<any, any, any>,
   selection: ModelSelection,

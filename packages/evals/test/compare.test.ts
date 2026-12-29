@@ -79,6 +79,11 @@ it("leaves out waiting and error results, and lists a case that has nothing else
   expect(comparison.usage.experiment.metrics.inputTokens!.knownTotal).toBe(5);
 });
 
+it("lists a case of which some repetitions broke, and compares the others", async () => {
+  const { evals, run } = await setup([...texts("ok", "ok", "ok"), { error: new Error("Rate limited") }, { text: "ok" }, { error: new Error("Rate limited") }]);
+  expect(await evals.experiments.compare(await run(3), await run(3))).toMatchObject({ unfinished: ["c00"], cases: [{ caseId: "c00" }], results: { baseline: 3, experiment: 1 } });
+});
+
 it("lists changed, added and removed cases and compares the others", async () => {
   const { evals, run } = await setup(texts(...times(8, "ok")), { cases: 4 });
   const baseline = await run();

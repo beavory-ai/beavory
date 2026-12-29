@@ -1,11 +1,11 @@
 import {
-  aggregateUsage, canonicalJson, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
-  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type Scope, type StateTool, type StreamOutcome, type StreamStatus, type Tool, type ToolExecutionRecord, type UsageSummary,
+  adapterUsage, aggregateUsage, canonicalJson, DATA_TARGET, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type ErrorInfo, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
+  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type ModelUsage, type Scope, type StateTool, type StreamOutcome, type StreamStatus, type Tool, type ToolExecutionRecord, type UsageSummary,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { checkExpected } from "./expected.js";
-import { findApproval, SavedResults } from "./saved-results.js";
-import type { Scorer } from "./scorer.js";
+import { findApprovals, SavedResults } from "./saved-results.js";
+import { NoScoreError, type Scorer } from "./scorer.js";
 import type { SaveEvalResult } from "./store.js";
 import { addUsage } from "./store-state.js";
 import {
@@ -14,6 +14,7 @@ import {
 
 /** Core's `engine/trial-symbol.ts`: how an experiment answers the tools and models of a run. */
 export const TRIAL = Symbol.for("beavory.agentTrial");
+const INVALID_DATA = "InvalidData";
 const NO_SAVED_RESULT = "This case has no saved result for the call yet";
 
 export interface RunCaseOptions {
@@ -45,27 +46,34 @@ export async function runCase({ agent, evalCase, model, modelOptions, realTools,
       const asked = questionOf(agent, outcome), value = trial.answer(approvals, asked);
       if (!value) {
         trial.waitForApproval(asked);
-        await agent.abort(outcome.streamId);
         break;
       }
-      outcome = await play(agent, { resume: { interrupt: outcome.interrupt, value: value.value } }, {
-        scope, signal: callSignal,
-        // Any other model is found again by its reference.
-        ...(typeof model === "object" && "stream" in model ? { model, modelOptions } : {}),
-      });
+      try {
+        outcome = await play(agent, { resume: { interrupt: outcome.interrupt, value: value.value } }, {
+          scope, signal: callSignal,
+          // Any other model is found again by its reference.
+          ...(typeof model === "object" && "stream" in model ? { model, modelOptions } : {}),
+        });
+      } catch (refused) {
+        // An answer that does not fit the question: it stays open for the next saved answer, or for a person.
+        if (!(refused instanceof RefusedRun && refused.info.code === INVALID_DATA && refused.info.details?.target === DATA_TARGET.RESPONSE)) throw refused;
+      }
     }
   } catch (caught) {
     signal.throwIfAborted();
     if (!trial.waitingFor.length) error = caught;
+  } finally {
+    // Nobody answers it any more. It may have ended by itself meanwhile.
+    if (outcome?.status === "suspended") await agent.abort(outcome.streamId).catch(() => { });
   }
   signal.throwIfAborted();
   const result: CaseResult = {
     caseId: evalCase.id, status: EVAL_RESULT_STATUS.PASSED, case: { input, context, toolResults, approvals, expected, metadata }, text: outcome?.text ?? "", output: outcome?.output ?? null,
     messages: [...(outcome?.messages ?? [])], tools: trial.calls(outcome?.tools ?? []), checks: [], scores: [], waitingFor: trial.waitingFor,
-    usage: outcome?.usage ?? aggregateUsage([]), judgeUsage: aggregateUsage([]), durationMs: Math.round(performance.now() - startedAt), error: null,
+    usage: addUsage(outcome?.usage ?? aggregateUsage([]), trial.unusedUsage()), judgeUsage: aggregateUsage([]), durationMs: Math.round(performance.now() - startedAt), error: null,
   };
-  if (trial.waitingFor.length) return { result: { ...result, status: EVAL_RESULT_STATUS.WAITING }, replay: trial.record };
-  const broken = error === undefined ? outcome?.status === "failed" ? outcome.error : null : errorInfo(error);
+  if (trial.waitingFor.length) return { result: { ...result, status: EVAL_RESULT_STATUS.WAITING }, replay: { ...trial.record, unusedUsage: trial.unusedUsage() } };
+  const broken = error === undefined ? outcome?.status === "failed" ? outcome.error : null : error instanceof RefusedRun ? error.info : errorInfo(error);
   if (broken) return { result: { ...result, status: EVAL_RESULT_STATUS.ERROR, error: broken }, replay: null };
 
   const checks = checkExpected(expected, result);
@@ -75,6 +83,19 @@ export async function runCase({ agent, evalCase, model, modelOptions, realTools,
   return { result: { ...result, ...scored, checks, status }, replay: null };
 }
 
+/** Rejects when the signal aborts, also while the work ignores it. */
+async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  let stop!: () => void;
+  const aborted = new Promise<never>((_, reject) => { stop = () => reject(signal.reason); });
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    return await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
 /** With nothing to check, reaching its end is all that can be asked of the agent. */
 function verdict(checks: readonly EvalCheck[], scores: readonly EvalScore[], completed: boolean): "passed" | "failed" {
   const verdicts = [...checks, ...scores].flatMap(({ passed }) => passed ?? []);
@@ -82,7 +103,8 @@ function verdict(checks: readonly EvalCheck[], scores: readonly EvalScore[], com
 }
 
 async function score(scorers: readonly Scorer[], input: Parameters<Scorer["run"]>[0], signal: AbortSignal) {
-  const settled = await Promise.allSettled(scorers.map(async (scorer) => scorer.run(input, signal)));
+  // A copy each, so that one that sorts in place changes neither the result nor what the others see.
+  const settled = await untilAborted(Promise.allSettled(scorers.map(async (scorer) => scorer.run(structuredClone(input), signal))), signal);
   const scores: EvalScore[] = [];
   let judgeUsage: UsageSummary = aggregateUsage([]), error: CaseResult["error"] = null;
   for (const [index, one] of settled.entries()) {
@@ -90,6 +112,7 @@ async function score(scorers: readonly Scorer[], input: Parameters<Scorer["run"]
       if (one.value.score) scores.push(one.value.score);
       judgeUsage = addUsage(judgeUsage, one.value.usage);
     } else {
+      if (one.reason instanceof NoScoreError) judgeUsage = addUsage(judgeUsage, one.reason.usage);
       const info = errorInfo(one.reason);
       error ??= { ...info, message: `Scorer ${scorers[index]!.id}: ${info.message}` };
     }
@@ -97,12 +120,18 @@ async function score(scorers: readonly Scorer[], input: Parameters<Scorer["run"]
   return { scores, judgeUsage, error };
 }
 
+/** A call that the Agent refused before it began, so that it has no outcome. */
+class RefusedRun extends Error {
+  constructor(readonly info: ErrorInfo) { super(info.message); }
+}
 /** One call of the Agent up to its end or its next question; a failed run is an outcome too. */
 async function play(agent: Agent<any, any, any>, input: unknown, options: object): Promise<StreamOutcome> {
-  let outcome: StreamOutcome | undefined;
+  let outcome: StreamOutcome | undefined, refused: ErrorInfo | undefined;
   for await (const event of agent.stream(input as never, options as never) as AsyncIterable<{ type: string; payload: unknown }>)
     if (event.type === "stream.end" || event.type === "stream.suspended") outcome = event.payload as StreamOutcome;
-  return outcome!;
+    else if (event.type === "stream.error") refused = (event.payload as { error: ErrorInfo }).error;
+  if (!outcome) throw refused ? new RefusedRun(refused) : new Error("The agent ended without an outcome");
+  return outcome;
 }
 
 interface Question {
@@ -145,7 +174,7 @@ class CaseTrial {
   /** Ends the run once it waits. */
   readonly stop = new AbortController();
   readonly waitingFor: EvalWaitingFor[] = [];
-  readonly record: EvalReplay = { models: [], tools: [] };
+  readonly record: Pick<EvalReplay, "models" | "tools"> = { models: [], tools: [] };
   readonly #saved: SavedResults;
   readonly #real: ReadonlySet<string>;
   #models: EvalReplay["models"];
@@ -154,14 +183,19 @@ class CaseTrial {
   readonly #inner: { parent: string; call: EvalToolCall }[] = [];
   /** Scripts that miss a result: they get nothing more. */
   readonly #ended = new Set<string>();
-  /** The approvals each question was given since the last model call. */
+  /** The questions that got an answer since the last model call. */
   readonly #given = new Set<string>();
+  /** Which of the answers to equal questions is next. */
+  readonly #nextAnswer = new Map<string, number>();
+  /** Of model answers that this run could not use. */
+  #unused: UsageSummary;
 
   constructor(saved: ConstructorParameters<typeof SavedResults>[0], real: ReadonlySet<string>, replay: EvalReplay | null) {
     this.#saved = new SavedResults(saved);
     this.#real = real;
     this.#models = [...(replay?.models ?? [])];
     this.#tools = [...(replay?.tools ?? [])];
+    this.#unused = replay?.unusedUsage ?? aggregateUsage([]);
   }
 
   async tool({ tool, arguments: args, parent }: { tool: string; arguments: JsonObject; parent: string | null }, run: () => Promise<unknown>): Promise<unknown> {
@@ -192,6 +226,7 @@ class CaseTrial {
       yield { type: "response", response: next.response };
       return;
     }
+    this.#unused = addUsage(this.#unused, usageOf([...(next ? [next] : []), ...this.#models]));
     this.#models = [];
     let response: ModelResponse | undefined, usage: ModelResponse["usage"];
     for await (const chunk of run()) {
@@ -202,13 +237,25 @@ class CaseTrial {
     if (response) this.record.models.push({ request: digest, response: { ...response, ...(response.usage ?? usage ? { usage: response.usage ?? usage } : {}) } });
   }
 
-  /** The saved value for a question. One approval answers a call once, so a tool that keeps asking is not answered for ever. */
+  /** The tokens that were paid for and are in no answer of this run. */
+  unusedUsage(): UsageSummary {
+    return addUsage(this.#unused, usageOf(this.#models));
+  }
+
+  /**
+   * The saved answer to a question: equal questions get theirs in order, and the last one repeats. A question that is
+   * asked again gets only another answer, so a tool that keeps asking is not answered for ever.
+   */
   answer(approvals: readonly SavedApproval[], { interrupt, call, refused }: Question): SavedApproval | undefined {
-    if (refused) return undefined;
     const execution = interrupt.kind === "tool-result" && call?.tool !== interrupt.actionRef?.toolName ? interrupt.id : String(interrupt.actionRef?.toolExecutionId);
-    const left = approvals.filter((_, index) => !this.#given.has(`${index}:${execution}`));
-    const found = findApproval(left, interrupt, call);
-    if (found) this.#given.add(`${approvals.indexOf(found)}:${execution}`);
+    const fitting = findApprovals(approvals, interrupt, call), key = canonicalJson([interrupt.definitionId, call ? [call.tool, call.arguments] : [null, interrupt.payload]]);
+    const question = `${execution}:${key}`, next = this.#nextAnswer.get(key) ?? 0;
+    const index = refused || this.#given.has(question) ? next : Math.min(next, fitting.length - 1), found = fitting[index];
+    if (!found) return undefined;
+    this.#given.add(question);
+    this.#nextAnswer.set(key, index + 1);
+    if (declines(interrupt, call, found.value))
+      this.#inner.push({ parent: String(interrupt.actionRef?.toolExecutionId), call: { toolName: call!.tool, arguments: call!.arguments, status: "denied", output: null, error: null, real: false } });
     return found;
   }
 
@@ -277,6 +324,13 @@ export function messageValue(message: { readonly content: readonly ContentPart[]
   if (content.length === 1 && first!.type === "data") return first!.data;
   return content.length && content.every((part) => part.type === "text") ? content.map((part) => (part as { text: string }).text).join("\n") : null;
 }
+
+/** Whether an answer declines a call inside Code Mode, which then ends without asking the trial. */
+const declines = ({ actionRef, payload }: InterruptRecord, call: Question["call"], value: JsonValue): boolean =>
+  call !== null && call.tool !== actionRef?.toolName && (payload as { kind?: unknown } | null)?.kind === "approval" && (value as { approved?: unknown } | null)?.approved === false;
+
+const usageOf = (models: EvalReplay["models"]): UsageSummary =>
+  aggregateUsage(models.map(({ response }, index) => ({ id: String(index), usage: adapterUsage(response.usage ?? {} as ModelUsage) })));
 
 /** Message ids are generated, so an equal conversation has other ones. */
 function digestOf({ messages, ...request }: ModelRequest): string {

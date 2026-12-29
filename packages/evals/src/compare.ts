@@ -36,7 +36,7 @@ export interface EvalComparison {
   changed: string[];
   added: string[];
   removed: string[];
-  /** Cases with only waiting, failed or no results on one side; not compared. */
+  /** Cases with waiting, broken or missing results on one side; compared by their other results, if both sides have any. */
   unfinished: string[];
   /** How many results of the compared cases `usage` and `durationMs` add up. */
   results: { baseline: number; experiment: number };
@@ -65,10 +65,8 @@ export async function compareExperiments(store: EvalStore, baseline: EvalExperim
   const sameScorers = sameScorersOf(baseline, experiment), pairs = new Map<string, { baseline: number; experiment: number }[]>();
   for (const caseId of baseline.caseIds.filter((id) => experiment.caseIds.includes(id))) {
     const sides = { baseline: before.get(caseId), experiment: after.get(caseId) };
-    if (!sides.baseline || !sides.experiment) {
-      comparison.unfinished.push(caseId);
-      continue;
-    }
+    if ((sides.baseline?.count ?? 0) < baseline.repeat || (sides.experiment?.count ?? 0) < experiment.repeat) comparison.unfinished.push(caseId);
+    if (!sides.baseline || !sides.experiment) continue;
     if (new Set([...sides.baseline.digests, ...sides.experiment.digests]).size > 1) {
       comparison.changed.push(caseId);
       continue;

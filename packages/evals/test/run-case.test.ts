@@ -222,3 +222,86 @@ it("rejects with the signal's reason when it is stopped", async () => {
   setTimeout(() => stop.abort(new Error("stopped")), 10);
   await expect(running).rejects.toThrow("stopped");
 });
+
+it("asks again for an approval whose answer does not fit, keeps what was paid, and takes the next answer", async () => {
+  const { agent, model } = agentOf(CALL, [counted("refund").tool]), controller = await withPlugins(agent, asking);
+  const approval = { interruption: "approve", ...refund }, toolResults = [{ ...refund, output: 1 }];
+  const waiting = await run(agent, { evalCase: { toolResults, approvals: [{ ...approval, value: "yes" }] } });
+  expect(waiting.result).toMatchObject({ status: "waiting", error: null, waitingFor: [{ kind: "approval", interruption: "approve" }], usage: { metrics: { inputTokens: { knownTotal: 10 } } } });
+  expect((await run(agent, { replay: waiting.replay, evalCase: { toolResults, approvals: [{ ...approval, value: "yes" }, { ...approval, value: true }] } })).result).toMatchObject({ status: "passed", text: "Refunded 1" });
+  expect(model.calls).toHaveLength(2);
+  await controller.dispose();
+});
+
+it("gives equal questions their answers in order", async () => {
+  const { agent } = agentOf([CALL[0]!, ...CALL, CALL[0]!, ...CALL], [counted("refund").tool]), controller = await withPlugins(agent, asking);
+  const statuses = async (...values: boolean[]) => (await run(agent, {
+    evalCase: { toolResults: [{ ...refund, output: 1 }], approvals: values.map((value) => ({ interruption: "approve", ...refund, value })) },
+  })).result.tools.map(({ status }) => status);
+  expect(await statuses(false, true)).toEqual(["denied", "succeeded"]);
+  expect(await statuses(true, false)).toEqual(["succeeded", "denied"]);
+  await controller.dispose();
+});
+
+it("names the real error of a run that is refused before it starts", async () => {
+  const { agent } = agentOf([{ text: "Hi" }], []);
+  const needy = createTool({ name: "needy", description: "Needs a user", inputSchema: z.object({}), contextSchema: z.object({ user: z.string() }), execute: () => 1 }) as unknown as Tool;
+  const controller = await withPlugins(agent, plugin((setup) => { setup.tools.register(needy); }));
+  const { error } = (await run(agent, { evalCase: { context: { user: 1 } } })).result;
+  expect(error!.message).not.toContain("undefined");
+  expect(error!.code).toBe("InvalidData");
+  await controller.dispose();
+});
+
+it("stops while a scorer ignores the signal", async () => {
+  const stop = new AbortController(), { agent } = agentOf([{ text: "Hi" }], []);
+  const running = run(agent, { signal: stop.signal, scorers: [defineScorer({ id: "stuck", score: () => new Promise<number>(() => { }) })] });
+  setTimeout(() => stop.abort(new Error("stopped")), 20);
+  await expect(running).rejects.toThrow("stopped");
+});
+
+it("gives each scorer a copy of its own", async () => {
+  const scorers = [defineScorer({ id: "greedy", score: ({ tools, messages }) => { tools.length = 0; messages.reverse(); return 1; } }), defineScorer({ id: "count", score: ({ tools }) => tools.length })];
+  const { result } = await run(agentOf(CALL, [counted("refund").tool]).agent, { scorers, evalCase: { toolResults: [{ ...refund, output: 1 }] } });
+  expect(result).toMatchObject({ tools: [{ toolName: "refund" }], scores: [{}, { scorer: "count", score: 1 }] });
+  expect(result.messages![0]!.role).toBe("assistant");
+});
+
+it("records a call that a person declined in Code Mode", async () => {
+  const code = "return await shop.refund({ order: 1 });", { agent } = agentOf([{ toolCalls: [{ name: "codemode", input: { code } }] }, { text: "Done" }], []);
+  const controller = await withPlugins(agent, new CodeModePlugin({ tools: { shop: [counted("refund").tool] }, requireApproval: ["shop.refund"] }));
+  const approvals = [{ interruption: "codemode", tool: "shop.refund", arguments: { order: 1 }, value: { approved: false } }];
+  expect((await run(agent, { evalCase: { approvals, expected: { notCalls: ["shop.refund"] } } })).result).toMatchObject({
+    status: "failed", tools: [{ toolName: "codemode" }, { toolName: "shop.refund", status: "denied", output: null, real: false }],
+  });
+  await controller.dispose();
+});
+
+it("leaves no waiting run behind when it is stopped at a question", async () => {
+  const stop = new AbortController(), { agent } = agentOf(CALL, [counted("refund").tool]);
+  const controller = await withPlugins(agent, plugin((setup) => {
+    setup.interruptions.register(approve);
+    setup.hook(toolHooks.before, (_event, context) => context.suspend(approve));
+  }));
+  const aborted = vi.spyOn(agent, "abort"), asked: string[] = [], stream = agent.stream.bind(agent);
+  vi.spyOn(agent, "stream").mockImplementation(((...args: Parameters<typeof stream>) => {
+    const events = stream(...args);
+    return (async function* () { for await (const event of events) { yield event; if (event.type === "stream.suspended") { asked.push(event.payload.streamId); stop.abort(new Error("stopped")); } } })();
+  }) as never);
+  await expect(run(agent, { signal: stop.signal, evalCase: { approvals: [{ interruption: "approve", ...refund, value: true }] } })).rejects.toThrow("stopped");
+  expect(asked).toHaveLength(1);
+  expect(aborted.mock.calls.map(([id]) => id)).toEqual(asked);
+  await controller.dispose();
+});
+
+it("counts the tokens of answers that a continued run could not use", async () => {
+  let time = 0;
+  const { agent } = agentOf([CALL[0]!, CALL[0]!, ...CALL], [counted("refund").tool]);
+  const controller = await withPlugins(agent, plugin((setup) => {
+    setup.hook(contextHooks.prepare, ({ payload }) => ({ ...payload, instructions: { sections: [{ id: "time", content: String(time++), order: 0 }] } }));
+  }));
+  const tokens = ({ result }: Awaited<ReturnType<typeof run>>) => result.usage.metrics.inputTokens.knownTotal;
+  const first = await run(agent), second = await run(agent, { replay: first.replay }), third = await run(agent, { replay: second.replay, evalCase: { toolResults: [{ ...refund, output: 1 }] } });
+  expect([first, second, third].map(tokens)).toEqual([10, 20, 50]);
+  await controller.dispose();
+});

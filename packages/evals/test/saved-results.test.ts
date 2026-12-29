@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { findApproval, SavedResults } from "../src/saved-results.js";
+import { findApprovals, SavedResults } from "../src/saved-results.js";
 import type { SavedApproval, SavedToolResult } from "../src/types.js";
 
 const saved = (output: string, args: Record<string, unknown> | null = { a: 1, b: { c: [1, 2] } }): SavedToolResult =>
@@ -28,20 +28,20 @@ const interrupt = (payload: unknown = null) => ({ definitionId: "approve", paylo
 const approval: SavedApproval = { interruption: "approve", tool: "refund", arguments: { orderId: 1042 }, value: true };
 
 it("uses an approval only for its question, tool and arguments", () => {
-  const find = (tool: string, args: object, definitionId = "approve") => findApproval([approval], { definitionId, payload: null } as never, { tool, arguments: args as never });
-  expect(find("refund", { orderId: 1042 })).toBe(approval);
-  expect(find("refund", { orderId: 1043 })).toBeUndefined();
-  expect(find("cancel", { orderId: 1042 })).toBeUndefined();
-  expect(find("refund", { orderId: 1042 }, "other")).toBeUndefined();
-  expect(findApproval([approval], interrupt(), null)).toBeUndefined();
+  const find = (tool: string, args: object, definitionId = "approve") => findApprovals([approval], { definitionId, payload: null } as never, { tool, arguments: args as never });
+  expect(find("refund", { orderId: 1042 })).toEqual([approval]);
+  expect(find("refund", { orderId: 1043 })).toEqual([]);
+  expect(find("cancel", { orderId: 1042 })).toEqual([]);
+  expect(find("refund", { orderId: 1042 }, "other")).toEqual([]);
+  expect(findApprovals([approval], interrupt(), null)).toEqual([]);
 });
 
 it("compares the payload when the question belongs to no tool call", () => {
   const plain: SavedApproval = { interruption: "approve", payload: { amount: 5 }, value: true };
-  expect(findApproval([plain], interrupt({ amount: 5 }), null)).toBe(plain);
-  expect(findApproval([plain], interrupt({ amount: 6 }), null)).toBeUndefined();
-  expect(findApproval([plain], interrupt({ amount: 5 }), { tool: "refund", arguments: {} })).toBeUndefined();
+  expect(findApprovals([plain], interrupt({ amount: 5 }), null)).toEqual([plain]);
+  expect(findApprovals([plain], interrupt({ amount: 6 }), null)).toEqual([]);
+  expect(findApprovals([plain], interrupt({ amount: 5 }), { tool: "refund", arguments: {} })).toEqual([]);
   // Without a payload an approval fits only a question without one.
-  expect(findApproval([{ interruption: "approve", value: true }], interrupt({ amount: 5 }), null)).toBeUndefined();
-  expect(findApproval([{ interruption: "approve", value: true }], interrupt(), null)).toBeDefined();
+  expect(findApprovals([{ interruption: "approve", value: true }], interrupt({ amount: 5 }), null)).toEqual([]);
+  expect(findApprovals([{ interruption: "approve", value: true }], interrupt(), null)).toHaveLength(1);
 });

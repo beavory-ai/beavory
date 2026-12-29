@@ -44,7 +44,13 @@ it("judges the structured output when the agent gave one", async () => {
 
 it.each([[{ reason: "x", score: 7 }], [{ score: 1 }], ["plain text"]])("fails when the judge keeps answering %j", async (value) => {
   const model = new MockModel(Array.from({ length: 10 }, () => answer(value)));
-  await expect(judge({ id: "j", model, criteria: CRITERIA }).run(INPUT, signal)).rejects.toThrow();
+  await expect(judge({ id: "j", model, criteria: CRITERIA }).run(INPUT, signal)).rejects.toThrow("score from 0 to 1");
+});
+
+it("reports the tokens of a judge that gave no score", async () => {
+  const model = new MockModel(Array.from({ length: 10 }, () => answer({ reason: "x", score: 7 }, { inputTokens: 100 })));
+  const error = await judge({ id: "j", model, criteria: CRITERIA }).run(INPUT, signal).catch((caught) => caught);
+  expect(error.usage.metrics.inputTokens.knownTotal).toBe(100 * model.calls.length);
 });
 
 it("stops with the signal", async () => {

@@ -1,7 +1,7 @@
 import { Agent, fail, randomIds, type ModelAdapter } from "@beavory/core";
 import { z } from "zod";
 import { INVALID_CONFIGURATION } from "./errors.js";
-import { describeScorer, toScore, type Scorer, type ScorerInput } from "./scorer.js";
+import { describeScorer, NoScoreError, toScore, type Scorer, type ScorerInput } from "./scorer.js";
 
 const JUDGE_ID_KIND = "judge";
 const INSTRUCTIONS = `You grade one answer of an AI agent against the criteria below.
@@ -30,8 +30,10 @@ export function judge({ id, model, criteria, min }: JudgeOptions): Scorer {
   return {
     ...described, judge: { model: model.ref, criteria },
     async run(input, signal) {
-      const { output, usage } = await agent.generate(JSON.stringify(shown(input)), { outputSchema: VERDICT, signal });
-      return { score: toScore(id, min, VERDICT.parse(output)), usage };
+      const { output, usage, error } = await agent.generate(JSON.stringify(shown(input)), { outputSchema: VERDICT, signal });
+      signal.throwIfAborted();
+      if (!output) throw new NoScoreError(`The judge gave no reason with a score from 0 to 1${error ? `: ${error.message}` : ""}`, usage);
+      return { score: toScore(id, min, output), usage };
     },
   };
 }

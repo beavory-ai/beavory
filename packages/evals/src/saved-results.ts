@@ -25,13 +25,13 @@ export class SavedResults {
 }
 const keyOf = (tool: string, args: JsonObject | null): string => canonicalJson([tool, args]);
 
-/** `call`: the tool call the question is about, or null. */
-export function findApproval(
+/** The answers to a question. `call`: the tool call the question is about, or null. */
+export function findApprovals(
   approvals: readonly SavedApproval[],
   { definitionId, payload }: Pick<InterruptRecord, "definitionId" | "payload">,
   call: { tool: string; arguments: JsonObject } | null,
-): SavedApproval | undefined {
+): SavedApproval[] {
   const asked = canonicalJson(call ? [call.tool, call.arguments] : [null, payload ?? null]);
-  return approvals.find((approval) => approval.interruption === definitionId
+  return approvals.filter((approval) => approval.interruption === definitionId
     && canonicalJson(approval.tool === undefined ? [null, approval.payload ?? null] : [approval.tool, approval.arguments ?? {}]) === asked);
 }

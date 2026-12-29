@@ -77,7 +77,7 @@ In a Vitest file: `expect(experiment.summary.failed + experiment.summary.errors 
 | `input` | text or messages |
 | `context` | checked by the agent's `contextSchema` when the case runs |
 | `toolResults` | `{ tool, arguments, output }`, or `error` in place of `output`. `anyArguments: true` in place of `arguments` fits every call. Several results for equal calls are given in order, and the last one repeats |
-| `approvals` | `{ interruption, tool, arguments, value }`: the answer to an approval. It fits only equal arguments, so a yes for order 1042 never approves order 1043 |
+| `approvals` | `{ interruption, tool, arguments, value }`: the answer to an approval. It fits only equal arguments, so a yes for order 1042 never approves order 1043. Several answers to equal questions are given in order, and the last one repeats |
 | `expected` | `includes`, `excludes`: texts, compared without case. `calls`: tool calls, with `callsInOrder` when their order matters. `notCalls`: tools it must not call. `answer`: a model answer for a judge or your own scorer; nothing else compares it |
 | `metadata` | your own JSON, which scorers receive |
 
@@ -128,18 +128,20 @@ console.log(comparison.worse);    // the cases that pass less often than before
 
 The verdict is `better` or `worse` only when chance alone would give such a difference in at most 5 of 100 comparisons (a two-sided sign-flip test on the differences per case), otherwise `unclear`. With fewer than six cases that differ it is always `unclear`; look at `worse` then. It is `null` when the scorer's `min`, or the judge's model or criteria changed. The code of your own scorer cannot be compared, so give it another id when you change it.
 
-Cases are compared only where input, context and `expected` are the same. The others are listed as `changed`, `added`, `removed` or `unfinished`.
+Cases are compared only where input, context and `expected` are the same. Cases that are not are listed as `changed`, `added`, `removed` or `unfinished`, which also names cases where only some repetitions broke or wait.
 
 ## Limits
 
 - A saved output is parsed by the tool's `outputSchema` again. A schema that transforms its value transforms it twice.
 - An image or another result that is not data or text cannot be saved.
-- The messages of a result of more than 4 million characters are not kept.
+- A result of more than 4 million characters loses its messages and the arguments and outputs of its tools. If it waits, it starts from the beginning when it continues, so its model calls and real tools run again.
+- `arguments` are compared as the model wrote them. A default that your `inputSchema` fills in is not part of them.
+- `createFromRun` copies a tool message as the model saw it. A `tool.result` hook that changes messages changes it again.
 - Streams of the judge or of a plugin's own model calls are neither recorded nor replayed, so they are paid again when a result continues.
 
 ## Stores
 
-`MemoryEvalStore` keeps everything in the process, for tests and scripts. To write your own, implement `EvalStore` and check it with the shared suite, which needs `vitest`:
+`MemoryEvalStore` keeps everything in the process, for tests and scripts. To write your own, implement `EvalStore`: read the record, apply the rule for the write (`prepareEvalCase`, `claimEvalExperiment`, `saveEvalResult` and so on, exported from `@beavory/evals`) and store what it returns in one transaction. Page with `evalBinding`, `evalAfter` and `evalPage`. Check it with the shared suite, which needs `vitest`:
 
 ```ts
 import { evalStoreConformance } from "@beavory/evals/testing";

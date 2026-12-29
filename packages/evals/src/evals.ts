@@ -184,7 +184,9 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       try {
         await prepare(claimed);
       } catch (error) {
-        await this.#store.finishExperiment(id, claimed.version, { status: "waiting" });
+        // As it was. When this write fails too, the lease ends by itself.
+        const { status, error: failure } = experiment;
+        await this.#store.finishExperiment(id, claimed.version, status === "failed" ? { status, error: failure! } : { status: "waiting" }).catch(() => { });
         throw error;
       }
     }
@@ -216,7 +218,10 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     const run = new ExperimentRun(experiment, { store: this.#store, agent, scorers, model, concurrency }, signal);
     this.#runs.set(experiment.id, run);
     if (this.#closed) run.interrupt(closedWhileRunning());
-    const release = () => { this.#runs.delete(experiment.id); };
+    const release = () => {
+      // After its lease ended this process may have taken the experiment again.
+      if (this.#runs.get(experiment.id) === run) this.#runs.delete(experiment.id);
+    };
     run.done.then(release, release);
     return run;
   }

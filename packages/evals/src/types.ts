@@ -173,6 +173,8 @@ export interface EvalResult {
 
 /** What a waiting result already paid for, given to it again when it continues. */
 export interface EvalReplay {
+  /** Tokens of model answers that no longer fit the run; they stay in its usage. */
+  unusedUsage: UsageSummary;
   /** Model answers with the digest of their request. */
   models: { request: string; response: ModelResponse }[];
   /** What the real tools did, in the order of their calls. */

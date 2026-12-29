@@ -16,6 +16,11 @@ export interface Scorer extends ScorerDescription {
   run(input: ScorerInput, signal: AbortSignal): Promise<{ score: EvalScore | null; usage: UsageSummary }>;
 }
 
+/** A judge that answered without a score; its tokens are paid all the same. */
+export class NoScoreError extends BeavoryError {
+  constructor(message: string, readonly usage: UsageSummary) { super(INVALID_DATA, message); }
+}
+
 export interface ScorerOptions {
   id: string;
   /** A score below it fails the result; without it a number is information only. */

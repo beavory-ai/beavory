@@ -300,6 +300,7 @@ The [CLI](cli.md) can generate a project and files that follow the same layout a
 | Set up a project by hand | [Installation](installation.md) |
 | Run your first agent with a tool | [Quick start](quick-start.md) |
 | Generate a project and files | [CLI](cli.md) |
+| Chat with your agents and look inside their runs | [Playground](playground.md) |
 | Configure an Agent: instructions, limits, models | [Agents](agents/index.md) |
 | Give the model functions to call | [Tools](agents/tools.md) |
 | Show output as it arrives | [Streaming](agents/streaming.md) |

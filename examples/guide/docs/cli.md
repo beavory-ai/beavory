@@ -1,13 +1,13 @@
 ---
 title: CLI
-description: "Create a project, generate files and run graphs with one command."
+description: "Create a project, generate files, run graphs and open the playground with one command."
 ---
 
 # CLI
 
-`@beavory/cli` writes Beavory code for you and runs your graphs. `beavory new` creates a project that runs as soon as you install it, `beavory generate` adds a file such as an agent, a tool or a plugin, and `beavory graph` lists, runs, resumes and draws the graphs your project registers.
+`@beavory/cli` writes Beavory code for you and runs your graphs. `beavory new` creates a project that runs as soon as you install it, `beavory generate` adds a file such as an agent, a tool or a plugin, `beavory graph` lists, runs, resumes and draws the graphs your project registers, and `beavory dev` opens the [playground](playground.md) for the agents on your server.
 
-The CLI is a development tool with a narrow job. It never adds packages to your project, never edits a file that already exists, and never registers what it generates: it writes new files and prints what to do next. It does not run or serve your application either; you do that with `npm start` or your own server code.
+The CLI is a development tool with a narrow job. It never adds packages to your project, never edits a file that already exists, and never registers what it generates: it writes new files and prints what to do next. It does not run or serve your application either, and `beavory dev` only connects to a server that is already running; you do that with `npm start` or your own server code.
 
 ## Quickstart
 
@@ -61,6 +61,7 @@ Until you confirm, nothing is written. `beavory new` does not install dependenci
 | A new project that already runs, with the usual layout | `beavory new` |
 | A new agent, tool, plugin or graph file in that layout | `beavory generate` |
 | To run, resume or draw a graph without writing a script | `beavory graph` |
+| To chat with your agents and see their runs in the browser | `beavory dev`, the [playground](playground.md) |
 | To add Beavory to an application you already have, or to see every line yourself | [Installation](installation.md) and the [quick start](quick-start.md) |
 | To serve agents over HTTP | Your own code with [`@beavory/server`](server/index.md). The CLI does not start servers. |
 
@@ -503,5 +504,6 @@ Register a database store for any graph you want to resume from the CLI: `create
 | Store conversations in a database | [Storage](../integrations/storage.md) |
 | Build a real graph | [Graphs](graph/index.md) |
 | Serve the project over HTTP | [Server](server/index.md) |
+| Chat with your agents in the browser | [Playground](playground.md) |
 | Every graph command and flag | [Reference: Graph CLI](../reference/graph.md#cli) |
 | Template maintenance and source layout | [CLI README](../../../packages/cli/README.md) |

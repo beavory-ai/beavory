@@ -13,9 +13,11 @@ it("joins an answer over several model calls and puts each result in its call", 
     message("3", "tool", [text("refunded")], { toolCallId: "c1" }), message("4", "assistant", [text("Done")]), message("5", "user", [text("Thanks")]),
   ])).toEqual([
     { kind: "user", id: "1", parts: [text("Refund")] },
-    { kind: "answer", id: "2", messageIds: ["2", "4"], parts: [
-      text("Sure"), { type: "tool", id: "c1", name: "refund", arguments: { order: "42" }, status: "succeeded", result: [text("refunded")], error: null }, text("Done"),
-    ] },
+    {
+      kind: "answer", id: "2", messageIds: ["2", "4"], parts: [
+        text("Sure"), { type: "tool", id: "c1", name: "refund", arguments: { order: "42" }, status: "succeeded", result: [text("refunded")], error: null }, text("Done"),
+      ]
+    },
     { kind: "user", id: "5", parts: [text("Thanks")] },
   ]);
 });

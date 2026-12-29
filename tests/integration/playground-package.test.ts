@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 const execute = promisify(execFile);
 const PACK_TIMEOUT_MS = 60_000;
 /** `npx @beavory/cli` downloads this each time a version is new: raise it only for something developers use. */
-const MAX_PACKED_BYTES = 2 * 1024 * 1024;
+const MAX_PACKED_BYTES = 1024 * 1024;
 
 it("packs the playground into the CLI, small and without its build dependencies", async () => {
   const directory = await mkdtemp(join(tmpdir(), "beavory-playground-pack-"));

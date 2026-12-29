@@ -202,18 +202,20 @@ it prints what to install.
     HTTP/SSE.
 
   Integrations consume the HTTP/SSE API and build their own UI.
-- **A future `beavory dev` will open a playground** for looking at agents and runs.
-  Chat and inspecting stored Sessions, Threads or history belong there, not in CLI
-  commands.
-  - The playground must never be a project dependency, because production does
-    not need it.
-  - Whether it is a hosted UI or ships inside the CLI is open.
+- **`beavory dev` opens the playground** (2026-12-29): a web page for chatting with
+  the agents of a running server and looking at their runs.
+  - It ships inside the CLI and is never a project dependency, because production
+    does not need it.
+  - It connects to the server the developer started. It does not start, import or
+    reload a project.
+  - Hosting it for a team is the same command with `--host`, and needs `server.auth`.
 - **`beavory new` adds no `dev` script and no package.** `beavory generate graph`
   prints the `@beavory/graph` install command and the registration line.
 
 ### Gap
 
-- The playground and the `beavory dev` that opens it.
+- The playground shows one chat at a time: no view across all runs, waiting approvals,
+  recovery, plugins or graphs yet.
 - `@beavory/core/plugin` `PluginManager` can discover, install, update and remove
   plugins, but the CLI has no command for it.
 - There is no command to export the OpenAPI document to a file, and no
@@ -221,8 +223,7 @@ it prints what to install.
 
 ### Direction
 
-Design the playground first; it decides what `beavory dev` does. Design the other
-commands when a concrete use case appears, without adding packages to a project.
+Extend the playground view by view. Design the other commands when a concrete use case appears, without adding packages to a project.
 
 ## TD-009 — MicroVM sandboxes through a hosted service
 

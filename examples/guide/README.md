@@ -10,6 +10,7 @@ Getting started
 - [Installation](docs/installation.md)
 - [Quick start](docs/quick-start.md)
 - [CLI](docs/cli.md)
+- [Playground](docs/playground.md)
 
 Build
 

@@ -2,12 +2,12 @@ import { useCallback, useMemo, useState } from "react";
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow, type Edge, type Node, type NodeChangeset, type NodeProps, type XYPosition } from "@xyflow/react";
 import "@xyflow/react/dist/base.css";
 import type { GraphInfo } from "@beavory/client";
-import { CircleCheckIcon, CircleXIcon, ClockIcon } from "lucide-react";
-import { Spinner } from "@/components/ui/spinner";
+import { KindIcon, StatusIcon } from "@/components/marks";
 import { DOT_SIZE, drawGraph, NODE_HEIGHT, NODE_WIDTH } from "@/lib/graph-layout";
 import type { NodeProgress, NodeStatus } from "@/lib/graph-progress";
 
 const STATUS_TEXT: Readonly<Record<NodeStatus, string>> = { running: "running", done: "done", waiting: "waiting for a person", failed: "failed" };
+const BORDERS: Readonly<Record<NodeStatus, string>> = { running: "border-kind-tool", done: "border-success/60", waiting: "border-warning", failed: "border-destructive" };
 const NODE_TYPES = { step: StepNode, dot: DotNode };
 const FIT = { padding: "8%", maxZoom: 1 } as const;
 /** React Flow would follow the device, whatever theme was chosen. */
@@ -45,14 +45,15 @@ function StepNode({ data }: NodeProps) {
   const { name, status, picked, onPick } = data as StepData;
   return (
     <>
-      <Handle type="target" position={Position.Left} className="invisible" />
+      <Handle type="target" position={Position.Top} className="invisible" />
       <button type="button" aria-label={status ? `${name}, ${STATUS_TEXT[status]}` : name} aria-pressed={picked} onClick={() => onPick(name)}
-        className={"flex size-full cursor-pointer items-center gap-2 rounded-md border bg-background px-3 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 "
-          + (picked ? "border-foreground " : status === "failed" ? "border-destructive " : status ? "border-muted-foreground " : "")}>
+        className={"flex size-full cursor-pointer items-center gap-2 rounded-lg border bg-card px-2.5 text-left text-sm font-medium shadow-xs outline-none hover:border-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 "
+          + (status ? BORDERS[status] : "") + (picked ? " ring-2 ring-ring/60" : "")}>
+        <KindIcon kind="node" />
         <span className="min-w-0 flex-1 truncate">{name}</span>
-        {status === "running" ? <Spinner className="size-3.5" /> : status === "done" ? <CircleCheckIcon className="size-3.5 shrink-0" /> : status === "waiting" ? <ClockIcon className="size-3.5 shrink-0" /> : status === "failed" && <CircleXIcon className="size-3.5 shrink-0 text-destructive" />}
+        {status && <StatusIcon status={status} />}
       </button>
-      <Handle type="source" position={Position.Right} className="invisible" />
+      <Handle type="source" position={Position.Bottom} className="invisible" />
     </>
   );
 }
@@ -61,9 +62,9 @@ function DotNode({ data }: NodeProps) {
   const { kind } = data as DotData;
   return (
     <div className="flex size-full items-center justify-center text-[10px] text-muted-foreground">
-      <Handle type="target" position={Position.Left} className="invisible" />
+      <Handle type="target" position={Position.Top} className="invisible" />
       {kind === "join" ? <span title="Waits for all of them" className="size-2.5 rounded-full border border-muted-foreground bg-background" /> : <span className="flex size-full items-center justify-center rounded-full border bg-background">{kind}</span>}
-      <Handle type="source" position={Position.Right} className="invisible" />
+      <Handle type="source" position={Position.Bottom} className="invisible" />
     </div>
   );
 }

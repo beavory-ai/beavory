@@ -107,7 +107,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   const details = (
     <Tabs value={tab} onValueChange={value => setTab(value as DetailsTab)} className="h-full min-h-0 gap-0">
       <div className="flex h-11 shrink-0 items-center border-b px-3"><TabsList><TabsTrigger value="trace" className="px-3">Trace</TabsTrigger><TabsTrigger value="config" className="px-3">Configuration</TabsTrigger></TabsList></div>
-      <TabsContent value="trace" className="min-h-0 overflow-y-auto p-3"><RunPanel key={key} chat={chat} agentId={agent.id} stored={stored} shown={shown} /></TabsContent>
+      <TabsContent value="trace" className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
       <TabsContent value="config" className="min-h-0 overflow-y-auto p-3">
         <AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} />
       </TabsContent>

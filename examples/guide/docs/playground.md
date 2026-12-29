@@ -77,9 +77,9 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 ## Run a graph
 
-The **Graphs** page draws a [graph](graph/index.md) from left to right. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
+The **Graphs** page draws a [graph](graph/index.md) from top to bottom. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
 
-Fill in the input at the right and click **Run**. Each node shows whether it is running, done, waiting for a person or failed. Click a node for the update it returned. When nodes wait for a person, their questions appear at the right with **Approve** and **Reject**, or a form. When several nodes wait, the graph goes on after the last answer.
+Fill in the input under the drawing and click **Run**. Each node shows whether it is running, done, waiting for a person or failed. At the right are the steps of the run, a node once for each time it ran. Click one, there or in the drawing, for the state it was given and the update it returned. When a node waits for a person, its step opens with **Approve** and **Reject**, or a form. When several nodes wait, the graph goes on after the last answer.
 
 Choose an earlier run at the top to see it on the same drawing. **Stop** cancels a run. **Continue** goes on with one that failed or was cut off, from its last finished step. When a run fails while you watch, the page marks the node if only one was at work. The server does not store which node failed, so an older run shows only that it failed.
 
@@ -87,13 +87,13 @@ The nodes run for real. The runs are kept in the [store](graph/storage.md) you r
 
 ## Look inside a run
 
-**Trace** shows the run of this chat while it happens: its status, time and tokens, then each turn with its model and tool calls. The bar below a call shows when it ran and for how long. Open a tool call for its input and output, or a model call for its time, tokens and why it ended. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
+**Trace** shows the run of this chat while it happens: a tree of the run with its model and tool calls, each with its time and status. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
 
-**What the model saw**, inside a model call, opens what that call was given: the instructions, every message, the names of the tools, the model options and the required output. It is read from the step stored before the call. When a plugin has a hook that may change the request after that, the drawer names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
+**What the model saw**, in a model call, is what that call was given: the instructions, every message, the names of the tools, the model options and the required output. It is read from the step stored before the call. When a plugin has a hook that may change the request after that, the page names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
 
 ## See every run
 
-The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first. Filter them by agent, status and time, and click one for its trace. **Graphs** has the runs of your [graphs](graph/index.md), with the update of each step, and opens them on their drawing.
+The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first, with the input and output of each. Filter them by agent, status and time, and click one for its steps, with the one you pick beside them. **Graphs** has the runs of your [graphs](graph/index.md) and opens them on their drawing.
 
 A run is **running** while a live server holds it. After a crash it shows as **cut off** once the lost server no longer owns it, up to 30 seconds later. Click it, then **Continue**:
 

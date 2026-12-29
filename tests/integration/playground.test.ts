@@ -127,7 +127,7 @@ test("works on a phone's width and by keyboard", async context => {
   }
   expect(reached).toEqual(expect.arrayContaining(["Chats", "Configuration", "Trace", "Approve", "Reject", "Message"]));
   await page.getByRole("button", { name: "Trace", exact: true }).press("Enter");
-  await page.getByRole("dialog", { name: "Details" }).getByText("Turn 1").waitFor();
+  await page.getByRole("dialog", { name: "Details" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Details" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
@@ -235,7 +235,7 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   // Its server is alive, so there is nothing to continue.
   await page.getByRole("cell", { name: "running" }).click();
   const trace = page.getByRole("complementary", { name: "Trace" });
-  await trace.getByText("Turn 1").waitFor();
+  await trace.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
   expect(await trace.getByRole("button", { name: "Continue" }).count()).toBe(0);
   await stop(server.child);
   await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
@@ -273,10 +273,11 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await drag(before.x, before.y - 150);
   await expect.poll(async () => Math.round((await legalNode.boundingBox())!.y - still.y)).toBeGreaterThan(40);
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  // Both questions are there at once, without a click on their nodes.
-  await page.getByRole("region", { name: "ask legal" }).getByRole("button", { name: "Approve" }).click();
-  await page.getByText("Answered. The graph goes on").waitFor();
-  await page.getByRole("button", { name: "ask brand, waiting for a person" }).click();
+  // The question is there without a click on its node.
+  await page.getByRole("heading", { name: "ask legal" }).waitFor();
+  await page.getByRole("button", { name: "Approve" }).click();
+  // The next question comes by itself.
+  await page.getByRole("heading", { name: "ask brand" }).waitFor();
   await page.getByRole("button", { name: "Reject" }).click();
   await page.getByRole("button", { name: "publish, failed" }).waitFor();
   await page.getByRole("button", { name: "ask brand, done" }).waitFor();
@@ -284,7 +285,7 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.reload();
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();
-  await page.getByText("Update in step 1").waitFor();
+  await page.getByRole("region", { name: "Output" }).getByText("Update").waitFor();
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await page.getByRole("figure", { name: "Runs over time" }).waitFor();
   await page.getByRole("region", { name: "Latest failures" }).getByRole("row", { name: "failed article" }).click();
@@ -302,9 +303,11 @@ test("a model call in the trace opens what the model was given", async context =
   await page.getByRole("button", { name: "Approve" }).waitFor();
   await page.getByRole("button", { name: "Traces", exact: true }).click();
   await page.getByRole("row").nth(1).getByRole("button").first().click();
-  await page.locator("[data-slot=collapsible-trigger]", { has: page.locator(".lucide-bot") }).first().click();
-  await page.getByRole("button", { name: "What the model saw" }).click();
-  const drawer = page.getByRole("dialog", { name: "What the model saw" });
+  const trace = page.getByRole("complementary", { name: "Trace" });
+  await page.getByRole("cell", { name: "Do the work" }).waitFor();
+  // The agent, then its model call.
+  await trace.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /succeeded$/ }).first().click();
+  const drawer = trace.getByRole("region", { name: "What the model saw" });
   await drawer.getByRole("region", { name: "Tools" }).getByText("work", { exact: true }).waitFor();
   await drawer.getByRole("region", { name: "Messages" }).getByRole("button", { name: /User.*Do the work/ }).click();
   await drawer.getByLabel("Text").getByText("Do the work").waitFor();

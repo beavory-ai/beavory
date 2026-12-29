@@ -3,18 +3,21 @@ import type { AgentInfo, BeavoryClient, GraphRunData, ListedStreamData } from "@
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Json } from "@/features/chat/code";
-import { readRuns, RunView } from "@/features/inspector/run-panel";
+import { readRuns } from "@/features/inspector/run-panel";
+import { TraceView } from "@/features/inspector/trace-view";
 import { NotStored } from "@/features/system/not-stored";
 import { RunTable } from "@/features/system/run-table";
 import { Split } from "@/features/system/split";
+import { useRunTexts } from "@/hooks/use-run-texts";
 import { usePolled } from "@/hooks/use-polled";
 import { errorOf, type ChatStore } from "@/lib/chat-store";
+import { storedProgress } from "@/lib/graph-progress";
 import { startGraph } from "@/lib/graph-run";
 import { readAll } from "@/lib/read-all";
 import { ALL, listRuns, STATUSES, WAITING, type Kind, type Row, type Status } from "@/lib/run-list";
-import { CUT_OFF, graphStatusOf, PERIODS, RUNS_PER_PAGE, sinceOf, type Period } from "@/lib/runs";
+import { CUT_OFF, PERIODS, RUNS_PER_PAGE, sinceOf, type Period } from "@/lib/runs";
 import type { Route, TraceFilter } from "@/lib/route";
+import { agentTrace, graphTrace } from "@/lib/trace-tree";
 
 const GRAPH_RUN_CONFLICT = "GraphRunConflict";
 
@@ -31,14 +34,14 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
   const read = useCallback(() => {
     return listRuns(client, kind, (owners ?? []).filter(id => owner === ALL || id === owner), { status, since: sinceOf(period), limit });
   }, [client, kind, owners, owner, status, period, limit]);
-  const { value: runs, problem, refresh } = usePolled(read);
+  const { value: runs, problem, refresh } = usePolled(read), texts = useRunTexts(store, agents, runs?.rows);
   // Newer runs or a filter may push it out of the list while somebody reads it; what it does now is unknown then.
   const listed = runs?.rows.find(({ key }) => key === picked?.key), row = listed ?? picked, agent = agents.find(({ id }) => id === row?.owner);
   // A new list starts at its first page.
   const choose = <T,>(set: (value: T) => void) => (value: T) => { set(value); setLimit(RUNS_PER_PAGE); setPicked(null); };
   return (
     <Split title="Trace" locked={locked} onClose={() => setPicked(null)} details={!row ? null : (
-      <div key={row.key} className="flex flex-col gap-3">
+      <div key={row.key} className="flex h-full min-h-0 flex-col">
         {listed?.status === CUT_OFF && <Continue onContinue={async () => {
           await ("runId" in row.run ? startGraph(client, row.run, { recover: { runId: row.run.runId } }) : store.recover(agent!, row.run));
           await refresh();
@@ -56,7 +59,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
       {kind === "agents" && <NotStored agents={agents} />}
       {owners && runs && runs.rows.length === 0 && <p className="text-muted-foreground">{kind === "graphs" && owners.length === 0 ? "This server has no graphs." : "No runs."}</p>}
       {runs && runs.rows.length > 0 && (
-        <RunTable rows={runs.rows} picked={picked?.key} onPick={setPicked} owner={kind === "agents" ? "Agent" : "Graph"} withTokens={kind === "agents"} />
+        <RunTable rows={runs.rows} picked={picked?.key} onPick={setPicked} texts={texts} />
       )}
       {runs?.more && <Button variant="outline" size="sm" className="self-center" onClick={() => setLimit(limit + RUNS_PER_PAGE)}>Show more</Button>}
     </Split>
@@ -70,7 +73,7 @@ function Continue({ onContinue }: { onContinue: () => Promise<void> }) {
     try { await onContinue(); } catch (error) { const { code, message } = errorOf(error); setProblem(code === GRAPH_RUN_CONFLICT ? "Someone else continued this run, or it ended." : message); } finally { setBusy(false); }
   };
   return (
-    <div role="region" aria-label="Cut off" className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+    <div role="region" aria-label="Cut off" className="flex flex-col gap-2 border-b bg-muted/50 p-3 text-sm">
       <p>The server stopped during this run. Finished steps do not run again. A tool that was cut off runs again only if it can recover.</p>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
       <Button size="sm" className="self-start" disabled={busy} onClick={() => void run()}>Continue</Button>
@@ -79,34 +82,29 @@ function Continue({ onContinue }: { onContinue: () => Promise<void> }) {
 }
 
 function AgentTrace({ store, agent, run, show }: { store: ChatStore; agent: AgentInfo; run: ListedStreamData; show: Props["show"] }) {
-  const { id, threadId } = run;
+  const { id, threadId } = run, [picked, setPicked] = useState<string | null>(null);
   const { value, problem } = usePolled(useCallback(() => store.read(agent, threadId, readRuns).then(runs => runs.find(({ stream }) => stream.id === id) ?? null), [store, agent, threadId, id]));
   return (
-    <>
-      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-      {value && <RunView run={value} agentId={agent.id} thread={read => store.read(agent, threadId, read)} />}
-      <Button variant="outline" size="sm" className="self-start" onClick={() => show({ page: "agents", agentId: agent.id, threadId })}>Open the chat</Button>
-    </>
+    <Trace problem={problem} open="Open the chat" onOpen={() => show({ page: "agents", agentId: agent.id, threadId })}>
+      {value && <TraceView root={agentTrace(value)} picked={picked} onPick={setPicked} thread={read => store.read(agent, threadId, read)} />}
+    </Trace>
   );
 }
 
 function GraphTrace({ client, run: { graphId, runId }, show }: { client: BeavoryClient; run: GraphRunData; show: Props["show"] }) {
+  const [picked, setPicked] = useState<string | null>(null);
   const { value, problem } = usePolled(useCallback(async () => {
-    const stored = client.getGraph(graphId).runs.get(runId);
-    const [run, steps] = await Promise.all([stored.info(), readAll(options => stored.steps(options))]);
-    return { run, steps };
+    const stored = client.getGraph(graphId).runs.get(runId), [run, steps] = await Promise.all([stored.info(), readAll(options => stored.steps(options))]);
+    return graphTrace(graphId, storedProgress(run, steps), run);
   }, [client, graphId, runId]));
-  if (!value) return problem ? <p role="alert" className="text-sm text-destructive">{problem}</p> : null;
-  const { run, steps } = value, status = graphStatusOf(run);
+  return <Trace problem={problem} open="Open the graph" onOpen={() => show({ page: "graphs", graphId, runId })}>{value && <TraceView root={value} picked={picked} onPick={setPicked} />}</Trace>;
+}
+
+function Trace({ problem, open, onOpen, children }: { problem: string; open: string; onOpen: () => void; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <p>{status === WAITING ? "waiting" : status}{run.reason && `: ${run.reason}`}</p>
-      {run.error && <p className="wrap-anywhere text-destructive"><code>{run.error.code}</code> {run.error.message}</p>}
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      <Json title="Input" value={run.input} />
-      {steps.map(({ index, nodes, updates }) => <Json key={index} title={`Step ${index + 1}: ${nodes.join(", ")}`} value={updates} />)}
-      {run.state && <Json title="State" value={run.state} />}
-      <Button variant="outline" size="sm" className="self-start" onClick={() => show({ page: "graphs", graphId, runId })}>Open the graph</Button>
-    </div>
+    <>
+      <div className="flex items-center gap-2 border-b px-3 py-2"><Button variant="outline" size="xs" onClick={onOpen}>{open}</Button>{problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}</div>
+      <div className="min-h-0 flex-1">{children}</div>
+    </>
   );
 }

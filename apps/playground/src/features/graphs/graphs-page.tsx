@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BeavoryClient, GraphInfo, GraphRunData, JsonObject } from "@beavory/client";
-import { ArrowLeftIcon, PlayIcon, SquareIcon } from "lucide-react";
+import { PlayIcon, SquareIcon, WorkflowIcon } from "lucide-react";
 import { Choice } from "@/components/choice";
+import { StatusIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Approval, problemOf } from "@/features/chat/approval";
-import { Json } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { GraphCanvas } from "@/features/graphs/graph-canvas";
+import { TraceView } from "@/features/inspector/trace-view";
 import { usePolled } from "@/hooks/use-polled";
 import { errorOf } from "@/lib/chat-store";
 import { time } from "@/lib/format";
@@ -17,6 +18,7 @@ import { readAll } from "@/lib/read-all";
 import type { Route } from "@/lib/route";
 import { WAITING } from "@/lib/run-list";
 import { graphStatusOf, RUNS_PER_PAGE } from "@/lib/runs";
+import { graphTrace } from "@/lib/trace-tree";
 
 const STOP_REASON = "Stopped in the playground";
 const statusText = (status: string): string => status === WAITING ? "waiting for a person" : status;
@@ -48,6 +50,8 @@ function GraphView({ client, graphs, graph, runId, show }: { client: BeavoryClie
   }, [client, graphId, runId]));
   const following = live?.runId === runId ? live.progress : null, progress = following ?? stored?.progress ?? NO_RUN;
   useEffect(() => { setPicked(null); setFailure(""); }, [runId]);
+  // Whatever was open, a question comes to the front.
+  useEffect(() => { if (progress.status === WAITING) setPicked(null); }, [progress.status]);
 
   /** Resolves once the run goes on; its events arrive as state. */
   const go = async (input: JsonObject, options: { scope?: GraphRunData["scope"]; context?: JsonObject }, from: GraphProgress) => {
@@ -81,57 +85,50 @@ function GraphView({ client, graphs, graph, runId, show }: { client: BeavoryClie
     const input = readForm(form, values) as JsonObject, options = contextForm ? { context: readForm(contextForm, context) as JsonObject } : {};
     show({ page: "graphs", graphId, runId: await go(input, options, NO_RUN) });
   });
-  const run = stored?.run, node = picked === null ? undefined : progress.nodes.get(picked), asked = progress.status === "suspended" ? progress.run.interrupts.find(interrupt => interrupt.node === picked) : undefined;
-  const running = progress.status === "running";
+  const run = stored?.run, running = progress.status === "running", trace = graphTrace(graphId, progress, run);
+  // A node that asks comes first, until the user looks at another step.
+  const asking = trace.children.find(({ source }) => source.kind === "node" && source.asked && run && !GIVEN.has(keyOf(run, source.asked.id))), shown = picked ?? asking?.id ?? trace.id;
+  const pickNode = useCallback((name: string | null) => setPicked(name === null ? null : latestIds.current.get(name) ?? null), []), latestIds = useRef(new Map<string, string>());
+  latestIds.current = new Map(trace.children.map(({ name, id }) => [name, id]));
   const question = ({ id, payload, responseJsonSchema }: GraphRunData["interrupts"][number]) => run && !following && (GIVEN.has(keyOf(run, id))
     ? <p className="text-muted-foreground">Answered. The graph goes on when its other questions are answered too.</p>
     : <Approval key={keyOf(run, id)} asker="graph" tools={[]} interrupt={{ kind: "decision", payload, responseJsonSchema, actionRef: null }}
       onAnswer={async value => {
         await answerGraph(client, GIVEN, run, id, value, async input => { await go(input, { scope: run.scope }, progress); });
+        setPicked(null);
         await refresh();
       }} />);
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
-        <Choice label="Graph" className="max-w-60" value={graphId} onChange={graphId => show({ page: "graphs", graphId, runId: null })} options={graphs.map(({ id }) => [id, id])} />
-        <Choice label="Run" className="max-w-80" value={runId ?? ""} onChange={id => show({ page: "graphs", graphId, runId: id || null })} options={[
-          ["", "New run"],
-          ...(runId !== null && !runs?.items.some(item => item.runId === runId) ? [[runId, runId] as const] : []),
-          ...(runs?.items ?? []).map(item => [item.runId, `${time(item.createdAt)}, ${graphStatusOf(item) === WAITING ? "waiting" : graphStatusOf(item)}`] as const),
-        ]} />
-        <span role="status" className={progress.status === "failed" ? "text-destructive" : "text-muted-foreground"}>{statusText(progress.status)}</span>
-        {runId !== null && (running || progress.status === "suspended") && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(async () => { await client.getGraph(graphId).runs.get(runId).abort({ reason: STOP_REASON }); await refresh(); })}><SquareIcon />Stop</Button>}
-        {runId !== null && run && !following && canContinue(progress) && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(() => go({ recover: { runId } }, { scope: run.scope }, progress))}>Continue</Button>}
+    <div className="flex min-h-0 flex-1 max-lg:flex-col max-lg:overflow-y-auto">
+      <div className="flex min-w-0 flex-col max-lg:shrink-0 max-lg:border-b lg:w-2/5 lg:border-r">
+        <div className="flex h-11 shrink-0 items-center border-b px-3"><Choice label="Graph" className="max-w-full" value={graphId} onChange={graphId => show({ page: "graphs", graphId, runId: null })} options={graphs.map(({ id }) => [id, id])} /></div>
+        <section aria-label="Drawing" className="min-h-0 flex-1 max-lg:h-96 max-lg:flex-none"><GraphCanvas graph={graph} nodes={progress.nodes} picked={trace.children.find(({ id }) => id === shown)?.name ?? null} onPick={pickNode} /></section>
+        <form aria-label="Input" className="flex max-h-1/2 shrink-0 flex-col border-t text-sm max-lg:max-h-none" onSubmit={event => { event.preventDefault(); void start(); }}>
+          <div className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4">
+            <h3 className="font-medium">Input</h3>
+            <JsonFormFields form={form} values={values} onChange={setValues} jsonLabel="Input as JSON" />
+            {contextForm && <><h3 className="font-medium">Context</h3><JsonFormFields form={contextForm} values={context} onChange={setContext} jsonLabel="Context as JSON" /></>}
+          </div>
+          <div className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2"><p className="text-xs text-muted-foreground">The nodes run for real.</p><Button type="submit" size="sm" disabled={busy}><PlayIcon />Run</Button></div>
+        </form>
       </div>
-      <div className="flex min-h-0 flex-1 max-lg:flex-col max-lg:overflow-y-auto">
-        <section aria-label="Drawing" className="min-h-72 min-w-0 flex-1 max-lg:flex-none max-lg:h-1/2"><GraphCanvas graph={graph} nodes={progress.nodes} picked={picked} onPick={setPicked} /></section>
-        <aside aria-label={picked === null ? "Run" : "Node"} className="flex min-w-0 flex-col gap-4 overflow-y-auto p-4 text-sm max-lg:border-t max-lg:overflow-visible lg:w-96 lg:shrink-0 lg:border-l xl:w-md">
-          {(failure || problem) && <p role="alert" className="wrap-anywhere text-destructive">{failure || problem}</p>}
-          {picked !== null ? <>
-            <div className="flex items-center gap-2"><Button variant="ghost" size="icon-sm" aria-label="Back to the run" onClick={() => setPicked(null)}><ArrowLeftIcon /></Button><h3 className="min-w-0 truncate font-medium">{picked}</h3><span className="ml-auto text-muted-foreground">{node?.status === "waiting" ? "waiting for a person" : node?.status ?? "has not run"}</span></div>
-            {node?.status === "failed" && progress.run.error && <Problem {...progress.run.error} />}
-            {asked && question(asked)}
-            {node?.updates.map(({ step, update }) => <Json key={step} title={`Update in step ${step + 1}`} value={update} />)}
-          </> : runId !== null ? <>
-            {progress.run.reason && <p className="wrap-anywhere text-muted-foreground">{progress.run.reason}</p>}
-            {progress.run.error && <Problem {...progress.run.error} />}
-            {progress.status === "failed" && failedNodeOf(progress) === undefined && <p className="text-muted-foreground">The server does not say which node failed. Its own log does.</p>}
-            {progress.status === "suspended" && progress.run.interrupts.map(interrupt => <section key={interrupt.id} aria-label={interrupt.node} className="flex min-w-0 flex-col gap-2"><h3 className="truncate font-medium">{interrupt.node}</h3>{question(interrupt)}</section>)}
-            {run && <Json title="Input" value={run.input} />}
-            {run?.context && <Json title="Context" value={run.context} />}
-            {progress.run.state && <Json title="State" value={progress.run.state} />}
-          </> : (
-            <form className="flex flex-col gap-4" onSubmit={event => { event.preventDefault(); void start(); }}>
-              <JsonFormFields form={form} values={values} onChange={setValues} jsonLabel="Input as JSON" />
-              {contextForm && <><h3 className="font-medium">Context</h3><JsonFormFields form={contextForm} values={context} onChange={setContext} jsonLabel="Context as JSON" /></>}
-              <p className="text-muted-foreground">The nodes run for real.</p>
-              <Button type="submit" size="sm" className="self-start" disabled={busy}><PlayIcon />Run</Button>
-            </form>
-          )}
-        </aside>
+      <div className="flex min-w-0 flex-1 flex-col max-lg:min-h-svh">
+        <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3 text-sm">
+          <Choice label="Run" className="min-w-0 max-w-80" value={runId ?? ""} onChange={id => show({ page: "graphs", graphId, runId: id || null })} options={[
+            ["", "New run"],
+            ...(runId !== null && !runs?.items.some(item => item.runId === runId) ? [[runId, runId] as const] : []),
+            ...(runs?.items ?? []).map(item => [item.runId, `${time(item.createdAt)}, ${graphStatusOf(item) === WAITING ? "waiting" : graphStatusOf(item)}`] as const),
+          ]} />
+          <span role="status" className={"flex min-w-0 items-center gap-1.5 " + (progress.status === "failed" ? "text-destructive" : "text-muted-foreground")}>{progress.status && <StatusIcon status={progress.status} />}<span className="truncate">{statusText(progress.status)}</span></span>
+          {runId !== null && (running || progress.status === "suspended") && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(async () => { await client.getGraph(graphId).runs.get(runId).abort({ reason: STOP_REASON }); await refresh(); })}><SquareIcon />Stop</Button>}
+          {runId !== null && run && !following && canContinue(progress) && <Button variant="outline" size="sm" className="ml-auto" disabled={busy} onClick={() => void act(() => go({ recover: { runId } }, { scope: run.scope }, progress))}>Continue</Button>}
+        </div>
+        {(failure || problem) && <p role="alert" className="border-b px-4 py-2 text-sm wrap-anywhere text-destructive">{failure || problem}</p>}
+        {progress.status === "failed" && failedNodeOf(progress) === undefined && <p className="border-b px-4 py-2 text-sm text-muted-foreground">The server does not say which node failed. Its own log does.</p>}
+        {runId === null
+          ? <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm"><span className="flex size-10 items-center justify-center rounded-lg border"><WorkflowIcon className="size-5 text-muted-foreground" /></span><p className="font-medium">No run yet</p><p className="text-muted-foreground">Fill in the input and click Run to see every step here.</p></div>
+          : <div className="min-h-0 flex-1"><TraceView root={trace} picked={shown} onPick={setPicked} action={({ source }) => source.kind === "node" && source.asked ? question(source.asked) : null} /></div>}
       </div>
     </div>
   );
 }
-
-function Problem({ code, message }: { code: string; message: string }) { return <p className="wrap-anywhere text-destructive"><code>{code}</code> {message}</p>; }

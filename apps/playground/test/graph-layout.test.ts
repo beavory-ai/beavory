@@ -14,12 +14,12 @@ it("draws what the server says of a graph: names of any kind, joins, routes and 
   expect(points.filter(({ kind }) => kind === "join")).toHaveLength(1);
   expect(lines).toHaveLength(9);
   expect(lines.filter(({ maybe }) => maybe).map(({ to }) => to)).toEqual([at("write").id, "__end__"]);
-  // Left to right, although a line leads back.
-  expect(at("write").x).toBeLessThan(at("brand").x);
-  expect(at("brand").x).toBe(at('ask "legal"').x);
-  expect(at("brand").y).not.toBe(at('ask "legal"').y);
-  expect(at("brand").x).toBeLessThan(at("publish").x);
-  expect(Math.max(...points.map(({ x }) => x))).toBe(points.find(({ kind }) => kind === "end")!.x);
+  // Top to bottom, although a line leads back.
+  expect(at("write").y).toBeLessThan(at("brand").y);
+  expect(at("brand").y).toBe(at('ask "legal"').y);
+  expect(at("brand").x).not.toBe(at('ask "legal"').x);
+  expect(at("brand").y).toBeLessThan(at("publish").y);
+  expect(Math.max(...points.map(({ y }) => y))).toBe(points.find(({ kind }) => kind === "end")!.y);
 });
 it("still shows the nodes when it cannot read the lines", () => {
   expect(drawGraph({ nodes: ["a"], mermaid: "something else" })).toMatchObject({ points: expect.arrayContaining([expect.objectContaining({ kind: "node", name: "a" })]), lines: [] });

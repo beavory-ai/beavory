@@ -8,10 +8,12 @@ export interface GraphProgress {
   /** As people read it, "cut off" included; "" before a run. */
   status: string;
   nodes: ReadonlyMap<string, NodeProgress>;
+  /** After each step that ended. */
+  states: ReadonlyMap<number, JsonObject>;
   run: Pick<GraphRunData, "reason" | "error" | "interrupts" | "state">;
 }
 
-export const NO_RUN: GraphProgress = { status: "", nodes: new Map(), run: { reason: null, error: null, interrupts: [], state: null } };
+export const NO_RUN: GraphProgress = { status: "", nodes: new Map(), states: new Map(), run: { reason: null, error: null, interrupts: [], state: null } };
 
 /** `failedNode`: what this page saw fail. The server does not say which node it was. */
 export function storedProgress(run: GraphRunData, steps: readonly GraphStepData[], failedNode?: string): GraphProgress {
@@ -19,7 +21,7 @@ export function storedProgress(run: GraphRunData, steps: readonly GraphStepData[
   for (const { index, nodes: ran, updates } of steps) for (const node of ran) nodes = withUpdate(nodes, node, index, updates[node]);
   const status = graphStatusOf(run);
   if (failedNode !== undefined && status === "failed") nodes = withStatus(nodes, [failedNode], "failed");
-  return finished({ status, nodes, run });
+  return finished({ status, nodes, states: new Map(steps.map(({ index, state }) => [index, state])), run });
 }
 
 export function followed(progress: GraphProgress, event: GraphStreamEvent): GraphProgress {
@@ -27,7 +29,7 @@ export function followed(progress: GraphProgress, event: GraphStreamEvent): Grap
     case "graph.started": return { ...progress, status: "running", run: { ...progress.run, reason: null, error: null, interrupts: [] } };
     case "step.start": return { ...progress, nodes: withStatus(progress.nodes, event.nodes, "running") };
     case "node.end": return { ...progress, nodes: withUpdate(progress.nodes, event.node, event.step, event.update) };
-    case "step.end": return { ...progress, run: { ...progress.run, state: event.state as JsonObject } };
+    case "step.end": return { ...progress, states: new Map([...progress.states, [event.step, event.state as JsonObject]]), run: { ...progress.run, state: event.state as JsonObject } };
     case "graph.suspended":
     case "graph.end": {
       const { status, reason, error, interrupts, state } = event.outcome;
@@ -38,7 +40,7 @@ export function followed(progress: GraphProgress, event: GraphStreamEvent): Grap
 }
 
 /** Marks who asks, and who failed when only one node was still at work; nobody runs once the run does not. */
-function finished({ status, nodes, run }: GraphProgress): GraphProgress {
+function finished({ status, nodes, states, run }: GraphProgress): GraphProgress {
   const next = new Map(nodes), unfinished = status === "running" ? [] : [...nodes].filter(([, node]) => node.status === "running");
   for (const [name, node] of unfinished) {
     if (status === "failed" && unfinished.length === 1) next.set(name, { ...node, status: "failed" });
@@ -46,7 +48,7 @@ function finished({ status, nodes, run }: GraphProgress): GraphProgress {
     else next.delete(name);
   }
   // A run that was continued keeps its old questions in storage until its next step.
-  return { status, run, nodes: status === "suspended" ? withStatus(next, run.interrupts.map(({ node }) => node), "waiting") : next };
+  return { status, run, states, nodes: status === "suspended" ? withStatus(next, run.interrupts.map(({ node }) => node), "waiting") : next };
 }
 function withStatus(nodes: GraphProgress["nodes"], names: readonly string[], status: NodeStatus): Map<string, NodeProgress> {
   return new Map([...nodes, ...names.map(name => [name, { updates: nodes.get(name)?.updates ?? [], status }] as const)]);

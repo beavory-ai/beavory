@@ -1,16 +1,20 @@
-import type { ModelAttemptData, StreamData, ToolExecutionData, TurnData } from "@beavory/client";
+import type { ModelAttemptData, SnapshotData, StreamData, ToolExecutionData, TurnData } from "@beavory/client";
 
 export type Step = { children: Step[] } & ({ kind: "model"; record: ModelAttemptData } | { kind: "tool"; record: ToolExecutionData });
-export interface Run { stream: StreamData; turns: { turn: TurnData; steps: Step[] }[] }
+type Message = SnapshotData["state"]["messages"][number];
+export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; turns: { turn: TurnData; steps: Step[] }[] }
 export interface RunData {
   streams: readonly StreamData[];
   turns: readonly TurnData[];
   attempts: readonly ModelAttemptData[];
   tools: readonly ToolExecutionData[];
+  /** Of the whole chat. */
+  messages?: readonly Message[];
 }
 
 /** The latest run first; inside a run, everything in the order it started. */
-export function runTree({ streams, turns, attempts, tools }: RunData): Run[] {
+export function runTree({ streams, turns, attempts, tools, messages = [] }: RunData): Run[] {
+  const byId = new Map(messages.map(message => [message.id, message]));
   const steps: Step[] = [
     ...attempts.map(record => ({ kind: "model" as const, record, children: [] })),
     ...tools.map(record => ({ kind: "tool" as const, record, children: [] })),
@@ -23,7 +27,7 @@ export function runTree({ streams, turns, attempts, tools }: RunData): Run[] {
     ((parent !== null && parents.get(parent)?.children) || top).push(step);
   }
   return streams.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt)).map(stream => ({
-    stream,
+    stream, messages: byId,
     turns: turns.filter(turn => turn.streamId === stream.id).sort((a, b) => a.index - b.index)
       .map(turn => ({ turn, steps: top.filter(step => step.record.turnId === turn.id) })),
   }));
@@ -33,8 +37,8 @@ export function runTree({ streams, turns, attempts, tools }: RunData): Run[] {
 function started({ record }: Step): number { return record.startedAt ? Date.parse(record.startedAt) : Number.MAX_SAFE_INTEGER; }
 
 /** Where a step lies in its run, in percent; `null` when there is nothing to draw. */
-export function timeSpan(run: Pick<StreamData, "startedAt" | "durationMs">, step: { startedAt: string | null; durationMs: number | null }): { left: number; width: number } | null {
-  if (!run.durationMs || !step.startedAt || step.durationMs === null) return null;
+export function timeSpan(run: { startedAt: string | null; durationMs: number | null }, step: { startedAt: string | null; durationMs: number | null }): { left: number; width: number } | null {
+  if (!run.startedAt || !run.durationMs || !step.startedAt || step.durationMs === null) return null;
   const left = Math.min(Math.max((Date.parse(step.startedAt) - Date.parse(run.startedAt)) / run.durationMs * 100, 0), 100);
   return { left, width: Math.min(step.durationMs / run.durationMs * 100, 100 - left) };
 }

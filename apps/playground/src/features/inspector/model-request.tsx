@@ -1,57 +1,42 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ModelAttemptData, ThreadClient } from "@beavory/client";
 import { ChevronRightIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Code, Json } from "@/features/chat/code";
 import { Media } from "@/features/chat/media";
 import { errorOf } from "@/lib/chat-store";
-import { json, tokens } from "@/lib/format";
+import { json } from "@/lib/format";
 import { readModelRequest, type ModelRequestView } from "@/lib/model-request";
+import type { Part as ContentPart } from "@/lib/transcript";
 
 /** Runs `read` on the chat a trace belongs to. */
 export type ReadThread = <T>(read: (thread: ThreadClient) => Promise<T>) => Promise<T>;
 const ROLES = { system: "System", user: "User", assistant: "Agent", tool: "Tool result" } as const;
 const MAX_PREVIEW_CHARS = 160;
 
-/** A button that opens what this model call was given. */
+/** What this model call was given. Mount it again for another call. */
 export function ModelRequest({ call, agentId, thread }: { call: ModelAttemptData; agentId: string; thread: ReadThread }) {
-  const [open, setOpen] = useState(false), [view, setView] = useState<ModelRequestView | null>(), [problem, setProblem] = useState("");
-  const show = async () => {
-    setOpen(true); setProblem("");
-    if (!view) try { setView(await thread(chat => readModelRequest(chat, call, agentId))); } catch (error) { setProblem(errorOf(error).message); }
-  };
+  const [view, setView] = useState<ModelRequestView | null>(), [problem, setProblem] = useState("");
+  useEffect(() => {
+    if (call.purpose === "auxiliary") return;
+    let current = true;
+    thread(chat => readModelRequest(chat, call, agentId)).then(read => { if (current) setView(read); }, error => { if (current) setProblem(errorOf(error).message); });
+    return () => { current = false; };
+    // A stored request never changes, and `thread` is another function on each draw.
+  }, [call.id]);
   if (call.purpose === "auxiliary") return <p className="text-muted-foreground">A tool or plugin made this call itself. What it sent is not stored.</p>;
-  return (
-    <>
-      <Button variant="outline" size="xs" className="self-start" onClick={() => void show()}>What the model saw</Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="data-[side=right]:w-[92%] data-[side=right]:sm:max-w-2xl">
-          <SheetHeader className="border-b pr-12">
-            <SheetTitle className="text-sm">What the model saw</SheetTitle>
-            <SheetDescription><span className="font-mono text-xs">{call.modelId}</span>{call.usage.inputTokens !== null && `, ${tokens(call.usage.inputTokens)} tokens in`}</SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4 text-sm">
-            {problem && <p role="alert" className="text-destructive">{problem}</p>}
-            {view === null && <p className="text-muted-foreground">The step before this call is not stored, so its request is not known.</p>}
-            {view && <Request view={view} />}
-          </div>
-        </SheetContent>
-      </Sheet>
-    </>
-  );
+  if (problem) return <p role="alert" className="text-destructive">{problem}</p>;
+  if (view === null) return <p className="text-muted-foreground">The step before this call is not stored, so its request is not known.</p>;
+  return view && <Request view={view} />;
 }
 
 function Request({ view: { instructions, messages, tools, options, output, changedBy } }: { view: ModelRequestView }) {
   return (
-    <>
-      <p className="text-muted-foreground">
-        {changedBy.length > 0
-          ? <>Read from the step stored before the call. {changedBy.map((id, index) => <span key={id}>{index > 0 && ", "}<code className="font-mono text-xs text-foreground">{id}</code></span>)} may have changed it after that, which is not stored.</>
-          : "Read from the step stored before the call."}
-      </p>
+    <div className="flex min-w-0 flex-col gap-4">
+      {changedBy.length > 0 && (
+        <p className="text-muted-foreground">{changedBy.map((id, index) => <span key={id}>{index > 0 && ", "}<code className="font-mono text-xs text-foreground">{id}</code></span>)} may have changed this before it was sent, which is not stored.</p>
+      )}
       <Part title="Instructions" count={instructions.length}>
         {instructions.map(({ from, id, content }) => <Code key={from + id} title={`${from === "agent" ? "Agent" : "This chat"}: ${id}`} value={content} />)}
       </Part>
@@ -63,24 +48,23 @@ function Request({ view: { instructions, messages, tools, options, output, chang
           {tools.map(({ name, plugin }) => <li key={name} className="min-w-0"><Badge variant="outline" className="max-w-full font-mono font-normal"><span className="truncate">{name}</span>{plugin && <span className="truncate text-muted-foreground">{plugin}</span>}</Badge></li>)}
         </ul>
       </Part>
-      {options && <Part title="Model options"><Json title="Options" value={options} /></Part>}
-      {output && <Part title="Required output"><Json title="Schema" value={output.jsonSchema} /></Part>}
-    </>
+      {options && <Json title="Model options" value={options} />}
+      {output && <Json title="Required output" value={output.jsonSchema} />}
+    </div>
   );
 }
 
-function Part({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+function Part({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-2">
-      <h4 className="font-medium">{title}{count !== undefined && <span className="ml-2 font-normal text-muted-foreground tabular-nums">{count}</span>}</h4>
+      <h5 className="text-xs font-medium text-muted-foreground">{title}<span className="ml-2 font-normal tabular-nums">{count}</span></h5>
       {count === 0 ? <p className="text-muted-foreground">None</p> : children}
     </section>
   );
 }
 
-type MessageData = ModelRequestView["messages"][number];
 /** One line for each message, since a long chat has hundreds. */
-function Message({ message: { role, content } }: { message: MessageData }) {
+function Message({ message: { role, content } }: { message: ModelRequestView["messages"][number] }) {
   return (
     <Collapsible>
       <CollapsibleTrigger className="group/message flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
@@ -93,16 +77,17 @@ function Message({ message: { role, content } }: { message: MessageData }) {
   );
 }
 
-type ContentPart = MessageData["content"][number];
-function preview(part: ContentPart): string {
+/** A part of a message in one line. */
+export function preview(part: ContentPart): string {
   switch (part.type) {
     case "text": case "reasoning": return part.text.slice(0, MAX_PREVIEW_CHARS);
     case "tool-call": return `Calls ${part.toolName}`;
-    case "data": return json(part.data).slice(0, MAX_PREVIEW_CHARS);
+    case "data": return json(part.data, 0).slice(0, MAX_PREVIEW_CHARS);
     default: return part.mediaType;
   }
 }
-function Content({ part }: { part: ContentPart }) {
+/** All of it, as it was stored. */
+export function Content({ part }: { part: ContentPart }) {
   switch (part.type) {
     case "text": return <Code title="Text" value={part.text} />;
     case "reasoning": return <Code title="Reasoning" value={part.text} />;

@@ -28,6 +28,12 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-kind-agent: var(--kind-agent);
+  --color-kind-model: var(--kind-model);
+  --color-kind-tool: var(--kind-tool);
+  --color-kind-node: var(--kind-node);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -51,7 +57,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Greys only: colour is for errors and code. */
+/* Text and surfaces are grey. Colour says how something ended or what kind of step it is. */
 :root {
   color-scheme: light dark;
   --radius: 0.5rem;
@@ -70,6 +76,12 @@
   --accent: light-dark(#F4F4F5, #27272A);
   --accent-foreground: light-dark(#18181B, #F4F4F5);
   --destructive: light-dark(#B42335, #FF8A96);
+  --success: light-dark(#15803D, #4ADE80);
+  --warning: light-dark(#A15C07, #FBBF24);
+  --kind-agent: light-dark(#7C3AED, #A78BFA);
+  --kind-model: light-dark(#C2410C, #FB923C);
+  --kind-tool: light-dark(#2563EB, #60A5FA);
+  --kind-node: light-dark(#0F766E, #2DD4BF);
   --border: light-dark(#E4E4E7, #2A2A2E);
   --input: light-dark(#D4D4D8, #3F3F46);
   --ring: light-dark(#71717A, #8E8E96);

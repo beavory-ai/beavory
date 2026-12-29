@@ -69,7 +69,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
           <p className="text-xs text-muted-foreground">The time of a graph includes waiting for a person. The server does not store the tokens of a graph.</p>
           <NotStored agents={agents} />
         </Section>
-        {value.failures.length > 0 && <Section title="Latest failures"><RunTable rows={value.failures} owner="From" withTokens={false} onPick={openRun} /></Section>}
+        {value.failures.length > 0 && <Section title="Latest failures"><RunTable rows={value.failures} onPick={openRun} /></Section>}
       </>}
     </div>
   );

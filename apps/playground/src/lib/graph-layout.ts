@@ -6,12 +6,12 @@ export interface GraphLine { id: string; from: string; to: string; maybe: boolea
 export interface GraphDrawing { points: GraphPoint[]; lines: GraphLine[] }
 
 export const NODE_WIDTH = 176, NODE_HEIGHT = 44, DOT_SIZE = 28;
-const COLUMN_WIDTH = 232, ROW_HEIGHT = 84;
+const ACROSS = 208, DOWN = 88;
 const START = "__start__", END = "__end__";
 const NODE_LINE = /^ {2}(\S+)\["/, JOIN_LINE = /^ {2}(\S+)\(\( \)\)$/, EDGE_LINE = /^ {2}(\S+) (-->|-\.->) (\S+)$/;
 
 /**
- * Where each node of a graph goes, from left to right in the order they can run. The server describes the lines only as
+ * Where each node of a graph goes, from top to bottom in the order they can run. The server describes the lines only as
  * the Mermaid text of `Graph.toMermaid()`, which declares the nodes in the order of `nodes`.
  */
 export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid">): GraphDrawing {
@@ -35,7 +35,7 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
     here.forEach(({ id }, index) => {
       const row = index - (here.length - 1) / 2, kind = kindOf(id), [width, height] = kind === "node" ? [NODE_WIDTH, NODE_HEIGHT] : [DOT_SIZE, DOT_SIZE];
       placed.set(id, row);
-      points.push({ id, kind, name: names.get(id) ?? "", x: column * COLUMN_WIDTH + (NODE_WIDTH - width) / 2, y: row * ROW_HEIGHT - height / 2 });
+      points.push({ id, kind, name: names.get(id) ?? "", x: row * ACROSS - width / 2, y: column * DOWN + (NODE_HEIGHT - height) / 2 });
     });
   }
   return { points, lines: drawn };

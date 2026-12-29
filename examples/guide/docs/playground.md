@@ -23,7 +23,7 @@ Server: http://127.0.0.1:4117
 Press Ctrl+C to stop.
 ```
 
-Your browser opens the **Dashboard**: what waits for approval, what was cut off, what failed in the last 24 hours, and the newest runs. Click **Run** beside an agent and send it an input, or beside a [graph](#run-a-graph).
+Your browser opens the **Dashboard**: how many runs there were in the last 24 hours, 7 days or 30 days, how many failed, how long they took and the tokens they used, for the server and for each agent and graph. Click an agent to send it an input, or a [graph](#run-a-graph) to run it. It counts the newest 500 runs of agents and of graphs, and says so when there are more.
 
 `beavory dev` does not start, build or restart your server. When the server stops, the page says so and tries again every two seconds. Restart it after a code change and continue in the same page.
 
@@ -79,7 +79,7 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 The **Graphs** page draws a [graph](graph/index.md) from left to right. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
 
-Fill in the input at the right and click **Run**. Each node shows whether it is running, done, waiting for a person or failed. Click a node for the update it returned, or to answer it when it waits. When several nodes wait, the graph goes on after the last answer.
+Fill in the input at the right and click **Run**. Each node shows whether it is running, done, waiting for a person or failed. Click a node for the update it returned. When nodes wait for a person, their questions appear at the right with **Approve** and **Reject**, or a form. When several nodes wait, the graph goes on after the last answer.
 
 Choose an earlier run at the top to see it on the same drawing. **Stop** cancels a run. **Continue** goes on with one that failed or was cut off, from its last finished step. When a run fails while you watch, the page marks the node if only one was at work. The server does not store which node failed, so an older run shows only that it failed.
 
@@ -106,17 +106,17 @@ A run is **running** while a live server holds it. After a crash it shows as **c
 
 ## Approve for the whole server
 
-The **Approvals** page lists everything that waits for a person, from every agent and graph. The longest waiting come first, up to 50 runs of each agent and graph at a time. Each row shows the tool, its arguments and what your code passed. Answer a short yes or no in the row, or click the row to read all of it first. Longer questions and forms open with **Review**.
+When a run waits for a person, an alert at the top of every page says so. **Review** opens all that waits, from every agent and graph, with the tool, its arguments and what your code passed. Answer there, or open the run. The longest waiting come first, up to 50 runs of each agent and graph at a time. The alert leaves out the chat or graph run you are looking at, which asks by itself.
 
 Approving runs the tool for real. Two people can look at the same approval: the first answer counts, the second person reads that it is answered, and the tool runs once. A graph that asks several questions at once goes on when all are answered.
 
-With [`server.auth`](server/auth.md), people see and answer only the runs of their own scope. Agents without a Controller store no runs, so both pages leave them out.
+With [`server.auth`](server/auth.md), people see and answer only the runs of their own scope. Agents without a Controller store no runs, so the alert, the Dashboard and Traces leave them out.
 
 ## What is stored
 
 The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected in the configuration.
 
-To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given to an agent on the Approvals and Traces pages. They stay in your database like those of your application.
+To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given to an agent from the alert or the Traces page. They stay in your database like those of your application.
 
 Deleting a chat hides it from the lists; the data stays in your database.
 

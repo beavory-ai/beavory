@@ -11,6 +11,9 @@ export async function startGraph(client: BeavoryClient, { graphId, scope }: Pick
   for await (const _started of await client.getGraph(graphId).stream(input, { scope })) break;
 }
 
+/** The answers given on this page to graphs that still have other questions. */
+export const GIVEN = new Map<string, JsonValue>();
+
 /** A graph takes the answers to all of its questions at once, so `given` keeps them until the last one, which `go` sends. */
 export async function answerGraph(client: BeavoryClient, given: Map<string, JsonValue>, run: Run, interruptId: string, value: JsonValue, go: (input: Continuation) => Promise<void> = input => startGraph(client, run, input)): Promise<void> {
   given.set(keyOf(run, interruptId), value);

@@ -188,7 +188,7 @@ test("chooses the model and the effort in the message box, and says when a provi
   await box.getByRole("button", { name: "Effort: default" }).waitFor();
 }, TEST_TIMEOUT_MS);
 
-test("the approvals page runs the tool once and tells a second person that it is answered", async context => {
+test("the approval alert of another page runs the tool once and tells a second person that it is answered", async context => {
   const folder = await directory(), effect = join(folder, "effect");
   const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: effect, BEAVORY_FIXTURE_SUSPEND: "tool" });
   const opened = await openPage(server.url);
@@ -197,18 +197,25 @@ test("the approvals page runs the tool once and tells a second person that it is
   await send(page, "Do the work");
   await page.getByRole("button", { name: "Approve" }).waitFor();
   const other = await page.context().browser()!.newPage({ viewport: DESKTOP });
-  await other.goto(new URL("/approvals", page.url()).href);
-  await other.getByRole("cell", { name: "work", exact: true }).click();
-  const approval = other.getByRole("complementary", { name: "Approval" });
+  // The chat itself asks, so there is no alert above it.
+  expect(await page.getByRole("button", { name: "Review" }).count()).toBe(0);
+  await other.goto(new URL("/tools", page.url()).href);
+  await other.getByText("1 approval is waiting for you").waitFor();
+  await other.getByRole("button", { name: "Review" }).click();
+  const approval = other.getByRole("dialog", { name: "Waiting for you" });
   await approval.getByText("This runs the tool for real.").waitFor();
   expect(existsSync(effect)).toBe(false);
-  await page.getByRole("button", { name: "Approvals", exact: true }).click();
-  await page.getByRole("row", { name: "work" }).getByRole("button", { name: "Approve" }).click();
+  // This second person does not learn by itself that the run went on.
+  await other.route(/status=suspended/, route => route.abort());
+  await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+  await page.getByRole("button", { name: "Review" }).click();
+  await page.getByRole("dialog", { name: "Waiting for you" }).getByRole("button", { name: "Approve" }).click();
   await page.getByText("Nothing waits for you.").waitFor();
   await approval.getByRole("button", { name: "Approve" }).click();
   await approval.getByText("Someone already answered this.").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
   // The chat it came from goes on by itself.
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
@@ -253,8 +260,7 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   const { page, errors } = opened;
   await page.getByText("This server has no agents.").waitFor();
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-  await page.getByRole("button", { name: "Waiting for approval 0" }).waitFor();
-  await page.getByRole("button", { name: "Run article" }).click();
+  await page.getByRole("row", { name: "article Graph 0 0" }).click();
   await page.getByRole("textbox", { name: "title" }).fill("Mice");
   // A node can be dragged alone, and the background with all of them.
   const publish = page.getByRole("button", { name: "publish", exact: true }), legalNode = page.getByRole("button", { name: "ask legal", exact: true });
@@ -267,8 +273,8 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await drag(before.x, before.y - 150);
   await expect.poll(async () => Math.round((await legalNode.boundingBox())!.y - still.y)).toBeGreaterThan(40);
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  await page.getByRole("button", { name: "ask legal, waiting for a person" }).click();
-  await page.getByRole("button", { name: "Approve" }).click();
+  // Both questions are there at once, without a click on their nodes.
+  await page.getByRole("region", { name: "ask legal" }).getByRole("button", { name: "Approve" }).click();
   await page.getByText("Answered. The graph goes on").waitFor();
   await page.getByRole("button", { name: "ask brand, waiting for a person" }).click();
   await page.getByRole("button", { name: "Reject" }).click();
@@ -280,9 +286,8 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("button", { name: "ask legal, done" }).click();
   await page.getByText("Update in step 1").waitFor();
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-  await page.getByRole("button", { name: "Failed in 24 hours 1" }).click();
-  await page.getByRole("row", { name: "failed article" }).click();
-  await page.getByRole("button", { name: "Open the graph" }).click();
+  await page.getByRole("figure", { name: "Runs over time" }).waitFor();
+  await page.getByRole("region", { name: "Latest failures" }).getByRole("row", { name: "failed article" }).click();
   await page.getByRole("button", { name: "ask legal, done" }).waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);

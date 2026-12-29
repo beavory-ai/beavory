@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIcon, BotIcon, CircleCheckBigIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
 import { Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -11,7 +11,7 @@ import { GraphsPage } from "@/features/graphs/graphs-page";
 import type { Settings } from "@/features/inspector/agent-panel";
 import { PluginsPage } from "@/features/plugins/plugins-page";
 import { SettingsPage } from "@/features/settings/settings-page";
-import { ApprovalsPage } from "@/features/system/approvals-page";
+import { ApprovalAlert } from "@/features/system/approval-alert";
 import { TracesPage } from "@/features/system/traces-page";
 import { ToolsPage } from "@/features/tools/tool-table";
 import { useStore } from "@/hooks/use-store";
@@ -26,7 +26,6 @@ const PAGES = [
   ["Agents", BotIcon, { page: "agents", agentId: null, threadId: null }],
   ["Graphs", WorkflowIcon, { page: "graphs", graphId: null, runId: null }],
   ["Traces", ActivityIcon, { page: "traces" }],
-  ["Approvals", CircleCheckBigIcon, { page: "approvals" }],
   ["Tools", WrenchIcon, { page: "tools" }],
   ["Plugins", PlugIcon, { page: "plugins" }],
   ["Settings", SettingsIcon, { page: "settings" }],
@@ -81,17 +80,17 @@ export function App({ connection, store }: { connection: Connection; store: Chat
             <Menu page={page} locked={locked} signedIn={connection.signedIn} show={show} />
             <div className="flex min-w-0 flex-1 flex-col">
               {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
+              <ApprovalAlert client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
               {(page !== "agents" || !openAgent) && (
                 <main className="flex min-h-0 flex-1 flex-col">
                   <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />
                   {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
                     : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} show={show} />
                       : page === "traces" ? <TracesPage key={routePath(route)} client={client} store={store} agents={agents} locked={locked} filter={route.filter} show={show} />
-                        : page === "approvals" ? <ApprovalsPage client={client} store={store} agents={agents} locked={locked} />
-                          : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
-                            : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
-                              : page === "settings" ? <SettingsPage connection={connection} />
-                                : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
+                        : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
+                          : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
+                            : page === "settings" ? <SettingsPage connection={connection} />
+                              : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
                 </main>
               )}
               {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={page === "agents"} show={show}

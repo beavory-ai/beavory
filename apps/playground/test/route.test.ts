@@ -3,7 +3,7 @@ import { parseRoute, routePath, type Route } from "../src/lib/route";
 
 it("reads and writes the address of every page, any id included", () => {
   const routes: Route[] = [
-    { page: "dashboard" }, { page: "approvals" }, { page: "tools" }, { page: "plugins" }, { page: "settings" }, { page: "traces" }, { page: "traces", filter: { kind: "graphs", status: "cut off" } },
+    { page: "dashboard" }, { page: "tools" }, { page: "plugins" }, { page: "settings" }, { page: "traces" }, { page: "traces", filter: { kind: "graphs", status: "cut off" } },
     { page: "agents", agentId: null, threadId: null }, { page: "agents", agentId: "a/b ü?", threadId: null }, { page: "agents", agentId: "a", threadId: "x/y%" },
     { page: "graphs", graphId: null, runId: null }, { page: "graphs", graphId: "g", runId: "r/1" },
   ];

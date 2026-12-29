@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BeavoryClient, GraphInfo, GraphRunData, JsonObject, JsonValue } from "@beavory/client";
+import type { BeavoryClient, GraphInfo, GraphRunData, JsonObject } from "@beavory/client";
 import { ArrowLeftIcon, PlayIcon, SquareIcon } from "lucide-react";
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { usePolled } from "@/hooks/use-polled";
 import { errorOf } from "@/lib/chat-store";
 import { time } from "@/lib/format";
 import { canContinue, failedNodeOf, followed, NO_RUN, storedProgress, type GraphProgress } from "@/lib/graph-progress";
-import { answerGraph, keyOf } from "@/lib/graph-run";
+import { answerGraph, GIVEN, keyOf } from "@/lib/graph-run";
 import { describeForm, readForm, type FormValues } from "@/lib/json-form";
 import { readAll } from "@/lib/read-all";
 import type { Route } from "@/lib/route";
@@ -38,7 +38,7 @@ function GraphView({ client, graphs, graph, runId, show }: { client: BeavoryClie
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState("");
   /** The run this page started or continued, event by event, until storage has all of it. */
   const [live, setLive] = useState<{ runId: string; progress: GraphProgress } | null>(null);
-  const leaving = useRef(new AbortController()), given = useRef(new Map<string, JsonValue>()), failedNodes = useRef(new Map<string, string>());
+  const leaving = useRef(new AbortController()), failedNodes = useRef(new Map<string, string>());
   useEffect(() => { leaving.current = new AbortController(); return () => leaving.current.abort(); }, []);
   const { value: runs, refresh: refreshRuns } = usePolled(useCallback(() => client.getGraph(graphId).runs.list({ limit: RUNS_PER_PAGE }), [client, graphId]));
   const { value: stored, problem, refresh } = usePolled(useCallback(async () => {
@@ -83,6 +83,13 @@ function GraphView({ client, graphs, graph, runId, show }: { client: BeavoryClie
   });
   const run = stored?.run, node = picked === null ? undefined : progress.nodes.get(picked), asked = progress.status === "suspended" ? progress.run.interrupts.find(interrupt => interrupt.node === picked) : undefined;
   const running = progress.status === "running";
+  const question = ({ id, payload, responseJsonSchema }: GraphRunData["interrupts"][number]) => run && !following && (GIVEN.has(keyOf(run, id))
+    ? <p className="text-muted-foreground">Answered. The graph goes on when its other questions are answered too.</p>
+    : <Approval key={keyOf(run, id)} asker="graph" tools={[]} interrupt={{ kind: "decision", payload, responseJsonSchema, actionRef: null }}
+      onAnswer={async value => {
+        await answerGraph(client, GIVEN, run, id, value, async input => { await go(input, { scope: run.scope }, progress); });
+        await refresh();
+      }} />);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
@@ -103,19 +110,13 @@ function GraphView({ client, graphs, graph, runId, show }: { client: BeavoryClie
           {picked !== null ? <>
             <div className="flex items-center gap-2"><Button variant="ghost" size="icon-sm" aria-label="Back to the run" onClick={() => setPicked(null)}><ArrowLeftIcon /></Button><h3 className="min-w-0 truncate font-medium">{picked}</h3><span className="ml-auto text-muted-foreground">{node?.status === "waiting" ? "waiting for a person" : node?.status ?? "has not run"}</span></div>
             {node?.status === "failed" && progress.run.error && <Problem {...progress.run.error} />}
-            {asked && run && !following && (given.current.has(keyOf(run, asked.id))
-              ? <p className="text-muted-foreground">Answered. The graph goes on when its other questions are answered too.</p>
-              : <Approval key={keyOf(run, asked.id)} asker="graph" tools={[]} interrupt={{ kind: "decision", payload: asked.payload, responseJsonSchema: asked.responseJsonSchema, actionRef: null }}
-                onAnswer={async value => {
-                  await answerGraph(client, given.current, run, asked.id, value, async input => { await go(input, { scope: run.scope }, progress); });
-                  await refresh();
-                }} />)}
+            {asked && question(asked)}
             {node?.updates.map(({ step, update }) => <Json key={step} title={`Update in step ${step + 1}`} value={update} />)}
           </> : runId !== null ? <>
             {progress.run.reason && <p className="wrap-anywhere text-muted-foreground">{progress.run.reason}</p>}
             {progress.run.error && <Problem {...progress.run.error} />}
             {progress.status === "failed" && failedNodeOf(progress) === undefined && <p className="text-muted-foreground">The server does not say which node failed. Its own log does.</p>}
-            {progress.status === "suspended" && <p className="text-muted-foreground">Click a node with a clock to answer it.</p>}
+            {progress.status === "suspended" && progress.run.interrupts.map(interrupt => <section key={interrupt.id} aria-label={interrupt.node} className="flex min-w-0 flex-col gap-2"><h3 className="truncate font-medium">{interrupt.node}</h3>{question(interrupt)}</section>)}
             {run && <Json title="Input" value={run.input} />}
             {run?.context && <Json title="Context" value={run.context} />}
             {progress.run.state && <Json title="State" value={progress.run.state} />}

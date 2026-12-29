@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { compareExperiments, type EvalComparison } from "./compare.js";
 import { EVAL_ERROR_CODE, evalError, INVALID_CONFIGURATION } from "./errors.js";
 import { ExperimentRun, pagesOf } from "./experiment-run.js";
+import { contentOfRun, trialToolOf } from "./from-run.js";
 import { TRIAL, trialAgent } from "./run-case.js";
 import type { Scorer } from "./scorer.js";
 import { datasetNotFound, experimentNotFound } from "./store-state.js";
@@ -59,6 +60,8 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   };
   readonly cases: {
     create(evalCase: CreateEvalCase, query?: StateQuery): Promise<EvalCase>;
+    /** A case that repeats a stored run of the dataset's agent. It copies what the run's user wrote and what tools gave; `expected` stays empty. */
+    createFromRun(run: { datasetId: string; streamId: string }, query?: StateQuery): Promise<EvalCase>;
     get(id: string, query?: StateQuery): Promise<EvalCase | null>;
     list(query: EvalCasesQuery): Promise<Page<EvalCase>>;
     update(id: string, changes: EvalCaseChanges, query?: StateQuery): Promise<EvalCase>;
@@ -115,6 +118,10 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     };
     this.cases = {
       create: async (evalCase, query) => store.createCase(parseCase(evalCase), query),
+      createFromRun: async ({ datasetId, streamId }, query) => {
+        const { agentId } = await store.getDataset(datasetId, query) ?? datasetNotFound(datasetId);
+        return store.createCase(parseCase({ datasetId, ...await contentOfRun(this.#agent(agentId), streamId, query?.scope) }), query);
+      },
       get: (id, query) => store.getCase(id, query),
       list: (query) => store.listCases(query),
       update: async (id, changes, query) => store.updateCase(id, parseCaseChanges(changes), query),
@@ -221,7 +228,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   /** What an experiment depends on, checked before any model call: a plugin's tools are known only now. */
   #describe(agent: AnyAgent, scorerIds: readonly string[]): Pick<EvalExperiment, "agentDigest" | "tools" | "realTools" | "scorers"> {
     const definitions = trialAgent(agent).tools(), realTools = [...this.#realTools[agent.id] ?? []].sort();
-    const paths = definitions.flatMap((tool) => (tool as { [TRIAL]?: { paths: readonly string[] } })[TRIAL]?.paths ?? []);
+    const paths = definitions.flatMap(({ name }) => trialToolOf(agent, name)?.paths ?? []);
     const tools = definitions.map(({ name }) => name).sort();
     for (const name of realTools) if (!tools.includes(name) && !paths.includes(name)) fail(INVALID_CONFIGURATION, `realTools names ${name}, which agent ${agent.id} does not have`);
     const scorers = scorerIds.map((id): ScorerDescription => {

@@ -1,5 +1,5 @@
 import {
-  aggregateUsage, canonicalJson, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type InterruptRecord, type JsonObject, type JsonValue,
+  aggregateUsage, canonicalJson, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type ErrorInfo, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
   type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type Scope, type StateTool, type StreamOutcome, type Tool, type UsageSummary,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
@@ -56,8 +56,7 @@ export async function runCase({ agent, evalCase, model, modelOptions, realTools,
     }
   } catch (caught) {
     signal.throwIfAborted();
-    if (caught instanceof PlayError) outcome = caught.outcome;
-    if (!trial.waitingFor.length) error = caught instanceof PlayError ? caught.cause : caught;
+    if (!trial.waitingFor.length) error = caught;
   }
   signal.throwIfAborted();
   const result: CaseResult = {
@@ -98,19 +97,11 @@ async function score(scorers: readonly Scorer[], input: Parameters<Scorer["run"]
   return { scores, judgeUsage, error };
 }
 
-class PlayError extends Error {
-  constructor(readonly outcome: StreamOutcome, cause: unknown) { super("The agent did not finish", { cause }); }
-}
-/** One call of the Agent up to its end or its next question. A call that throws after it started keeps its outcome. */
+/** One call of the Agent up to its end or its next question; a failed run is an outcome too. */
 async function play(agent: Agent<any, any, any>, input: unknown, options: object): Promise<StreamOutcome> {
   let outcome: StreamOutcome | undefined;
-  try {
-    for await (const event of agent.stream(input as never, options as never) as AsyncIterable<{ type: string; payload: unknown }>)
-      if (event.type === "stream.end" || event.type === "stream.suspended") outcome = event.payload as StreamOutcome;
-  } catch (error) {
-    if (outcome) throw new PlayError(outcome, error);
-    throw error;
-  }
+  for await (const event of agent.stream(input as never, options as never) as AsyncIterable<{ type: string; payload: unknown }>)
+    if (event.type === "stream.end" || event.type === "stream.suspended") outcome = event.payload as StreamOutcome;
   return outcome!;
 }
 
@@ -133,6 +124,27 @@ function questionOf(agent: Agent<any, any, any>, { interrupt, tools }: StreamOut
 export interface TrialAgent {
   tools(): readonly Tool[];
   model(selection?: ModelSelection): ModelRef;
+  /** Null when no such run is stored in the scope, undefined when the Agent stores none. */
+  readRun(streamId: string, scope?: Scope): Promise<StoredRun | null | undefined>;
+}
+/** Core's `TrialRun`. */
+export interface StoredRun {
+  agentId: string;
+  status: string;
+  context: JsonObject | null;
+  input: MessageData[];
+  tools: readonly StoredTool[];
+  interrupts: readonly InterruptRecord[];
+  pluginStates: readonly { readonly namespace: string; readonly data: JsonValue }[];
+}
+interface StoredTool {
+  id: string;
+  toolName: string;
+  arguments: JsonObject;
+  status: string;
+  output: JsonValue | null;
+  result: MessageData | null;
+  error: ErrorInfo | null;
 }
 /** What core puts on an Agent for experiments. */
 export const trialAgent = (agent: Agent<any, any, any>): TrialAgent => (agent as unknown as { [TRIAL]: TrialAgent })[TRIAL];

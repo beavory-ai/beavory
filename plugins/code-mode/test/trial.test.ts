@@ -71,7 +71,7 @@ it("answers a call that a person approved in a journaled run", async () => {
 
 it("names its paths, and without a trial runs its tools", async () => {
   const { execute, refund } = refunding();
-  expect((createRunCode({ tools: { shop: [refund] } }) as unknown as Record<symbol, unknown>)[TRIAL]).toEqual({ paths: ["shop.refund"] });
+  expect((createRunCode({ tools: { shop: [refund] } }) as unknown as Record<symbol, unknown>)[TRIAL]).toMatchObject({ paths: ["shop.refund"] });
   await script(refund, CODE);
   expect(execute).toHaveBeenCalledTimes(1);
 });

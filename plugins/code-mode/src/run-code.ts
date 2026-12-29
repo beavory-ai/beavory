@@ -3,6 +3,7 @@ import type { ToolExecutionContext } from "@beavory/core/tool";
 import type { Sandbox } from "@beavory/sandbox";
 import vm from "node:vm";
 import { z } from "zod";
+import { CALL_EFFECT_ID } from "./journal.js";
 import { IDENTIFIER, renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription } from "./declarations.js";
 import { invalidConfiguration, BeavoryCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
@@ -517,6 +518,18 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     // Core passes the raw response, not the payload; the journal finds the call it answers.
     resume: (response, { code }, context) => start(code, context, { value: response }),
   });
-  Object.assign(tool, { [TRIAL]: { paths: [...byPath.keys()] } });
+  Object.assign(tool, { [TRIAL]: { paths: [...byPath.keys()], storedCalls } });
   return tool;
+}
+
+/** What the journal has of the calls of one execution, for an evaluation that repeats it; only runs that can pause are journaled. */
+function storedCalls(pluginStates: readonly { namespace: string; data: JsonValue }[], toolExecutionId: string) {
+  const records = pluginStates.filter(({ namespace }) => namespace === `$effect:${CALL_EFFECT_ID}`)
+    .flatMap(({ data }) => Object.entries(data as unknown as Record<string, { input: { name: string; input: JsonObject }; output?: Stored; error?: { message: string } }>));
+  return records.flatMap(([key, { input: { name: tool, input }, output, error }]): { tool: string; arguments: JsonObject; output?: JsonValue; error?: string }[] => {
+    if (!key.startsWith(`${toolExecutionId}:`)) return [];
+    if (error) return [{ tool, arguments: input, error: error.message }];
+    // A call that needed a person has its value under a later key.
+    return output && "value" in output ? [{ tool, arguments: input, output: output.value }] : [];
+  });
 }

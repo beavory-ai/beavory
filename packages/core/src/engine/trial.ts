@@ -5,7 +5,7 @@ import type { MessageData } from "../messages/message.js";
 import type { ModelAdapter, ModelChunk, ModelRef, ModelRequest, ModelSelection } from "../models/contract.js";
 import { createMemoryBackend } from "../state/memory-backend.js";
 import { StateQueries } from "../state/queries.js";
-import type { InterruptRecord, Scope } from "../state/schema.js";
+import type { InterruptRecord, PluginStateSnapshot, Scope } from "../state/schema.js";
 import { guardStorage } from "../state/storage-errors.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import type { StreamStatus, ToolExecutionRecord } from "../trace/records.js";
@@ -29,6 +29,8 @@ export interface TrialRun {
   input: MessageData[];
   tools: ToolExecutionRecord[];
   interrupts: InterruptRecord[];
+  /** Of its Thread now; a tool that calls tools itself finds its stored calls there. */
+  pluginStates: readonly PluginStateSnapshot[];
 }
 /** What every Agent carries under TRIAL. */
 export interface TrialAgent {
@@ -36,8 +38,8 @@ export interface TrialAgent {
   tools(): readonly Tool[];
   /** What a selection, or none for the Agent's own, runs as; throws when nothing can run it. */
   model(selection?: ModelSelection): ModelRef;
-  /** Null when no execution of that id is stored in the scope. */
-  readRun(streamId: string, scope?: Scope): Promise<TrialRun | null>;
+  /** Null when no execution of that id is stored in the scope, undefined for an Agent without a Controller, which stores none. */
+  readRun(streamId: string, scope?: Scope): Promise<TrialRun | null | undefined>;
 }
 
 export function trialOf(signal: AbortSignal | undefined): AgentTrial | undefined {
@@ -79,7 +81,7 @@ export async function readTrialRun({ executions, threads, checkpoints }: Storage
   const stream = await executions.get("streams", streamId);
   const thread = stream && await queries.getThread(stream.threadId, { scope });
   if (!stream || !thread) return null;
-  const { messages } = (await checkpoints.get((await threads.get(thread.id))!.currentCheckpointId))!.state;
+  const { messages, pluginStates } = (await checkpoints.get((await threads.get(thread.id))!.currentCheckpointId))!.state;
   const first = messages.findIndex(({ id }) => stream.outputMessageIds.includes(id));
   const trigger = messages.findIndex(({ id }) => id === stream.triggerMessageId);
   const [tools, interrupts] = await Promise.all([executions.listRecords("tool_executions", thread.id), executions.listRecords("interrupts", thread.id)]);
@@ -87,6 +89,7 @@ export async function readTrialRun({ executions, threads, checkpoints }: Storage
     agentId: stream.agentId, status: stream.status, context: await contextOf(checkpoints, thread.id, streamId, stream.startedAt),
     input: messages.slice(0, first < 0 ? trigger + 1 : first),
     tools: tools.filter((tool) => tool.streamId === streamId), interrupts: interrupts.filter((interrupt) => interrupt.streamId === streamId),
+    pluginStates,
   };
 }
 
@@ -125,7 +128,7 @@ export function trialAgent(
     readRun: async (streamId, scope) => {
       const bound = controller();
       bound?.requireReady();
-      return bound ? readTrialRun(bound.backend, bound.queries, streamId, scope) : null;
+      return bound ? readTrialRun(bound.backend, bound.queries, streamId, scope) : undefined;
     },
   };
 }

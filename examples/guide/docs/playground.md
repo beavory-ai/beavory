@@ -51,7 +51,7 @@ The agent needs a [Controller](controller.md) to keep chats. Without one you can
 
 ## Answer an approval
 
-When a run [suspends](agents/suspend-and-resume.md), the chat shows what it waits for: the tool, its arguments and the details your code passed. For a yes or no, click **Approve** or **Reject**. When your code asks for more, the page builds a form from the `resumeSchema`.
+When a run [suspends](agents/suspend-and-resume.md), the chat shows what it waits for: the tool, its arguments and the details your code passed. For a yes or no, click **Approve** or **Reject**. When your code asks for more, the page builds a form from the `responseSchema`.
 
 With a [database](storage.md), a waiting approval survives a restart of the server. Approve it afterwards and the run continues from where it stopped.
 
@@ -74,14 +74,14 @@ The same command serves the playground to other people. Run it where it can reac
 npx @beavory/cli dev --url http://127.0.0.1:4117 --host 0.0.0.0
 ```
 
-Everyone who opens the page could use your agents, so your server must ask who they are. Set [`server.auth`](server/auth.md) first: with any `--host` other than your own machine, the command does not start unless the server answers a request without credentials with 401. People then sign in on the page with an API key or token your server accepts. The browser tab keeps it in memory only, so a reload asks again. What each person may see and do is decided by your server, as for any other client.
+Everyone who opens the page could use your agents, so your server must ask who they are. Set [`server.auth`](server/auth.md) first: with any `--host` other than your own machine, the command does not start unless the server answers a request without credentials with 401. It keeps checking while it runs, and passes nothing on if the server comes back without sign-in. People then sign in on the page with an API key or token your server accepts. The browser tab keeps it in memory only, so a reload asks again. What each person may see and do is decided by your server, as for any other client.
 
 The playground speaks plain HTTP. Put a reverse proxy with HTTPS in front of it, because the key or token travels with every request. The proxy must pass the `Host` header on unchanged. In nginx:
 
 ```nginx
 location / {
   proxy_pass http://127.0.0.1:4118;
-  proxy_set_header Host $host;
+  proxy_set_header Host $http_host;
   proxy_buffering off;
 }
 ```
@@ -93,6 +93,7 @@ location / {
 | `No Beavory server at <address>` | The server is not running, or it listens elsewhere. Start it or set `--url`. |
 | `Port <port> is in use` | Another program uses the port you passed. Choose another, or leave `--port` out. |
 | `<address> answers without credentials` | You passed a public `--host`, but the server has no `server.auth`. |
+| `The playground answers only on this machine` | You opened it under another name, for example through a reverse proxy. Start it with `--host`. |
 | `Origin does not match Host` | A reverse proxy changes the `Host` header. Pass it on as shown above. |
 
 ## Next

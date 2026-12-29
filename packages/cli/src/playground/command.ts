@@ -2,11 +2,12 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { BeavoryCLIError, CLI_ERROR_CODE } from "../errors.js";
-import { isLoopback, startPlaygroundServer, type PlaygroundServer } from "./server.js";
+import { isLoopback, startPlaygroundServer, type PlaygroundServer, type PlaygroundServerOptions } from "./server.js";
 
-/** Where `beavory.listen()` serves by default. */
 /** `BROWSER=none`, as other dev tools read it. */
 const NO_BROWSER = "none";
+const PROTOCOLS: readonly string[] = ["http:", "https:"];
+/** Where `beavory.listen()` serves by default. */
 const DEFAULT_URL = "http://127.0.0.1:4117";
 const DEFAULT_PORT = 4118;
 const DEFAULT_HOST = "127.0.0.1";
@@ -32,7 +33,8 @@ export async function runDev({ args, print, open = openBrowser, assets = fileURL
   const { target, port, host } = readArguments(args);
   const local = isLoopback(host);
   if (!local) await requireAuth(target);
-  const server = await listen({ target, assets, port, host });
+  // The server may be restarted without its sign-in later; one that is down is the proxy's to report.
+  const server = await listen({ target, assets, port, host, guard: local ? undefined : () => authProblem(target) });
   print(`Beavory playground: ${server.url}\nServer: ${target.href.replace(/\/+$/, "")}\nPress Ctrl+C to stop.`);
   if (local && process.env.BROWSER !== NO_BROWSER) open(server.url);
   await stopped(signal);
@@ -45,7 +47,7 @@ function readArguments(args: readonly string[]): { target: URL; port: number | u
   catch (cause) { throw invalid(`${(cause as Error).message}\n${USAGE}`, cause); }
   const { url = DEFAULT_URL, port, host = DEFAULT_HOST } = values;
   const target = URL.canParse(url) ? new URL(url) : undefined;
-  if (!target || !["http:", "https:"].includes(target.protocol) || target.username || target.password || /[?#]/.test(url))
+  if (!target || !PROTOCOLS.includes(target.protocol) || target.username || target.password || /[?#]/.test(url))
     throw invalid("--url must be an http(s) address without credentials, query or fragment");
   if (port !== undefined && (!/^\d+$/.test(port) || Number(port) > MAX_PORT)) throw invalid(`--port must be a number from 0 to ${MAX_PORT}`);
   if (!host.trim()) throw invalid("--host must be an address");
@@ -55,18 +57,23 @@ function invalid(message: string, cause?: unknown): BeavoryCLIError {
   return new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, message, { cause });
 }
 
-/** Everyone who can reach a public address could use the agents, so the server itself must ask for credentials. */
 async function requireAuth(target: URL): Promise<void> {
+  const problem = await authProblem(target, "A public --host needs the Beavory server running, to check that it asks for credentials");
+  if (problem) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_CONFIGURATION, problem);
+}
+/** Everyone who can reach a public address could use the agents, so the server itself must ask for credentials. */
+async function authProblem(target: URL, whenDown?: string): Promise<string | undefined> {
   const address = target.href.replace(/\/+$/, "");
-  const status = await fetch(address + AUTH_CHECK_PATH, { redirect: "manual", signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS) })
-    .then(async response => { await response.body?.cancel(); return response.status; }, () => undefined);
-  if (status === UNAUTHORIZED) return;
-  throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_CONFIGURATION, status === undefined
-    ? `Cannot reach ${address}. A public --host needs the Beavory server running, to check that it asks for credentials`
-    : `${address} answers without credentials. Set server.auth on the Beavory server before using a public --host`);
+  const answer = await fetch(address + AUTH_CHECK_PATH, { redirect: "manual", signal: AbortSignal.timeout(AUTH_CHECK_TIMEOUT_MS) }).catch(() => undefined);
+  await answer?.body?.cancel();
+  if (!answer) return whenDown && `Cannot reach ${address}. ${whenDown}`;
+  if (answer.status === UNAUTHORIZED) return;
+  return answer.ok
+    ? `${address} answers without credentials. Set server.auth on the Beavory server before using a public --host`
+    : `${address} answers ${answer.status} instead of asking for credentials. Check --url and server.auth on the Beavory server`;
 }
 
-async function listen(options: { target: URL; assets: string; port: number | undefined; host: string }): Promise<PlaygroundServer> {
+async function listen(options: Omit<PlaygroundServerOptions, "port"> & { port: number | undefined }): Promise<PlaygroundServer> {
   try { return await startPlaygroundServer({ ...options, port: options.port ?? DEFAULT_PORT }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== PORT_BUSY) throw error;

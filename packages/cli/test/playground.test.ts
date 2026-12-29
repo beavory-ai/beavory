@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDev } from "../src/playground/command.js";
 import { isLoopback, startPlaygroundServer } from "../src/playground/server.js";
 
@@ -122,6 +122,43 @@ describe("playground server", () => {
     expect((await raw(url, "/api/agents", { origin: url }, "POST", "{}")).status).toBe(200);
   });
 
+  it("answers an API refusal in the shape the client reads, so the page can show it", async () => {
+    const upstream = await listen((_incoming, response) => { response.end("[]"); });
+    const { url } = await playground(`http://127.0.0.1:${upstream.port}`);
+    const answer = await raw(url, "/api/agents", { origin: "https://play.example" }, "POST", "{}");
+    expect(answer.headers["content-type"]).toContain("application/json");
+    expect(JSON.parse(answer.body)).toMatchObject({ error: { code: "InvalidConfiguration", message: expect.stringContaining("Host header"), source: "beavory", retryable: false } });
+    const local = await raw(url, "/", { host: "play.example" });
+    expect(local.body).toContain("--host");
+  });
+
+  it("refuses API calls another website starts, but not a link to the page", async () => {
+    let calls = 0;
+    const upstream = await listen((_incoming, response) => { calls++; response.end("[]"); });
+    const { url } = await playground(`http://127.0.0.1:${upstream.port}`);
+    expect((await raw(url, "/api/agents", { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect(calls).toBe(0);
+    expect((await raw(url, "/", { "sec-fetch-site": "cross-site" })).status).toBe(200);
+    expect((await raw(url, "/api/agents", { "sec-fetch-site": "same-origin" })).status).toBe(200);
+  });
+
+  it("passes on only paths under /api, also when the target would resolve dots", async () => {
+    const seen: string[] = [];
+    const upstream = await listen((incoming, response) => { seen.push(incoming.url!); response.end("[]"); });
+    const { url } = await playground(`http://127.0.0.1:${upstream.port}/base`);
+    for (const path of ["/api/../admin", "/api/%2e%2e/admin", "/api/.%2E/admin", "/api/./x", "/api/a%2f..%2f..%2fadmin", "/api/a\\..\\admin", "/api/%zz"])
+      expect((await raw(url, path)).status, path).toBe(400);
+    expect(seen).toEqual([]);
+    expect((await raw(url, "/api/agents/a..b?x=../y")).status).toBe(200);
+    expect(seen).toEqual(["/base/api/agents/a..b?x=../y"]);
+  });
+
+  it("never lets a proxied answer act as a page", async () => {
+    const upstream = await listen((_incoming, response) => { response.writeHead(200, { "content-type": "text/html", "content-security-policy": "script-src *" }).end("<script>1</script>"); });
+    const { url } = await playground(`http://127.0.0.1:${upstream.port}`);
+    expect((await raw(url, "/api/x")).headers).toMatchObject({ "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" });
+  });
+
   it("accepts any Host on a public bind when Origin matches it", async () => {
     const upstream = await listen((_incoming, response) => { response.end("[]"); });
     const { url } = await playground(`http://127.0.0.1:${upstream.port}`, "0.0.0.0");
@@ -210,6 +247,27 @@ describe("beavory dev", () => {
     expect(refused).toMatchObject({ code: "InvalidConfiguration" });
     expect(refused.message).toContain("server.auth");
     await expect(dev("--host", "0.0.0.0", "--port", "0", "--url", "http://127.0.0.1:1")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  });
+
+  it("names the answer it got when that is neither open nor asking for credentials", async () => {
+    const missing = await listen((_incoming, response) => { response.writeHead(404).end(); });
+    const refused = await dev("--host", "0.0.0.0", "--port", "0", "--url", `http://127.0.0.1:${missing.port}`).catch(error => error);
+    expect(refused.message).toContain("404");
+    expect(refused.message).not.toContain("without credentials");
+  });
+
+  it("stops passing requests on when the server comes back without credentials", async () => {
+    let status = 401;
+    const upstream = await listen((_incoming, response) => { response.writeHead(status).end("[]"); });
+    const { url } = await dev("--host", "0.0.0.0", "--port", "0", "--url", `http://127.0.0.1:${upstream.port}`);
+    const agents = () => raw(url.replace("0.0.0.0", "127.0.0.1"), "/api/agents", { authorization: "Bearer x" });
+    expect((await agents()).status).toBe(401);
+    status = 200;
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    cleanups.push(() => vi.useRealTimers());
+    const answer = await agents();
+    expect(answer.status).toBe(503);
+    expect(JSON.parse(answer.body)).toMatchObject({ error: { message: expect.stringContaining("server.auth"), retryable: true } });
   });
 
   it("accepts a public host when the server answers 401, and opens no browser", async () => {

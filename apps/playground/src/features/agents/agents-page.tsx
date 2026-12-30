@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
+import { HistoryIcon, PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
 import { Bar } from "@/components/bar";
 import { Lane } from "@/components/lane";
@@ -31,7 +31,7 @@ interface Props {
   settings: Settings; onSettings: (settings: Partial<Settings>) => void;
 }
 
-/** Runs one agent. Two areas lie beside each other: the chat with the list of chats, and the configuration with the trace. */
+/** Runs one agent. Two areas lie beside each other: the chat, with the list of chats inside it, and the configuration with the trace. */
 export function AgentsPage({ connection, store, agents, agent, open: { chat, key }, active, show, settings, onSettings }: Props) {
   const state = useStore(connection);
   // Not the whole chat, which changes with every word.
@@ -130,12 +130,16 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
           </>}
         </Bar>
         <div className="flex min-h-0 flex-1 divide-x">
-          {beside && <Lane title="Chats" hidden={!chatOpen} open={chatsShown} onOpen={openChats} className="w-60 shrink-0"
-            action={<Button variant={chatsShown ? "outline" : "ghost"} size={chatsShown ? "xs" : "icon-sm"} aria-label="New chat" onClick={startNew}><PlusIcon />{chatsShown && "New chat"}</Button>}>{chatList}</Lane>}
-          <Lane title="Chat" heading={title} bare={!beside} open={!beside || chatOpen} onOpen={openChat} className="flex-1">
-            <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
-              onEdited={copy => show(at(copy.get().threadId), copy)}
-              onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
+          <Lane title="Chat" heading={title} bare={!beside} open={!beside || chatOpen} onOpen={openChat} className="flex-1" action={<>
+            <Button variant="ghost" size="xs" aria-expanded={chatsShown} onClick={() => openChats(!chatsShown)}><HistoryIcon />Chats</Button>
+            <Button variant="outline" size="xs" onClick={startNew}><PlusIcon />New chat</Button>
+          </>}>
+            <div className="flex min-h-0 flex-1">
+              {beside && chatsShown && <div className="flex w-60 shrink-0 flex-col border-r">{chatList}</div>}
+              <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
+                onEdited={copy => show(at(copy.get().threadId), copy)}
+                onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
+            </div>
           </Lane>
           {beside && <Lane title="Configuration" side="right" open={detailsOpen} onOpen={openLane} className={!chatOpen ? "flex-1" : tab === "trace" ? "w-[30rem] shrink-0 xl:w-[38rem]" : "w-96 shrink-0 xl:w-md"}>{detailsOpen && details}</Lane>}
         </div>

@@ -172,7 +172,7 @@ test("the chat and the configuration fold, and one of them is always open", asyn
   const { page, errors } = opened;
   const lane = (name: string) => page.getByRole("button", { name, exact: true }), isOpen = async (name: string) => await lane(name).getAttribute("aria-expanded") === "true";
   await page.getByRole("heading", { name: "What should assistant do?" }).waitFor();
-  await page.getByRole("region", { name: "Chats" }).getByRole("button", { name: "New chat" }).waitFor();
+  await page.getByRole("region", { name: "Chat", exact: true }).getByRole("navigation", { name: "Chats" }).waitFor();
   expect([await isOpen("Chats"), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([true, true, false]);
   await composer(page).fill("half a message");
   await lane("Configuration").click();
@@ -358,8 +358,8 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("button", { name: "publish, failed" }).waitFor();
   await page.getByRole("button", { name: "ask brand, done" }).waitFor();
   expect(new URL(page.url()).pathname).toMatch(/^\/graphs\/article\/runs\/./);
-  // The input stays below the graph for the next run, and beside them the run is there to read, without a click.
-  const details = page.getByRole("complementary", { name: "Run" }), step = (name: string) => details.getByRole("listitem", { name }), title = page.getByRole("form", { name: "Input" }).getByRole("textbox", { name: "title" });
+  // The input stays on the left for the next run, and on the right the run is there to read, without a click.
+  const details = page.getByRole("region", { name: "Run details" }), step = (name: string) => details.getByRole("listitem", { name }), title = page.getByRole("form", { name: "Input" }).getByRole("textbox", { name: "title" });
   expect(await title.inputValue()).toBe("Mice");
   await step("ask legal").getByText("Update").waitFor();
   await step("publish").getByText("GraphNodeFailed").waitFor();
@@ -372,11 +372,16 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();
   await step("ask legal").getByText("Update").waitFor();
-  await details.getByRole("button", { name: "Close" }).click();
+  // Both sides fold; the drawing stays.
+  await details.getByRole("button", { name: "Run details" }).click();
+  await page.getByRole("button", { name: "Input", exact: true }).click();
+  expect([await step("ask legal").count(), await title.isVisible(), await page.getByRole("button", { name: "ask legal, done" }).isVisible()]).toEqual([0, false, true]);
   await page.setViewportSize(PHONE);
-  await title.waitFor();
+  await page.getByRole("button", { name: "Input", exact: true }).click();
+  await page.getByRole("dialog", { name: "Input" }).getByRole("textbox", { name: "title" }).waitFor();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Run details" }).click();
-  await page.getByRole("dialog", { name: "Run" }).getByRole("listitem", { name: "ask legal" }).waitFor();
+  await page.getByRole("dialog", { name: "Run details" }).getByRole("listitem", { name: "ask legal" }).waitFor();
   await page.keyboard.press("Escape");
   await page.setViewportSize(DESKTOP);
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();

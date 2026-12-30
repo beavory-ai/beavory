@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BeavoryClient, GraphInfo, GraphRunData, JsonObject } from "@beavory/client";
-import { ChevronDownIcon, PlayIcon, SquareIcon } from "lucide-react";
+import { PlayIcon, SquareIcon } from "lucide-react";
 import { Choice } from "@/components/choice";
+import { Lane } from "@/components/lane";
 import { StatusIcon } from "@/components/marks";
+import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Approval } from "@/features/chat/approval";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
@@ -12,7 +13,7 @@ import { GraphCanvas, type DrawnNode } from "@/features/graphs/graph-canvas";
 import { OwnRuns } from "@/features/graphs/own-runs";
 import { RunSteps } from "@/features/graphs/run-steps";
 import { TraceView } from "@/features/inspector/trace-view";
-import { DETAILS_BESIDE, Split } from "@/features/system/split";
+import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePolled } from "@/hooks/use-polled";
 import { errorOf } from "@/lib/chat-store";
@@ -28,9 +29,8 @@ import { graphTrace, type TraceItem } from "@/lib/trace-tree";
 
 /** A run to read from top to bottom, or as the tree of its calls. */
 const VIEWS = [["steps", "Steps"], ["trace", "Trace"]] as const;
-const FIELDS = "grid gap-4 @[30rem]:grid-cols-2 @[60rem]:grid-cols-3";
-/** Picked instead of a step. */
-const WHOLE_RUN = "whole run";
+/** Room for the input, the drawing and the run beside each other. */
+const ROOMY = "(min-width: 80rem)";
 const STOP_REASON = "Stopped in the playground";
 const statusText = (status: string): string => status === WAITING ? "waiting for a person" : status;
 
@@ -47,7 +47,9 @@ export function GraphsPage({ client, graphId, runId, locked, show }: Props) {
 
 function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "graphId"> & { graphs: readonly GraphInfo[]; graph: GraphInfo }) {
   const { id: graphId } = graph;
-  const [picked, setPicked] = useState<string | null>(null), beside = useMedia(DETAILS_BESIDE), [view, setView] = useState<string>("steps"), [values, setValues] = useState<FormValues>({}), [context, setContext] = useState<FormValues>({});
+  const [picked, setPicked] = useState<string | null>(null), beside = useMedia(DETAILS_BESIDE), roomy = useMedia(ROOMY), [view, setView] = useState<string>("steps"), [values, setValues] = useState<FormValues>({}), [context, setContext] = useState<FormValues>({});
+  const [inputOpen, setInputOpen] = useState(true), [runOpen, setRunOpen] = useState(runId !== null), [sheet, setSheet] = useState<"input" | "run" | null>(null), inputShown = inputOpen && (roomy || !runOpen);
+  const openInput = (open: boolean) => { setInputOpen(open); if (open && !roomy) setRunOpen(false); };
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState("");
   /** The run this page started or continued, event by event, until storage has all of it. */
   const [live, setLive] = useState<{ runId: string; progress: GraphProgress } | null>(null);
@@ -60,7 +62,9 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
     return { run, progress: storedProgress(run, steps, agents, failedNodes.current.get(runId)) };
   }, [client, graphId, runId]));
   const following = live?.runId === runId ? live.progress : null, progress = following ?? stored?.progress ?? NO_RUN;
-  useEffect(() => { setPicked(runId !== null && beside ? WHOLE_RUN : null); setFailure(""); }, [runId]);
+  useEffect(() => { setPicked(null); setRunOpen(runId !== null); setSheet(null); setFailure(""); }, [runId]);
+  // One that lost its place on a wider window does not come back by itself.
+  useEffect(() => { if (beside) setSheet(null); }, [beside]);
 
   /** Resolves once the run goes on; its events arrive as state. */
   const go = async (input: JsonObject, options: { scope?: GraphRunData["scope"]; context?: JsonObject }, from: GraphProgress) => {
@@ -113,6 +117,26 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
     return all.length > 1 && <Choice label="Time it ran" className="self-start" value={id} onChange={setPicked} options={all.map(({ id }, index) => [id, `Time ${index + 1} of ${all.length}`])} />;
   };
   const { error } = progress.run;
+  /** `null`: the background, which is the whole run. */
+  const pick = (id: string | null) => { setPicked(id); if (id !== null) { if (beside) setRunOpen(true); else setSheet("run"); } };
+  const input = (
+    <form aria-label="Input" className="flex min-h-0 flex-1 flex-col text-sm" onSubmit={event => { event.preventDefault(); void start(); }}>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+        <JsonFormFields form={form} values={values} onChange={setValues} jsonLabel="Input as JSON" />
+        {contextForm && <><h3 className="font-medium">Context</h3><JsonFormFields form={contextForm} values={context} onChange={setContext} jsonLabel="Context as JSON" /></>}
+      </div>
+      {/* On a narrow screen the page and its message are behind the sheet. */}
+      <div className="flex shrink-0 flex-col gap-2 border-t p-3">{!beside && failure && <p role="alert" className="wrap-anywhere text-destructive">{failure}</p>}<Button type="submit" size="sm" className="w-full" disabled={busy}><PlayIcon />Run</Button></div>
+    </form>
+  );
+  const views = runId !== null && <Tabs value={view} onValueChange={value => setView(value as string)}><TabsList>{VIEWS.map(([value, name]) => <TabsTrigger key={value} value={value} className="px-3">{name}</TabsTrigger>)}</TabsList></Tabs>;
+  const details = (
+    <div className="min-h-0 flex-1">
+      {runId === null ? <p className="p-4 text-sm text-muted-foreground">Run the graph, or choose an earlier run above.</p> : !progress.status ? null
+        : view === "steps" ? <RunSteps root={trace} picked={picked} show={show} />
+          : <TraceView root={trace} picked={picked} onPick={setPicked} action={item => <>{times(item)}<OwnRuns item={item} show={show} /></>} />}
+    </div>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-sm">
@@ -124,32 +148,23 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
         {/* Always there: a status that appears together with its text is not read out. */}
         <span role="status" className={"flex min-w-0 items-center gap-1.5 " + (progress.status === "failed" ? "text-destructive" : "text-muted-foreground")}>{progress.status && <StatusIcon status={progress.status} />}<span className="truncate">{statusText(progress.status)}</span></span>
         <div className="ml-auto flex items-center gap-2">
-          {runId !== null && <Button variant="ghost" size="sm" aria-pressed={picked !== null} onClick={() => setPicked(picked === null ? WHOLE_RUN : null)}>Run details</Button>}
+          {!beside && <Button variant="outline" size="sm" onClick={() => setSheet("input")}>Input</Button>}
+          {runId !== null && !beside && <Button variant="ghost" size="sm" onClick={() => setSheet("run")}>Run details</Button>}
           {runId !== null && (running || progress.status === "suspended") && <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(async () => { await client.getGraph(graphId).runs.get(runId).abort({ reason: STOP_REASON }); await refresh(); })}><SquareIcon />Stop</Button>}
           {runId !== null && run && !following && canContinue(progress) && <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(() => go({ recover: { runId } }, { scope: run.scope }, progress))}>Continue</Button>}
         </div>
       </div>
       {(failure || problem || error) && <p role="alert" className="border-b px-4 py-2 text-sm wrap-anywhere text-destructive">{failure || problem || <><code>{error!.code}</code> {error!.message}</>}</p>}
       {progress.status === "failed" && failedNodeOf(progress) === undefined && <p className="border-b px-4 py-2 text-sm text-muted-foreground">The server does not say which node failed. Its own log does.</p>}
-      <Split title="Run" locked={locked} width="w-1/2" className="" onClose={() => setPicked(null)}
-        head={<Tabs value={view} onValueChange={value => setView(value as string)}><TabsList>{VIEWS.map(([value, name]) => <TabsTrigger key={value} value={value} className="px-3">{name}</TabsTrigger>)}</TabsList></Tabs>}
-        details={picked === null || !progress.status ? null : view === "steps" ? <RunSteps root={trace} picked={picked} show={show} />
-          : <TraceView root={trace} picked={picked} onPick={setPicked} action={item => <>{times(item)}<OwnRuns item={item} show={show} /></>} />}>
-        <section aria-label="Drawing" className="min-h-0 flex-1"><GraphCanvas graph={graph} nodes={drawn} picked={picked} onPick={id => setPicked(id ?? (picked === null ? null : WHOLE_RUN))} /></section>
-        {/* It stays below every run, so that the next one needs only a change. */}
-        <Collapsible defaultOpen className="@container flex max-h-1/2 shrink-0 flex-col border-t">
-          <form aria-label="Input" className="flex min-h-0 flex-col" onSubmit={event => { event.preventDefault(); void start(); }}>
-            <div className="flex shrink-0 items-center justify-between px-4 py-2">
-              <CollapsibleTrigger className="group flex items-center gap-1.5 rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">Input<ChevronDownIcon className="size-4 text-muted-foreground transition-transform group-data-panel-open:rotate-180" /></CollapsibleTrigger>
-              <Button type="submit" size="sm" disabled={busy}><PlayIcon />Run</Button>
-            </div>
-            <CollapsibleContent className="min-h-0 overflow-y-auto px-4 pb-4">
-              <div className={FIELDS}><JsonFormFields form={form} values={values} onChange={setValues} jsonLabel="Input as JSON" /></div>
-              {contextForm && <><h3 className="mt-4 mb-2 font-medium">Context</h3><div className={FIELDS}><JsonFormFields form={contextForm} values={context} onChange={setContext} jsonLabel="Context as JSON" /></div></>}
-            </CollapsibleContent>
-          </form>
-        </Collapsible>
-      </Split>
+      <div className="flex min-h-0 flex-1 divide-x">
+        {beside && <Lane title="Input" open={inputShown} onOpen={openInput} className="w-72 shrink-0">{input}</Lane>}
+        <section aria-label="Drawing" className="min-h-0 min-w-0 flex-1"><GraphCanvas graph={graph} nodes={drawn} picked={picked} onPick={pick} /></section>
+        {beside && <Lane title="Run details" side="right" open={runOpen} onOpen={setRunOpen} action={views} className={"shrink-0 " + (view === "trace" ? "w-[28rem] xl:w-[38rem]" : "w-[28rem]")}>{runOpen && details}</Lane>}
+      </div>
+      {!beside && <>
+        <Side side="left" title="Input" open={sheet === "input" && !locked} onOpen={open => setSheet(open ? "input" : null)}>{input}</Side>
+        <Side side="right" title="Run details" open={sheet === "run" && !locked} onOpen={open => setSheet(open ? "run" : null)}><div className="flex h-full min-h-0 flex-col gap-2 pt-3"><div className="px-3">{views}</div>{details}</div></Side>
+      </>}
     </div>
   );
 }

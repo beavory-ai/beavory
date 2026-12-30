@@ -30,7 +30,7 @@ export function ChatsPanel({ stored, problem, onNew, chats, ...list }: Props & {
   const found = useMemo(() => wanted ? chats.filter(chat => titleOf(chat).toLowerCase().includes(wanted)) : chats, [chats, wanted]);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-      <Button variant="outline" size="sm" className="shrink-0" onClick={onNew}><PlusIcon />New chat</Button>
+      <Button variant="outline" size="sm" className="shrink-0 self-start" onClick={onNew}><PlusIcon />New chat</Button>
       {chats.length > 0 && (
         <InputGroup className="shrink-0">
           <InputGroupAddon><SearchIcon /></InputGroupAddon>

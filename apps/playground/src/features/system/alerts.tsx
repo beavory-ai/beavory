@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentInfo, BeavoryClient, GraphRunData, InterruptData, JsonValue, ListedStreamData } from "@beavory/client";
+import { Bar } from "@/components/bar";
 import { StatusIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Approval, type AskingTool, type Question } from "@/features/chat/approval";
 import { experimentStatus } from "@/features/evals/experiments-table";
-import { useLeave } from "@/features/evals/parts";
 import { Continue, continueRun } from "@/features/system/continue";
 import { usePolled } from "@/hooks/use-polled";
 import { useScorers } from "@/hooks/use-scorers";
@@ -38,10 +37,10 @@ async function settle<T>(before: Map<string, unknown>, reads: [key: string, read
 }
 
 interface Waiting { key: string; from: string; since: string; asker: "agent" | "graph"; question: Question; tool: AskingTool | null; route: Route; answer: (value: JsonValue) => Promise<void> }
-interface Props { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; locked: boolean; open: boolean; onOpen: (open: boolean) => void; onCount: (count: AlertCount) => void; show: (route: Route) => void }
+interface Props { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; open: boolean; onCount: (count: AlertCount) => void; show: (route: Route) => void }
 
-/** All that waits for a person, to take care of in one place, and what happened lately, from every agent, graph and experiment. */
-export function Alerts({ client, store, agents, locked, open, onOpen, onCount, show }: Props) {
+/** The page of all that waits for a person, to take care of in one place, and what happened lately, from every agent, graph and experiment. It reads on every page, for the number in the menu. */
+export function Alerts({ client, store, agents, open, onCount, show }: Props) {
   const before = useRef(new Map<string, unknown>());
   // Kept over reads: the tool of a question never changes.
   const tools = useRef(new Map<string, AskingTool | null>());
@@ -105,22 +104,21 @@ export function Alerts({ client, store, agents, locked, open, onOpen, onCount, s
   useEffect(() => onCount({ count, more, failed }), [count, more, failed, onCount]);
   // What was taken care of on another page is not told again.
   useEffect(() => { if (open) void Promise.all([refresh(), refreshEnded(), refreshEvals()]); }, [open, refresh, refreshEnded, refreshEvals]);
-  /** They count as seen once somebody closes the list. */
-  const close = () => {
-    if (fresh.size) { const all = [...seen, ...[...fresh].map(seenKey)].slice(-MAX_SEEN); saveSeen(all); setSeen(all); }
-    onOpen(false);
-  };
-  const leave = useLeave(), go = (route: Route) => { close(); leave(() => show(route)); };
+  /** They count as seen once somebody leaves the page. */
+  const look = useRef(() => { });
+  useEffect(() => { look.current = () => { if (fresh.size) { const all = [...seen, ...[...fresh].map(seenKey)].slice(-MAX_SEEN); saveSeen(all); setSeen(all); } }; });
+  useEffect(() => open ? () => look.current() : undefined, [open]);
+  if (!open) return null;
   return (
-    <Sheet open={open && !locked} onOpenChange={next => { if (next) onOpen(true); else close(); }}>
-      <SheetContent className="data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
-        <SheetHeader className="border-b pr-12"><SheetTitle className="text-sm">Alerts</SheetTitle><SheetDescription>What waits for you and what happened, on the whole server.</SheetDescription></SheetHeader>
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4 text-sm">
+    <main className="flex min-h-0 flex-1 flex-col">
+      <Bar title="Alerts" />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex max-w-4xl flex-col gap-6 p-4 text-sm">
           {problems && <p role="alert" className="text-destructive">{problems}</p>}
           {value && ended && evals && !failed && toDo === 0 && <p className="text-muted-foreground">Nothing waits for you.</p>}
           {waiting.length > 0 && <Group title="Approvals and questions">
             {waiting.map(({ key, from, since, asker, question, tool, route, answer }) => (
-              <Item key={key} name={from} since={since} open="Open the run" onOpen={() => go(route)}>
+              <Item key={key} name={from} since={since} open="Open the run" onOpen={() => show(route)}>
                 <Approval interrupt={question} tools={tool ? [tool] : []} asker={asker} onAnswer={async value => { await answer(value); await refresh(); }} />
               </Item>
             ))}
@@ -128,14 +126,14 @@ export function Alerts({ client, store, agents, locked, open, onOpen, onCount, s
           </Group>}
           {cutOff.length > 0 && <Group title="Cut off">
             {cutOff.map(row => (
-              <Item key={row.key} name={row.owner} since={row.startedAt} open="Open the run" onOpen={() => go(runRoute(row))}>
+              <Item key={row.key} name={row.owner} since={row.startedAt} open="Open the run" onOpen={() => show(runRoute(row))}>
                 <Continue onContinue={async () => { await continueRun(client, store, agents, row); await refreshEnded(); }} />
               </Item>
             ))}
           </Group>}
           {experiments.length > 0 && <Group title="Experiments that need you">
             {experiments.map(experiment => (
-              <Item key={experiment.id} name={experiment.datasetId} since={experiment.createdAt} open="Open the experiment" onOpen={() => go({ page: "experiments", datasetId: null, agentId: null, experimentId: experiment.id, baselineId: null })}>
+              <Item key={experiment.id} name={experiment.datasetId} since={experiment.createdAt} open="Open the experiment" onOpen={() => show({ page: "experiments", datasetId: null, agentId: null, experimentId: experiment.id, baselineId: null })}>
                 <p className="flex items-center gap-1.5"><StatusIcon status={stateOf(experiment)} />{experimentStatus(experiment)}</p>
               </Item>
             ))}
@@ -144,7 +142,7 @@ export function Alerts({ client, store, agents, locked, open, onOpen, onCount, s
             <ul className="-mx-2 flex flex-col">
               {news.map(item => (
                 <li key={item.key}>
-                  <button type="button" className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50" onClick={() => go(item.route)}>
+                  <button type="button" className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50" onClick={() => show(item.route)}>
                     <StatusIcon status={item.bad ? "failed" : "completed"} />
                     <span className="min-w-0 flex-1"><span className={fresh.has(item) ? "font-medium" : ""}>{item.text}</span>{fresh.has(item) && <span className="sr-only">, new</span>}{item.detail && <span className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{item.detail}</span>}</span>
                     <span className="shrink-0 text-xs text-muted-foreground">{time(item.at)}</span>
@@ -154,8 +152,8 @@ export function Alerts({ client, store, agents, locked, open, onOpen, onCount, s
             </ul>
           </Group>}
         </div>
-      </SheetContent>
-    </Sheet>
+      </div>
+    </main>
   );
 }
 

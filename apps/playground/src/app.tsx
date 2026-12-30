@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIcon, BellIcon, BotIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, ScaleIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
 import { AlertsContext, Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import logo from "@/logo.svg";
 
 const MENU_WIDTH = { "--sidebar-width": "12rem" } as React.CSSProperties;
 const PAGES = [
+  ["Alerts", BellIcon, { page: "alerts" }],
   ["Dashboard", LayoutDashboardIcon, { page: "dashboard" }],
   ["Agents", BotIcon, { page: "agents", agentId: null, threadId: null }],
   ["Graphs", WorkflowIcon, { page: "graphs", graphId: null, runId: null }],
@@ -40,7 +41,7 @@ const PAGES = [
   ["Settings", SettingsIcon, { page: "settings" }],
 ] as const satisfies readonly (readonly [string, unknown, Route])[];
 /** The groups of the menu, by name; Settings lie at its foot. */
-const MENU: readonly (readonly [name: string, pages: readonly PageId[]])[] = [["", ["dashboard", "agents", "graphs", "traces"]], ["Evals", ["datasets", "experiments", "scorers", "monitor"]], ["", ["tools", "plugins"]]];
+const MENU: readonly (readonly [name: string, pages: readonly PageId[]])[] = [["", ["alerts"]], ["", ["dashboard", "agents", "graphs", "traces"]], ["Evals", ["datasets", "experiments", "scorers", "monitor"]], ["", ["tools", "plugins"]]];
 const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
 const address = () => parseRoute(location.pathname + location.search);
 
@@ -50,11 +51,8 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
   const state = useStore(connection), { client } = connection;
   const [route, setRoute] = useState(address);
   const [open, setOpen] = useState<Open | null>(null), [settings, setSettings] = useState<Readonly<Record<string, Settings>>>({});
-  const [waiting, setWaiting] = useState<AlertCount>({ count: 0, more: false, failed: false }), [alertsOpen, setAlertsOpen] = useState(false);
-  const { unsaved, leave } = useContext(Leaving), alerts = useMemo(() => {
-    const { count, more, failed } = waiting, text = count ? count + (more ? "+" : "") : failed ? "!" : "";
-    return { text, label: count ? `Alerts, ${text} to look at` : failed ? "Alerts, not all could be read" : "Alerts", open: () => setAlertsOpen(true) };
-  }, [waiting]);
+  const [waiting, setWaiting] = useState<AlertCount>({ count: 0, more: false, failed: false });
+  const { unsaved, leave } = useContext(Leaving);
   const connected = useRef(false);
   if (state.status === "ready") connected.current = true;
   const agents = "agents" in state ? state.agents : [], ready = connected.current && "agents" in state;
@@ -77,6 +75,8 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
     history[replace || path === location.pathname + location.search ? "replaceState" : "pushState"](null, "", path);
     enter(to, chat);
   };
+  const { count, more, failed } = waiting, text = count ? count + (more ? "+" : "") : failed ? "!" : "";
+  const alerts = { text, label: count ? `Alerts, ${text} to look at` : failed ? "Alerts, not all could be read" : "Alerts", open: () => leave(() => show({ page: "alerts" })) };
   useEffect(() => {
     const back = () => {
       const to = resolve(address());
@@ -105,8 +105,8 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
             <div className="flex min-w-0 flex-1 flex-col">
               {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
               <p role="status" className="sr-only">{alerts.text && alerts.label}</p>
-              <Alerts client={client} store={store} agents={agents} locked={locked} open={alertsOpen} onOpen={setAlertsOpen} onCount={setWaiting} show={show} />
-              {(page !== "agents" || !openAgent) && (
+              <Alerts client={client} store={store} agents={agents} open={page === "alerts"} onCount={setWaiting} show={show} />
+              {page !== "alerts" && (page !== "agents" || !openAgent) && (
                 <main className="flex min-h-0 flex-1 flex-col">
                   <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />
                   {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
@@ -138,21 +138,14 @@ function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean;
   useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
   const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
     <SidebarMenuItem key={title}>
-      <SidebarMenuButton tooltip={title} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
+      <SidebarMenuButton tooltip={title} aria-label={route.page === "alerts" ? alerts.label : undefined} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
+      {route.page === "alerts" && alerts.text && <SidebarMenuBadge aria-hidden className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">{alerts.text}</SidebarMenuBadge>}
     </SidebarMenuItem>
   );
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader><div className="flex h-7 items-center gap-2 overflow-hidden px-1 text-sm font-medium"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
       <SidebarContent>
-        <SidebarGroup className="pb-0">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton tooltip="Alerts" aria-label={alerts.label} onClick={() => { setOpenMobile(false); alerts.open(); }}><BellIcon /><span>Alerts</span></SidebarMenuButton>
-              {alerts.text && <SidebarMenuBadge aria-hidden className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground">{alerts.text}</SidebarMenuBadge>}
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroup>
         {MENU.map(([name, ids]) => (
           <SidebarGroup key={ids[0]} role={name ? "group" : undefined} aria-label={name || undefined}>
             {name && <SidebarGroupLabel>{name}</SidebarGroupLabel>}

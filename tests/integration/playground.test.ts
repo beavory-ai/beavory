@@ -213,7 +213,7 @@ test("an approval in Alerts runs the tool once and tells a second person that it
   // The chat asks in its place too.
   await other.goto(new URL("/tools", page.url()).href);
   await other.getByRole("button", { name: "Alerts, 1 to look at" }).click();
-  const approval = other.getByRole("dialog", { name: "Alerts" });
+  const approval = other.getByRole("main");
   await approval.getByText("This runs the tool for real.").waitFor();
   expect(existsSync(effect)).toBe(false);
   // This second person does not learn by itself that the run went on.
@@ -222,14 +222,13 @@ test("an approval in Alerts runs the tool once and tells a second person that it
   await other.waitForEvent("requestfailed");
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await page.getByRole("button", { name: "Alerts, 1 to look at" }).click();
-  await page.getByRole("dialog", { name: "Alerts" }).getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Approve" }).click();
   await page.getByText("Nothing waits for you.").waitFor();
   await page.getByRole("button", { name: "Alerts", exact: true, includeHidden: true }).waitFor({ state: "attached" });
   await approval.getByRole("button", { name: "Approve" }).click();
   await approval.getByText("Someone already answered this.").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
   // The chat it came from goes on by itself.
-  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
@@ -255,11 +254,11 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
   await page.getByRole("cell", { name: "cut off" }).waitFor({ timeout: LEASE_TIMEOUT_MS });
   await page.getByRole("button", { name: /^Alerts/ }).click();
-  const alerts = page.getByRole("dialog", { name: "Alerts" });
+  const alerts = page.getByRole("main");
   await alerts.getByRole("region", { name: "Cut off" }).getByRole("button", { name: "Continue" }).click();
   await alerts.getByText("Nothing waits for you.").waitFor();
-  await page.keyboard.press("Escape");
-  await page.getByRole("cell", { name: "cancelled" }).waitFor();
+  await page.goBack();
+  await page.getByRole("cell", { name: "cancelled" }).click();
   await trace.getByText("may or may not have done its work").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
 }, TEST_TIMEOUT_MS + LEASE_TIMEOUT_MS);
@@ -408,7 +407,7 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("button", { name: "needs an answer" }).waitFor();
   await page.getByRole("button", { name: /^Alerts/ }).click();
   await page.getByRole("region", { name: "Experiments that need you" }).getByText("1 result needs an answer").waitFor();
-  await page.keyboard.press("Escape");
+  await page.goBack();
   await page.getByRole("button", { name: "needs an answer" }).click();
   await page.getByRole("textbox", { name: "Its result" }).fill("42");
   await menu("Save and continue");
@@ -447,7 +446,7 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByText("Looks for thanks").first().waitFor();
   // Both ended, which Alerts tells once.
   await menu("Alerts, 2 to look at");
-  await page.getByRole("dialog", { name: "Alerts" }).getByRole("button", { name: /The experiment on orders ended\s*, new\s*0 of 1 passed/ }).click();
+  await page.getByRole("main").getByRole("button", { name: /The experiment on orders ended\s*, new\s*0 of 1 passed/ }).click();
   await page.getByRole("button", { name: "failed", exact: true }).waitFor();
   await page.getByRole("button", { name: "Alerts", exact: true }).waitFor();
 

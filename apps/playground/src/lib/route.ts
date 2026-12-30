@@ -1,6 +1,6 @@
 /** What the address of the page names. */
 export type Route =
-  | { page: "dashboard" | "scorers" | "tools" | "plugins" | "settings" }
+  | { page: "alerts" | "dashboard" | "scorers" | "tools" | "plugins" | "settings" }
   /** No agent: the one that is open, or the first. No thread: a new chat. */
   | { page: "agents"; agentId: string | null; threadId: string | null }
   | { page: "graphs"; graphId: string | null; runId: string | null }
@@ -21,6 +21,7 @@ export function parseRoute(address: string): Route {
   const [path = "", search] = address.split(/\?(.*)/s, 2);
   const [page, id, list, item] = path.split("/").filter(Boolean).map(decode);
   switch (page) {
+    case "alerts":
     case "scorers":
     case "tools":
     case "plugins":

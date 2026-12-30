@@ -135,12 +135,12 @@ An experiment asks the model for real, but does not run your tools, except those
 
 ## See everything in Alerts
 
-**Alerts** in the menu gathers what needs you and what happened on the whole server, and shows how many there are to look at. A **!** means that something could not be read:
+The page **Alerts** gathers what needs you and what happened on the whole server, and the menu shows how many there are to look at. A **!** means that something could not be read:
 
 - **Approvals and questions** of every agent and graph, the longest waiting first, up to 50 runs of each at a time. Answer there, or open the run and answer in its place.
 - **Cut off** runs that started in the last 7 days and whose server stopped. Click **Continue** to go on with one.
 - **Experiments that need you**, from the last 7 days: a case waits for an answer, or the server stopped.
-- **Last 24 hours**: runs that failed, experiments that ended and answers that users disliked. They no longer count once you close Alerts, in this browser. A failed run that started more than 7 days ago is only in Traces.
+- **Last 24 hours**: runs that failed, experiments that ended and answers that users disliked. They no longer count once you leave the page, in this browser. A failed run that started more than 7 days ago is only in Traces.
 
 Approving runs the tool for real. Two people can look at the same approval: the first answer counts, the second person reads that it is answered, and the tool runs once. A graph that asks several questions at once goes on when all are answered.
 

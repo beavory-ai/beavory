@@ -116,7 +116,7 @@ createMongoDBGraphStore(options: MongoDBStorageOptions): Promise<GraphStore>
 
 ## Eval stores
 
-An [`EvalStore`](evals.md#evalstore) for datasets and experiments. `close()` leaves your connection open.
+An [`EvalStore`](evals.md#evalstore) for datasets, experiments, scores of real runs and feedback. `close()` leaves your connection open.
 
 ### createLibsqlEvalStore()
 

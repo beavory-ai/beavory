@@ -1,11 +1,11 @@
 ---
 title: Evals
-description: Every export of @beavory/evals and @beavory/evals/testing, including Evals, datasets, cases, experiments, scorers, comparisons, stores and error codes.
+description: Every export of @beavory/evals and @beavory/evals/testing, including Evals, datasets, cases, experiments, scorers, monitor, feedback, comparisons, stores and error codes.
 ---
 
 # Evals
 
-`@beavory/evals` runs an Agent on saved cases, scores the results and compares experiments. An [`Evals`](#evals-class) holds the store, the Agents and the scorers. `@beavory/evals/testing` holds the store conformance suite. The [Evals guide](../docs/evals/index.md) explains it with examples.
+`@beavory/evals` runs an Agent on saved cases, scores the results and compares experiments. It also scores real runs and keeps the feedback of users. An [`Evals`](#evals-class) holds the store, the Agents and the scorers. `@beavory/evals/testing` holds the store conformance suite. The [Evals guide](../docs/evals/index.md) explains it with examples.
 
 ## Usage example
 
@@ -52,7 +52,7 @@ Invalid options throw `InvalidConfiguration`.
 close(): Promise<void>
 ```
 
-Stops the running experiments, which end as `failed` with the code `Disposed` and can continue later. Later starts reject with `Disposed`. The store stays open. `beavory.shutdown()` calls it for a registered `Evals`.
+Stops the running experiments, which end as `failed` with the code `Disposed` and can continue later, and passes of `monitor.run()`, which reject with `Disposed`; the next pass goes on. Later starts reject with `Disposed`. The store stays open. `beavory.shutdown()` calls it for a registered `Evals`.
 
 ## datasets
 
@@ -164,6 +164,63 @@ Both experiments must be of one dataset, otherwise `compare` rejects with `Inval
 
 The verdict comes from a two-sided sign-flip test on the differences per case, at 5%.
 
+## monitor
+
+Scores the runs that a Controller stored. See [Monitor and feedback](../docs/evals/monitor.md).
+
+| Method | Resolves with |
+| --- | --- |
+| `run(options)` | An `EvalMonitorPass`, `{ scored, errors, remaining }`. One pass over the Agent's runs that ended since the last one |
+| `scores({ agentId, scorer?, passed?, streamId?, scope?, limit?, cursor? })` | A page of `EvalRunScore`, newest run first. `scorer: null` gives feedback only |
+| `summary({ agentId, since?, scope? })` | `EvalScoreDay[]`, oldest day first, for runs that started from `since` on, 30 days ago by default |
+| `delete({ streamId }, query?)` | `true`, or `false` when the run has neither scores nor feedback |
+
+`RunMonitorOptions`:
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `agentId` | `string` | required | Its runs must be stored by a Controller, otherwise `InvalidConfiguration`. |
+| `scorers` | `readonly string[]` | required | Ids of scorers of this `Evals`. |
+| `sample` | `number` | `1` | The share of the runs to score, 0 to 1. Decided from the run's id, so every pass and server decides alike. |
+| `limit` | `number` | `100` | Runs this pass scores at most, 1 to 1000. |
+| `concurrency` | `number` | `4` | Runs scored at a time, 1 to 100. |
+| `since` | `string` | now | ISO date. Used only by the first pass of this Agent and `scope`: where to start. |
+| `scope` | `Scope` | `{}` | Scores only runs that match it. Each different `scope` keeps its own position. |
+| `signal` | `AbortSignal` | none | Stops the pass. The next one goes on. |
+
+`EvalMonitorPass`:
+
+| Field | Description |
+| --- | --- |
+| `scored` | Runs whose scorers all answered |
+| `errors` | Runs with a scorer that broke, and runs given up because more than 1000 were waiting to end |
+| `remaining` | Runs left for the next pass. `null` when another pass holds the monitor and this one did nothing |
+
+Only `completed` and `stopped` runs are scored. A scorer that broke is tried in three passes, then its error is stored as the score. The pass holds the monitor for 5 minutes after its last write (`EVAL_LEASE_MS`) and renews it while it works; a pass that lost it rejects with `EvalConflict`.
+
+### EvalRunScore
+
+| Field | Description |
+| --- | --- |
+| `id`, `agentId`, `streamId`, `threadId`, `scope` | The run that was scored; `scope` is the run's |
+| `scorer` | `null` for feedback |
+| `score`, `passed`, `reason` | As in a [result](#evalresult). For feedback, `passed` is `score >= 0.5` and `reason` is the comment. All `null` when the scorer broke |
+| `usage` | The judge's tokens in the pass that stored the score |
+| `error` | Why the scorer broke, otherwise `null` |
+| `ranAt`, `createdAt` | When the run started, and when the score was stored |
+
+### EvalScoreDay
+
+`{ day, scorer, count, average, failed, errors }`: the runs that started on `day`, in UTC, as `2026-12-30`. `count` and `average` leave out scorers that broke, which `errors` counts.
+
+## feedback
+
+| Method | Resolves with |
+| --- | --- |
+| `create({ streamId, score, comment? }, query?)` | The `EvalRunScore`. One per run: a second one replaces it |
+
+`score` is from 0 to 1, and `comment` has at most 2000 characters. A run that is unknown, or outside `scope`, rejects with core's `StreamNotFound`.
+
 ## Scorers
 
 ### judge()
@@ -184,7 +241,7 @@ defineScorer(options: {
 }): Scorer
 ```
 
-`ScorerInput` has `input`, `context`, `expected` and `metadata` of the case, and `text`, `output`, `messages`, `tools`, `usage` and `durationMs` of the result. `ScoreValue` is a number from 0 to 1, a boolean, `{ score, reason? }` or `null` when the scorer does not apply. A scorer that throws or returns something else makes the result an `error`.
+`ScorerInput` has `input`, `context`, `expected` and `metadata` of the case, and `text`, `output`, `messages`, `tools`, `usage` and `durationMs` of the result. For a real run, `expected` is `{}` and `metadata` is `null`. `ScoreValue` is a number from 0 to 1, a boolean, `{ score, reason? }` or `null` when the scorer does not apply. A scorer that throws or returns something else makes the result an `error`.
 
 ## EvalStore
 
@@ -217,11 +274,19 @@ interface EvalStore {
   getResult(id: string, query?: StateQuery): Promise<EvalResult | null>;
   listResults(query: EvalResultsQuery): Promise<Page<EvalResult>>;
   getReplay(resultId: string): Promise<EvalReplay | null>;
+
+  claimMonitor(monitor: { agentId: string; scope: Scope; since: string }): Promise<EvalMonitor | null>;
+  renewMonitor(id: string, version: number): Promise<EvalMonitor>;
+  finishMonitor(id: string, version: number, position: EvalMonitorPosition): Promise<EvalMonitor>;
+  saveRunScores(scores: readonly EvalRunScore[]): Promise<void>;
+  listRunScores(query: EvalRunScoresQuery): Promise<Page<EvalRunScore>>;
+  summarizeRunScores(query: EvalScoreDaysQuery): Promise<EvalScoreDay[]>;
+  deleteRunScores(streamId: string, query?: StateQuery): Promise<boolean>;
   close(): Promise<void>;
 }
 ```
 
-Each write reads the stored record, applies its rule with one of the helpers below and stores what that returns, in one transaction. `claimExperiment`, `renewExperiment`, `saveResult` and `finishExperiment` write only if the stored `version` is still the one they were given. `EvalProgress` is the part of an experiment that changes while it runs, so a result does not rewrite the whole experiment. `EvalReplay` is what a waiting result already paid for.
+Each write reads the stored record, applies its rule with one of the helpers below and stores what that returns, in one transaction. `claimExperiment`, `renewExperiment`, `saveResult`, `finishExperiment`, `renewMonitor` and `finishMonitor` write only if the stored `version` is still the one they were given. `EvalProgress` is the part of an experiment that changes while it runs, so a result does not rewrite the whole experiment. `EvalReplay` is what a waiting result already paid for. `EvalMonitor` is how far the runs of an Agent in a scope are scored; `claimMonitor` creates it, and gives `null` while another pass holds it.
 
 | Helper | Use |
 | --- | --- |
@@ -229,6 +294,8 @@ Each write reads the stored record, applies its rule with one of the helpers bel
 | `prepareEvalCase`, `changeEvalCase`, `answerEvalCase` | `createCase`, `updateCase`, `answerCase` |
 | `prepareEvalExperiment`, `claimEvalExperiment`, `renewEvalExperiment`, `finishEvalExperiment` | The same methods of the store |
 | `saveEvalResult`, `evalResultId` | `saveResult`; the id of a result |
+| `claimEvalMonitor`, `renewEvalMonitor`, `finishEvalMonitor`, `evalMonitorId` | `claimMonitor`, `renewMonitor`, `finishMonitor`; the id of a monitor |
+| `prepareEvalRunScore`, `evalScoreDays` | `saveRunScores`; `summarizeRunScores` for a store that cannot group |
 | `evalDatasetNotFound`, `evalCaseNotFound`, `evalExperimentNotFound`, `evalAlreadyExists`, `evalDatasetInUse` | Throw the matching error |
 | `evalBinding`, `evalAfter`, `evalPage` | Pages and their cursors |
 

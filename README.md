@@ -155,7 +155,7 @@ Install the packages your application uses:
 | [`@beavory/code-mode`](plugins/code-mode/README.md)   | A `codemode` tool: the model writes JavaScript that calls your tools, optionally in a sandbox |
 | [`@beavory/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
 | [`@beavory/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |
-| [`@beavory/evals`](packages/evals/README.md)           | Evaluations: datasets, experiments that run the real agent with saved tool results, scoring and comparing |
+| [`@beavory/evals`](packages/evals/README.md)           | Evaluations: datasets, experiments that run the real agent with saved tool results, scoring and comparing; scores of real runs and feedback |
 | [`@beavory/opentelemetry`](packages/opentelemetry/README.md)     | OTLP tracing with Langfuse and Laminar adapters                 |
 | [`@beavory/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search, `/graph` for graph runs and `/evals` for evaluations |
 | [`@beavory/server`](packages/server/README.md)         | Runtime registration, standalone HTTP/SSE, Express/Hono/Fastify adapters and graph routes |

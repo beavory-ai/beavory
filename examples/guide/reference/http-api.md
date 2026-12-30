@@ -188,8 +188,12 @@ Registered with `new Beavory({ agents, evals })`. Routes start with `/api/evals`
 | POST | `/experiments/:experimentId/answer` | 200 | Body `{ resultId, answers, model?, concurrency?, scope? }`. Answers with the running experiment. |
 | POST | `/experiments/:experimentId/continue` | 200 | Body `{ model?, concurrency?, scope? }`. Answers with the running experiment. |
 | POST | `/experiments/:experimentId/cancel` | 200 | Body `{ scope? }`. Answers with the cancelled experiment. |
+| GET | `/scores` | 200 | Scores of real runs and feedback. Page, newest run first. Query `agentId` (required), `scorer` (empty for feedback only), `passed` (`true` or `false`), `streamId`. |
+| GET | `/scores/summary` | 200 | An array, per UTC day and scorer. Query `agentId` (required), `since` (30 days ago by default). |
+| DELETE | `/scores/:streamId` | 204 | Deletes the scores and the feedback of a run. |
+| POST | `/feedback` | 201 | Body `{ streamId, score, comment?, scope? }`. One per run: a second one replaces it. 404 `StreamNotFound` for a run outside the scope. |
 
-The fields are those of the [Evals reference](evals.md). `realTools` is not one of them: no request can make a tool run for real. Errors of scorers, stores and real tools have a generic message.
+The fields are those of the [Evals reference](evals.md). `realTools` is not one of them: no request can make a tool run for real. No route starts a pass of `monitor.run()`. Errors of scorers, stores and real tools have a generic message.
 
 ## Conventions
 

@@ -193,6 +193,8 @@ reconnect restores the current handle without replaying failed input.
 | `/api/evals/datasets` | GET list; POST create; `/:datasetId` GET, PATCH, DELETE; `/:datasetId/cases` GET list, POST create, POST `/from-run`; `/:datasetId/experiments` GET list, POST start. Only with `new Beavory({ evals })`, an `Evals` of `@beavory/evals`; others answer 404 |
 | `/api/evals/cases/:caseId` | GET, PATCH, DELETE |
 | `/api/evals/experiments/:experimentId` | GET, DELETE; GET `/results`, `/compare?baselineId=`; POST `/answer`, `/continue`, `/cancel`. Starting answers at once; read the experiment until it ended or waits |
+| `/api/evals/scores` | GET scores of real runs and feedback, `/summary?agentId=`; DELETE `/:streamId` |
+| `/api/evals/feedback` | POST what a user thought of a run |
 
 History accepts `limit`, `cursor` and `atCheckpointId`. Execution lists accept
 `status`, `limit` and `cursor`, with the SDK's existing bounds and cursor binding.

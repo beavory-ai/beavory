@@ -203,7 +203,7 @@ A graph needs no Controller or Session. Runs can be saved in a graph store after
 
 ### Evals
 
-A new prompt can fix one answer and break ten others. `@beavory/evals` runs your real Agent on saved questions, gives its tools saved results so that nothing is sent or paid again, scores the answers and compares them with the time before. See [Evals](evals/index.md).
+A new prompt can fix one answer and break ten others. `@beavory/evals` runs your real Agent on saved questions, gives its tools saved results so that nothing is sent or paid again, scores the answers and compares them with the time before. It can also score what the Agent answers to real users, and keep their feedback. See [Evals](evals/index.md).
 
 ### Server and client
 

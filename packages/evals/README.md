@@ -6,6 +6,7 @@ Find out whether a change of the prompt, the model or a tool made your agent bet
 - **Experiments.** An experiment runs your real agent, with its plugins and hooks, on every case. Tools give their saved results; no tool runs for real unless your code names it.
 - **Scoring.** Compare with what you expect, ask a judge model, or write your own function.
 - **Comparing.** See which cases got worse, and whether the difference is more than chance.
+- **Monitoring.** Score what the agent answers to real users, and keep their feedback.
 
 The [Evals guide](../../examples/guide/docs/evals/index.md) explains each step with examples; the [reference](../../examples/guide/reference/evals.md) lists every type and method.
 
@@ -132,6 +133,20 @@ The verdict is `better` or `worse` only when chance alone would give such a diff
 
 Cases are compared only where input, context and `expected` are the same. Cases that are not are listed as `changed`, `added`, `removed` or `unfinished`, which also names cases where only some repetitions broke or wait.
 
+## Real runs and feedback
+
+```ts
+const pass = await evals.monitor.run({ agentId: "support", scorers: ["polite"], sample: 0.1 });
+console.log(pass); // { scored: 12, errors: 0, remaining: 0 }
+
+await evals.feedback.create({ streamId, score: 0, comment: "Wrong order" });
+const { items } = await evals.monitor.scores({ agentId: "support", passed: false });
+```
+
+`monitor.run` scores the runs that the agent's Controller stored since the last pass, each once per scorer, also when several servers call it. Call it from a timer or a cron job of your own: judges cost tokens. The first pass starts from now unless you give `since`. It runs no agent, tool or hook again. A scorer that broke is tried in three passes.
+
+`feedback.create` keeps one opinion per run, from 0 to 1. `monitor.scores`, `monitor.summary` (per day) and `monitor.delete` read and delete both. Scores hold ids, not the conversation, but a judge's reason may quote it. See [Monitor and feedback](../../examples/guide/docs/evals/monitor.md).
+
 ## Over HTTP
 
 Register it with the same agents, and `@beavory/server` serves it under `/api/evals` and `@beavory/client` as `client.evals`:
@@ -151,6 +166,7 @@ while (experiment.status === "running") {
 The client has the same operations with the same inputs, except:
 
 - There is no `run`: it would hold a request open for minutes. Start the experiment and read it until it ended or waits.
+- There is no `monitor.run`: call it on your server.
 - `signal` only closes the request. `experiments.cancel(id)` stops the experiment.
 - An unknown id rejects with 404, also where `get` gives `null` and `delete` gives `false` in your process.
 - `realTools` and scorers exist only in your code. Errors of scorers, of the store and of real tools arrive without their text; your store keeps it. `messages` hold what the model saw, which includes a failed tool's error.

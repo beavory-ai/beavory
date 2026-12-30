@@ -229,6 +229,7 @@ If the process crashes, finished results stay. `experiments.continue(id)` runs t
 | [Datasets and cases](datasets.md) | Write cases, or make them from what your users really asked |
 | [Scoring](scoring.md) | Compare, ask a judge model, or write your own scorer |
 | [Compare and CI](compare.md) | See what got worse, and stop a pull request that breaks the agent |
+| [Monitor and feedback](monitor.md) | Score what the agent answers to real users, and take their 👍 and 👎 |
 | [Server and client](server-and-client.md) | Use evals over HTTP |
 
 For every type, method and error, see the [Evals reference](../../reference/evals.md).

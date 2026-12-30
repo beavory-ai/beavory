@@ -5,6 +5,7 @@
     "datasets",
     "scoring",
     "compare",
+    "monitor",
     "server-and-client"
   ]
 }

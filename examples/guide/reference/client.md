@@ -818,8 +818,10 @@ const done = await review.run({ resume: { runId, answers } });
 | `datasets` | `create`, `get`, `list`, `update`, `delete` |
 | `cases` | `create`, `createFromRun`, `get`, `list`, `update`, `delete` |
 | `experiments` | `start`, `get`, `list`, `results`, `answer`, `continue`, `cancel`, `compare`, `delete` |
+| `monitor` | `scores`, `summary`, `delete` |
+| `feedback` | `create` |
 
-There is no `run`: start the experiment and read it until its `status` is no longer `running`. `signal` only closes the request; `cancel` stops the experiment. `delete` resolves without a value. See [what differs over HTTP](../docs/evals/server-and-client.md#use-them-from-the-client).
+There is no `experiments.run`: start the experiment and read it until its `status` is no longer `running`. `signal` only closes the request; `cancel` stops the experiment. There is no `monitor.run` either: your server calls it. `delete` resolves without a value. See [what differs over HTTP](../docs/evals/server-and-client.md#use-them-from-the-client).
 
 Routes: [Evals](http-api.md#evals).
 
@@ -901,7 +903,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |
-| Evals | `EvalDatasetData`, `EvalCaseData`, `EvalExperimentData`, `EvalResultData`, `EvalComparisonData`, `EvalExperimentStatus`, `EvalResultStatus`, `CreateEvalDataset`, `EvalDatasetChanges`, `CreateEvalCase`, `EvalCaseChanges`, `EvalAnswer`, `StartExperimentOptions`, `ContinueExperimentOptions`, `EvalDatasetsOptions`, `EvalDatasetPageOptions`, `EvalResultsOptions` |
+| Evals | `EvalDatasetData`, `EvalCaseData`, `EvalExperimentData`, `EvalResultData`, `EvalComparisonData`, `EvalRunScoreData`, `EvalScoreDayData`, `EvalExperimentStatus`, `EvalResultStatus`, `CreateEvalDataset`, `EvalDatasetChanges`, `CreateEvalCase`, `EvalCaseChanges`, `EvalAnswer`, `CreateFeedback`, `StartExperimentOptions`, `ContinueExperimentOptions`, `EvalDatasetsOptions`, `EvalDatasetPageOptions`, `EvalResultsOptions`, `EvalRunScoresOptions`, `EvalScoreDaysOptions` |
 | Helpers | `Page<T>`, `Serialized<T>`, `CallOutput<S>`, `Register` |
 | JSON shapes | `Scope`, `JsonValue`, `JsonObject`, `ErrorInfo`, `ModelRef` |
 

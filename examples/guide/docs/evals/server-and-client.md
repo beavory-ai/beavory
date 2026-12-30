@@ -48,6 +48,7 @@ A few things differ from calling `Evals` directly:
 | In your process | Over HTTP |
 | --- | --- |
 | `experiments.run()` waits for the end | There is no `run()`. It would hold a request open for minutes, so `start()` and read, as above |
+| `monitor.run()` scores the runs of your users | There is no `run()`. It costs judge tokens, so your server calls it, on its own [schedule](monitor.md#score-real-runs) |
 | `signal` cancels the experiment | `signal` only closes the request. Use `experiments.cancel(id)` |
 | For an unknown id, `get()` gives `null`, `delete()` gives `false` and `results()` an empty page | They reject with 404 |
 | Errors have their text | Errors of scorers, stores and real tools arrive without it. Your store keeps it |
@@ -57,6 +58,6 @@ Scorers and `realTools` exist only in your code: no caller can make a tool run f
 
 ## When the server stops
 
-`beavory.shutdown()` stops running experiments. They end as `failed` with the code `Disposed`, and their finished results stay. With a [database store](index.md#keep-the-results), `experiments.continue(id)` runs the rest after the restart, if the agent, its scorers and `realTools` did not change.
+`beavory.shutdown()` stops running experiments. They end as `failed` with the code `Disposed`, and their finished results stay. It also stops a pass of `monitor.run()`; the next one goes on. With a [database store](index.md#keep-the-results), `experiments.continue(id)` runs the rest after the restart, if the agent, its scorers and `realTools` did not change.
 
 For every route, see the [HTTP API](../../reference/http-api.md#evals).

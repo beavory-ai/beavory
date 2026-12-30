@@ -110,7 +110,7 @@ Every route lives under `/api`, behind an optional `prefix`. What appears depend
 | `agents: [agent]` | `/api/agents/:agentId`: describe the Agent, list its tools, `generate` and `stream` (new input, or a `resume` of a paused direct run), send a signal and abort a run |
 | `controllers: [controller]` | Everything above for the Controller's Agent, including `recover` of a direct run, plus Sessions, Threads, history, execution records and JSON records under `/api/agents/:agentId/sessions` and `/records` |
 | `graphs: [{ graph, store }]` | `/api/graphs/:graphId`: run, stream, resume, list, inspect, abort and delete runs |
-| `evals` | `/api/evals`: datasets, cases, experiments and their results. See [Server and client](../evals/server-and-client.md) |
+| `evals` | `/api/evals`: datasets, cases, experiments and their results, scores of real runs and feedback. See [Server and client](../evals/server-and-client.md) |
 
 The [HTTP API reference](../../reference/http-api.md) lists every route with its body and status codes. A few rules hold for all of them:
 

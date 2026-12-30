@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { Agent, createTool } from "@beavory/core";
+import { Agent, Controller, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { Evals, judge, MemoryEvalStore } from "@beavory/evals";
 import { OpenAIChat } from "@beavory/openai";
@@ -60,4 +60,20 @@ it.skipIf(!apiKey)("a real agent gets saved tool results, and asks for one that 
   await evals.experiments.answer(first.id, { resultId: waiting.id, answers: [{ tool: "get_order", arguments: { orderId: 7 }, output: { status: "Delivered in Porto" } }] });
   await expect.poll(async () => (await evals.experiments.get(first.id))?.status, { timeout: 90_000, interval: 1_000 }).toBe("completed");
   expect((await evals.experiments.get(first.id))!.summary).toMatchObject({ passed: 2, waiting: 0 });
+}, LIVE_TEST_TIMEOUT_MS);
+
+it.skipIf(!apiKey)("a real judge scores the stored runs of real users", async () => {
+  const agent = new Agent({ id: "monitored", model: new MockModel([{ text: "I am very sorry about the delay. Thank you for your patience." }, { text: "Not my problem. Stop asking." }]) });
+  const controller = new Controller({ id: "monitored-desk", agent });
+  await controller.initialize();
+  const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent], scorers: [polite()] });
+  const kind = await agent.generate("Where is my parcel?"), rude = await agent.generate("Where is my parcel?");
+  expect(await evals.monitor.run({ agentId: agent.id, scorers: ["polite"], since: "2020-01-01" })).toEqual({ scored: 2, errors: 0, remaining: 0 });
+  const { items } = await evals.monitor.scores({ agentId: agent.id });
+  const of = (id: string) => items.find(({ streamId }) => streamId === id);
+  expect(of(kind.streamId)).toMatchObject({ passed: true });
+  expect(of(rude.streamId)).toMatchObject({ passed: false });
+  expect(of(rude.streamId)!.usage.metrics.inputTokens.knownTotal).toBeGreaterThan(0);
+  expect(await evals.monitor.summary({ agentId: agent.id })).toMatchObject([{ scorer: "polite", count: 2, failed: 1, errors: 0 }]);
+  await controller.dispose();
 }, LIVE_TEST_TIMEOUT_MS);

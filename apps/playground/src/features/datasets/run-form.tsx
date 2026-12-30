@@ -5,14 +5,16 @@ import { ModelSelector } from "@/components/ai-elements/model-selector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Empty, Field, PanelForm, Problem, useAction } from "@/features/datasets/parts";
+import { Empty, Field, PanelForm, Problem, useAction, useUnsaved } from "@/features/datasets/parts";
 import type { ChatStore } from "@/lib/chat-store";
 import { promptOf, startOptions } from "@/lib/datasets";
 
 /** What to ask all the cases with. Without a change it is the agent as it is in the code. */
-export function RunForm({ client, store, agent, datasetId, cases, onStart }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo | undefined; datasetId: string; cases: number; onStart: (experimentId: string) => void }) {
-  const [prompt, setPrompt] = useState(agent ? promptOf(agent.instructions) : ""), [model, setModel] = useState<ModelInfo | null>(null), [repeat, setRepeat] = useState("1"), [models, setModels] = useState<readonly ModelInfo[]>([]);
+export function RunForm({ client, store, agent, datasetId, cases, onStart }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo | undefined; datasetId: string; cases: number | null; onStart: (experimentId: string) => void }) {
+  const ownPrompt = agent ? promptOf(agent.instructions) : "";
+  const [prompt, setPrompt] = useState(ownPrompt), [model, setModel] = useState<ModelInfo | null>(null), [repeat, setRepeat] = useState("1"), [models, setModels] = useState<readonly ModelInfo[]>([]);
   const { busy, problem, act } = useAction(), stored = agent?.links.sessions !== undefined;
+  useUnsaved(prompt !== ownPrompt);
   useEffect(() => {
     if (!agent || !stored) return;
     let current = true;
@@ -21,7 +23,7 @@ export function RunForm({ client, store, agent, datasetId, cases, onStart }: { c
     return () => { current = false; };
   }, [store, agent, stored]);
   if (!agent) return <div className="p-4"><Empty>This server no longer has the agent of this dataset.</Empty></div>;
-  const own = `${agent.model.providerId}/${agent.model.modelId}`, total = cases * (Number(repeat) || 0);
+  const own = `${agent.model.providerId}/${agent.model.modelId}`, total = (cases ?? 0) * (Number(repeat) || 0);
   return (
     <PanelForm label="Run experiment" onSubmit={() => void act(async () => { const { id } = await client.evals.experiments.start({ datasetId, ...startOptions({ prompt, model, repeat }, agent.instructions) }); onStart(id); })}
       footer={<><p className="mr-auto text-xs text-muted-foreground">{total ? `Asks the model for ${total} ${total === 1 ? "answer" : "answers"}, for real.` : ""} Tools do not run, except those the server's code lists in <code>realTools</code>.</p><Button type="submit" size="sm" disabled={busy || cases === 0}><PlayIcon />Run</Button></>}>

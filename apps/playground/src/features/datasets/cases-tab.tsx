@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { BeavoryClient, EvalCaseData, JsonObject } from "@beavory/client";
 import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Json } from "@/features/chat/code";
-import { Empty, Field, PanelForm, Problem, Remove, Section, useAction } from "@/features/datasets/parts";
-import { caseText, expectedForm, parseJson, readExpected } from "@/lib/datasets";
+import { Empty, Field, PanelForm, Problem, Remove, Section, useAction, useUnsaved } from "@/features/datasets/parts";
+import { caseText, expectedForm, parseJson, readExpected, withoutEach, type ExpectedForm } from "@/lib/datasets";
 import { time } from "@/lib/format";
 
 /** How many checks a case has, by what they look at. */
@@ -35,55 +35,69 @@ export function CasesTable({ cases, picked, onPick }: { cases: readonly EvalCase
   );
 }
 
+/** The fields of a case as they are shown. */
+const fieldsOf = (evalCase?: EvalCaseData) => ({
+  input: !evalCase ? "" : typeof evalCase.input === "string" ? evalCase.input : JSON.stringify(evalCase.input, null, 2),
+  context: evalCase?.context ? JSON.stringify(evalCase.context, null, 2) : "", expected: expectedForm(evalCase?.expected ?? {}),
+});
+
 /** A new case, or one that is changed. */
 export function CaseForm({ client, datasetId, evalCase, onSaved, onDone }: { client: BeavoryClient; datasetId: string; evalCase?: EvalCaseData; onSaved: () => Promise<void>; onDone: () => void }) {
-  const before = evalCase?.expected ?? {}, asMessages = evalCase !== undefined && typeof evalCase.input !== "string", inputText = !evalCase ? "" : typeof evalCase.input === "string" ? evalCase.input : JSON.stringify(evalCase.input, null, 2);
-  const [input, setInput] = useState(inputText), [form, setForm] = useState(expectedForm(before)), [context, setContext] = useState(evalCase?.context ? JSON.stringify(evalCase.context, null, 2) : "");
-  /** What was taken off, as text: an experiment may add saved answers to the case while this form is open, and those must stay. */
-  const [dropped, setDropped] = useState<readonly string[]>([]), kept = <T,>(items: readonly T[] = []) => items.filter(item => !dropped.includes(JSON.stringify(item)));
-  const toolResults = kept(evalCase?.toolResults), approvals = kept(evalCase?.approvals), drop = (item: object) => setDropped([...dropped, JSON.stringify(item)]);
-  const { busy, problem, act } = useAction(), set = (key: keyof typeof form) => (value: string) => setForm({ ...form, [key]: value });
+  /** The case as the form shows it. `evalCase` goes on changing: an experiment saves answers to it, and other people edit it. */
+  const [opened, setOpened] = useState(evalCase), [fields, setFields] = useState(fieldsOf(evalCase)), [takenOff, setTakenOff] = useState<readonly object[]>([]);
+  const { input, context, expected } = fields, was = fieldsOf(opened), asMessages = opened !== undefined && typeof opened.input !== "string", asJson = opened?.expected.answer !== undefined && typeof opened.expected.answer !== "string";
+  const changed = JSON.stringify(fields) !== JSON.stringify(was) || takenOff.length > 0, { busy, problem, act } = useAction();
+  const toolResults = withoutEach(evalCase?.toolResults ?? [], takenOff), approvals = withoutEach(evalCase?.approvals ?? [], takenOff), takeOff = (item: object) => setTakenOff([...takenOff, item]);
+  const set = (key: keyof ExpectedForm) => (value: string) => setFields({ ...fields, expected: { ...expected, [key]: value } });
+  const show = (evalCase: EvalCaseData) => { setOpened(evalCase); setFields(fieldsOf(evalCase)); setTakenOff([]); };
+  useUnsaved(changed);
+  useEffect(() => { if (!changed && !busy && evalCase && opened && evalCase.updatedAt > opened.updatedAt) show(evalCase); }, [changed, busy, evalCase, opened]);
   const save = () => act(async () => {
-    const values = {
-      input: asMessages ? parseJson(input, "The messages") as unknown as EvalCaseData["input"] : input, expected: readExpected(form, before),
-      context: context.trim() ? parseJson(context, "The context") as JsonObject : null,
+    const written = {
+      ...(input === was.input ? {} : { input: asMessages ? parseJson(input, "The messages") as unknown as EvalCaseData["input"] : input }),
+      ...(context === was.context ? {} : { context: context.trim() ? parseJson(context, "The context") as JsonObject : null }),
     };
-    if (evalCase) {
-      // Read again just before: only what was taken off changes.
-      const now = dropped.length ? await client.evals.cases.get(evalCase.id) : null;
-      await client.evals.cases.update(evalCase.id, { ...values, ...(now ? { toolResults: kept(now.toolResults), approvals: kept(now.approvals) } : {}) });
-    } else await client.evals.cases.create({ datasetId, ...values });
+    if (!evalCase || !opened) {
+      await client.evals.cases.create({ datasetId, input, ...written, expected: readExpected(expected, {}) });
+      await onSaved();
+      return onDone();
+    }
+    // Read again just before, so that what others changed since stays.
+    const now = await client.evals.cases.get(evalCase.id);
+    const saved = await client.evals.cases.update(evalCase.id, {
+      ...written, expected: readExpected(expected, opened.expected, now.expected),
+      ...(takenOff.length ? { toolResults: withoutEach(now.toolResults, takenOff), approvals: withoutEach(now.approvals, takenOff) } : {}),
+    });
     await onSaved();
-    setDropped([]);
-    if (!evalCase) onDone();
+    show(saved);
   });
   return (
     <PanelForm label="Case" onSubmit={() => void save()} footer={<>
       {evalCase && <Remove what="case" warning="Results of earlier experiments keep their copy of it." onRemove={async () => { await client.evals.cases.delete(evalCase.id); onDone(); await onSaved(); }} />}
       <Button type="submit" size="sm" disabled={busy || !input.trim()}>{evalCase ? "Save" : "Create"}</Button>
     </>}>
-      <Field label={asMessages ? "Messages as JSON" : "Question"} mono={asMessages} rows={asMessages ? 10 : 3} value={input} onChange={setInput} />
-      <Field label="The answer says" help="One text on each line, in any case." value={form.includes} onChange={set("includes")} />
-      <Field label="The answer does not say" value={form.excludes} onChange={set("excludes")} />
-      <Field label="Tools it calls, as JSON" mono help={'As [{ "tool": "find_order", "arguments": { "order": "1042" } }]. Arguments you leave out may be anything.'} value={form.calls} onChange={set("calls")} />
-      <Field label="Tools it does not call" help="One name on each line." value={form.notCalls} onChange={set("notCalls")} />
-      <Field label="Model answer" help="Only scorers read it, such as a model that judges." value={form.answer} onChange={set("answer")} />
-      <Field label="Context as JSON" mono value={context} onChange={setContext} />
-      {toolResults.length > 0 && <Saved title="Saved tool results" items={toolResults} nameOf={({ tool }) => tool} onDrop={drop} />}
-      {approvals.length > 0 && <Saved title="Saved approvals" items={approvals} nameOf={({ interruption, tool }) => tool ? `${interruption}, ${tool}` : interruption} onDrop={drop} />}
+      <Field label={asMessages ? "Messages as JSON" : "Question"} mono={asMessages} rows={asMessages ? 10 : 3} value={input} onChange={input => setFields({ ...fields, input })} />
+      <Field label="The answer says" help="One text on each line, in any case." value={expected.includes} onChange={set("includes")} />
+      <Field label="The answer does not say" value={expected.excludes} onChange={set("excludes")} />
+      <Field label="Tools it calls, as JSON" mono help={'As [{ "tool": "find_order", "arguments": { "order": "1042" } }]. Arguments you leave out may be anything.'} value={expected.calls} onChange={set("calls")} />
+      <Field label="Tools it does not call" help="One name on each line." value={expected.notCalls} onChange={set("notCalls")} />
+      <Field label={asJson ? "Model answer as JSON" : "Model answer"} mono={asJson} help="Only scorers read it, such as a model that judges." value={expected.answer} onChange={set("answer")} />
+      <Field label="Context as JSON" mono value={context} onChange={context => setFields({ ...fields, context })} />
+      {toolResults.length > 0 && <Saved title="Saved tool results" items={toolResults} nameOf={({ tool }) => tool} onTakeOff={takeOff} />}
+      {approvals.length > 0 && <Saved title="Saved approvals" items={approvals} nameOf={({ interruption, tool }) => tool ? `${interruption}, ${tool}` : interruption} onTakeOff={takeOff} />}
       <Problem>{problem}</Problem>
     </PanelForm>
   );
 }
 
 /** What an experiment gives instead of running the tool or asking a person. */
-function Saved<T extends object>({ title, items, nameOf, onDrop }: { title: string; items: readonly T[]; nameOf: (item: T) => string; onDrop: (item: T) => void }) {
+function Saved<T extends object>({ title, items, nameOf, onTakeOff }: { title: string; items: readonly T[]; nameOf: (item: T) => string; onTakeOff: (item: T) => void }) {
   return (
     <Section title={title}>
       {items.map((item, index) => (
         <div key={index} className="relative min-w-0">
           <Json title={nameOf(item)} value={item} />
-          <Button type="button" variant="ghost" size="xs" className="mt-1" onClick={() => onDrop(item)}><XIcon />Take off</Button>
+          <Button type="button" variant="ghost" size="xs" className="mt-1" onClick={() => onTakeOff(item)}><XIcon />Take off</Button>
         </div>
       ))}
     </Section>

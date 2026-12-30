@@ -1,7 +1,7 @@
-import { useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState } from "react";
 import { Trash2Icon } from "lucide-react";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -23,6 +23,13 @@ export const Empty = ({ children }: { children: React.ReactNode }) => <p classNa
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <section aria-label={title} className="flex min-w-0 flex-col gap-2"><h4 className="font-medium">{title}</h4>{children}</section>;
 }
+/** Whether the open form has something that would be lost with it. */
+export const Unsaved = createContext<{ current: boolean }>({ current: false });
+export function useUnsaved(changed: boolean) {
+  const unsaved = useContext(Unsaved);
+  useEffect(() => { unsaved.current = changed; return () => { unsaved.current = false; }; }, [unsaved, changed]);
+}
+
 /** The body of a right column, with its buttons always in sight. */
 export function PanelForm({ label, onSubmit, footer, children }: { label: string; onSubmit: () => void; footer: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -45,16 +52,26 @@ export function Field({ label, help, mono, value, onChange, rows = 2 }: { label:
 }
 
 export function Remove({ what, warning, onRemove }: { what: string; warning: string; onRemove: () => Promise<unknown> }) {
-  const { busy, problem, act } = useAction(), [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete this ${what}`} />}><Trash2Icon /></AlertDialogTrigger>
+    <>
+      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete this ${what}`} onClick={() => setOpen(true)}><Trash2Icon /></Button>
+      {open && <Confirm title={`Delete this ${what}?`} text={warning} action="Delete" onConfirm={onRemove} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** Asks before something is lost. It stays open with the error when the action fails. */
+export function Confirm({ title, text, action, onConfirm, onClose }: { title: string; text: string; action: string; onConfirm: () => Promise<unknown>; onClose: () => void }) {
+  const { busy, problem, act } = useAction();
+  return (
+    <AlertDialog open onOpenChange={open => { if (!open) onClose(); }}>
       <AlertDialogContent>
-        <AlertDialogHeader><AlertDialogTitle>Delete this {what}?</AlertDialogTitle><AlertDialogDescription>{warning}</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle><AlertDialogDescription>{text}</AlertDialogDescription></AlertDialogHeader>
         <Problem>{problem}</Problem>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void act(async () => { await onRemove(); setOpen(false); })}>Delete</AlertDialogAction>
+          <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void act(async () => { await onConfirm(); onClose(); })}>{action}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

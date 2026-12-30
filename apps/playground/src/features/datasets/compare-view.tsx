@@ -11,7 +11,7 @@ import { readAll } from "@/lib/read-all";
 /** Both have ended most of the time; an answer to a waiting case still changes them. */
 const EVERY_MS = 60_000;
 const CHANGES: Readonly<Record<Change, readonly [text: string, color: string]>> = {
-  worse: ["worse", "text-destructive"], better: ["better", "text-success"], same: ["same", "text-muted-foreground"],
+  worse: ["worse", "text-destructive"], better: ["passes more often", "text-success"], same: ["passes as often", "text-muted-foreground"],
   changed: ["the case changed", "text-muted-foreground"], unfinished: ["not finished", "text-warning"], added: ["only in the newer", "text-muted-foreground"], removed: ["only in the baseline", "text-muted-foreground"],
 };
 const VERDICTS = { better: ["Better", "text-success"], worse: ["Worse", "text-destructive"], unclear: ["May be chance", "text-muted-foreground"] } as const;
@@ -69,7 +69,7 @@ export function CompareView({ client, baselineId, experimentId }: { client: Beav
                   </TableRow>,
                   expanded && (
                     <TableRow key={caseId + " details"} className="hover:bg-transparent"><TableCell colSpan={4} className="p-0 whitespace-normal">
-                      <div className="grid grid-cols-2 divide-x">{[left, right].map((results, index) => <div key={index} className="flex min-w-0 flex-col divide-y">{results.length ? results.map(result => <ResultDetails key={result.id} result={result} busy />) : <div className="p-4"><Empty>No result.</Empty></div>}</div>)}</div>
+                      <div className="grid grid-cols-2 divide-x">{[left, right].map((results, index) => <div key={index} className="flex min-w-0 flex-col divide-y">{results.length ? results.map(result => <ResultDetails key={result.id} result={result} numbered={results.length > 1} busy />) : <div className="p-4"><Empty>No result.</Empty></div>}</div>)}</div>
                     </TableCell></TableRow>
                   ),
                 ];

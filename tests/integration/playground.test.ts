@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import Database from "libsql";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { z } from "zod";
-import { Agent, Controller, createTool } from "@beavory/core";
+import { Agent, Controller, createTool, MemoryStorage } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { defineScorer, Evals } from "@beavory/evals";
 import { defineNodeInterruption, END, Graph, last } from "@beavory/graph";
@@ -432,8 +432,12 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("textbox", { name: "The answer does not say" }).fill("lost");
   const approvals = answered!.approvals, toolResults = [...answered!.toolResults, { tool: "find_order", arguments: { order: "8" }, output: "8" }];
   await evals.cases.update(answered!.id, { toolResults, approvals });
+  await page.getByRole("button", { name: "Take off" }).first().click();
+  // It asks before it throws the form away.
+  await menu("New case");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await menu("Save");
-  await vi.waitFor(async () => expect(await evals.cases.get(answered!.id)).toMatchObject({ expected: { excludes: ["lost"] }, toolResults }), { timeout: 10_000 });
+  await vi.waitFor(async () => expect(await evals.cases.get(answered!.id)).toMatchObject({ expected: { includes: ["on its way"], excludes: ["lost"] }, toolResults: toolResults.slice(1) }), { timeout: 10_000 });
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -451,4 +455,64 @@ test("says how to add evals to a server without them, and shows no scores in its
   await page.getByRole("row", { name: /Hi/ }).click();
   await page.getByRole("button", { name: "Open the chat" }).waitFor();
   expect(await page.getByRole("button", { name: "Add to dataset" }).count()).toBe(0);
+}, TEST_TIMEOUT_MS);
+
+test("a long experiment shows all its results, each question gets its own answer, and one that was cut off goes on", async context => {
+  const CASES = 25, find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string() }), execute: () => null });
+  const call = (order: string) => ({ toolCalls: [{ name: "find_order", input: { order } }] });
+  const model = new MockModel([{ text: "Hello" }, ...Array.from({ length: CASES }, (_, index) => ({ text: `Answer ${index}` })), call("7"), call("8"), { text: "Both are lost" }]);
+  const agent = new Agent({ id: "long", model, tools: { find_order: find } }), storage = new MemoryStorage();
+  const evals = new Evals({ agents: [agent], storage }), beavory = new Beavory({ controllers: [new Controller({ id: "long", agent })], evals }), host = await beavory.listen(0);
+  cleanup.push(() => host.shutdown());
+  const { id: datasetId } = await evals.datasets.create({ id: "many", agentId: "long" }), { id: other } = await evals.datasets.create({ id: "two", agentId: "long" });
+  for (let index = 0; index < CASES; index++) await evals.cases.create({ datasetId, input: `Question ${index}` });
+  await evals.cases.create({ datasetId: other, input: "Where are my orders?" });
+  const opened = await openPage(host.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, menu = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  // Somebody's own words are not replaced without asking.
+  await send(page, "Hi");
+  await page.getByText("Hello").waitFor();
+  await menu("Traces");
+  const asked = page.waitForRequest(/\/evals\/scores\?/);
+  await page.getByRole("row", { name: /Hi/ }).click();
+  const streamId = new URL((await asked).url()).searchParams.get("streamId")!;
+  await evals.feedback.create({ streamId, score: 0.4, comment: "It named the wrong order" });
+  await page.reload();
+  await page.getByRole("row", { name: /Hi/ }).click();
+  await page.getByRole("button", { name: /feedback 0\.40/ }).click();
+  await page.getByText("It named the wrong order").waitFor();
+  await menu("Good answer");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  expect((await evals.monitor.scores({ agentId: "long", streamId })).items[0]).toMatchObject({ score: 0.4, reason: "It named the wrong order" });
+
+  await menu("Datasets");
+  await page.getByRole("row", { name: /many/ }).click();
+  await menu("Run experiment");
+  await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("status").getByText("completed").waitFor();
+  await vi.waitFor(async () => expect(await page.getByRole("row", { name: /Question \d/ }).count()).toBe(CASES), { timeout: 10_000 });
+  // An open panel does not hide the experiment that is clicked.
+  await menu("Experiments");
+  await menu("Run experiment");
+  await page.getByRole("row", { name: /25/ }).click();
+  await page.getByRole("row", { name: /Question 3/ }).waitFor();
+
+  await menu("Datasets");
+  await page.getByRole("row", { name: /two/ }).click();
+  await menu("Run experiment");
+  await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "needs an answer" }).click();
+  await page.getByRole("textbox", { name: "Its result" }).fill("Order 7 was lost");
+  await menu("Save and continue");
+  await page.getByRole("form", { name: "Answer" }).getByText('"8"').waitFor();
+  expect(await page.getByRole("textbox", { name: "Its result" }).inputValue()).toBe("");
+  // What the page of a killed server looks like: running, and nobody holds it.
+  await page.route(/\/evals\/experiments\/[^/]+$/, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: "running", leaseExpiresAt: "2020-01-01T00:00:00.000Z" } });
+  });
+  await page.getByRole("status").getByText("cut off").waitFor();
+  await page.getByRole("button", { name: "Continue", exact: true }).waitFor();
+  expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);

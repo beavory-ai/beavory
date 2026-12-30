@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { AgentInfo, BeavoryClient, EvalExperimentData, EvalResultData, JsonValue } from "@beavory/client";
 import { PlayIcon, SquareIcon } from "lucide-react";
 import { Choice } from "@/components/choice";
@@ -12,12 +12,14 @@ import { experimentStatus, promptName } from "@/features/datasets/experiments-ta
 import { Empty, Field, Problem, Remove, Section, useAction } from "@/features/datasets/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
-import { answersOf, caseText, promptOf, type GivenAnswer } from "@/lib/datasets";
+import { answersOf, caseText, promptOf, stateOf, type GivenAnswer } from "@/lib/datasets";
 import { duration, time, tokens } from "@/lib/format";
 import { describeForm, readForm, type FormValues } from "@/lib/json-form";
+import { readSome } from "@/lib/read-all";
 import { ALL } from "@/lib/run-list";
+import { errorOf } from "@/lib/chat-store";
 
-const PER_PAGE = 50;
+const PER_PAGE = 50, RETRY_MS = 5_000;
 const STATUSES = ["failed", "waiting", "error", "passed"] as const;
 const PROMPT = "prompt";
 type Status = EvalResultData["status"] | typeof ALL;
@@ -26,19 +28,19 @@ type Status = EvalResultData["status"] | typeof ALL;
 export function ExperimentView({ client, agent, experimentId, locked, onAnswered, onDeleted }: { client: BeavoryClient; agent: AgentInfo | undefined; experimentId: string; locked: boolean; onAnswered: () => Promise<void>; onDeleted: () => void }) {
   const [status, setStatus] = useState<Status>(ALL), [limit, setLimit] = useState(PER_PAGE), [picked, setPicked] = useState<string | null>(null);
   const { value: experiment, problem, refresh } = usePolled(useCallback(() => client.evals.experiments.get(experimentId), [client, experimentId]));
-  const { value: page, problem: resultsProblem, refresh: refreshResults } = usePolled(useCallback(() => client.evals.experiments.results(experimentId, { limit, ...(status === ALL ? {} : { status }) }), [client, experimentId, limit, status]));
+  const { page, problem: resultsProblem } = useResults(client, experimentId, experiment?.version, status, limit);
   const { busy, problem: failure, act } = useAction();
   if (!experiment) return problem ? <div className="p-4"><Problem>{problem}</Problem></div> : null;
-  const { evals } = client, { summary, scorers } = experiment, results = page?.items, result = results?.find(({ id }) => id === picked), running = experiment.status === "running";
-  const change = (action: () => Promise<unknown>) => act(async () => { await action(); await Promise.all([refresh(), refreshResults()]); });
+  const { evals } = client, { summary, scorers } = experiment, results = page?.items, result = results?.find(({ id }) => id === picked), state = stateOf(experiment), running = state === "running";
+  const change = (action: () => Promise<unknown>) => act(async () => { await action(); await refresh(); });
   const unfinished = summary.passed + summary.failed < summary.total;
   return (
     <Split title={picked === PROMPT ? "Prompt" : "Result"} locked={locked} width="w-[50%]" onClose={() => setPicked(null)} details={
       picked === PROMPT ? <div className="h-full overflow-y-auto p-4 text-sm"><Markdown text={promptOf(experiment.instructions)} /></div>
-        : picked === null ? null : result ? <ResultDetails key={result.id + result.createdAt} result={result} onAnswer={async answers => { await evals.experiments.answer(experimentId, { resultId: result.id, answers }); await Promise.all([refresh(), refreshResults(), onAnswered()]); }} busy={busy || running} /> : <div className="p-4"><Empty>This result is not in the list any more.</Empty></div>
+        : picked === null ? null : result ? <ResultDetails key={result.id} result={result} numbered={experiment.repeat > 1} onAnswer={async answers => { await evals.experiments.answer(experimentId, { resultId: result.id, answers }); await Promise.all([refresh(), onAnswered()]); }} busy={busy || running} /> : <div className="p-4"><Empty>This result is not in the list any more.</Empty></div>
     }>
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 text-xs">
-        <Fact label="Status"><span role="status" className="flex items-center gap-1"><StatusIcon status={experiment.status} />{experimentStatus(experiment)}</span></Fact>
+        <Fact label="Status"><span role="status" className="flex items-center gap-1"><StatusIcon status={state} />{experimentStatus(experiment)}</span></Fact>
         <Fact label="Passed">{summary.passed}/{summary.total}</Fact>
         <Fact label="Started">{time(experiment.createdAt)}</Fact>
         <Fact label="Model">{experiment.model.modelId}</Fact>
@@ -47,8 +49,8 @@ export function ExperimentView({ client, agent, experimentId, locked, onAnswered
         <Fact label="Tokens">{tokens(tokensOf(summary.usage)) || "–"}</Fact>
         {scorers.some(({ judge }) => judge) && <Fact label="Tokens of judges">{tokens(tokensOf(summary.judgeUsage)) || "–"}</Fact>}
         <div className="ml-auto flex items-center gap-1">
-          {running && <Button variant="outline" size="sm" disabled={busy} onClick={() => void change(() => evals.experiments.cancel(experimentId))}><SquareIcon />Stop</Button>}
-          {!running && unfinished && experiment.status !== "cancelled" && <Button variant="outline" size="sm" disabled={busy} title="Runs what is broken, missing or still waits" onClick={() => void change(() => evals.experiments.continue(experimentId))}><PlayIcon />Continue</Button>}
+          {(running || state === "cut off") && <Button variant="outline" size="sm" disabled={busy} onClick={() => void change(() => evals.experiments.cancel(experimentId))}><SquareIcon />Stop</Button>}
+          {!running && (unfinished || state === "cut off") && state !== "cancelled" && <Button variant="outline" size="sm" disabled={busy} title="Runs what is broken, missing or still waits" onClick={() => void change(() => evals.experiments.continue(experimentId))}><PlayIcon />Continue</Button>}
           <Remove what="experiment" warning="Its results go with it. The cases stay." onRemove={async () => { await evals.experiments.delete(experimentId); onDeleted(); }} />
         </div>
       </div>
@@ -62,9 +64,9 @@ export function ExperimentView({ client, agent, experimentId, locked, onAnswered
             <TableHeader className="bg-muted/50"><TableRow><TableHead>Result</TableHead><TableHead>Question</TableHead><TableHead>Answer</TableHead>{scorers.map(({ id }) => <TableHead key={id} className="text-right">{id}</TableHead>)}<TableHead className="text-right">Time</TableHead></TableRow></TableHeader>
             <TableBody>
               {results.map(result => (
-                <TableRow key={result.id} data-state={result.id === picked ? "selected" : undefined} className="cursor-pointer" onClick={() => setPicked(result.id)}>
+                <TableRow key={result.id} data-state={result.id === picked ? "selected" : undefined} className="cursor-pointer" onClick={() => setPicked(result.id === picked ? null : result.id)}>
                   <TableCell><button type="button" aria-expanded={result.id === picked} className={"flex items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 " + (isBad(result.status) ? "text-destructive" : "")}><StatusIcon status={result.status} />{resultName(result.status)}</button></TableCell>
-                  <TableCell className="max-w-64 truncate">{result.case ? caseText(result.case.input) : "(deleted case)"}</TableCell>
+                  <TableCell className="max-w-64 truncate">{result.case ? caseText(result.case.input) : "(deleted case)"}{experiment.repeat > 1 && <span className="text-muted-foreground"> #{result.repetition + 1}</span>}</TableCell>
                   <TableCell className="max-w-64 truncate text-muted-foreground">{result.text}</TableCell>
                   {scorers.map(({ id }) => <TableCell key={id} className="text-right tabular-nums">{result.scores.find(({ scorer }) => scorer === id)?.score.toFixed(2) ?? "–"}</TableCell>)}
                   <TableCell className="text-right tabular-nums">{duration(result.durationMs)}</TableCell>
@@ -79,19 +81,33 @@ export function ExperimentView({ client, agent, experimentId, locked, onAnswered
   );
 }
 
+/** Results change only with the version of their experiment, and are large: they are not read again without one. The ones before stay until the new ones are here. */
+function useResults(client: BeavoryClient, experimentId: string, version: number | undefined, status: Status, limit: number) {
+  const [page, setPage] = useState<Awaited<ReturnType<typeof readSome<EvalResultData>>> | null>(null), [problem, setProblem] = useState(""), [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (version === undefined) return;
+    let current = true, retry: ReturnType<typeof setTimeout>;
+    readSome(options => client.evals.experiments.results(experimentId, { ...options, ...(status === ALL ? {} : { status }) }), limit).then(
+      page => { if (current) { setPage(page); setProblem(""); } },
+      error => { if (current) { setProblem(errorOf(error).message); retry = setTimeout(() => setAttempt(count => count + 1), RETRY_MS); } });
+    return () => { current = false; clearTimeout(retry); };
+  }, [client, experimentId, version, status, limit, attempt]);
+  return { page, problem };
+}
+
 const resultName = (status: string): string => status === "error" ? "broken" : status === "waiting" ? "needs an answer" : statusName(status);
 const tokensOf = ({ metrics }: EvalExperimentData["summary"]["usage"]): number => (metrics.inputTokens.knownTotal ?? 0) + (metrics.outputTokens.knownTotal ?? 0);
 function Fact({ label, children }: { label: string; children: React.ReactNode }) { return <div className="flex flex-col gap-0.5"><span className="text-muted-foreground">{label}</span><span className="font-medium tabular-nums">{children}</span></div>; }
 
 const CHECKS = { includes: "Says", excludes: "Does not say", call: "Calls", order: "Calls in this order", notCall: "Does not call" } as const;
 /** All of one answer, and what it is scored on. */
-export function ResultDetails({ result, busy, onAnswer }: { result: EvalResultData; busy: boolean; onAnswer?: (answers: ReturnType<typeof answersOf>) => Promise<void> }) {
+export function ResultDetails({ result, busy, numbered, onAnswer }: { result: EvalResultData; busy: boolean; numbered: boolean; onAnswer?: (answers: ReturnType<typeof answersOf>) => Promise<void> }) {
   const { status, text, output, checks, scores, tools, messages, error, waitingFor, repetition } = result, expected = result.case?.expected.answer;
   return (
     <div className="flex h-full min-w-0 flex-col gap-5 overflow-y-auto p-4 text-sm">
-      <p className={"flex items-center gap-1.5 font-medium " + (isBad(status) ? "text-destructive" : "")}><StatusIcon status={status} />{resultName(status)}{repetition > 0 && <span className="font-normal text-muted-foreground">Repetition {repetition + 1}</span>}</p>
+      <p className={"flex items-center gap-1.5 font-medium " + (isBad(status) ? "text-destructive" : "")}><StatusIcon status={status} />{resultName(status)}{numbered && <span className="font-normal text-muted-foreground">Repetition {repetition + 1}</span>}</p>
       {error && <Problem>{`${error.code}: ${error.message}`}</Problem>}
-      {status === "waiting" && onAnswer && <Answers waitingFor={waitingFor} busy={busy} onAnswer={onAnswer} />}
+      {status === "waiting" && onAnswer && <Answers key={JSON.stringify(waitingFor)} waitingFor={waitingFor} busy={busy} onAnswer={onAnswer} />}
       <Section title="Question"><p className="wrap-anywhere whitespace-pre-wrap">{result.case ? typeof result.case.input === "string" ? result.case.input : caseText(result.case.input) : "The case was deleted before it ran."}</p></Section>
       {(output !== null || text) && <Section title="Answer">{output !== null ? <Json title="Output" value={output} /> : <Markdown text={text} />}</Section>}
       {expected !== undefined && <Section title="Model answer">{typeof expected === "string" ? <Markdown text={expected} /> : <Json title="Model answer" value={expected} />}</Section>}
@@ -104,7 +120,7 @@ export function ResultDetails({ result, busy, onAnswer }: { result: EvalResultDa
       {tools.length > 0 && <Section title="Tool calls">{tools.map((call, index) => (
         <details key={index} className="rounded-md border px-3 py-2">
           <summary className="cursor-pointer"><StatusIcon status={call.status} label /> <code className="font-mono text-xs">{call.toolName}</code> <span className="text-xs text-muted-foreground">{call.real ? "ran for real" : call.status === "denied" ? "not allowed" : "saved result"}</span></summary>
-          <div className="mt-2 flex flex-col gap-2"><Json title="Arguments" value={call.arguments} />{call.error === null ? <Json title="Result" value={call.output} /> : <Problem>{call.error}</Problem>}</div>
+          <div className="mt-2 flex flex-col gap-2">{messages && <Json title="Arguments" value={call.arguments} />}{call.error === null ? messages ? <Json title="Result" value={call.output} /> : <Empty>Its arguments and result were too large to keep.</Empty> : <Problem>{call.error}</Problem>}</div>
         </details>
       ))}</Section>}
       {messages ? <details><summary className="cursor-pointer font-medium">Messages</summary><div className="mt-2"><Json title="Messages" value={messages} /></div></details> : status !== "error" && <Empty>The messages were too large to keep.</Empty>}
@@ -120,6 +136,8 @@ function Answers({ waitingFor, busy, onAnswer }: { waitingFor: EvalResultData["w
   const send = () => act(async () => {
     const given = waitingFor.map((waiting, index): GivenAnswer => waiting.kind === "tool" ? tools[index] ?? { as: "text", text: "" } : { value: readAnswer(waiting.responseJsonSchema, forms[index]) });
     await onAnswer(answersOf(waitingFor, given));
+    // The agent may ask the same again.
+    setTools({}); setForms({});
   });
   return (
     <form aria-label="Answer" className="flex flex-col gap-4 rounded-lg border p-3" onSubmit={event => { event.preventDefault(); void send(); }}>

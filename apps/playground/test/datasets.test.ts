@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { EvalComparisonData, EvalResultData } from "@beavory/client";
-import { answersOf, averagesOf, caseText, compareRows, expectedForm, readExpected, promptOf, samePrompt, startOptions } from "../src/lib/datasets";
+import { answersOf, averagesOf, caseText, compareRows, expectedForm, readExpected, promptOf, samePrompt, startOptions, stateOf, withoutEach } from "../src/lib/datasets";
+import { readSome } from "../src/lib/read-all";
 
 const spread = (average: number) => ({ average, lowest: average, highest: average, count: 1 });
 const comparison = (values: Partial<EvalComparisonData>) => ({ baselineId: "b", experimentId: "e", criteria: [], cases: [], worse: [], changed: [], added: [], removed: [], unfinished: [], ...values }) as unknown as EvalComparisonData;
@@ -55,4 +56,35 @@ it("reads the expectations back, and leaves what nobody touched as it was", () =
   expect(readExpected({ ...form, excludes: " a \n\nb", notCalls: "", calls: "[]", answer: "" }, expected)).toEqual({ includes: ["two\nlines"], excludes: ["a", "b"], callsInOrder: true });
   expect(readExpected({ ...expectedForm({}), includes: "yes", answer: "42" }, {})).toEqual({ includes: ["yes"], answer: "42" });
   expect(() => readExpected({ ...form, calls: "{" }, expected)).toThrow("not valid JSON");
+});
+it("changes only the fields that were edited, whatever others changed since the form was opened", () => {
+  const opened = { includes: ["a"] }, now = { includes: ["a", "b"], notCalls: ["refund"], callsInOrder: true };
+  expect(readExpected({ ...expectedForm(opened), excludes: "z" }, opened, now)).toEqual({ includes: ["a", "b"], notCalls: ["refund"], callsInOrder: true, excludes: ["z"] });
+});
+it("keeps a structured model answer structured", () => {
+  const before = { answer: { total: 3 } };
+  expect(readExpected({ ...expectedForm(before), answer: '{ "total": 4 }' }, before)).toEqual({ answer: { total: 4 } });
+  expect(() => readExpected({ ...expectedForm(before), answer: "four" }, before)).toThrow("The model answer: this is not valid JSON");
+});
+it("takes off one saved result, not every equal one", () => {
+  const pending = { output: "pending" }, done = { output: "done" };
+  expect(withoutEach([pending, pending, done], [{ output: "pending" }])).toEqual([pending, done]);
+  expect(withoutEach([done], [pending])).toEqual([done]);
+});
+it("puts a case whose score fell most first among those that pass as before", () => {
+  const one = (caseId: string, before: number, after: number) => ({ caseId, toolResultsDiffer: false, criteria: [{ criterion: "passed", baseline: spread(1), experiment: spread(1) }, { criterion: "polite", baseline: spread(before), experiment: spread(after) }] });
+  expect(compareRows(comparison({ cases: [one("up", 0, 1), one("bit", 1, 0.9), one("fell", 1, 0)] })).map(({ caseId }) => caseId)).toEqual(["fell", "bit", "up"]);
+});
+it("sees that the server of a running experiment is gone", () => {
+  const now = Date.parse("2026-12-30T10:00:00.000Z");
+  expect(stateOf({ status: "running", leaseExpiresAt: "2026-12-30T10:00:01.000Z" }, now)).toBe("running");
+  expect(stateOf({ status: "running", leaseExpiresAt: "2026-12-30T09:59:59.000Z" }, now)).toBe("cut off");
+  expect(stateOf({ status: "completed", leaseExpiresAt: null }, now)).toBe("completed");
+});
+it("reads on when a server gives smaller pages than it was asked for", async () => {
+  const all = Array.from({ length: 45 }, (_, index) => index), limits: number[] = [];
+  const list = async ({ cursor = "0", limit }: { cursor?: string; limit: number }) => { limits.push(limit); const from = Number(cursor), end = from + Math.min(limit, 20); return { items: all.slice(from, end), nextCursor: end < all.length ? String(end) : null }; };
+  expect(await readSome(list, 30)).toEqual({ items: all.slice(0, 30), nextCursor: "30" });
+  expect(await readSome(list, 250)).toEqual({ items: all, nextCursor: null });
+  expect(Math.max(...limits)).toBeLessThanOrEqual(100);
 });

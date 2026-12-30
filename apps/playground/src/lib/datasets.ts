@@ -1,4 +1,4 @@
-import type { AgentInfo, EvalAnswer, EvalCaseData, EvalComparisonData, EvalResultData, JsonValue, ModelInfo, StartExperimentOptions } from "@beavory/client";
+import type { AgentInfo, EvalAnswer, EvalCaseData, EvalComparisonData, EvalExperimentData, EvalResultData, JsonValue, ModelInfo, StartExperimentOptions } from "@beavory/client";
 
 type Instructions = AgentInfo["instructions"];
 type Expected = EvalCaseData["expected"];
@@ -15,11 +15,16 @@ export function caseText(input: EvalCaseData["input"]): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+/** A crashed server leaves its experiment running; it can go on once that server's hold on it has ended. */
+export const stateOf = ({ status, leaseExpiresAt }: Pick<EvalExperimentData, "status" | "leaseExpiresAt">, now = Date.now()): string => status === "running" && leaseExpiresAt !== null && Date.parse(leaseExpiresAt) <= now ? "cut off" : status;
+
 export const averagesOf = ({ criteria }: EvalComparisonData): Record<string, number> => Object.fromEntries(criteria.map(({ criterion, experiment }) => [criterion, experiment]));
 
 const CHANGES = ["worse", "changed", "unfinished", "better", "same", "added", "removed"] as const;
 export type Change = (typeof CHANGES)[number];
 export interface ComparedCase { caseId: string; change: Change; toolResultsDiffer: boolean; criteria: Readonly<Record<string, { baseline: Spread; experiment: Spread }>> }
+/** How far a case fell on the criterion where it fell most. */
+const fall = ({ criteria }: ComparedCase): number => Math.max(0, ...Object.values(criteria).map(({ baseline, experiment }) => baseline.average - experiment.average));
 /** Every case of both experiments, first those that somebody has to look at. */
 export function compareRows({ cases, worse, changed, unfinished, added, removed }: EvalComparisonData): ComparedCase[] {
   const compared = new Set(cases.map(({ caseId }) => caseId));
@@ -30,7 +35,7 @@ export function compareRows({ cases, worse, changed, unfinished, added, removed 
     return { caseId, change, toolResultsDiffer, criteria: Object.fromEntries(criteria.map(({ criterion, baseline, experiment }) => [criterion, { baseline, experiment }])) };
   });
   const rows = [...alone("changed", changed), ...alone("unfinished", unfinished.filter(id => !compared.has(id) && !changed.includes(id))), ...both, ...alone("added", added), ...alone("removed", removed)];
-  return rows.sort((a, b) => CHANGES.indexOf(a.change) - CHANGES.indexOf(b.change));
+  return rows.sort((a, b) => CHANGES.indexOf(a.change) - CHANGES.indexOf(b.change) || fall(b) - fall(a));
 }
 
 /** What the user says a tool gave, as they chose to write it: a text may look like JSON. An approval has its value. */
@@ -67,11 +72,11 @@ export const expectedForm = ({ includes = [], excludes = [], notCalls = [], call
   includes: includes.join("\n"), excludes: excludes.join("\n"), notCalls: notCalls.join("\n"), calls: calls.length ? JSON.stringify(calls, null, 2) : "",
   answer: answer === undefined ? "" : typeof answer === "string" ? answer : JSON.stringify(answer, null, 2),
 });
-/** A field that nobody touched keeps its value, which one line may not be able to show. */
-export function readExpected(form: ExpectedForm, before: Expected): Expected {
+/** `before` is what the form was opened with, `now` what is stored: a field that nobody touched keeps its value, which one line may not be able to show. */
+export function readExpected(form: ExpectedForm, before: Expected, now = before): Expected {
   const was = expectedForm(before), lines = (text: string) => text.split("\n").map(line => line.trim()).filter(Boolean);
   const read = {
-    includes: lines, excludes: lines, notCalls: lines, answer: (text: string) => text,
+    includes: lines, excludes: lines, notCalls: lines, answer: (text: string) => text.trim() && before.answer !== undefined && typeof before.answer !== "string" ? parseJson(text, "The model answer") : text,
     calls: (text: string) => {
       const calls = text.trim() ? parseJson(text, "The expected calls") : [];
       if (!Array.isArray(calls)) throw new Error('The expected calls must be a list, as [{ "tool": "name" }]');
@@ -79,10 +84,16 @@ export function readExpected(form: ExpectedForm, before: Expected): Expected {
     },
   };
   const fields = Object.entries(read).flatMap(([name, parse]) => {
-    const key = name as keyof ExpectedForm, value = form[key] === was[key] ? before[key] : parse(form[key]);
+    const key = name as keyof ExpectedForm, value = form[key] === was[key] ? now[key] : parse(form[key]);
     return value === undefined || value === "" || (Array.isArray(value) && !value.length) ? [] : [[key, value]];
   });
-  return { ...before.callsInOrder === undefined ? {} : { callsInOrder: before.callsInOrder }, ...Object.fromEntries(fields) as Expected };
+  return { ...now.callsInOrder === undefined ? {} : { callsInOrder: now.callsInOrder }, ...Object.fromEntries(fields) as Expected };
+}
+
+/** `items` without one of them for each that was taken off: equal ones count, because they are given in order. */
+export function withoutEach<T>(items: readonly T[], takenOff: readonly unknown[]): T[] {
+  const left = takenOff.map(item => JSON.stringify(item));
+  return items.filter(item => { const at = left.indexOf(JSON.stringify(item)); if (at >= 0) left.splice(at, 1); return at < 0; });
 }
 
 export function parseJson(text: string, what: string): JsonValue {

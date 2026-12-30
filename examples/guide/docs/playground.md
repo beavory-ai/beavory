@@ -106,7 +106,7 @@ A run is **running** while a live server holds it. After a crash it shows as **c
 | Inside another tool | The run closes. The tool may or may not have done its work, so it does not run again. |
 | During a model call | The page says that the agent needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover). |
 
-With [evals](evals/index.md) on your server, an agent's run also shows its scores and two buttons for a good and a bad answer, which save [feedback](evals/monitor.md). **Add to dataset** makes a case of it.
+With [evals](evals/index.md) on your server, an agent's run also shows its scores and two buttons for a good and a bad answer, which save [feedback](evals/monitor.md). A run has one feedback, so the page asks before it replaces one that a user wrote. **Add to dataset** makes a case of it.
 
 ## Test an agent on a dataset
 
@@ -120,7 +120,7 @@ The **Datasets** page needs [evals](evals/index.md) on your server. A [dataset](
 
 An experiment asks the model for real, but does not run your tools, except those you list in [`realTools`](evals/index.md#tools-that-run-for-real). When a case calls a tool without a saved result, it **needs an answer**: click it, enter what the tool gives, and click **Save and continue**. The answer is saved on the case, so the next experiment does not ask again. An approval is answered the same way.
 
-**Continue** runs what broke, is missing or still waits, and keeps the finished answers.
+**Continue** runs what broke, is missing or still waits, and keeps the finished answers. An experiment whose server crashed shows as **cut off** once that server no longer holds it, up to 5 minutes later, and goes on the same way.
 
 ## Approve for the whole server
 

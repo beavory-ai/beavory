@@ -4,6 +4,8 @@ import { fail, BeavoryError } from "@beavory/core";
 import type { Database } from "./database.js";
 
 const COMMIT_CONFLICT = "CommitConflict";
+const INVALID_DATA = "InvalidData";
+const BUFFER_FULL = "ERR_OUT_OF_RANGE";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 /** Someone else created a collection, an index or a document since the check. */
 const NAME_TAKEN: readonly unknown[] = [
@@ -58,6 +60,14 @@ export async function storageTransaction<T>(
     if (isDuplicateKey(error)) fail(COMMIT_CONFLICT, KEY_EXISTS);
     throw error;
   }
+}
+
+/** A document has at most 16 MB. The driver refuses most larger ones itself, with the RangeError of its buffer. */
+export function refuseTooLarge(error: unknown): never {
+  const { code } = (error ?? {}) as { code?: unknown };
+  if (code === BUFFER_FULL || code === MONGO_ERROR_CODE.OBJECT_TOO_LARGE || code === MONGO_ERROR_CODE.UPDATE_TOO_LARGE)
+    throw new BeavoryError(INVALID_DATA, "MongoDB cannot store a record of more than 16 MB", { cause: error });
+  throw error;
 }
 
 export const isDuplicateKey = (error: unknown): boolean =>

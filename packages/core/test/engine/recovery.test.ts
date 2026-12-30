@@ -757,7 +757,6 @@ it("a Session recover whose model.recover suspends resolves, and its state reads
     id: "session-recover-suspend",
     agent: new Agent({ id: "session-recover-suspend", model: { providerId: "mock", modelId: "test" } }),
     plugins: [
-      { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
       { id: "provider", setup(beavory) { beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
       {
         id: "ask-before-retry",
@@ -766,7 +765,7 @@ it("a Session recover whose model.recover suspends resolves, and its state reads
           beavory.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
         },
       },
-    ],
+    ], storage: { state: async () => backend },
   });
   await controller.initialize();
   try {
@@ -800,7 +799,6 @@ it("agent.abort cancels a recover that model.recover suspended, once the cancel 
       id: "abort-recover-suspend",
       agent,
       plugins: [
-        { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
         { id: "provider", setup(beavory) { beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
         {
           id: "ask-before-retry",
@@ -809,7 +807,7 @@ it("agent.abort cancels a recover that model.recover suspended, once the cancel 
             beavory.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
           },
         },
-      ],
+      ], storage: { state: async () => backend },
     });
     await controller.initialize();
     try {
@@ -853,7 +851,6 @@ it.each(["Agent", "Session"] as const)(
       id: "recover-suspend-signal",
       agent,
       plugins: [
-        { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
         { id: "provider", setup(beavory) { beavory.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
         {
           id: "ask-before-retry",
@@ -863,7 +860,7 @@ it.each(["Agent", "Session"] as const)(
             beavory.hook(streamHooks.suspended, () => { if (recovering) sent ??= sendWhenOpen(); });
           },
         },
-      ],
+      ], storage: { state: async () => backend },
     });
     await controller.initialize();
     try {

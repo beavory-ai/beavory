@@ -73,7 +73,7 @@ flowchart TD
 
 ### Approval: a person decides before it goes on
 
-"Nobody publishes a report before an editor has read it." The run pauses, for a minute or a week, and continues with the answer. With a store, it survives a restart in between.
+"Nobody publishes a report before an editor has read it." The run pauses, for a minute or a week, and continues with the answer. With a `storage`, it survives a restart in between.
 
 ```mermaid
 %% Write a report, wait for an editor, then publish it.
@@ -482,6 +482,6 @@ export function summaryOf(outcome: GraphOutcome<typeof report>): string {
 | Route on a typed classification | [TypeSafe](../typesafe/index.md) |
 | Keep runs in PostgreSQL or MongoDB | [Storage](../../integrations/storage.md) |
 | Every CLI command and flag | [Graph reference: CLI](../../reference/graph.md#cli) |
-| Write your own `GraphStore` | [GraphStore](../../reference/graph.md#graphstore) and its conformance suite |
+| Keep runs in a database of your own choice | [Write your own storage](../storage.md#write-your-own) |
 
 The [`@beavory/graph` reference](../../reference/graph.md) lists every export, event, run status and error code.

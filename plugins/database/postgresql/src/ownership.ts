@@ -1,3 +1,4 @@
+import { select } from "./queries.js";
 import { storageTransaction } from "./transaction.js";
 import type { PoolClient } from "pg";
 import { fail, immutable, type Lease, type OwnershipPort } from "@beavory/core";
@@ -10,11 +11,12 @@ export async function assertOwnership(
   client: PoolClient,
   lease: Lease,
 ): Promise<void> {
-  const result = await client.query(
+  const rows = await select(
+    client,
     `SELECT 1 FROM ${db.table("leases")} WHERE thread_id=$1 AND owner_token=$2 AND fencing_token=$3 AND expires_at>clock_timestamp()`,
     [lease.threadId, lease.ownerToken, lease.fencingToken],
   );
-  if (!result.rowCount) fail("OwnershipLost", "Lease no longer owns thread");
+  if (!rows.length) fail("OwnershipLost", "Lease no longer owns thread");
 }
 
 export function createOwnership(db: Database): OwnershipPort {
@@ -50,7 +52,8 @@ export function createOwnership(db: Database): OwnershipPort {
       return storageTransaction(db,
         async (client) => {
           validTtl(ttlMs);
-          const { rows } = await client.query(
+          const rows = await select(
+            client,
             `UPDATE ${table("leases")} SET expires_at=clock_timestamp()+$4::double precision*interval '1 millisecond' WHERE thread_id=$1 AND owner_token=$2 AND fencing_token=$3 AND expires_at>clock_timestamp() RETURNING *`,
             [lease.threadId, lease.ownerToken, lease.fencingToken, ttlMs],
           );
@@ -64,7 +67,8 @@ export function createOwnership(db: Database): OwnershipPort {
       lease = immutable(lease);
       return storageTransaction(db,
         async (client) => {
-          await client.query(
+          await select(
+            client,
             `UPDATE ${table("leases")} SET expires_at='epoch' WHERE thread_id=$1 AND owner_token=$2 AND fencing_token=$3`,
             [lease.threadId, lease.ownerToken, lease.fencingToken],
           );

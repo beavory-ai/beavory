@@ -3,8 +3,8 @@ import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { HumanMessage, MessageCodec, type CommitBatch } from "@beavory/core";
 import { initialBatch } from "@beavory/core/testing/storage-conformance";
-import { createPostgresqlBackend } from "../src/index.js";
-import { createPostgresqlGraphStore } from "../src/graph.js";
+import { createPostgresqlBackend } from "../src/backend.js";
+import { createPostgresqlGraphStore } from "../src/graph-store.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 

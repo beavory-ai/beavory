@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
-import { createPostgresqlBackend } from "../src/index.js";
-import { createPostgresqlGraphStore } from "../src/graph.js";
+import { createPostgresqlBackend } from "../src/backend.js";
+import { createPostgresqlEvalStore } from "../src/eval-store.js";
+import { createPostgresqlGraphStore } from "../src/graph-store.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 
@@ -17,10 +18,11 @@ const content = { text: "text", format: "text" as const, metadata: {} };
 const open = {
   state: (pool: Pool, schema: string): Promise<unknown> => createPostgresqlBackend({ pool, schema }),
   graph: (pool: Pool, schema: string): Promise<unknown> => createPostgresqlGraphStore({ pool, schema }),
+  evals: (pool: Pool, schema: string): Promise<unknown> => createPostgresqlEvalStore({ pool, schema }),
   vector: (pool: Pool, schema: string): Promise<unknown> => new PostgresqlVectorStore({ pool, schema, embedding }).info(),
 };
 type Kind = keyof typeof open;
-const COLLECTION = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 40);
+const COLLECTION = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 24);
 
 const { newPool, newSchema } = testDatabase();
 /** An application's schema, holding what `sql` creates. */
@@ -62,6 +64,8 @@ describe.skipIf(!connectionString)("PostgreSQL names taken by the application (r
     ["state", "threads_page", "CREATE TABLE posts(id text); CREATE INDEX threads_page ON posts(id)"],
     ["graph", "graph_runs", "CREATE TABLE graph_runs(id integer PRIMARY KEY)"],
     ["graph", "graph_runs_status", "CREATE VIEW graph_runs_status AS SELECT 1 AS id"],
+    ["evals", "eval_cases", "CREATE TABLE eval_cases(id integer PRIMARY KEY)"],
+    ["evals", "eval_results_page", "CREATE VIEW eval_results_page AS SELECT 1 AS id"],
     ["vector", "vector_collections", "CREATE TABLE vector_collections(id integer PRIMARY KEY)"],
     ["vector", COLLECTION, `CREATE TABLE ${COLLECTION}(id text); INSERT INTO ${COLLECTION} VALUES('kept')`],
     ["vector", COLLECTION, `CREATE TABLE ${COLLECTION}(sequence bigserial,id text,created_at text,content jsonb,vector jsonb,embedding vector,search_text text)`],
@@ -84,12 +88,12 @@ describe.skipIf(!connectionString)("PostgreSQL names taken by the application (r
   it("opens beside names that differ in case, tables of other names and other schemas", async () => {
     const { pool, schema } = await application(`CREATE TABLE "Sessions"(id integer); INSERT INTO "Sessions" VALUES(7); CREATE TABLE posts(id text)`);
     await application("CREATE TABLE sessions(id integer)");
-    for (const kind of ["state", "graph", "vector"] as const) await open[kind](pool, schema);
+    for (const kind of ["state", "graph", "evals", "vector"] as const) await open[kind](pool, schema);
     expect((await pool.query(`SELECT id FROM "${schema}"."Sessions"`)).rows).toEqual([{ id: 7 }]);
   });
 
-  it.each([["state", "graph", "vector"], ["graph", "vector", "state"], ["vector", "state", "graph"]] as const)(
-    "opens %s, %s and %s storage in one schema, again and again", async (...kinds) => {
+  it.each([["state", "graph", "evals", "vector"], ["evals", "graph", "vector", "state"], ["vector", "state", "evals", "graph"]] as const)(
+    "opens %s, %s, %s and %s storage in one schema, again and again", async (...kinds) => {
       const pool = newPool(), schema = newSchema();
       for (const kind of [...kinds, ...kinds]) await open[kind](pool, schema);
     });

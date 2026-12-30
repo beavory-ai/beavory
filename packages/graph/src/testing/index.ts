@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { encodeCursor, type ErrorInfo, type JsonObject } from "@beavory/core";
-import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
+import { aggregateUsage, encodeCursor, type ErrorInfo, type JsonObject } from "@beavory/core";
+import { graphAgentsBinding, graphRunsBinding, graphStepsBinding } from "../cursor.js";
 import { CHECKPOINT_VERSION } from "../engine.js";
 import { GRAPH_RUN_LEASE_MS } from "../run-state.js";
-import { GRAPH_STOP_REASON, type GraphCheckpoint, type GraphInterrupt, type StepEntry } from "../events.js";
+import { GRAPH_STOP_REASON, type GraphCheckpoint, type AgentRunEntry, type GraphInterrupt, type StepEntry } from "../events.js";
 import type { CreateGraphRun, GraphRunOutcome, GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
@@ -14,6 +14,15 @@ const CHECKPOINT: GraphCheckpoint = {
   pending: { nodes: ["a", "b"], updates: { b: { v: 2 } }, suspended: [INTERRUPT] },
 };
 const step = (index: number): StepEntry<JsonObject> => ({ index, nodes: ["a"], updates: { a: { v: index } }, state: { v: index } });
+const agentRun = (step: number, id: string, startedAt = "2026-01-01T00:00:00.000Z"): AgentRunEntry => ({
+  step, node: "a", id, agentId: "writer", stored: false, turns: [], modelAttempts: [], toolExecutions: [],
+  request: { instructions: { sections: [] }, tools: ["search"], modelOptions: null, output: null },
+  stream: {
+    id, agentId: "writer", threadId: "t", scope: {}, triggerMessageId: null, outputMessageIds: [], status: "completed", reason: null, startedAt, endedAt: startedAt, durationMs: 1, error: null, output: null,
+    directUsage: aggregateUsage([]),
+  },
+  messages: [{ schemaVersion: 1, id: "m", role: "user", content: [{ type: "text", text: "hi" }] }],
+});
 const pause = () => new Promise((done) => setTimeout(done, 5));
 const code = (value: string) => expect.objectContaining({ code: value });
 /** The lease a write made now grants; Date is faked, so it does not move on its own. */
@@ -45,6 +54,13 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(run.runId).toEqual(expect.any(String));
       expect(run.createdAt).toEqual(run.updatedAt);
       expect((await store.create({ graphId: GRAPH, runId: "fixed", input: null })).runId).toBe("fixed");
+    }));
+
+    it("finds nothing for an id or a scope with U+0000", withStore(async (store) => {
+      const id = "a\u0000b", scope = { tenant: id };
+      expect(await Promise.all([store.get(id, "r"), store.get("g", id), store.get("g", "r", { scope })])).toEqual([null, null, null]);
+      expect([await store.list({ graphId: id }), await store.list({ graphId: "g", scope })].flatMap(({ items }) => items)).toEqual([]);
+      expect(await store.delete("g", id)).toBe(false);
     }));
 
     it("create keeps context", withStore(async (store) => {
@@ -281,6 +297,42 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       const second = await store.steps(GRAPH, run.runId, { limit: 2, cursor: first.nextCursor! });
       expect(second.items.map((entry) => entry.index)).toEqual([2]);
       expect(second.nextCursor).toBeNull();
+    }));
+
+    it("keeps the Agents of a step, and of the step a run ends or pauses in, in order", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: null });
+      const later = "2026-01-01T00:00:01.000Z";
+      const stepped = await store.step(GRAPH, run.runId, run.version, { ...step(0), agents: [agentRun(0, "c", later), agentRun(0, "b"), agentRun(0, "a")] });
+      const suspended = await store.finish(GRAPH, run.runId, stepped.version, { status: "suspended", state: {}, interrupts: [INTERRUPT], checkpoint: CHECKPOINT, agents: [agentRun(1, "d")] });
+      const claimed = await store.claim(GRAPH, run.runId, suspended.version);
+      // The same step and id again: the later one replaces it.
+      await store.finish(GRAPH, run.runId, claimed.version, { status: "failed", error: ERROR, agents: [{ ...agentRun(1, "d"), node: "b" }] });
+      const all = await store.agents(GRAPH, run.runId);
+      expect(all.items.map(({ step, id, node }) => [step, id, node])).toEqual([[0, "a", "a"], [0, "b", "a"], [0, "c", "a"], [1, "d", "b"]]);
+      expect(all.items[0]).toEqual({ graphId: GRAPH, runId: run.runId, ...agentRun(0, "a") });
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await store.agents(GRAPH, run.runId, { limit: 1, cursor });
+        seen.push(...page.items.map(({ id }) => id));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      expect(seen).toEqual(["a", "b", "c", "d"]);
+      // Neither the steps nor the run repeat them.
+      expect((await store.steps(GRAPH, run.runId)).items[0]).not.toHaveProperty("agents");
+      expect(await store.get(GRAPH, run.runId)).not.toHaveProperty("agents");
+      expect((await store.agents(GRAPH, run.runId, { scope: { userId: "u2" } })).items).toEqual([]);
+      for (const after of [{ $gt: 0 }, 1, [0, "a"], ["0", "a", "a"], [0, 1, 2]])
+        await expect(store.agents(GRAPH, run.runId, { cursor: encodeCursor({ v: 1, binding: graphAgentsBinding(GRAPH, run.runId), after }) })).rejects.toEqual(code("InvalidCursor"));
+      await store.delete(GRAPH, run.runId);
+      await store.create({ graphId: GRAPH, runId: run.runId, input: null });
+      expect((await store.agents(GRAPH, run.runId)).items).toEqual([]);
+    }));
+
+    it("a write that conflicts stores no Agents", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      await expect(store.step(GRAPH, run.runId, run.version - 1, { ...step(0), agents: [agentRun(0, "a")] })).rejects.toEqual(code("GraphRunConflict"));
+      expect((await store.agents(GRAPH, run.runId)).items).toEqual([]);
     }));
 
     it("delete removes the run and its steps", withStore(async (store) => {

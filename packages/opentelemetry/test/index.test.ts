@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { AssistantMessage, MessageCodec, BeavoryError, ToolMessage, createTool } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -463,7 +463,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
   const first = await MockRuntime.create({
-    backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
+    backend: await new LibsqlStorage({ database: createTestDatabase(filename) }).state(),
     tools: { ask },
     modelScripts: [response("ask")],
     plugins: [createTracing()],
@@ -489,7 +489,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     await first.dispose();
   }
   const second = await MockRuntime.create({
-    backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
+    backend: await new LibsqlStorage({ database: createTestDatabase(filename) }).state(),
     tools: { ask },
     modelScripts: [{ text: "resumed" }],
     plugins: [createTracing()],
@@ -582,7 +582,7 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     recursive: true, force: true, maxRetries: 5, retryDelay: 100,
   }));
   const filename = join(directory, "state.db");
-  const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
+  const backend = await new LibsqlStorage({ database: createTestDatabase(filename) }).state();
   const originalCommit = backend.commits.commit;
   let failed = false, executed = 0;
   backend.commits.commit = async (batch, lease) => {
@@ -618,7 +618,7 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     expect(saved.messages.some((message) => message.role === "tool")).toBe(false);
   } finally { await first.dispose(); }
   const second = await MockRuntime.create({
-    backend: await createLibsqlBackend({ database: createTestDatabase(filename) }), tools: { work },
+    backend: await new LibsqlStorage({ database: createTestDatabase(filename) }).state(), tools: { work },
     modelScripts: [{ text: "recovered" }], plugins: [createTracing()],
   });
   try {
@@ -918,7 +918,7 @@ it("restores Thread grouping and Turn counters with a fresh Agent trace after re
   let sessionId: string;
   for (const index of [0, 1]) {
     const harness = await MockRuntime.create({
-      backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
+      backend: await new LibsqlStorage({ database: createTestDatabase(filename) }).state(),
       modelScripts: [{ text: `answer ${index}` }],
       plugins: [createTracing()],
     });

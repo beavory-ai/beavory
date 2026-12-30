@@ -38,8 +38,14 @@ describe("CLI scaffolding", () => {
 
   it("has no command that runs a project", async () => {
     const { cli } = await fixture();
-    for (const command of ["dev", "server"])
-      await expect(cli.run([command])).rejects.toMatchObject({ code: "InvalidArguments", message: `Unknown command: ${command}. Run beavory --help.` });
+    await expect(cli.run(["server"])).rejects.toMatchObject({ code: "InvalidArguments", message: "Unknown command: server. Run beavory --help." });
+  });
+
+  it("opens the playground with dev, which needs no project", async () => {
+    const { cli, output } = await fixture();
+    await cli.run(["--help"]);
+    expect(output.join("\n")).toContain("beavory dev [--url <server>] [--port <port>] [--host <address>]");
+    await expect(cli.run(["dev", "--port", "x"])).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("--port") });
   });
 
   it("preserves native filesystem failures when a generated file already exists", async () => {
@@ -57,7 +63,7 @@ describe("CLI scaffolding", () => {
     expect(output).toEqual([[
       "Created src/graphs/review-flow.ts.",
       "Install @beavory/graph: npm install @beavory/graph",
-      "Then register it in src/index.ts with a store: new Beavory({ agents: [...], graphs: [{ graph: reviewFlowGraph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @beavory/graph; use a database graph store to keep runs)",
+      "Then register it in src/index.ts: new Beavory({ agents: [...], graphs: [reviewFlowGraph] }) (give Beavory a database storage to keep its runs)",
     ].join("\n")]);
     expect(await readFile(join(cwd, "package.json"), "utf8")).toBe("{}");
     const error = await cli.run(["g", "graph", "review-flow"]).catch(error => error);

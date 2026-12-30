@@ -10,7 +10,7 @@ const STATE_CHANGED = "state.changed";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
 const MAX_SSE_EVENT_CHARS = 64 * 1024 * 1024;
 const GRAPH_EVENT = {
-  STARTED: "graph.started", STEP_START: "step.start", NODE_PROGRESS: "node.progress", NODE_END: "node.end",
+  STARTED: "graph.started", STEP_START: "step.start", NODE_PROGRESS: "node.progress", NODE_AGENT: "node.agent", NODE_END: "node.end",
   STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end",
 } as const;
 const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", STOPPED: "stopped", FAILED: "failed", CANCELLED: "cancelled" } as const;
@@ -82,6 +82,9 @@ function validGraphEvent(value: Record<string, unknown>): boolean {
       return Number.isInteger(value.step) && strings(value.nodes);
     case GRAPH_EVENT.NODE_PROGRESS:
       return Number.isInteger(value.step) && typeof value.node === "string" && Object.hasOwn(value, "progress");
+    case GRAPH_EVENT.NODE_AGENT:
+      return Number.isInteger(value.step) && typeof value.node === "string" && isObject(value.agent) && typeof value.agent.streamId === "string" &&
+        Array.isArray(value.agent.records) && Array.isArray(value.agent.messages);
     case GRAPH_EVENT.NODE_END:
       return Number.isInteger(value.step) && typeof value.node === "string" && isObject(value.update);
     case GRAPH_EVENT.STEP_END:

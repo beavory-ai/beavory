@@ -6,10 +6,10 @@ import { BeavoryServer } from "../src/framework/hono.js";
 import { Agent, Controller } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { Beavory } from "../src/index.js";
-import type { GraphRegistration, BeavoryOptions } from "../src/index.js";
+import type { BeavoryOptions, ServerGraph } from "../src/index.js";
 
 export async function start<User extends object = any>(
-  options: BeavoryOptions<readonly Agent[], readonly Controller[], readonly GraphRegistration[], User> = {}, boot = startServer,
+  options: BeavoryOptions<readonly Agent[], readonly Controller[], readonly ServerGraph[], User> = {}, boot = startServer,
 ) {
   const beavory = new Beavory({
     ...(options.agents === undefined && options.controllers === undefined && options.graphs === undefined ? {

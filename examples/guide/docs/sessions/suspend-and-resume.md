@@ -60,7 +60,7 @@ This script asks for approval before it publishes a report, then exits. A second
 ```ts
 import { Agent, Controller, stream, text } from "@beavory/core";
 import { createTool } from "@beavory/core/tool";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { OpenAIChat } from "@beavory/openai";
 import Database from "libsql";
 import { z } from "zod";
@@ -88,7 +88,7 @@ const database = new Database("./state.db");
 const controller = new Controller({
   id: "publisher-app",
   agent,
-  plugins: [new LibsqlStoragePlugin({ database })],
+  storage: new LibsqlStorage({ database }),
 });
 
 const [savedSessionId, answer] = process.argv.slice(2);

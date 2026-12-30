@@ -9,6 +9,7 @@ import {
   type RecordKind,
 } from "@beavory/core";
 import type { Database } from "./database.js";
+import { select } from "./queries.js";
 import { MESSAGES, recordTables } from "./schema.js";
 
 const COMMIT_CONFLICT = "CommitConflict";
@@ -83,7 +84,8 @@ export async function readVersions<T>(
   revision: number,
   id?: string,
 ): Promise<T[]> {
-  const { rows } = await client.query(
+  const rows = await select(
+    client,
     `SELECT body FROM ${db.table(name)} WHERE thread_id=$1 AND from_revision<=$2 AND (to_revision IS NULL OR $2<to_revision)${id === undefined ? "" : " AND id=$3"} ORDER BY ${name === MESSAGES ? "position" : 'sort_date,id COLLATE "C"'}`,
     id === undefined ? [threadId, revision] : [threadId, revision, id],
   );
@@ -93,18 +95,19 @@ export async function hydrate(
   db: Database,
   client: PoolClient,
   cp: Checkpoint,
+  messages = true,
 ): Promise<Checkpoint> {
   return immutable({
     ...cp,
     state: {
       ...cp.state,
-      messages: await readVersions<MessageData>(
+      messages: messages ? await readVersions<MessageData>(
         db,
         client,
         MESSAGES,
         cp.threadId,
         cp.revision,
-      ),
+      ) : [],
     },
   });
 }

@@ -222,7 +222,7 @@ For another API, implement `ModelAdapter` yourself: one object that streams the 
 
 ## Choose storage
 
-Storage matters only once you use a [Controller](controller.md). An Agent alone keeps its state in memory, and so does a Controller without a storage plugin. Start there; add a database when conversations must survive a restart or be inspected later.
+Storage matters only once you use a [Controller](controller.md). An Agent alone keeps its state in memory, and so does a Controller without `storage`. Start there; add a database when conversations must survive a restart or be inspected later.
 
 | Backend | Install | You pass | Use it when |
 | --- | --- | --- | --- |
@@ -231,7 +231,7 @@ Storage matters only once you use a [Controller](controller.md). An Agent alone 
 | PostgreSQL | `@beavory/postgresql pg` | A `pg` `Pool` | Several processes or servers sharing state |
 | MongoDB | `@beavory/mongodb mongodb` | A MongoDB `Db` | You already run MongoDB as a replica set or sharded cluster, which transactions need |
 
-Each backend creates its tables or collections the first time it opens. You create the connection and close it after the Controller is disposed; Beavory never closes it for you. The same packages store RAG vectors (from their `/vector` entry) and graph runs (from `/graph`). [Storage](../integrations/storage.md) shows a full example.
+Each storage creates its tables or collections when they are first used. You create the connection and close it after the Controller is disposed; Beavory never closes it for you. The same packages store RAG vectors (from their `/vector` entry) and graph runs (from `/graph`). [Storage](../integrations/storage.md) shows a full example.
 
 ## Next
 

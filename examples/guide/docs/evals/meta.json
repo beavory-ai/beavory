@@ -1,0 +1,11 @@
+{
+  "title": "Evals",
+  "pages": [
+    "index",
+    "datasets",
+    "scoring",
+    "compare",
+    "monitor",
+    "server-and-client"
+  ]
+}

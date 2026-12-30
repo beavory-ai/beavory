@@ -25,10 +25,10 @@ for await (const event of report.stream({ topic: "solid-state batteries" })) {
 The run starts with `graph.started`, then each step yields its events in this order:
 
 ```mermaid
-%% The order of events: graph.started, then step.start, node.progress, node.end and step.end for each step, then graph.end.
+%% The order of events: graph.started, then step.start, node.progress and node.agent, node.end and step.end for each step, then graph.end.
 flowchart TD
   started(["graph.started"]) --> stepStart["step.start"]
-  stepStart --> progress["node.progress, one per ctx.progress()"]
+  stepStart --> progress["node.progress, one per ctx.progress()<br/>node.agent, as an Agent works"]
   progress --> nodeEnd["node.end, one per node"]
   nodeEnd --> stepEnd["step.end"]
   nodeEnd -->|"a node asks a person"| suspended(["graph.suspended"])
@@ -42,6 +42,7 @@ Each event carries its own data:
 // { type: "graph.started", graphId: "report", runId: "…", startedAt: "…" }   once
 // { type: "step.start", step: 0, nodes: ["research"] }
 // { type: "node.progress", step: 0, node: "research", progress: "Solid-state" }   one per ctx.progress()
+// { type: "node.agent", step: 0, node: "research", agent: { streamId: "…", agentId: "researcher", records: […], messages: […] } }   as an Agent works
 // { type: "node.end", step: 0, node: "research", update: { notes: "…", rounds: 1 } }
 // { type: "step.end", step: 0, state: { topic: "…", notes: ["…"], rounds: 1, … } }
 ```
@@ -49,7 +50,11 @@ Each event carries its own data:
 - The last event is `graph.suspended` or `graph.end`, each with the same `outcome` that `run()` resolves with. `graph.end` covers completed, stopped, failed and cancelled runs.
 - `node.end` events come in the order nodes finish. `step.end` holds the state merged in node order.
 - A step that pauses has `step.start` and a `node.end` for each node that returned an update, then `graph.suspended`. It has no `step.end`.
-- Breaking out of the loop only stops reading, as with an [Agent stream](../agents/streaming.md): the run goes on to its end, and a store keeps its outcome. To stop the run, pass `{ signal }` and abort it, also after you left the loop; a stream you still read then ends with `graph.end` and a `cancelled` outcome.
+- Breaking out of the loop only stops reading, as with an [Agent stream](../agents/streaming.md): the run goes on to its end, and the storage keeps its outcome. To stop the run, pass `{ signal }` and abort it, also after you left the loop; a stream you still read then ends with `graph.end` and a `cancelled` outcome.
+
+### Watch the Agents
+
+When a node calls an Agent with `ctx.signal`, the graph's stream also tells what that Agent does. Each `node.agent` event carries what changed since the last one: new or changed records (`streams`, `turns`, `model_attempts`, `tool_executions`), each whole, and new messages. You write no code in the node for it. It reports finished steps of the Agent, not text as it is typed; forward that with `ctx.progress()`.
 
 ### Typed progress
 

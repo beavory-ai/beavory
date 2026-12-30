@@ -3,12 +3,13 @@ import {
   type DataTarget, type JsonObject,
 } from "@beavory/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
-import type { StepEntry } from "./events.js";
+import type { AgentRunEntry, StepEntry } from "./events.js";
 import {
   GRAPH_RUN_STATUS,
   type CreateGraphRun,
   type GraphRun,
   type GraphRunOutcome,
+  type GraphAgentRecord,
   type GraphRunStatus,
   type GraphStepRecord,
 } from "./store.js";
@@ -64,7 +65,7 @@ export function renewGraphRun(run: GraphRun, version: number): GraphRun {
   return next(run);
 }
 
-export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord } {
+export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord; agents: GraphAgentRecord[] } {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
   // Updates first: the merged state holds their values, and the update names the node.
   for (const [node, update] of Object.entries(step.updates)) checkStorable(update, DATA_TARGET.UPDATE, { node });
@@ -73,10 +74,17 @@ export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<Jso
     graphId: run.graphId, runId: run.runId, index: step.index, nodes: step.nodes, updates: step.updates as Record<string, JsonObject>,
     state: step.state, createdAt: systemClock.now(),
   });
-  return { run: next({ ...run, state: step.state }), step: record };
+  return { run: next({ ...run, state: step.state }), step: record, agents: agentRecords(run, step.agents) };
 }
 
-export function finishGraphRun(run: GraphRun, version: number, outcome: GraphRunOutcome): GraphRun {
+export function finishGraphRun(run: GraphRun, version: number, outcome: GraphRunOutcome): { run: GraphRun; agents: GraphAgentRecord[] } {
+  return { run: finished(run, version, outcome), agents: agentRecords(run, outcome.agents) };
+}
+
+const agentRecords = ({ graphId, runId }: GraphRun, agents: readonly AgentRunEntry[] = []): GraphAgentRecord[] =>
+  agents.map((agent) => storable<GraphAgentRecord>({ graphId, runId, ...agent }));
+
+function finished(run: GraphRun, version: number, outcome: GraphRunOutcome): GraphRun {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
   if (outcome.context !== undefined) checkStorable(outcome.context, DATA_TARGET.CONTEXT);
   if ("state" in outcome) checkStorable(outcome.state, DATA_TARGET.STATE);

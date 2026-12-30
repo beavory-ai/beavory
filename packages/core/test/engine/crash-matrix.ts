@@ -314,10 +314,9 @@ async function runtime(agentId: string, scenario: Scenario, store: StorageBacken
   const agent = new Agent({ id: agentId, model: provider.ref, tools: { work: tool } });
   const controller = new Controller({
     id: randomUUID(), agent, plugins: [
-      { id: "storage", setup(beavory) { beavory.storage.register(backend); } },
       { id: "provider", setup(beavory) { beavory.models.register({ id: provider.ref.providerId, create: (id) => provider.withModel(id) }); } },
       plugin,
-    ],
+    ], storage: { state: async () => backend },
   });
   await controller.initialize();
   const output = scenario.output ? { outputSchema: OUTPUT, output: await outputSpec(OUTPUT) } : {};

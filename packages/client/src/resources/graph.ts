@@ -5,7 +5,7 @@ import { RemoteCall } from "./call-signal.js";
 import { BeavoryClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
 import type { GraphTypes, UntypedGraph } from "../register.js";
-import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInputFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
+import type { CallArguments, GraphAbortOptions, GraphAgentData, GraphCallOptions, GraphCallOptionsFor, GraphInputFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
 const RESUME_KEY = "resume";
 const RECOVER_KEY = "recover";
@@ -63,6 +63,11 @@ export class GraphRunClient {
   steps(options: ScopedPageOptions = {}): Promise<Page<GraphStepData>> {
     const { signal, ...query } = options;
     return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STEPS], { signal, query });
+  }
+  /** The Agents its nodes ran with `ctx.signal`, by step and start, with their model calls, tool calls and messages. */
+  agents(options: ScopedPageOptions = {}): Promise<Page<GraphAgentData>> {
+    const { signal, ...query } = options;
+    return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.AGENTS], { signal, query });
   }
   /**
    * Stops a run in progress on the server, a suspended run or one whose process crashed, and resolves once it is stored as `cancelled`, as an

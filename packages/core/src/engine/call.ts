@@ -10,7 +10,8 @@ import { refOf, resolveModelSelection, unreachableProvider, useModelSelection, U
 import type { ModelAdapter, ModelRef, ModelSelection } from "../models/contract.js";
 import { ThreadService } from "../state/threads.js";
 import { prepareThread } from "../state/thread-operations.js";
-import { standaloneRuntime } from "./runtime.js";
+import { standaloneRuntime, type ExecutionRuntime } from "./runtime.js";
+import { trialOf, trialRuntime } from "./trial.js";
 import type { Stream } from "./delivery.js";
 import { retainStandalone } from "./continuation.js";
 import { normalizeScope } from "../state/scope.js";
@@ -19,8 +20,11 @@ const MISSING_PROVIDER = "MissingProvider";
 const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable model instance";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 
-/** Reads the selection against the Agent's default model; an adapter of the same connection changes model itself. */
-function chooseModel(
+/**
+ * The model a selection means for the Agent, read against its default model; an adapter of the same connection changes
+ * model itself. Throws when nothing can run it.
+ */
+export function chooseModel(
   agent: Agent<any, any, any>,
   selection: ModelSelection,
   controller: Controller | undefined,
@@ -65,13 +69,15 @@ export function callAgent(
   agent: Agent<any, any, any>,
   input: StartInput,
   options: AgentCallOptions<any>,
-  controller?: Controller,
+  bound?: Controller,
 ): Stream {
-  const selected = chooseModel(agent, options.model ?? agent.getModel(), controller);
-  const runtime = controller ?? standaloneRuntime(agent.id, agent.listTools());
+  const selected = chooseModel(agent, options.model ?? agent.getModel(), bound);
+  // A trial of a Controller's Agent runs like a standalone one, with the Controller's plugins.
+  const controller = trialOf(options.signal) ? undefined : bound;
+  bound?.requireReady();
+  const runtime: ExecutionRuntime = controller ?? (bound ? trialRuntime(bound) : standaloneRuntime(agent.id, agent.listTools()));
   let lifecycle: ReturnType<typeof retainStandalone> | undefined;
   try {
-    controller?.requireReady();
     const ref = immutable(selected.ref);
     requireId(ref.providerId, "provider id");
     requireId(ref.modelId, "model id");
@@ -127,7 +133,7 @@ export function callAgent(
         .cleanup()
         .catch((cause) => runtime.report(errorInfo(cause)));
     } else if (!controller) {
-      void runtime.hooks.dispose();
+      if (!runtime.sharedHooks) void runtime.hooks.dispose();
       void runtime.backend.close();
     }
     throw error;

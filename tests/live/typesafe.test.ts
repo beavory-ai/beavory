@@ -2,7 +2,7 @@ import { crc32, deflateSync } from "node:zlib";
 import Database from "libsql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRecords, type Records } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { TypeSafe, typesafeCalls } from "@beavory/typesafe";
 
 const TYPESAFE_API_KEY = process.env.TYPESAFE_API_KEY;
@@ -111,11 +111,11 @@ describe.skipIf(!TYPESAFE_API_KEY)("TypeSafe (live)", () => {
 
   describe("with records on libSQL", () => {
     let database: Database.Database;
-    let backend: Awaited<ReturnType<typeof createLibsqlBackend>>;
+    let backend: Awaited<ReturnType<LibsqlStorage["state"]>>;
     let records: Records;
     beforeAll(async () => {
       database = new Database(":memory:");
-      backend = await createLibsqlBackend({ database });
+      backend = await new LibsqlStorage({ database }).state();
       records = createRecords(backend.records);
     });
     afterAll(async () => {

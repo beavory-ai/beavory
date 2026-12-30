@@ -155,11 +155,18 @@ function stateTables(prefix: string): Table[] {
       { name: "position", on: "(thread_id,position) WHERE to_revision IS NULL" },
     ]),
     // executions.get(kind, id) without a Thread looks records up by ID alone.
-    ...recordTables.map((name) => versioned(name, [{ name: "id", on: "(id) WHERE to_revision IS NULL" }])),
+    ...recordTables.map((name) => versioned(name, [
+      { name: "id", on: "(id) WHERE to_revision IS NULL" },
+      // executions.listStreams reads one Agent's executions across Threads.
+      ...(name === "streams" ? [
+        { name: "agent", on: "(json_extract(body,'$.agentId'),sort_date,id) WHERE to_revision IS NULL" },
+        { name: "agent_status", on: "(json_extract(body,'$.agentId'),status,sort_date,id) WHERE to_revision IS NULL" },
+      ] : []),
+    ])),
   ];
 }
 
-export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps", AGENTS: "graph_agents" } as const;
 
 /** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema(db: Database): Promise<void> {
@@ -174,6 +181,57 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
       name: GRAPH_TABLE.STEPS,
       columns: ["graph_id TEXT NOT NULL", "run_id TEXT NOT NULL", "step_index INTEGER NOT NULL", "body TEXT NOT NULL"],
       constraints: ["PRIMARY KEY(graph_id,run_id,step_index)"],
+    },
+    {
+      name: GRAPH_TABLE.AGENTS,
+      columns: ["graph_id TEXT NOT NULL", "run_id TEXT NOT NULL", "step_index INTEGER NOT NULL", "started_at TEXT NOT NULL", "id TEXT NOT NULL", "body TEXT NOT NULL"],
+      constraints: ["PRIMARY KEY(graph_id,run_id,step_index,id)"],
+    },
+  ]));
+}
+
+export const EVAL_TABLE = {
+  DATASETS: "eval_datasets", CASES: "eval_cases", EXPERIMENTS: "eval_experiments", PROGRESS: "eval_progress", RESULTS: "eval_results",
+  MONITORS: "eval_monitors", RUN_SCORES: "eval_run_scores",
+} as const;
+
+/** Evaluation tables; created on demand by the eval store, so other applications never get them. */
+export async function initializeEvalSchema(db: Database): Promise<void> {
+  transaction(db, () => createTables(db, [
+    {
+      name: EVAL_TABLE.DATASETS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "agent_id TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(created_at,id)" }, { name: "agent", on: "(agent_id,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.CASES,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "dataset_id TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(dataset_id,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.EXPERIMENTS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "dataset_id TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(dataset_id,created_at,id)" }],
+    },
+    // Apart from its experiment: SQLite writes a whole row again for each change.
+    {
+      name: EVAL_TABLE.PROGRESS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "body TEXT NOT NULL"],
+    },
+    {
+      name: EVAL_TABLE.RESULTS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "experiment_id TEXT NOT NULL", "status TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL", "replay TEXT"],
+      indexes: [{ name: "page", on: "(experiment_id,created_at,id)" }, { name: "status", on: "(experiment_id,status,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.MONITORS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "body TEXT NOT NULL"],
+    },
+    {
+      // `created_at` is when the run started; `scorer` and `passed` are empty for null.
+      name: EVAL_TABLE.RUN_SCORES,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "agent_id TEXT NOT NULL", "stream_id TEXT NOT NULL", "scorer TEXT NOT NULL", "passed TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(agent_id,created_at,id)" }, { name: "passed", on: "(agent_id,passed,created_at,id)" }, { name: "stream", on: "(stream_id)" }],
     },
   ]));
 }

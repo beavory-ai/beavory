@@ -131,6 +131,16 @@ The Agent's tools, each with its `name`, `description` and JSON Schemas (`ToolIn
 
 Route: `GET /tools`.
 
+### listStreams()
+
+```ts
+listStreams(options?: ExecutionListOptions<StreamData["status"]>): Promise<Page<ListedStreamData>>
+```
+
+This Agent's executions on every Thread, newest first. `owned` says whether a live server holds the Thread: a `"running"` execution that is not owned was cut off. An Agent without a Controller stores no runs, and the server answers 404 `SessionsNotSupported`.
+
+Route: `GET /streams`.
+
 ### generate()
 
 ```ts
@@ -761,6 +771,16 @@ The run's steps, one page at a time.
 
 Route: `GET /steps`.
 
+### agents()
+
+```ts
+agents(options?: ScopedPageOptions): Promise<Page<GraphAgentData>>
+```
+
+The Agents that the run's nodes called with `ctx.signal`, by step and start, with their model calls, tool calls and messages. The fields are those of [`GraphAgentRecord`](graph.md#graphagentrecord); an error has no message, as everywhere over HTTP.
+
+Route: `GET /agents`.
+
 ### abort()
 
 ```ts
@@ -789,6 +809,23 @@ const answers = data.interrupts.map(interrupt => ({ interrupt, value: { ok: true
 const done = await review.run({ resume: { runId, answers } });
 ```
 
+## EvalsClient
+
+`client.evals`: the operations of [`Evals`](evals.md) with the same names and inputs. Each takes `{ scope?, signal? }` with its options. An unknown id rejects with 404.
+
+| Group | Methods |
+| --- | --- |
+| `datasets` | `create`, `get`, `list`, `update`, `delete` |
+| `cases` | `create`, `createFromRun`, `get`, `list`, `update`, `delete` |
+| `scorers` | `list` |
+| `experiments` | `start`, `get`, `list`, `results`, `answer`, `continue`, `cancel`, `compare`, `delete` |
+| `monitor` | `scores`, `summary`, `delete` |
+| `feedback` | `create` |
+
+There is no `experiments.run`: start the experiment and read it until its `status` is no longer `running`. `signal` only closes the request; `cancel` stops the experiment. There is no `monitor.run` either: your server calls it. `delete` resolves without a value. See [what differs over HTTP](../docs/evals/server-and-client.md#use-them-from-the-client).
+
+Routes: [Evals](http-api.md#evals).
+
 ## Streams
 
 ```ts
@@ -804,7 +841,7 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 - `StateStream.id` and `threadId` come from the `beavory-stream-id` and `beavory-thread-id` response headers, sent before the first event, so they are known before you read. A Session state stream has `id: null` and the selected Thread's `threadId`, or `null` without one. `abort(reason?)` aborts the execution through `agent.abort(id)`, or the Session through `session.abort()`, then closes the stream; it rejects with the server's error, such as 409 `AlreadyTerminal` after the run ended, once the stream is closed. On an Agent stream whose response named no stream id it throws `InvalidState` and leaves the stream open.
 - `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
 - A graph stream's `runId` comes from the `beavory-run-id` response header, or else the `runId` the call sent (the client always sends one); a header that is not percent-encoded throws `InvalidResponse`.
-- `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, which carry the run's `outcome` (`GraphOutcomeData`, without a checkpoint); `graph.end` covers completed, stopped, failed and cancelled runs. See `GraphStreamEvent` for each shape.
+- `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.agent`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, which carry the run's `outcome` (`GraphOutcomeData`, without a checkpoint); `graph.end` covers completed, stopped, failed and cancelled runs. See `GraphStreamEvent` for each shape.
 - A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
 - Breaking out of the loop closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run. Aborting the `signal` of `agent.stream()` or `graph.stream()` aborts the run, and the stream then ends with its cancelled state or `graph.end` ([Cancellation](#cancellation)); on the other streams it only closes the connection.
 - A response that is not `text/event-stream`, an invalid event and an event over 64 Mi characters throw `InvalidResponse`.
@@ -867,6 +904,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |
+| Evals | `EvalDatasetData`, `EvalCaseData`, `EvalExperimentData`, `EvalResultData`, `EvalComparisonData`, `EvalRunScoreData`, `EvalScoreDayData`, `EvalExperimentStatus`, `EvalResultStatus`, `CreateEvalDataset`, `EvalDatasetChanges`, `CreateEvalCase`, `EvalCaseChanges`, `EvalAnswer`, `CreateFeedback`, `StartExperimentOptions`, `ContinueExperimentOptions`, `EvalDatasetsOptions`, `EvalDatasetPageOptions`, `EvalResultsOptions`, `EvalRunScoresOptions`, `EvalScoreDaysOptions` |
 | Helpers | `Page<T>`, `Serialized<T>`, `CallOutput<S>`, `Register` |
 | JSON shapes | `Scope`, `JsonValue`, `JsonObject`, `ErrorInfo`, `ModelRef` |
 

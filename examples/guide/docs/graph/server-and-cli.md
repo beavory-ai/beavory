@@ -9,15 +9,19 @@ Register a graph once and call it from a browser, another service or your termin
 
 ## Serve graphs over HTTP
 
-Register each graph with its store on the `Beavory` runtime of [`@beavory/server`](../server/index.md):
+Register each graph on the `Beavory` runtime of [`@beavory/server`](../server/index.md):
 
 ```ts
 // src/index.ts
 import { Beavory } from "@beavory/server";
+import { LibsqlStorage } from "@beavory/libsql";
+import Database from "libsql";
 import { report } from "./graph.js";
-import { store } from "./store.js";
 
-export default new Beavory({ graphs: [{ graph: report, store }] });
+export default new Beavory({
+  storage: new LibsqlStorage({ database: new Database("./app.db") }),
+  graphs: [report],
+});
 ```
 
 This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../../reference/http-api.md#graphs) lists every route.
@@ -64,7 +68,7 @@ for await (const event of events) {
 - **The stream names its run first.** `POST .../stream` answers with a `beavory-run-id` header before any event, so a client knows the run before it reads; `@beavory/client` exposes it as `events.runId`.
 - **Context is a call option.** Pass it in `options.context`; the graph's `contextSchema` parses it, and the run stores it for its resumes.
 - **Disconnecting does not cancel a run.** It finishes and is stored; read it later with `graph.runs.get(runId).info()`.
-- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run with its `reason`, or `"Cancelled"` without one, and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. It also cancels a `suspended` run, and a run whose process crashed once its lease expired, as an Agent abort cancels a stored execution. A run that ended, or that another process runs, answers 409 `GraphRunConflict`, as an ended Agent execution answers 409, and an unknown one 404. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404. `beavory.shutdown()` cancels runs still in progress with the reason `Beavory is shut down` and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
+- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run with its `reason`, or `"Cancelled"` without one, and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. It also cancels a `suspended` run, and a run whose process crashed once its lease expired, as an Agent abort cancels a stored execution. A run that ended, or that another process runs, answers 409 `GraphRunConflict`, as an ended Agent execution answers 409, and an unknown one 404. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404. `beavory.shutdown()` cancels runs still in progress with the reason `Beavory is shut down` and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your database connection.
 
 ## Run graphs from the CLI
 
@@ -80,7 +84,7 @@ npx @beavory/cli graph draw report -o report.mmd
 
 - `run` and `resume` print each step, each `ctx.progress()` value and each node as it finishes. A suspended run prints its `runId`, each interrupt's ID and payload, and the `resume` command to answer it.
 - `--answer` answers the only pending interrupt, or the one you name with `--interrupt <id>`. With several pending interrupts, pass one JSON object keyed by interrupt ID.
-- `resume` and `runs` start a new process, so they need a database store. Runs in `MemoryGraphStore` end with the process.
+- `resume` and `runs` start a new process, so they need a database `storage`. Runs in memory end with the process.
 - A failed run or any error exits with code 1.
 
 Paste the Mermaid text from `draw`, or from `report.toMermaid()`, into [mermaid.live](https://mermaid.live) to see the graph. Solid arrows are fixed edges and dashed arrows are route targets.

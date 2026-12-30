@@ -38,20 +38,20 @@
     "./vector": {
       "types": "./dist/vector.d.ts",
       "import": "./dist/vector.js"
-    },
-    "./graph": {
-      "types": "./dist/graph.d.ts",
-      "import": "./dist/graph.js"
     }
   },
   "peerDependencies": {
     "@beavory/core": "workspace:^",
+    "@beavory/evals": "workspace:^",
     "@beavory/graph": "workspace:^",
     "@beavory/rag": "workspace:^",
     "libsql": "0.5.29",
     "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
+    "@beavory/evals": {
+      "optional": true
+    },
     "@beavory/graph": {
       "optional": true
     },
@@ -64,6 +64,7 @@
   },
   "devDependencies": {
     "@beavory/core": "workspace:*",
+    "@beavory/evals": "workspace:*",
     "@beavory/graph": "workspace:*",
     "@beavory/rag": "workspace:*",
     "libsql": "0.5.29",

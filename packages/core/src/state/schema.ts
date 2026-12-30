@@ -7,6 +7,7 @@ import type {
 } from "../models/contract.js";
 import type {
   StreamRecord,
+  StreamStatus,
   TurnRecord,
   ModelAttemptRecord,
   ToolExecutionRecord,
@@ -216,6 +217,13 @@ export interface RecordQuery extends PageOptions {
   status?: string;
   atCheckpointId?: string;
 }
+/** Executions of one Agent on every Thread that matches the scope. */
+export interface StreamsQuery extends StateQuery, PageOptions {
+  agentId: string;
+  status?: StreamStatus;
+}
+/** `owned`: a live process holds the Thread. A `running` execution that is not owned was cut off and can be recovered. */
+export type ListedStream = StreamRecord & { owned: boolean };
 export interface StoredModelSelection {
   ref: ModelRef;
   options?: JsonObject;

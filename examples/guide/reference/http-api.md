@@ -127,7 +127,7 @@ All paths start with `/api/agents/:agentId/sessions/:sessionId`. Every GET also 
 
 ## Graphs
 
-Registered with `new Beavory({ graphs: [{ graph, store }] })`. Checkpoints stay on the server: no response or event contains one.
+Registered with `new Beavory({ graphs: [graph] })`. Checkpoints stay on the server: no response or event contains one.
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |
@@ -138,6 +138,7 @@ Registered with `new Beavory({ graphs: [{ graph, store }] })`. Checkpoints stay 
 | GET | `/api/graphs/:graphId/runs` | 200 | Page, newest created first. Query `status`, `scope`, `limit`, `cursor`. |
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
+| GET | `/api/graphs/:graphId/runs/:runId/agents` | 200 | Page of the Agents its nodes ran with `ctx.signal`, by step and start. Query `scope`, `limit`, `cursor`. |
 | POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`) with `reason`, or `"Cancelled"` without one, as the Agent abort does; waits until the run is stored as `cancelled` with that `reason` and no error, then answers. A `/run` call waiting on that run answers its `cancelled` outcome; a stream ends with `graph.end` whose outcome is `cancelled`. A `suspended` run is cancelled at once, as an Agent abort cancels a waiting execution; a store write that fails is tried once more, and when that fails too the abort answers the error and the run stays `suspended`, or `running` until its lease expires while the store is down. Two aborts of one suspended run both answer 204. An abort that arrives while a `/run` or `/stream` request is still creating or claiming the run waits until the run starts, then cancels it; before a new run is stored it answers 404 `NotFound`. 409 `GraphRunConflict` if the run already ended, as for an ended Agent execution, or runs in another server process. A run whose process crashed is cancelled once its lease expired. |
 | POST | `/api/graphs/:graphId/calls/:callId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the `signal` of one running `run` or `stream` call; see [Abort one call](#abort-one-call). |
 | DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing, also one that a resume claims meanwhile, is aborted first, as with `/abort`, and deleted once it has stopped; a `/run` call waiting on it answers the `cancelled` outcome. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
@@ -161,10 +162,45 @@ Registered with `new Beavory({ graphs: [{ graph, store }] })`. Checkpoints stay 
 
 The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `stopped`, `failed` or `cancelled`), `reason` (as an Agent outcome's: the cancel reason, `GraphStepLimit` when stopped, the error's code when failed, else `null`), `state`, `interrupts`, `error` (a failed run's, as a safe error without its message; `null` otherwise), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `reason`, `error`, `createdAt`, `updatedAt` and `leaseExpiresAt`. `beavory-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
 
+## Evals
+
+Registered with `new Beavory({ agents, evals })`. Routes start with `/api/evals`; without `evals` they answer 404. Reads and deletes take `scope` in the query, writes in the body.
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| GET | `/datasets` | 200 | Page, newest first. Query `agentId`, `scope`, `limit`, `cursor`. |
+| POST | `/datasets` | 201 | Body `{ id?, agentId, description?, scorers?, scope? }`. |
+| GET | `/datasets/:datasetId` | 200 | |
+| PATCH | `/datasets/:datasetId` | 200 | Body `{ description?, scorers?, scope? }`. |
+| DELETE | `/datasets/:datasetId` | 204 | Deletes its cases too. 409 `EvalConflict` while it has experiments. |
+| GET | `/datasets/:datasetId/cases` | 200 | Page, oldest first, at most 20 cases. |
+| POST | `/datasets/:datasetId/cases` | 201 | Body `{ id?, input, context?, toolResults?, approvals?, expected?, metadata?, scope? }`. |
+| POST | `/datasets/:datasetId/cases/from-run` | 201 | Body `{ streamId, scope? }`. |
+| GET | `/datasets/:datasetId/experiments` | 200 | Page, newest first. |
+| POST | `/datasets/:datasetId/experiments` | 201 | Body `{ model?, modelOptions?, instructions?, repeat?, concurrency?, scope? }`. Starts an experiment and answers at once with it `running`. |
+| GET | `/cases/:caseId` | 200 | |
+| PATCH | `/cases/:caseId` | 200 | Body: the fields to change, `scope?`. |
+| DELETE | `/cases/:caseId` | 204 | |
+| GET | `/scorers` | 200 | An array of the scorers that datasets may name: `{ id, min, judge }`. |
+| GET | `/experiments/:experimentId` | 200 | Read it until its `status` is no longer `running`. |
+| DELETE | `/experiments/:experimentId` | 204 | Deletes its results too. |
+| GET | `/experiments/:experimentId/results` | 200 | Page, oldest first, at most 20 results. Query `status`. |
+| GET | `/experiments/:experimentId/compare` | 200 | Query `baselineId`: the experiment to compare with. |
+| POST | `/experiments/:experimentId/answer` | 200 | Body `{ resultId, answers, model?, concurrency?, scope? }`. Answers with the running experiment. |
+| POST | `/experiments/:experimentId/continue` | 200 | Body `{ model?, concurrency?, scope? }`. Answers with the running experiment. |
+| POST | `/experiments/:experimentId/cancel` | 200 | Body `{ scope? }`. Answers with the cancelled experiment. |
+| GET | `/scores` | 200 | Scores of real runs and feedback. Page, newest run first. Query `agentId` (required), `scorer` (empty for feedback only), `passed` (`true` or `false`), `streamId`. |
+| GET | `/scores/summary` | 200 | An array, per UTC day and scorer. Query `agentId` (required), `since` (30 days ago by default). |
+| DELETE | `/scores/:streamId` | 204 | Deletes the scores and the feedback of a run. |
+| POST | `/feedback` | 201 | Body `{ streamId, score, comment?, scope? }`. One per run: a second one replaces it. 404 `StreamNotFound` for a run outside the scope. |
+
+The fields are those of the [Evals reference](evals.md). `realTools` is not one of them: no request can make a tool run for real. No route starts a pass of `monitor.run()`. Errors of scorers, stores and real tools have a generic message.
+
 ## Conventions
 
 - Pages are `{ items, nextCursor }`. `limit` is 1 to 200. `scope` is a JSON-encoded object in the query string.
 - Unknown query parameters and unknown body fields are rejected with 400.
+- A JSON body nested more than 200 levels deep is refused with 400.
 - Request bodies are limited to 16 MiB (413 `PayloadTooLarge`). The standalone host uses `fastifyOptions.bodyLimit` instead when set, and the Fastify adapter uses the app's own `bodyLimit`.
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).

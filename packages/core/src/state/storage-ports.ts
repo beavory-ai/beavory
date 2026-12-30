@@ -13,6 +13,8 @@ import type {
   RecordKind,
   RecordTypes,
   StateQuery,
+  StreamsQuery,
+  ListedStream,
   PluginStateSnapshot,
   ThreadState,
 } from "./schema.js";
@@ -53,6 +55,8 @@ export interface ThreadStore {
   list(query?: StateQuery): Promise<readonly ThreadInfo[]>;
 }
 export interface ExecutionStore {
+  /** Across Threads that are not deleted, newest `startedAt` first and then by descending id. */
+  listStreams(query: StreamsQuery): Promise<Page<ListedStream>>;
   page<K extends RecordKind>(
     kind: K,
     threadId: string,
@@ -76,7 +80,8 @@ export interface CheckpointStore {
     options: HistoryOptions,
     query?: StateQuery,
   ): Promise<HistoryDataPage>;
-  get(id: string): Promise<Checkpoint | null>;
+  /** With `messages: false` the checkpoint comes with an empty `state.messages`, without reading them. */
+  get(id: string, options?: { messages?: boolean }): Promise<Checkpoint | null>;
   list(threadId: string): Promise<readonly Checkpoint[]>;
 }
 export interface CommitPort {

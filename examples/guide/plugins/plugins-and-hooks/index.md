@@ -4,9 +4,9 @@ description: "What a plugin is, a first plugin, and what it can register."
 ---
 # Plugins overview
 
-A plugin adds behavior to every execution of a [Controller](../../docs/controller.md) without changing the Agent: extra context in the instructions, a rule that blocks a tool, an approval step, a log line for every model call. It is an object with an `id` and a `setup(beavory)` method. In `setup()` it registers what it brings: tools, hooks, state, interruptions, model providers or a storage backend.
+A plugin adds behavior to every execution of a [Controller](../../docs/controller.md) without changing the Agent: extra context in the instructions, a rule that blocks a tool, an approval step, a log line for every model call. It is an object with an `id` and a `setup(beavory)` method. In `setup()` it registers what it brings: tools, hooks, state, interruptions or model providers.
 
-A hook is a function Beavory calls at a named point in a run, such as just before a tool runs. Depending on the point, it can watch, change what passes through, or decide what happens next. Beavory keeps its core small and ships everything else this way: the logger, the storage backends, the workspace tools and Code Mode are all plugins built on the same API you use.
+A hook is a function Beavory calls at a named point in a run, such as just before a tool runs. Depending on the point, it can watch, change what passes through, or decide what happens next. Beavory keeps its core small and ships everything else this way: the logger, the workspace tools and Code Mode are all plugins built on the same API you use.
 
 ## Quickstart
 
@@ -169,8 +169,7 @@ Everything goes through the `beavory` argument of `setup()`:
 | `beavory.state.define(definition)` | JSON state saved with the conversation's checkpoints | [Keep state between turns](state.md) |
 | `beavory.effects.register(definition)` | External work that runs at most once per key within a Thread, even across restarts | [Run external work once](state.md#effects) |
 | `beavory.models.register(provider)` | A model provider the Agent or a hook can select | [Bring a model provider](extend.md#bring-a-model-provider) |
-| `beavory.storage.register(backend)` | The Controller's storage backend. Only one per Controller. | [Bring a database](extend.md#bring-a-database) |
-| `beavory.storage.records` | Independent JSON records on that backend, outside conversation history, typed by `defineRecord` definitions | [Remember facts across conversations](state.md#remember-facts-across-conversations) |
+| `beavory.storage.records` | Independent JSON records in the Controller's [storage](../../docs/storage.md), outside conversation history, typed by `defineRecord` definitions | [Remember facts across conversations](state.md#remember-facts-across-conversations) |
 | `beavory.agent.register(agent)` | Another Agent the plugin owns, for example a subagent | [Bring another Agent](extend.md#bring-another-agent) |
 | `beavory.emit(event, payload)` | Dispatches an event, including your own custom events | [Announce that something happened](extend.md#announce-that-something-happened) |
 | `beavory.registry.register(kind, id, value)` | A service other plugins can use | [Share a service](extend.md#share-a-service) |
@@ -207,7 +206,7 @@ await controller.plugins.detach("read-only");
 await controller.plugins.attach(readOnly);
 ```
 
-`attach()` runs `setup()` and `detach()` runs the cleanups. New executions see the change; running ones keep the plugins they started with, and a detached plugin's cleanups wait for them. The plugin that registered the storage backend cannot be detached while the Controller is ready.
+`attach()` runs `setup()` and `detach()` runs the cleanups. New executions see the change; running ones keep the plugins they started with, and a detached plugin's cleanups wait for them.
 
 ### Test a plugin
 
@@ -221,7 +220,7 @@ Pass a `MockModel` from `@beavory/core/testing` as your Agent's model, as the [q
 | [Hooks](hooks.md) | Change prompts, block tool calls, control the loop and guard Sessions. |
 | [Suspend and resume](suspend-and-resume.md) | Ask a person before any tool runs, from a hook. |
 | [State and effects](state.md) | Let a plugin remember values, and run outside work only once. |
-| [Agents, models and storage](extend.md) | Bring an Agent, a model provider or a database in a plugin, and let plugins work together. |
+| [Agents and models](extend.md) | Bring an Agent or a model provider in a plugin, and let plugins work together. |
 
 ## Related
 

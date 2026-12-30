@@ -1,13 +1,13 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import type * as GraphPackage from "@beavory/graph";
 import type { Graph, GraphAnswer, GraphEvent, GraphRun, GraphRunStatus, GraphStore } from "@beavory/graph";
 import type { Beavory } from "@beavory/server";
 import { CLI_ERROR_CODE, BeavoryCLIError } from "../errors.js";
 
-/** The project's `@beavory/graph`, loaded only to recognize its MemoryGraphStore. */
-export type GraphModule = Pick<typeof GraphPackage, "MemoryGraphStore">;
+/** Where a graph keeps its storage: a shared symbol, so it also works with the project's own copy of `@beavory/graph`. */
+const STORAGE = Symbol.for("beavory.storage");
 /** A registered graph, whose state and interruptions the CLI does not know. */
 type AnyGraph = Graph<any, any, any, any, any>;
+type StoredGraph = AnyGraph & { readonly [STORAGE]: { readonly store: GraphStore; readonly memory: boolean } };
 export interface GraphIO {
   print(line: string): void;
   readFile(path: string): Promise<string>;
@@ -30,7 +30,7 @@ export const RUN_STATUSES = ["running", "suspended", "completed", "stopped", "fa
 const LIMIT_PATTERN = /^[1-9]\d*$/;
 const RUN_NOT_FOUND = "GraphRunNotFound";
 const OUTCOME_STATUS_COMPLETED = "completed";
-const MEMORY_STORE_HINT = "This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI.";
+const MEMORY_HINT = "This graph stores its runs in memory, so they end with the process. Give your Beavory or the graph a database storage to resume, recover or list runs from the CLI.";
 export const FAILED_EXIT_CODE = 1;
 const OPTIONS: Record<Subcommand, ParseArgsOptionsConfig> = {
   [SUBCOMMAND.LIST]: {},
@@ -77,19 +77,18 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
 }
 
 /** Runs one `beavory graph` command; resolves to the process exit code. Usage and domain errors are thrown. */
-export async function graphCommand(beavory: Beavory, loadGraphModule: () => Promise<GraphModule>, args: readonly string[], io: GraphIO): Promise<number> {
+export async function graphCommand(beavory: Beavory, args: readonly string[], io: GraphIO): Promise<number> {
   const { subcommand, positionals: [graphId, runId], values } = parseGraphCommand(args);
   // A stop that arrived while the project loaded means the command never starts.
   io.signal?.throwIfAborted();
-  const registration = (id: string) => {
-    const { graph, store } = beavory.getGraph(id);
-    return { graph: graph as unknown as AnyGraph, store: store as unknown as GraphStore };
+  const registered = (id: string) => {
+    const graph = beavory.getGraph(id) as unknown as StoredGraph;
+    return { graph, store: graph[STORAGE].store, memory: graph[STORAGE].memory };
   };
-  const notFound = async (store: GraphStore, error: unknown): Promise<never> => {
-    const { MemoryGraphStore } = await loadGraphModule();
+  const notFound = (memory: boolean, error: unknown): never => {
     // Checked by code: a globally installed CLI has its own @beavory/core, so the project's errors are not its BeavoryError.
-    if ((error as { code?: unknown } | null)?.code === RUN_NOT_FOUND && store instanceof MemoryGraphStore)
-      throw new BeavoryCLIError(RUN_NOT_FOUND, `${(error as Error).message}. ${MEMORY_STORE_HINT}`, { cause: error });
+    if ((error as { code?: unknown } | null)?.code === RUN_NOT_FOUND && memory)
+      throw new BeavoryCLIError(RUN_NOT_FOUND, `${(error as Error).message}. ${MEMORY_HINT}`, { cause: error });
     throw error;
   };
   const follow = async (events: AsyncIterable<GraphEvent<AnyGraph>>): Promise<number> => {
@@ -117,48 +116,44 @@ export async function graphCommand(beavory: Beavory, loadGraphModule: () => Prom
   if (subcommand === SUBCOMMAND.LIST) {
     const graphs = beavory.listGraphs();
     if (!graphs.length) io.print("No graphs registered.");
-    for (const { graph } of graphs) io.print(`${graph.id}  ${graph.describe().nodes.join(", ")}`);
+    for (const graph of graphs) io.print(`${graph.id}  ${graph.describe().nodes.join(", ")}`);
     return 0;
   }
   if (subcommand === SUBCOMMAND.DRAW) {
-    const { mermaid } = beavory.getGraph(graphId!).graph.describe();
+    const { mermaid } = beavory.getGraph(graphId!).describe();
     if (values.output === undefined) io.print(mermaid);
     else { await io.writeFile(values.output, mermaid); io.print("Wrote " + values.output); }
     return 0;
   }
   if (subcommand === SUBCOMMAND.RUN) {
     const input = values.input !== undefined ? json(values.input, "--input") : json(await io.readFile(values["input-file"]!), "--input-file");
-    const { graph, store } = registration(graphId!);
     // The graph parses the input; the CLI only knows it is JSON.
-    return follow(graph.stream(input as never, { store, signal: io.signal }));
+    return follow(registered(graphId!).graph.stream(input as never, { signal: io.signal }));
   }
   if (subcommand === SUBCOMMAND.RESUME) {
-    const { graph, store } = registration(graphId!);
+    const { graph, store, memory } = registered(graphId!);
     try {
       const run = await store.get(graph.id, runId!);
       // A missing run is reported by the graph itself, so the error code and message stay the graph's.
       const keyed = run ? resolveAnswers(run.interrupts.map(({ id }) => id), json(values.answer!, "--answer"), values.interrupt) : {};
       const answers = Object.entries(keyed).map(([id, value]) => ({ interrupt: { id }, value: value as GraphAnswer["value"] }));
-      return await follow(graph.stream({ resume: { runId: runId!, answers } }, { store, signal: io.signal }));
-    } catch (error) { return notFound(store, error); }
+      return await follow(graph.stream({ resume: { runId: runId!, answers } }, { signal: io.signal }));
+    } catch (error) { return notFound(memory, error); }
   }
   if (subcommand === SUBCOMMAND.RECOVER) {
-    const { graph, store } = registration(graphId!);
+    const { graph, memory } = registered(graphId!);
     // The graph checks the run's status and lease, so its errors stay the graph's.
-    try { return await follow(graph.stream({ recover: { runId: runId! } }, { store, signal: io.signal })); }
-    catch (error) { return notFound(store, error); }
+    try { return await follow(graph.stream({ recover: { runId: runId! } }, { signal: io.signal })); }
+    catch (error) { return notFound(memory, error); }
   }
-  const { graph, store } = registration(graphId!);
+  const { graph, store, memory } = registered(graphId!);
   const page = await store.list({
     graphId: graph.id,
     ...(values.status ? { status: values.status as GraphRun["status"] } : {}),
     ...(values.limit !== undefined ? { limit: Number(values.limit) } : {}),
     ...(values.cursor !== undefined ? { cursor: values.cursor } : {}),
   });
-  if (!page.items.length) {
-    const { MemoryGraphStore } = await loadGraphModule();
-    io.print(store instanceof MemoryGraphStore && values.status === undefined ? MEMORY_STORE_HINT : "No runs.");
-  }
+  if (!page.items.length) io.print(memory && values.status === undefined ? MEMORY_HINT : "No runs.");
   for (const run of page.items) io.print(`${run.runId}  ${run.status}  ${run.createdAt}`);
   if (page.nextCursor) io.print(`Next cursor: ${page.nextCursor}`);
   return 0;

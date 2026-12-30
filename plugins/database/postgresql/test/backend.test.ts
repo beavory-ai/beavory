@@ -17,7 +17,7 @@ import {
   initialBatch,
   storageConformance,
 } from "@beavory/core/testing/storage-conformance";
-import { createPostgresqlBackend } from "../src/index.js";
+import { createPostgresqlBackend } from "../src/backend.js";
 
 const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 const resources: { schema: string; backends: StorageBackend[]; pools: Pool[]; admin: Pool }[] =

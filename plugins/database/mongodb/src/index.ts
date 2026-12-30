@@ -1,2 +1,2 @@
-export { createMongoDBBackend, type MongoDBStorageOptions } from "./backend.js";
-export { MongoDBStoragePlugin } from "./plugin.js";
+export type { MongoDBStorageOptions } from "./database.js";
+export { MongoDBStorage } from "./storage.js";

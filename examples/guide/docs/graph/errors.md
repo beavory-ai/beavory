@@ -61,14 +61,14 @@ Two ends are not failures, as for an Agent: the run reaching `maxSteps` is `stop
 
 Each graph error and `InvalidData` error here also has `details.step`. `details.issues` lists paths and expectations, never the values themselves.
 
-`run()` rejects, and `stream()` throws, only when nothing ran or the run could not be stored. `stream()` throws when you call it, except that a resume by `runId` and a failing store throw while you iterate:
+`run()` rejects, and `stream()` throws, only when nothing ran or the run could not be stored. `stream()` throws when you call it, except that a resume by `runId` and a failing storage throw while you iterate:
 
 - invalid wiring or `maxSteps` (`GraphInvalid`), input (`InvalidData`, `target` `"input"`), context (`InvalidData`, `target` `"context"`) or options (`InvalidConfiguration`);
 - a resume whose answers or checkpoint are rejected; see [Wait for a person](suspend-and-resume.md#wait-for-a-person). For a resume by `runId`, the stored run is read when iteration starts, so these errors come on the first iteration;
 - a `signal` that was already aborted: core's `Cancelled`, and nothing is created or claimed;
-- a store that fails: before `graph.started` when it cannot create or claim the run, or after it when a step write fails or it refuses the outcome even as `failed`.
+- a storage that fails: before `graph.started` when it cannot create or claim the run, or after it when a step write fails or it refuses the outcome even as `failed`.
 
-The graph never retries by itself. A stored run that failed can be retried with [`{ recover }`](storage.md#use-a-graph-store), as an Agent retries a failed execution. To recover from an expected failure within the run, handle it inside the node and write the outcome to state, so a route can send the run to a fallback:
+The graph never retries by itself. A stored run that failed can be retried with [`{ recover }`](storage.md#give-the-graph-a-storage), as an Agent retries a failed execution. To recover from an expected failure within the run, handle it inside the node and write the outcome to state, so a route can send the run to a fallback:
 
 ```ts
 import type { NodeContext } from "@beavory/graph";

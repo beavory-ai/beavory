@@ -88,7 +88,7 @@ export function componentFile(kind: string, name: string, options: { type?: stri
   let template = `${kind}/${kind}.ts.tpl`;
   if (kind === "plugin") {
     const type = options.type ?? "basic";
-    if (!["basic", "tool", "hook", "provider", "storage", "capability"].includes(type)) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Unsupported plugin type: ${type}.`);
+    if (!["basic", "tool", "hook", "provider", "capability"].includes(type)) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Unsupported plugin type: ${type}.`);
     if (type !== "hook" && options.event !== undefined) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "--event is only supported for hook plugins.");
     if (type === "hook") {
       if (!options.event) throw new BeavoryCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Hook plugins require --event <event>.");

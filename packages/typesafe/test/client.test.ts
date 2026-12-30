@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createMemoryBackend, createRecords, errorInfo, type RecordStore } from "@beavory/core";
+import { MemoryStorage, createRecords, errorInfo, type RecordStore } from "@beavory/core";
 import { z } from "zod";
 import {
   TypeSafe,
@@ -32,7 +32,7 @@ const client = (options = {}) =>
   new TypeSafe({ model: "jev-latest", ...options });
 
 it("sends native context/questions and keeps record options outside the HTTP payload", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   try {
     const records = createRecords(backend.records);
     const api = client({ records });
@@ -191,7 +191,7 @@ it("retries HTTP overloads and retains one logical-call record", async () => {
       new Response("busy", { status: 503, headers: { "retry-after-ms": "0" } }),
     )
     .mockResolvedValueOnce(Response.json(response));
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   try {
     await client({ records: createRecords(backend.records) }).generate(request);
     expect(fetcher).toHaveBeenCalledTimes(3);
@@ -228,7 +228,7 @@ it("never retries client HTTP errors and saves their details", async () => {
   fetcher.mockResolvedValue(
     new Response('{"detail":"invalid"}', { status: 422 }),
   );
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   try {
     await expect(
       client({ records: createRecords(backend.records) }).generate(request, { id: "bad" }),
@@ -327,7 +327,7 @@ it("cancels retry waits and preserves the caller's abort reason", async () => {
 });
 
 it("snapshots per-call state and metadata before asynchronous work", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const state = { text: "original" },
     metadata = { threadId: "original" };
   try {
@@ -420,7 +420,7 @@ it.each([
 });
 
 it("persists an already-cancelled call without making an HTTP attempt", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const reason = Error("No longer needed");
   try {
     await expect(
@@ -444,7 +444,7 @@ it("persists an already-cancelled call without making an HTTP attempt", async ()
 });
 
 it("keeps raw malformed-success data in the failure record without retry", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   fetcher.mockResolvedValue(new Response("invalid JSON", { status: 200 }));
   try {
     await expect(
@@ -470,7 +470,7 @@ it("keeps raw malformed-success data in the failure record without retry", async
 });
 
 it("does not retry the provider on storage failure and retains both errors when needed", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const storageError = Error("DB unavailable");
   const records: RecordStore = {
     ...backend.records,
@@ -498,7 +498,7 @@ it("does not retry the provider on storage failure and retains both errors when 
 });
 
 it("validates metadata with metadataSchema before the request and stores the schema output", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   try {
     const records = createRecords(backend.records);
     const metadataSchema = z.object({
@@ -546,7 +546,7 @@ it("snapshots the request before awaiting an asynchronous metadataSchema", async
 
 it("runs the metadataSchema when metadata is left out", async () => {
   fetcher.mockImplementation(async () => Response.json(response));
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   try {
     const records = createRecords(backend.records);
     const required = new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({ tenant: z.string() }) });

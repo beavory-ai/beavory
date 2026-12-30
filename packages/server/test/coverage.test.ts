@@ -6,6 +6,9 @@ import { registerThreads } from "../src/http/routes/threads.js";
 import { registerRecords } from "../src/http/routes/records.js";
 import { registerState } from "../src/http/routes/state.js";
 import { registerGraphs } from "../src/http/routes/graphs.js";
+import {
+  CASE_CREATE_FIELDS, CASE_UPDATE_FIELDS, DATASET_CREATE_FIELDS, DATASET_UPDATE_FIELDS, EXPERIMENT_CONTINUE_FIELDS, EXPERIMENT_START_FIELDS, FEEDBACK_FIELDS, registerEvals,
+} from "../src/http/routes/evals.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 import { openapiDocument } from "../src/http/openapi.js";
 
@@ -16,12 +19,14 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   registerThreads(app, unused, unused); registerRecords(app, unused);
   registerState(app, unused, unused, new ThreadStateHub());
   registerGraphs(app, unused, { track: unused, abortGraphRun: unused });
+  registerEvals(app, unused);
   const a = "/api/agents/:agentId";
   const SESSION_PATH = a + "/sessions/:sessionId";
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
+  const d = "/api/evals/datasets/:datasetId", x = "/api/evals/experiments/:experimentId";
   const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
-    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
+    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, `GET ${a}/streams`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
     `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
     ...["dispose", "follow-up", "resume", "recover", "signals", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
     ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),
@@ -29,8 +34,12 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     `GET ${THREAD_PATH}`, `PATCH ${THREAD_PATH}`, `DELETE ${THREAD_PATH}`, `POST ${THREAD_PATH}/fork`,
     ...["snapshot", "history", "checkpoints", "checkpoints/:checkpointId", "streams", "streams/:streamId", "turns", "model-attempts", "tool-executions", "interrupts", "interrupts/:interruptId"].map(path => `GET ${THREAD_PATH}/${path}`),
     `POST ${a}/records/:namespace`, `GET ${a}/records/:namespace`, `GET ${a}/records/:namespace/:recordId`,
-    "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`,
+    "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`, `GET ${run}/agents`,
     `POST ${g}/calls/:callId/abort`, `POST ${run}/abort`, `DELETE ${run}`,
+    "GET /api/evals/datasets", "POST /api/evals/datasets", ...["GET", "PATCH", "DELETE"].flatMap(method => [`${method} ${d}`, `${method} /api/evals/cases/:caseId`]),
+    `GET ${d}/cases`, `POST ${d}/cases`, `POST ${d}/cases/from-run`, `GET ${d}/experiments`, `POST ${d}/experiments`,
+    `GET ${x}`, `DELETE ${x}`, `GET ${x}/results`, `GET ${x}/compare`, `POST ${x}/answer`, `POST ${x}/continue`, `POST ${x}/cancel`,
+    "GET /api/evals/scorers", "GET /api/evals/scores", "GET /api/evals/scores/summary", "DELETE /api/evals/scores/:streamId", "POST /api/evals/feedback",
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
   const document = openapiDocument(app.routes, "/beavory");
@@ -70,6 +79,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(op(runPath + "/abort", "post").requestBody!.content["application/json"].schema.properties).toHaveProperty("scope");
   expect(Object.keys(op(runPath + "/abort", "post").responses)).toContain("204");
   expect(op(graphPath + "/runs", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "limit", "cursor", "scope", "status"]);
+  expect(op(runPath + "/agents", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "limit", "cursor", "scope"]);
   expect(op(runPath + "/steps", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "limit", "cursor", "scope"]);
   expect(op(runPath, "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
   expect(Object.keys(op(runPath, "delete").responses)).toContain("204");
@@ -119,4 +129,41 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(json(op(graphPath + "/run", "post"), "200")).toEqual({ $ref: "#/components/schemas/GraphOutcome" });
   expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "reason", "state", "interrupts", "error", "startedAt", "endedAt"] });
   expect(document.components.schemas.GraphOutcome!.properties).not.toHaveProperty("checkpoint");
+
+  // Evals: what each route takes and answers.
+  const datasets = "/api/evals/datasets", dataset = datasets + "/{datasetId}", evalCase = "/api/evals/cases/{caseId}", experiment = "/api/evals/experiments/{experimentId}";
+  const write = (path: string, method = "post") => {
+    const { properties, required } = op(path, method).requestBody!.content["application/json"].schema;
+    return [Object.keys(properties), required];
+  };
+  expect(write(datasets)).toEqual([[...DATASET_CREATE_FIELDS], ["agentId"]]);
+  expect(write(dataset, "patch")).toEqual([[...DATASET_UPDATE_FIELDS, "scope"], []]);
+  expect(write(dataset + "/cases")).toEqual([[...CASE_CREATE_FIELDS, "scope"], ["input"]]);
+  expect(write(dataset + "/cases/from-run")).toEqual([["streamId", "scope"], ["streamId"]]);
+  expect(write(evalCase, "patch")).toEqual([[...CASE_UPDATE_FIELDS, "scope"], []]);
+  expect(write(dataset + "/experiments")).toEqual([[...EXPERIMENT_START_FIELDS], []]);
+  expect(write(experiment + "/answer")).toEqual([["resultId", "answers", ...EXPERIMENT_CONTINUE_FIELDS], ["resultId", "answers"]]);
+  expect(write(experiment + "/continue")).toEqual([[...EXPERIMENT_CONTINUE_FIELDS], []]);
+  expect(write(experiment + "/cancel")).toEqual([["scope"], []]);
+  const read = (path: string, method = "get") => op(path, method).parameters.map(parameter => parameter.name).filter(name => !path.includes(`{${name}}`));
+  expect(read(datasets)).toEqual(["limit", "cursor", "scope", "agentId"]);
+  for (const path of [dataset + "/cases", dataset + "/experiments"]) expect(read(path), path).toEqual(["limit", "cursor", "scope"]);
+  expect(read(experiment + "/results")).toEqual(["limit", "cursor", "scope", "status"]);
+  expect(op(experiment + "/compare", "get").parameters).toMatchObject([{ name: "experimentId" }, { name: "scope", required: false }, { name: "baselineId", required: true }]);
+  for (const path of [dataset, evalCase, experiment]) for (const method of ["get", "delete"]) expect(read(path, method), method + path).toEqual(["scope"]);
+  expect((op(dataset + "/experiments", "post").requestBody!.content["application/json"].schema.properties)).toMatchObject({ repeat: { minimum: 1, maximum: 1000 }, concurrency: { minimum: 1, maximum: 100 } });
+  expect(write("/api/evals/feedback")).toEqual([[...FEEDBACK_FIELDS, "scope"], ["streamId", "score"]]);
+  const scores = "/api/evals/scores", needed = (path: string) => op(path, "get").parameters.filter(parameter => (parameter as { required?: boolean }).required).map(({ name }) => name);
+  expect([read(scores), needed(scores)]).toEqual([["limit", "cursor", "scope", "agentId", "scorer", "passed", "streamId"], ["agentId"]]);
+  expect([read(scores + "/summary"), needed(scores + "/summary")]).toEqual([["scope", "agentId", "since"], ["agentId"]]);
+  expect(read(scores + "/{streamId}", "delete")).toEqual(["scope"]);
+  expect(json(op(scores, "get"), "200")).toEqual({ $ref: "#/components/schemas/Page" });
+  expect([read("/api/evals/scorers"), json(op("/api/evals/scorers", "get"), "200")]).toEqual([[], expect.objectContaining({ type: "array" })]);
+  expect(json(op(scores + "/summary", "get"), "200")).toMatchObject({ type: "array" });
+  expect(json(op("/api/evals/feedback", "post"), "201")).toBeDefined();
+  const ok = (path: string, method: string) => Object.keys(op(path, method).responses)[0];
+  for (const path of [datasets, dataset + "/cases", dataset + "/cases/from-run", dataset + "/experiments"]) expect(json(op(path, "post"), "201"), path).toBeDefined();
+  for (const [path, method] of [[dataset, "patch"], [evalCase, "patch"], ...["answer", "continue", "cancel"].map(name => [`${experiment}/${name}`, "post"])] as const) expect(json(op(path, method), "200"), path).toBeDefined();
+  for (const path of [dataset, evalCase, experiment]) expect(ok(path, "delete")).toBe("204");
+  expect(json(op(dataset + "/cases", "get"), "200")).toEqual({ $ref: "#/components/schemas/Page" });
 });

@@ -16,7 +16,7 @@ import {
   type Session,
 } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 function next(
   session: Session,
@@ -80,7 +80,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
     const controller = new Controller({
       id: "signal-persistence",
       agent,
-      plugins: [new LibsqlStoragePlugin({ database: createTestDatabase(filename) })],
+      storage: new LibsqlStorage({ database: createTestDatabase(filename) }),
     });
     await controller.initialize();
     return { controller, agent, provider };

@@ -30,7 +30,7 @@ host) and `location` (whether commands see the host's project directory).
 | process | `LocalSandbox` | `"process"` | `"local"` | Linux (bubblewrap), macOS (`sandbox-exec`, untested) |
 | container | `DockerSandbox` with `root` | `"container"` | `"local"` | any OS with a running Docker Engine (Docker Desktop on Windows and macOS) |
 | container | `DockerSandbox` with `name` | `"container"` | `"remote"` | any OS with a running Docker Engine |
-| microVM | not yet ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)) | `"microvm"` | | Linux with KVM |
+| microVM | your own class for a hosted sandbox service | `"microvm"` | `"remote"` | where the service runs it |
 
 There is no sandbox class for "no isolation": leave the sandbox out instead.
 `LocalSandbox` has no Windows implementation; on Windows use `DockerSandbox`, or
@@ -488,29 +488,3 @@ its default socket; otherwise those suites skip, and skipped suites verify
 nothing. `BEAVORY_TEST_DOCKER_HOST=name:port` with `BEAVORY_TEST_DOCKER_CERTS`, a
 directory with `ca.pem`, `cert.pem` and `key.pem`, runs the named-sandbox
 suite on Docker on another machine.
-
-## Boot runner
-
-The package also holds the Firecracker boot runner from phase 1 of the microVM
-plan ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)). It
-is not exported and is source-only: it is not in the published package. `src/boot.ts` boots one guest and waits for it to shut down. It
-requires Linux x86_64 with access to `/dev/kvm`:
-
-```sh
-node src/boot.ts <firecracker> <linux-kernel> <rootfs.ext4>
-```
-
-The guest has 1 vCPU, 128 MiB RAM, a read-only root filesystem and no network
-device. Serial output goes to stdout. The runner kills Firecracker if the guest is
-still running after 15 seconds. It exits with 2 for bad usage and 1 for errors.
-
-`test/boot.test.ts` runs with `pnpm test` on any host and checks the usage and
-artifact errors. `test/boot.sh` boots real guests and needs a KVM host, `mke2fs`
-and systemd:
-
-```sh
-bash test/boot.sh <node> <firecracker> <linux-kernel> <static-guest-init>
-```
-
-Build `<static-guest-init>` from `test/fixtures/init.rs` as a static Linux binary,
-for example with the `x86_64-unknown-linux-musl` Rust target.

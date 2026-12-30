@@ -1,13 +1,13 @@
 ---
 title: CLI
-description: "Create a project, generate files and run graphs with one command."
+description: "Create a project, generate files, run graphs and open the playground with one command."
 ---
 
 # CLI
 
-`@beavory/cli` writes Beavory code for you and runs your graphs. `beavory new` creates a project that runs as soon as you install it, `beavory generate` adds a file such as an agent, a tool or a plugin, and `beavory graph` lists, runs, resumes and draws the graphs your project registers.
+`@beavory/cli` writes Beavory code for you and runs your graphs. `beavory new` creates a project that runs as soon as you install it, `beavory generate` adds a file such as an agent, a tool or a plugin, `beavory graph` lists, runs, resumes and draws the graphs your project registers, and `beavory dev` opens the [playground](playground.md) for the agents on your server.
 
-The CLI is a development tool with a narrow job. It never adds packages to your project, never edits a file that already exists, and never registers what it generates: it writes new files and prints what to do next. It does not run or serve your application either; you do that with `npm start` or your own server code.
+The CLI is a development tool with a narrow job. It never adds packages to your project, never edits a file that already exists, and never registers what it generates: it writes new files and prints what to do next. It does not run or serve your application either, and `beavory dev` only connects to a server that is already running; you do that with `npm start` or your own server code.
 
 ## Quickstart
 
@@ -61,6 +61,7 @@ Until you confirm, nothing is written. `beavory new` does not install dependenci
 | A new project that already runs, with the usual layout | `beavory new` |
 | A new agent, tool, plugin or graph file in that layout | `beavory generate` |
 | To run, resume or draw a graph without writing a script | `beavory graph` |
+| To chat with your agents and see their runs in the browser | `beavory dev`, the [playground](playground.md) |
 | To add Beavory to an application you already have, or to see every line yourself | [Installation](installation.md) and the [quick start](quick-start.md) |
 | To serve agents over HTTP | Your own code with [`@beavory/server`](server/index.md). The CLI does not start servers. |
 
@@ -154,7 +155,7 @@ Your answers add more:
 | --- | --- |
 | Controller | `src/controllers/main.ts` with `createMainController()`, and a `src/main.ts` that initializes the Controller and disposes it in `finally` |
 | Session | `src/sessions/chat.ts` with `createChatSession()`, and a `src/main.ts` that creates a Session and a Thread titled `First conversation`, sends your prompt with `followUp()` and streams the answer |
-| libSQL, PostgreSQL or MongoDB | `src/storage.ts`, which opens the connection and returns the storage plugin with a `close()` function; the backend package and its driver in `package.json`; the backend's variables in `.env.example`; a note in `README.md` |
+| libSQL, PostgreSQL or MongoDB | `src/storage.ts`, which opens the connection and returns the storage with a `close()` function; the backend package and its driver in `package.json`; the backend's variables in `.env.example`; a note in `README.md` |
 
 `src/main.ts` reads `OPENAI_API_KEY` and `OPENAI_MODEL`, and throws `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` when either is missing. It joins the command-line arguments into the prompt, so `npm start -- "What is Beavory?"` sends `What is Beavory?`. Without a Session, it calls `generate()` and throws when the outcome's `status` is not `completed`. With a Session, it rejects a run that ends with status `failed` or `cancelled`, or that suspends to wait for an answer, so the process exits with an error instead of waiting.
 
@@ -167,7 +168,7 @@ A backend project needs its connection settings in `.env` before `npm start`:
 | Backend | Variables | Notes |
 | --- | --- | --- |
 | libSQL | `LIBSQL_PATH`, preset to `./state.db` | The database is a local file. `.gitignore` excludes `*.db` and `*.db-*`. |
-| PostgreSQL | `POSTGRES_URL` | Tables go into the `beavory` schema. The database user needs permission to create that schema and its tables. |
+| PostgreSQL | `POSTGRES_URL` | Tables go into the `public` schema, beside your own. The database user needs permission to create tables there. |
 | MongoDB | `MONGODB_URL`, and `MONGODB_DATABASE`, preset to `beavory` | The deployment must support transactions: a replica set or a sharded cluster. |
 
 `src/storage.ts` throws `Set ... in .env.` when a variable is empty. `src/main.ts` owns the connection: it creates it before the Controller and closes it after `controller.dispose()`, in `finally`, even when the run fails.
@@ -285,7 +286,6 @@ Without an `id` in the options, each call creates a Session with a new ID. A Ses
 | `tool` | `beavory.tools.register(tool)` | A `Tool` |
 | `hook` | `beavory.hook(<event>, handler)` | None. Needs `--event`. |
 | `provider` | `beavory.models.register(provider)` | A `ModelProviderRegistration` |
-| `storage` | `beavory.storage.register(backend)` | A `StorageBackend` |
 | `capability` | `beavory.registry.register(kind, id, value)` | A capability kind and value |
 
 A hook plugin needs `--event` with a built-in event name, such as `tool.before` or `context.prepare`:
@@ -313,7 +313,7 @@ The handler depends on what kind of event you chose. For an event that transform
 
 `--type hook` without `--event` stops with `Hook plugins require --event <event>.`, an unknown event with `Unsupported hook event: <event>.`, and `--event` on another type with `--event is only supported for hook plugins.`. [Events and hooks](../reference/events-and-hooks.md) lists every event; [Plugins and hooks](../plugins/plugins-and-hooks/index.md) explains what a hook can return.
 
-The comment in each template is a reminder: resources the plugin creates itself, such as a timer or a file handle, should be released with `beavory.defer()`. Objects you pass into the constructor, such as a storage backend, stay yours to close.
+The comment in each template is a reminder: resources the plugin creates itself, such as a timer or a file handle, should be released with `beavory.defer()`. Objects you pass into the constructor, such as a database client, stay yours to close.
 
 ### Graphs
 
@@ -338,7 +338,7 @@ A generated project does not include `@beavory/graph`, so this command prints wh
 ```text
 Created src/graphs/review.ts.
 Install @beavory/graph: npm install @beavory/graph
-Then register it in src/index.ts with a store: new Beavory({ agents: [...], graphs: [{ graph: reviewGraph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @beavory/graph; use a database graph store to keep runs)
+Then register it in src/index.ts: new Beavory({ agents: [...], graphs: [reviewGraph] }) (give Beavory a database storage to keep its runs)
 ```
 
 `Beavory` comes from `@beavory/server`, which you also install. The next section shows the full `src/index.ts`. [Graphs](graph/index.md) explains how to give the nodes real work, such as calling an Agent.
@@ -358,18 +358,19 @@ npm install @beavory/graph @beavory/server
 ```ts
 // src/index.ts
 import { Beavory } from "@beavory/server";
-import { createLibsqlGraphStore } from "@beavory/libsql/graph";
+import { LibsqlStorage } from "@beavory/libsql";
 import Database from "libsql";
 import { reviewGraph } from "./graphs/review.js";
 
 const database = new Database("./graphs.db");
 
 export default new Beavory({
-  graphs: [{ graph: reviewGraph, store: await createLibsqlGraphStore({ database }) }],
+  storage: new LibsqlStorage({ database }),
+  graphs: [reviewGraph],
 });
 ```
 
-This example keeps runs in a libSQL file (install `@beavory/libsql libsql@0.5.29`), so that `resume` and `runs` can find them; the [store section](#memory-and-database-stores) explains why. You can register Agents and Controllers in the same runtime and serve it over HTTP as well; see [Server](server/index.md).
+This example keeps runs in a libSQL file (install `@beavory/libsql libsql@0.5.29`), so that `resume` and `runs` can find them; [Memory and databases](#memory-and-databases) explains why. You can register Agents and Controllers in the same runtime and serve it over HTTP as well; see [Server](server/index.md).
 
 How a graph command runs:
 
@@ -468,15 +469,15 @@ ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e  suspended  2026-12-18T08:53:46.010Z
 
 Each line is a run ID, its status and when it was created, newest created first. `--status` filters by `running`, `suspended`, `completed`, `stopped`, `failed` or `cancelled`. `--limit` sets the page size (1 to 200). When there are more runs, the last line is `Next cursor: <cursor>`; pass that value as `--cursor` to print the next page. A cursor belongs to one graph and one `--status`: repeat the same `--status` with it, or the CLI rejects it with `Cursor belongs to another query`. `--limit` may change between pages.
 
-### Memory and database stores
+### Memory and databases
 
-Every graph command starts a new process and ends it when it finishes. A `MemoryGraphStore` keeps runs in that process, so they are gone when `run` returns. `run` works with any store, but `resume`, `recover` and `runs` need runs that outlive the process. With a memory store, the CLI says so:
+Every graph command starts a new process and ends it when it finishes. Without a `storage`, runs are kept in that process, so they are gone when `run` returns. `run` works anyway, but `resume`, `recover` and `runs` need runs that outlive the process. The CLI says so:
 
 ```text
-This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI.
+This graph stores its runs in memory, so they end with the process. Give your Beavory or the graph a database storage to resume, recover or list runs from the CLI.
 ```
 
-Register a database store for any graph you want to resume from the CLI: `createLibsqlGraphStore`, `createPostgresqlGraphStore` or `createMongoDBGraphStore`, from the `/graph` entry of each database package. See [Graphs](graph/index.md) and the [graph store reference](../reference/graph.md#database-stores).
+Give `Beavory` a `LibsqlStorage`, `PostgresqlStorage` or `MongoDBStorage`, as above. See [Storage](storage.md#choose-storage).
 
 ## Troubleshooting
 
@@ -490,7 +491,7 @@ Register a database store for any graph you want to resume from the CLI: `create
 | `Install @beavory/graph in this project to run graphs` | The project does not have the graph package. Install it in the project. |
 | `Graph not found: <id>` | No registered graph has that ID. Check `beavory graph list`. |
 | `Pass exactly one of --input or --input-file` | `run` needs the input state, once. |
-| `Run not found: <runId>. This graph uses MemoryGraphStore, ...` | The run ended with the process that started it. Register a database store. |
+| `Run not found: <runId>. This graph stores its runs in memory, ...` | The run ended with the process that started it. Give `Beavory` a database `storage`. |
 
 ## Next
 
@@ -503,5 +504,6 @@ Register a database store for any graph you want to resume from the CLI: `create
 | Store conversations in a database | [Storage](../integrations/storage.md) |
 | Build a real graph | [Graphs](graph/index.md) |
 | Serve the project over HTTP | [Server](server/index.md) |
+| Chat with your agents in the browser | [Playground](playground.md) |
 | Every graph command and flag | [Reference: Graph CLI](../reference/graph.md#cli) |
 | Template maintenance and source layout | [CLI README](../../../packages/cli/README.md) |

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { stream, createMemoryBackend } from "../src/index.js";
+import { stream } from "../src/index.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { fixture } from "./test-fixture.js";
 
 it.each(["followUp", "signal", "scoped signal"] as const)("bounds %s admissions while storage is pending and refunds failed reads", async kind => {
@@ -7,7 +8,7 @@ it.each(["followUp", "signal", "scoped signal"] as const)("bounds %s admissions 
   const gate = Promise.withResolvers<void>();
   const model = Promise.withResolvers<void>();
   const { controller, agent, provider } = await fixture([{ text: "blocked", gate: model.promise }],
-    [{ id: "storage", setup(p) { p.storage.register(backend); } }]);
+    [], { state: async () => backend });
   let settled: Promise<PromiseSettledResult<unknown>[]> | undefined;
   try {
     const session = await controller.createSession(); const thread = await session.thread.create();
@@ -32,7 +33,7 @@ it.each(["followUp", "signal", "scoped signal"] as const)("bounds %s admissions 
 it.each(["followUp", "signal"] as const)("is not idle while %s admission is still reading storage", async kind => {
   const backend = createMemoryBackend();
   const gate = Promise.withResolvers<void>(); const entered = Promise.withResolvers<void>();
-  const { controller, agent } = await fixture([{ text: "done" }], [{ id: "storage", setup(p) { p.storage.register(backend); } }]);
+  const { controller, agent } = await fixture([{ text: "done" }], [], { state: async () => backend });
   let admission: Promise<unknown> | undefined;
   try {
     const session = await controller.createSession(); const thread = await session.thread.create();

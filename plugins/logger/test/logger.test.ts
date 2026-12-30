@@ -11,7 +11,7 @@ import { expect, it, vi } from "vitest";
 import {
   HumanMessage,
   MessageCodec,
-  createMemoryBackend,
+  MemoryStorage,
   type Plugin,
 } from "@beavory/core";
 import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
@@ -155,7 +155,7 @@ it.each([false, true])(
 
 it("logs storage failures and rethrows the original exception", async () => {
   const entries: LogEntry[] = [];
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const harness = await MockRuntime.create({
     backend,
     plugins: [

@@ -8,17 +8,18 @@ import {
   type RecordStore,
   type StoredRecord,
 } from "@beavory/core";
+import { transaction } from "./transaction.js";
 import { scopePredicate, sqlPage } from "./queries.js";
 
 export function createRecordStore(db: Database): RecordStore {
   return {
     append: async (options) => {
       const value = prepareStoredRecord(options);
-      const result = db
+      const result = transaction(db, () => db
         .prepare(
           `INSERT INTO ${db.prefix}records(namespace,id,created_at,body) VALUES(?,?,?,?) ON CONFLICT(namespace,id) DO NOTHING`,
         )
-        .run(value.namespace, value.id, value.createdAt, canonicalJson(value));
+        .run(value.namespace, value.id, value.createdAt, canonicalJson(value)));
       if (!result.changes)
         fail("RegistrationConflict", "Record ID already exists in namespace");
       return value;

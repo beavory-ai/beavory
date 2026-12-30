@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, createMemoryBackend } from "@beavory/core";
+import { Agent, Controller, MemoryStorage } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { start } from "./helpers.js";
 import type { Beavory } from "../src/index.js";
@@ -268,13 +268,13 @@ test.each([
 });
 
 test("a new input's stream sends its ids as headers before admission", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const acquire = backend.ownership.acquire.bind(backend.ownership);
   let gate: PromiseWithResolvers<void> | undefined;
   backend.ownership.acquire = async (...args) => { await gate?.promise; return acquire(...args); };
   const model = new MockModel([{ text: "one" }, { text: "two" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
-  const controller = new Controller({ id: agent.id, agent, plugins: [{ id: "held-lease", setup(beavory) { beavory.storage.register(backend); } }] });
+  const controller = new Controller({ id: agent.id, agent, storage: { state: async () => backend } });
   const host = await start({ controllers: [controller] }); server = host.server;
   const post = (body: unknown) => fetch(host.url + `/api/agents/${agent.id}/stream`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),

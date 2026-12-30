@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { Pool, PoolClient } from "pg";
 import { transaction, storageTransaction } from "../src/transaction.js";
 import { openDatabase } from "../src/database.js";
-import { createPostgresqlBackend } from "../src/index.js";
+import { createPostgresqlBackend } from "../src/backend.js";
 
 function borrowedPool() {
   const query = vi.fn().mockResolvedValue({ rows: [] });
@@ -87,9 +87,9 @@ it("opens a validated borrowed facade without database I/O", () => {
   const f = borrowedPool();
   const db = openDatabase({ pool: f.pool });
   expect(db.pool).toBe(f.pool);
-  expect(db.schema).toBe("beavory");
-  expect(db.table("threads")).toBe('"beavory"."threads"');
-  expect(Object.keys(db).sort()).toEqual(["pool", "schema", "table"]);
+  expect(db.schema).toBe("public");
+  expect(db.table("threads")).toBe('"public"."threads"');
+  expect(Object.keys(db).sort()).toEqual(["pool", "prefix", "schema", "table"]);
   expect(f.connect).not.toHaveBeenCalled();
   expect(f.query).not.toHaveBeenCalled();
   for (const pool of [null, {}, { connect: true }])

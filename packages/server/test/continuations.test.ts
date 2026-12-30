@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, Session, BeavoryError, createMemoryBackend, createTool } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, Session, BeavoryError, MemoryStorage, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
@@ -126,11 +126,11 @@ test("aborting an ended execution answers 409 AlreadyTerminal, and an unknown on
 });
 
 test("after a restart, the abort route cancels a waiting Agent execution, and answers 404 for a Session's and 409 while another process holds it", async () => {
-  const backend = createMemoryBackend(), id = crypto.randomUUID();
+  const backend = await new MemoryStorage().state(), id = crypto.randomUUID();
   backend.close = async () => { };
   const serve = async () => {
     const agent = new Agent({ id, model: new MockModel([askCall, askCall]), tools: { ask } });
-    host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }] })] });
+    host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent, storage: { state: async () => backend } })] });
   };
   await serve();
   const path = `/api/agents/${id}`, direct = await (await post(path + "/generate", { input: "choose" })).json();

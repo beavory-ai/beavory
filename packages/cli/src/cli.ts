@@ -6,14 +6,17 @@ import { ProjectWizard } from "./scaffolding/project-wizard.js";
 import type { ProjectOptions } from "./scaffolding/project-options.js";
 import { CLI_ERROR_CODE, BeavoryCLIError } from "./errors.js";
 import { spawnRunner } from "./commands/runner.js";
+import { runDev } from "./playground/command.js";
 
 const GRAPH_COMMAND = "graph";
+const DEV_COMMAND = "dev";
 const GRAPH_RUNNER = "graph-runner.js";
 
 const help = `Usage:
   beavory new <name>
   beavory generate <agent|tool|controller|session|plugin|graph> <name>
   beavory g <agent|tool|controller|session|plugin|graph> <name>
+  beavory dev [--url <server>] [--port <port>] [--host <address>]
   beavory graph list
   beavory graph run <graphId> (--input <json> | --input-file <path>)
   beavory graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
@@ -21,8 +24,13 @@ const help = `Usage:
   beavory graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
   beavory graph draw <graphId> [-o <file>]
 
+dev opens the playground: a web page to chat with the agents of your running
+Beavory server and look inside each run. --url is that server, by default
+http://127.0.0.1:4117. It does not start your project. A --host other than this
+machine needs server.auth on the Beavory server.
+
 graph runs the graphs registered in src/index.ts in-process: Agent nodes spend
-real tokens. resume, recover and runs need a persistent graph store. A failed run
+real tokens. resume, recover and runs need a storage on disk. A failed run
 exits 1. recover continues a crashed run once its lease expires.
 resume answers every pending interrupt: --answer goes to the only one (which
 --interrupt may name); with several, pass one object keyed by interrupt id.
@@ -31,7 +39,7 @@ new asks about Controller, Session and storage before creating files.
 Answer the prompts or pipe answers on stdin; cancel/EOF creates nothing.
 
 Plugin options:
-  --type basic|tool|hook|provider|storage|capability (default: basic)
+  --type basic|tool|hook|provider|capability (default: basic)
   --event <event>  Required for hook, e.g. context.prepare or tool.before
 
 Names use lowercase kebab-case. Generated files go into src/agents, src/tools,
@@ -60,6 +68,7 @@ export class BeavoryCLI {
     }
     // Graph options are parsed by the graph command itself, in the project process.
     if (args[0] === GRAPH_COMMAND) return spawnRunner(this.cwd, GRAPH_RUNNER, args.slice(1));
+    if (args[0] === DEV_COMMAND) return runDev({ args: args.slice(1), print: this.print });
     const { positionals, values } = parseArgs({
       args: [...args], allowPositionals: true,
       options: { type: { type: "string" }, event: { type: "string" } },

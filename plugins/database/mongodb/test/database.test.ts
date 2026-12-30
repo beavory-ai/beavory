@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { MongoServerError, type Db } from "mongodb";
-import { createMongoDBBackend } from "../src/index.js";
+import { createMongoDBBackend } from "../src/backend.js";
 import { openDatabase } from "../src/database.js";
 import { transaction } from "../src/transaction.js";
 import { initializeGraphSchema } from "../src/schema.js";

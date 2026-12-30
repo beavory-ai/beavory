@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { TypeSafe, TypeSafeAPIError, typesafeCalls } from "@beavory/typesafe";
 import { BeavoryError, createRecords, errorInfo } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 const directory = await mkdtemp(join(tmpdir(), "beavory-typesafe-"));
 const filename = join(directory, "state.db");
@@ -68,7 +68,7 @@ const address = server.address();
 assert.ok(address && typeof address === "object");
 try {
   const database = new Database(filename);
-  const backend = await createLibsqlBackend({ database });
+  const backend = await new LibsqlStorage({ database }).state();
   try {
     const client = new TypeSafe({
       apiKey: "local-test-key",
@@ -136,7 +136,7 @@ try {
     database.close();
   }
   const reopenedDatabase = new Database(filename);
-  const reopened = await createLibsqlBackend({ database: reopenedDatabase });
+  const reopened = await new LibsqlStorage({ database: reopenedDatabase }).state();
   try {
     const records = createRecords(reopened.records);
     records.define(typesafeCalls);

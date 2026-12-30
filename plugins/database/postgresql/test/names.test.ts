@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { expect, it } from "vitest";
-import { createPostgresqlBackend } from "../src/index.js";
-import { createPostgresqlGraphStore } from "../src/graph.js";
+import { createPostgresqlBackend } from "../src/backend.js";
+import { createPostgresqlEvalStore } from "../src/eval-store.js";
+import { createPostgresqlGraphStore } from "../src/graph-store.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
 const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
@@ -19,14 +20,15 @@ it.skipIf(!connectionString)("names tables and indexes without a beavory prefix,
   const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
   try {
     await createPostgresqlBackend({ pool, schema });
+    await createPostgresqlEvalStore({ pool, schema });
     await createPostgresqlGraphStore({ pool, schema });
     for (const collection of ["default", "x".repeat(200)])
       await new PostgresqlVectorStore({ pool, schema, embedding, collection }).insert([{ text: "text", format: "text", metadata: {} }]);
     const { rows } = await pool.query("SELECT relname FROM pg_class WHERE relnamespace=$1::regnamespace", [`"${schema}"`]);
     const names = rows.map((row) => row.relname as string);
-    expect(names).toEqual(expect.arrayContaining(["sessions", "sessions_page", "graph_runs", "graph_runs_page", "vector_collections"]));
-    expect(names.filter((name) => /^v_[0-9a-f]{40}$/.test(name))).toHaveLength(2);
-    expect(names.filter((name) => /^v_[0-9a-f]{40}_cos$/.test(name))).toHaveLength(2);
+    expect(names).toEqual(expect.arrayContaining(["sessions", "sessions_page", "eval_cases", "graph_runs", "graph_runs_page", "vector_collections"]));
+    expect(names.filter((name) => /^v_[0-9a-f]{24}$/.test(name))).toHaveLength(2);
+    expect(names.filter((name) => /^v_[0-9a-f]{24}_cos$/.test(name))).toHaveLength(2);
     expect(names.filter((name) => /beavory/i.test(name))).toEqual([]);
     expect(names.filter((name) => Buffer.byteLength(name) >= MAX_IDENTIFIER_BYTES)).toEqual([]);
   } finally {

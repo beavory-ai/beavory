@@ -1,13 +1,19 @@
 import { Transport, HTTP_METHOD, resourceId, type BeavoryClientOptions, type RequestOptions } from "./transport.js";
 import { AgentClient } from "./resources/agent.js";
 import { GraphClient } from "./resources/graph.js";
+import { EvalsClient } from "./resources/evals.js";
 import type { AgentInfo, GraphInfo } from "./types.js";
 import type { AnyRegistered, RegisteredAgents, RegisteredGraphs, UntypedAgent, UntypedGraph } from "./register.js";
 import { RESOURCE } from "./resources/paths.js";
 
 export class BeavoryClient {
   private readonly transport: Transport;
-  constructor(options: BeavoryClientOptions) { this.transport = new Transport(options); }
+  /** The Evals registered on the server; every call answers 404 when it has none. */
+  readonly evals: EvalsClient;
+  constructor(options: BeavoryClientOptions) {
+    this.transport = new Transport(options);
+    this.evals = new EvalsClient(this.transport);
+  }
   listAgents(options?: RequestOptions): Promise<readonly AgentInfo[]> { return this.transport.request(HTTP_METHOD.GET, [RESOURCE.AGENTS], options); }
   /**
    * Typed by id from the registered Beavory (see `Register`): a literal it does not register is a compile error, and an id

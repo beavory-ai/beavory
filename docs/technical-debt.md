@@ -202,18 +202,20 @@ it prints what to install.
     HTTP/SSE.
 
   Integrations consume the HTTP/SSE API and build their own UI.
-- **A future `beavory dev` will open a playground** for looking at agents and runs.
-  Chat and inspecting stored Sessions, Threads or history belong there, not in CLI
-  commands.
-  - The playground must never be a project dependency, because production does
-    not need it.
-  - Whether it is a hosted UI or ships inside the CLI is open.
+- **`beavory dev` opens the playground** (2026-12-29): a web page for chatting with
+  the agents of a running server and looking at their runs.
+  - It ships inside the CLI and is never a project dependency, because production
+    does not need it.
+  - It connects to the server the developer started. It does not start, import or
+    reload a project.
+  - Hosting it for a team is the same command with `--host`, and needs `server.auth`.
 - **`beavory new` adds no `dev` script and no package.** `beavory generate graph`
   prints the `@beavory/graph` install command and the registration line.
 
 ### Gap
 
-- The playground and the `beavory dev` that opens it.
+- The playground shows one chat at a time: no view across all runs, waiting approvals,
+  recovery, plugins or graphs yet.
 - `@beavory/core/plugin` `PluginManager` can discover, install, update and remove
   plugins, but the CLI has no command for it.
 - There is no command to export the OpenAPI document to a file, and no
@@ -221,38 +223,24 @@ it prints what to install.
 
 ### Direction
 
-Design the playground first; it decides what `beavory dev` does. Design the other
-commands when a concrete use case appears, without adding packages to a project.
+Extend the playground view by view. Design the other commands when a concrete use case appears, without adding packages to a project.
 
-## TD-009 — Linux microVM sandbox
+## TD-009 — MicroVM sandboxes through a hosted service
 
-**Status:** deferred (2026-12-17) after phase 1. **Scope:** `@beavory/sandbox`
-(public since the [sandbox levels design](superpowers/specs/2026-12-17-sandbox-levels-design.md));
-the [plan](superpowers/plans/2026-11-26-native-sandbox.md) and
-[design](workspace-sandbox-code-mode.md#linux-microvm-sandbox) stay current.
+**Status:** deferred (2026-12-28). **Scope:** adapters for `@beavory/sandbox`.
 
-`@beavory/sandbox` ships the `Sandbox` interface with `LocalSandbox` (process
-level: bubblewrap on Linux, `sandbox-exec` on macOS) and `DockerSandbox`
-(container level), used by Workspace and Code Mode. Its unexported phase-1 boot
-runner boots one Firecracker guest and waits for it to shut down; there is no
-microVM level yet.
-
-### Gap
-
-- No way to run a command in a guest: no guest agent, vsock protocol or public API.
-- No private writable storage, file transfer, default image or image build.
-- No jailer, cgroup limits or mediated network, so untrusted code is not supported.
-- No remote runner, so Windows and macOS clients cannot use it.
-- Testing needs a Linux x86_64 host with `/dev/kvm`; phase 1 ran on WSL2 as root.
+The strongest level Beavory ships is a container (`DockerSandbox`), which shares
+the host's kernel. A public service that runs code from strangers may want a
+virtual machine per user.
 
 ### Direction
 
-Resume with phase 2 on a KVM host: a static Rust guest agent over vsock and a
-`FirecrackerSandbox` class that implements the existing `Sandbox` interface
-(`isolation: "microvm"`; `spawn`, `start`, `close`, and `files` once it runs
-remotely) and passes `sandboxConformance` from `@beavory/sandbox/testing`. Then
-Workspace and Code Mode use it with no changes. Add the jailer and network policy
-before accepting untrusted code, then the remote runner.
+Beavory does not build its own microVM runner. The Firecracker prototype was
+removed on 2026-12-28. Write an adapter for a service that specializes in this
+instead: a class that implements `Sandbox` (`isolation: "microvm"`,
+`location: "remote"`, with `files`) and passes `sandboxConformance` from
+`@beavory/sandbox/testing`. Workspace and Code Mode then use it with no changes.
+Choose the service when a product needs it.
 
 ## TD-010 — Race-free workspace file confinement
 

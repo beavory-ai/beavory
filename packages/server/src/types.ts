@@ -1,5 +1,5 @@
 import type {
-  Agent, Controller, ContextInput, ContextOutput, InterruptAnswer, InterruptOf, JsonObject, JsonValue, SchemaOutput, Scope, Tool, ToolMap, ToolNameOf,
+  Agent, Controller, ContextInput, ContextOutput, InterruptAnswer, InterruptOf, JsonObject, JsonValue, SchemaOutput, Scope, StorageBackend, Tool, ToolMap, ToolNameOf,
 } from "@beavory/core";
 import type { FastifyHttp2Options, FastifyHttp2SecureOptions, FastifyHttpOptions, FastifyHttpsOptions, FastifyInstance } from "fastify";
 import type { Server as HttpServer } from "node:http";
@@ -32,9 +32,8 @@ export interface ServerGraphDescription {
   contextJsonSchema: Record<string, unknown> | null;
   interruptions: { id: string; version: number; payloadJsonSchema: Record<string, unknown> | null; responseJsonSchema: Record<string, unknown> }[];
 }
-/** What the server passes to `stream`: the registered store and the request's options. */
+/** What the server passes to `stream`: the request's options. */
 export interface ServerGraphCallOptions {
-  store?: ServerGraphStore;
   scope?: Scope;
   runId?: string;
   maxSteps?: number;
@@ -52,24 +51,42 @@ export interface ServerGraph {
   stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }>;
 }
 type StoreMethod = (...args: any[]) => Promise<any>;
-/** The `GraphStore` methods of `@beavory/graph`; the store stays developer-owned and is never closed by Beavory. */
-export interface ServerGraphStore {
-  create: StoreMethod; claim: StoreMethod; renew: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;
-  list: StoreMethod; steps: StoreMethod; delete: StoreMethod; close: StoreMethod;
+/**
+ * A storage object: `MemoryStorage`, one of a database package, or your own with the parts that what you register needs:
+ * `state` for Controllers, `graph` for graphs, `evals` for evals. It stays yours; Beavory never closes it.
+ */
+export interface ServerStorage {
+  state?(): Promise<StorageBackend>;
+  graph?(): Promise<object>;
+  evals?(): Promise<object>;
 }
-export interface GraphRegistration {
-  graph: ServerGraph;
-  store: ServerGraphStore;
+type EvalOperations<K extends string> = { [Operation in K]: StoreMethod };
+/** What the server uses of an `Evals` of `@beavory/evals`; structural, as graphs are. */
+export interface ServerEvals {
+  /** Each must be registered in the same Beavory. */
+  readonly agents: readonly AnyAgent[];
+  readonly datasets: EvalOperations<"create" | "get" | "list" | "update" | "delete">;
+  readonly cases: EvalOperations<"create" | "createFromRun" | "get" | "list" | "update" | "delete">;
+  readonly scorers: EvalOperations<"list">;
+  readonly experiments: EvalOperations<"start" | "get" | "list" | "results" | "answer" | "continue" | "cancel" | "compare" | "delete">;
+  /** Without `run`: a pass spends money on its own schedule, not on a request. */
+  readonly monitor: EvalOperations<"scores" | "summary" | "delete">;
+  readonly feedback: EvalOperations<"create">;
+  /** Called on shutdown: it stops running experiments, which can then continue, and passes of monitors. */
+  close(): Promise<void>;
 }
 export interface BeavoryOptions<
   A extends readonly AnyAgent[] = readonly Agent[],
   C extends readonly AnyController[] = readonly Controller[],
-  G extends readonly GraphRegistration[] = readonly GraphRegistration[],
+  G extends readonly ServerGraph[] = readonly ServerGraph[],
   User extends object = object,
 > {
+  /** Keeps what the Controllers, graphs and evals store that have no `storage` of their own; without it all of them use memory. */
+  storage?: ServerStorage;
   agents?: A;
   controllers?: C;
   graphs?: G;
+  evals?: ServerEvals;
   server?: ServerOptions<User>;
 }
 
@@ -81,10 +98,10 @@ export type AgentIdOf<A extends readonly AnyAgent[], C extends readonly AnyContr
 /** The registered Agent with id `Id`; an Agent whose id is typed only as a string matches every id. */
 export type AgentById<A extends readonly AnyAgent[], C extends readonly AnyController[], Id extends string> =
   RegisteredAgent<A, C> extends infer X ? X extends AnyAgent ? Id extends X["id"] ? X : never : never : never;
-export type GraphIdOf<G extends readonly GraphRegistration[]> = G[number]["graph"]["id"];
-/** The registration of the graph with id `Id`, its graph's type kept. */
-export type GraphById<G extends readonly GraphRegistration[], Id extends string> =
-  G[number] extends infer R ? R extends GraphRegistration ? Id extends R["graph"]["id"] ? R : never : never : never;
+export type GraphIdOf<G extends readonly ServerGraph[]> = G[number]["id"];
+/** The registered graph with id `Id`, its type kept. */
+export type GraphById<G extends readonly ServerGraph[], Id extends string> =
+  G[number] extends infer R ? R extends ServerGraph ? Id extends R["id"] ? R : never : never : never;
 
 type ToolsOf<X> = X extends Agent<any, infer T, any> ? T & ToolMap : ToolMap;
 type ToolTypes<X> = X extends Tool<infer I, any, any, infer S, any, infer P, any>
@@ -107,7 +124,7 @@ type GraphTypes<X> = X extends { readonly "~types": infer T } ? T : UntypedGraph
  * tools' input, output and progress, and each graph's input, state, context and interrupts. `@beavory/client` reads it
  * through its `Register`.
  */
-export type BeavoryTypes<A extends readonly AnyAgent[], C extends readonly AnyController[], G extends readonly GraphRegistration[]> = {
+export type BeavoryTypes<A extends readonly AnyAgent[], C extends readonly AnyController[], G extends readonly ServerGraph[]> = {
   agents: { [X in RegisteredAgent<A, C> as X["id"]]: AgentTypes<X> };
-  graphs: { [R in G[number]as R["graph"]["id"]]: GraphTypes<R["graph"]> };
+  graphs: { [R in G[number]as R["id"]]: GraphTypes<R> };
 };

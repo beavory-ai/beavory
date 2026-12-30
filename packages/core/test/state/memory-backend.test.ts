@@ -16,7 +16,7 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
   first.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("history", { id: "message" }))], openToolCalls: false };
   first.records = [{
     kind: "streams", id: "stream", threadId: "t1", data: {
-      id: "stream", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
+      id: "stream", agentId: "agent", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
       reason: null, startedAt: first.checkpoint.createdAt, endedAt: first.checkpoint.createdAt,
       durationMs: 0, error: null, directUsage: aggregateUsage([]), outputMessageIds: [], output: null,
     }

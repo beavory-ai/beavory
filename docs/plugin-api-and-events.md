@@ -40,7 +40,7 @@ buộc phải tạo Session; Agent đã gắn Controller vẫn dùng `stream()`/
 | Render chat đang chạy, gồm text/thinking/tool/status | `state.changed`, đọc `event.payload.state` | `text.delta` / `reasoning.delta` khi tự quản lý việc ghép nội dung; không cần dựng lại state từ mọi event |
 | Hiển thị chọn model hoặc danh sách cuộc trò chuyện | Session model/thread APIs, `session.model.changed`, các notification Session tương ứng | Không dùng `state.changed` thay cho toàn bộ dữ liệu sidebar |
 | Thêm tool sau khi ứng dụng đã đóng gói | `beavory.tools.register()` | PluginManager khi host cần load từ filesystem/npm |
-| Thêm provider hoặc đổi nơi lưu state | `beavory.models.register()` / `beavory.storage.register()` | Không cần tự viết hook cho từng lần gọi model hoặc từng lần ghi DB |
+| Thêm provider | `beavory.models.register()` | Không cần tự viết hook cho từng lần gọi model. Nơi lưu state là option `storage` của Controller, không phải plugin |
 | Thêm skill, memory vào context gửi model | `context.prepare` | `beavory.state.define()` nếu cần lưu tiến độ/dữ liệu plugin; dùng section `order` cho thứ tự instruction |
 | Sửa body riêng của provider trước khi gửi | `provider.request` | Lọc theo model/provider/protocol; không đổi identity, connection hoặc tắt streaming |
 | Compact history gửi model | `context.prepare` + plugin state lưu summary/mốc đã xử lý | Lời gọi model phụ nếu cách compact cần LLM; thay request không tự xóa history đã lưu |
@@ -173,7 +173,6 @@ Các method bên dưới thuộc cùng instance context truyền vào `setup()`.
 | `beavory.defer(disposer)` | `() => void \| Promise<void>` | `void` | Cleanup khi plugin được giải phóng; disposer chạy theo thứ tự ngược đăng ký |
 | `beavory.tools.register(tool)` | `Tool` tạo bằng `createTool()` hoặc `new Tool()` | `void` | Đăng ký tool theo `tool.name`, giữ schema identity cho resume |
 | `beavory.models.register(provider)` | `ModelProviderRegistration` | `void` | Đăng ký provider factory và metadata |
-| `beavory.storage.register(backend)` | `StorageBackend` | `void` | Chọn storage backend; chỉ trước khi storage được chốt lúc initialize |
 | `beavory.storage.records.append(options)` | `{ namespace, data, id?, scope? }` | `Promise<StoredRecord>` | Thêm record độc lập trên backend đã chọn, không ghi vào checkpoint |
 | `beavory.storage.records.get(namespace, id, query?)` | Hai string; `{ scope? }` tùy chọn | `Promise<StoredRecord \| null>` | Đọc một record đúng namespace/ID và scope |
 | `beavory.storage.records.list(query)` | `{ namespace, scope?, limit?, cursor? }` | `Promise<Page<StoredRecord>>` | Đọc phân trang; mặc định 50, tối đa 200, tăng dần theo createdAt/ID |
@@ -608,7 +607,7 @@ Beavory không yêu cầu plugin tự tạo payload theo từng provider.
 ứng dụng thêm PluginManager, gọi load rồi truyền instances vào Controller hoặc
 attach từng instance khi Controller ready. Plugin có sẵn không cần Manager.
 Detach ngăn execution mới dùng plugin; execution đã capture giữ tài nguyên tới
-khi release. Storage plugin không được detach lúc Controller ready.
+khi release.
 
 ```ts
 import { resolve } from "node:path";

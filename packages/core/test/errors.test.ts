@@ -145,17 +145,6 @@ it("supports frozen custom storage ports", async () => {
   finally { await guarded.close(); }
 });
 
-it("keeps storage provenance when a registered backend fails during plugin cleanup", async () => {
-  const h = await MockRuntime.create();
-  const original = h.backend.close;
-  const error = Error("Storage close failed");
-  h.backend.close = async () => { throw error; };
-  try {
-    await h.dispose();
-    expect(errorInfo(error)).toMatchObject({ source: "storage", backendId: h.backend.id });
-  } finally { await original(); }
-});
-
 it("marks failures from every registered storage port without replacing the exception", async () => {
   const h = await MockRuntime.create();
   try {

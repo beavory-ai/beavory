@@ -1136,8 +1136,8 @@ describe("an abort that is accepted is not lost", () => {
     late(backend.commits, "commit", 2);
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [
-        { id: "slow", setup(beavory) { beavory.storage.register(backend); } }, ...plugins,
-      ]
+        ...plugins,
+      ], storage: { state: async () => backend }
     });
     await controller.initialize();
     const session = kind === "session" ? await controller.createSession() : undefined;
@@ -1194,9 +1194,8 @@ describe("an abort that is accepted is not lost", () => {
       let session!: Awaited<ReturnType<Controller["createSession"]>>, aborted = Promise.withResolvers<void>();
       const controller = new Controller({
         id: randomUUID(), agent, plugins: [
-          { id: "kept", setup(beavory) { beavory.storage.register(backend); } },
           onSuspended(() => { void session.abort({ reason: "stop" }).then(aborted.resolve, aborted.reject); }),
-        ]
+        ], storage: { state: async () => backend }
       });
       await controller.initialize();
       session = await controller.createSession();
@@ -1214,7 +1213,7 @@ describe("an abort that is accepted is not lost", () => {
     let slowly = false;
     const slow: Plugin = { id: "slow-hook", setup(beavory) { beavory.hook("turn.start", async () => { if (slowly) await new Promise((resolve) => setTimeout(resolve, 100)); }); } };
     const agent = new Agent({ id: randomUUID(), tools, model: new MockModel(direct ? [ASK, { error: new Error("down") }, ASK, { text: "unused" }] : [ASK, ASK]) });
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }, slow] });
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [slow], storage: { state: async () => backend } });
     await controller.initialize();
     try {
       const first = await controller.createSession(), second = await controller.createSession();
@@ -1267,7 +1266,7 @@ describe("an abort that is accepted is not lost", () => {
 
   it("a recovery that fails before its admission leaves nothing to abort", async () => {
     const backend = createMemoryBackend(), agent = new Agent({ id: randomUUID(), model: new MockModel([{ error: new Error("down") }, { text: "unused" }]) });
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }] });
+    const controller = new Controller({ id: randomUUID(), agent, storage: { state: async () => backend } });
     await controller.initialize();
     try {
       const { threadId, streamId } = await agent.generate("question");
@@ -1322,7 +1321,7 @@ describe("an abort that is accepted is not lost", () => {
   it.each(["controller", "standalone"] as const)("agent.abort() of a suspending execution rejects when its cancel cannot be stored (%s)", async (mode) => {
     for (let turns = 0; turns <= 12; turns++) {
       const agent = agentWithAsk(), backend = createMemoryBackend();
-      const controller = mode === "controller" ? new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }] }) : undefined;
+      const controller = mode === "controller" ? new Controller({ id: randomUUID(), agent, storage: { state: async () => backend } }) : undefined;
       await controller?.initialize();
       const running = agent.stream("question");
       let aborting: Promise<string> | undefined, commits = backend.commits;
@@ -1467,9 +1466,8 @@ describe("an abort that is accepted is not lost", () => {
     const commit = backend.commits.commit.bind(backend.commits);
     const controller = new Controller({
       id: randomUUID(), agent, plugins: [
-        { id: "kept", setup(beavory) { beavory.storage.register(backend); } },
         onSuspended(({ streamId }) => { suspended.resolve(streamId); }),
-      ]
+      ], storage: { state: async () => backend }
     });
     await controller.initialize();
     const running = agent.stream("question");

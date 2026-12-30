@@ -1,6 +1,6 @@
 # @beavory/cli
 
-Create Beavory projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. Requires Node.js 24.22.1 or newer.
+Create Beavory projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. `beavory dev` opens a web playground for the agents and graphs on your running server. Requires Node.js 24.22.1 or newer.
 
 CLI validation and scaffolding errors use `BeavoryCLIError`, extending core's
 `BeavoryError`. Core is installed as a runtime dependency of the CLI. Native
@@ -26,6 +26,18 @@ cd my-agent
 npm install
 ```
 
+With your Beavory server running, open the playground:
+
+```sh
+beavory dev [--url http://127.0.0.1:4117] [--port 4118] [--host 127.0.0.1]
+```
+
+It serves a web page and passes its `/api` requests on to your server. A `--host`
+other than this machine needs `server.auth` on the server. `BROWSER=none` keeps it
+from opening a browser. The page is built from `apps/playground` into
+`dist/playground-page`. See the
+[Playground guide](../../examples/guide/docs/playground.md).
+
 Without a global installation, use `npx @beavory/cli new my-agent` or
 `npx @beavory/cli g <kind> <name>`.
 
@@ -42,7 +54,7 @@ npm run typecheck
 
 The starter compiles with TypeScript and runs one prompt using OpenAIChat through
 the selected Agent/Controller/Session setup. Session projects create a conversation
-thread. Backend projects include connection configuration, the storage plugin and
+thread. Backend projects include connection configuration, the storage and
 cleanup for their owned connection. Only the selected backend and driver are added
 to the generated manifest. Memory uses the core default without extra dependencies.
 
@@ -84,9 +96,9 @@ Names use lowercase kebab-case. Existing files are never overwritten. Generators
 create files; import and connect the resulting exports yourself. Existing projects
 need `@beavory/core`; tool templates also need `zod`.
 
-Plugin `--type` supports `basic` (default), `tool`, `hook`, `provider`, `storage`
+Plugin `--type` supports `basic` (default), `tool`, `hook`, `provider`
 and `capability`. These are templates for the same SDK Plugin contract. Tool,
-provider, storage and capability templates accept values through constructors and
+provider and capability templates accept values through constructors and
 register them in setup. Resources created by your plugin should use `beavory.defer()`
 for cleanup. Connections passed in remain your responsibility.
 
@@ -143,7 +155,7 @@ The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
 serve your runtime over HTTP/SSE, start it from your own code with
 `await beavory.listen()` on your `Beavory` runtime, or mount it in your app
 with an adapter. See the [server guide](../../examples/guide/docs/server/index.md).
-A future `beavory dev` will open a playground for looking at agents and runs.
+To run its agents and graphs in the browser, use `beavory dev`.
 
 ## Source organization
 
@@ -180,6 +192,6 @@ keyed by interrupt id. `draw` prints Mermaid, or
 writes it to the `-o` file.
 
 Agent nodes spend real tokens. `resume`, `recover` and `runs` run in a new process, so they
-need a persistent graph store; runs in `MemoryGraphStore` end with the process.
+need a database `storage`; runs in memory end with the process.
 A failed or cancelled run, or an error, exits with status 1. The command exits when it is done,
 even if the project keeps database connections open.

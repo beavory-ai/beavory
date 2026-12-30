@@ -51,7 +51,7 @@ async function dispose(
 ): Promise<void> {
   entry.disposal ??= (async () => {
     try {
-      await entry.runtime.hooks.dispose();
+      if (!entry.runtime.sharedHooks) await entry.runtime.hooks.dispose();
     } finally {
       await entry.runtime.backend.close();
       if (runtimes.get(agent)?.get(threadId) === entry)

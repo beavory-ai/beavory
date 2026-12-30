@@ -3,8 +3,8 @@ import { Collection, Db, MongoServerError, type CommandStartedEvent, type MongoC
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HumanMessage, MessageCodec, type CommitBatch } from "@beavory/core";
 import { initialBatch } from "@beavory/core/testing/storage-conformance";
-import { createMongoDBBackend } from "../src/index.js";
-import { createMongoDBGraphStore } from "../src/graph.js";
+import { createMongoDBBackend } from "../src/backend.js";
+import { createMongoDBGraphStore } from "../src/graph-store.js";
 import { MongoDBVectorStore } from "../src/vector.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 

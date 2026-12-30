@@ -21,6 +21,7 @@ import {
   compareOrdinal,
   pageRows,
   recordBinding,
+  streamsBinding,
   historyCursor,
   limitOf,
   encodeCursor,
@@ -307,9 +308,10 @@ export function createMemoryBackend(
             : null,
         };
       },
-      get: async (id) => {
+      get: async (id, options) => {
         guard();
-        return snapshots.get(id) ?? null;
+        const cp = snapshots.get(id) ?? null;
+        return cp && options?.messages === false ? immutable({ ...cp, state: { ...cp.state, messages: [] } }) : cp;
       },
       list: async (id) => {
         guard();
@@ -317,6 +319,22 @@ export function createMemoryBackend(
       },
     },
     executions: {
+      listStreams: async (query) => {
+        guard();
+        const now = Date.parse(clock.now());
+        const rows = allRecords()
+          .flatMap((entry) => entry.kind === "streams" ? [entry.data] : [])
+          .filter((stream) => stream.agentId === query.agentId && matchesScope(stream.scope, query.scope) &&
+            (query.status === undefined || stream.status === query.status));
+        const page = pageRows(rows, query, streamsBinding(query), true);
+        return {
+          ...page,
+          items: page.items.map((stream) => {
+            const lease = leases.get(stream.threadId);
+            return immutable({ ...stream, owned: lease !== undefined && Date.parse(lease.expiresAt) > now });
+          }),
+        };
+      },
       page: async (kind, threadId, query) => {
         guard();
         checkKind(kind);

@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import {
   HumanMessage,
   MessageCodec,
-  createMemoryBackend,
+  MemoryStorage,
   randomIds,
 } from "@beavory/core";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
@@ -18,7 +18,7 @@ for (const name of ["memory", "sqlite"]) {
   it(`${name} pages history without full snapshots and keeps scalar scope types`, async () => {
     const backend =
       name === "memory"
-        ? createMemoryBackend()
+        ? await new MemoryStorage().state()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
     try {
       const service = new ThreadService(backend),
@@ -56,7 +56,7 @@ for (const name of ["memory", "sqlite"]) {
   it(`${name} orders equal timestamps by UTF-8 ID and binds history cursors`, async () => {
     const backend =
       name === "memory"
-        ? createMemoryBackend()
+        ? await new MemoryStorage().state()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
     try {
       const ids = ["中", "é", "z", "_", "A", "a", "😀", "!"],
@@ -119,7 +119,7 @@ for (const name of ["memory", "sqlite"])
   it(`${name} does not read another thread records through a foreign checkpoint`, async () => {
     const backend =
       name === "memory"
-        ? createMemoryBackend()
+        ? await new MemoryStorage().state()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
     const h = await MockRuntime.create({
       backend,
@@ -168,6 +168,12 @@ it("has indexed history-position and parent-record query plans", async () => {
       )
       .all("thread", "turn", 1, 1, 10);
     expect(JSON.stringify(attempts)).toContain("model_attempts_turn");
+    // What listStreams asks: an Agent's executions must not cost more the more of them ended before.
+    for (const [filter, index] of [["", "streams_agent "], [" AND status=?", "streams_agent_status "]] as const) {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT id,body FROM streams WHERE to_revision IS NULL AND json_extract(body,'$.agentId')=?${filter} ORDER BY sort_date DESC,id COLLATE BINARY DESC LIMIT 1`).all(...["agent", ...(filter ? ["suspended"] : [])]);
+      expect(JSON.stringify(plan)).toContain(index);
+      expect(JSON.stringify(plan)).not.toContain("TEMP B-TREE");
+    }
   } finally {
     db.close();
   }

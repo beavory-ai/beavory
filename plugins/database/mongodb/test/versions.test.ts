@@ -2,7 +2,7 @@ import type { CommandStartedEvent, Document } from "mongodb";
 import { describe, expect, it } from "vitest";
 import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@beavory/core";
 import { initialBatch } from "@beavory/core/testing/storage-conformance";
-import { createMongoDBBackend } from "../src/index.js";
+import { createMongoDBBackend } from "../src/backend.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 const { newClient, newName } = testDatabase();
@@ -121,5 +121,20 @@ describe.skipIf(!uri)("MongoDB versions (requires BEAVORY_TEST_MONGODB_URL)", { 
     expect(records.plan).toContain("kind_1_id_1_toRevision_1");
     expect(records.totalDocsExamined).toBe(2);
     expect(records.totalKeysExamined).toBeLessThan(8);
+  });
+
+  it("finds an Agent's waiting executions by index, however many ended before", async () => {
+    const { database } = await storedThread(1);
+    await database.collection("versions").insertMany(Array.from({ length: OLD_VERSIONS }, (_, index) => ({
+      _id: `stream-${index}` as never, threadId: "t1", kind: "streams", id: "s" + index, agentId: "busy", status: index === 5 ? "suspended" : "completed",
+      fromRevision: 1, toRevision: null, position: 0, sortDate: String(index).padStart(6, "0"), body: "{}",
+    })));
+    for (const [status, index] of [[{ status: "suspended" }, "agentId_1_toRevision_1_status_1_sortDate_-1_id_-1"], [{}, "agentId_1_toRevision_1_sortDate_-1_id_-1"]] as const) {
+      const { executionStats, queryPlanner } = await database.command({
+        explain: { find: "versions", filter: { agentId: "busy", toRevision: null, ...status }, sort: { sortDate: -1, id: -1 }, limit: 1 }, verbosity: "executionStats",
+      });
+      expect(JSON.stringify(queryPlanner.winningPlan)).toContain(index);
+      expect(executionStats.totalKeysExamined).toBeLessThan(5);
+    }
   });
 });

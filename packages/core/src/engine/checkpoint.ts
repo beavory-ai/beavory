@@ -1,3 +1,4 @@
+import { recordStep } from "./run-recorder.js";
 import { ExecutionPhase } from "../state/schema.js";
 import {
   checkpoint as checkpointHooks,
@@ -131,7 +132,9 @@ async function commitNow(
   // Checked as the step it is, so bad data fails with the same error whether or not the steps before it were stored.
   if (!stored || frame.lastStep !== frame.stored) checkedBatch(batchSince(frame.lastStep));
   if (!stored) {
+    const before = frame.lastStep.records;
     frame.lastStep = { messages, records: versions };
+    recordStep(execution, frame, before, versions);
     return;
   }
   await new CommitCoordinator(execution.runtime.backend).commit(batchSince(frame.stored), frame.lease);
@@ -140,7 +143,9 @@ async function commitNow(
     ...(jsonSnapshots.has(cp.state) ? cp : structuredClone(cp)),
     execution: frame.cp.execution,
   };
+  const before = frame.lastStep.records;
   frame.stored = frame.lastStep = { messages: frame.cp.state.messages, records: versions };
+  recordStep(execution, frame, before, versions);
   await execution.hook(frame, checkpointHooks.committed, {
     checkpointId: cp.id,
     revision: cp.revision,

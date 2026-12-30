@@ -26,7 +26,7 @@ import {
 } from "@beavory/core";
 import { OpenAIChat } from "@beavory/openai";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
-import { createLibsqlBackend, LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 function completion(api: string, id: number) {
   const data =
@@ -119,7 +119,7 @@ for (const api of ["responses", "chat-completions"] as const)
       const controller = new Controller({
         id: "app",
         agent: new Agent({ id: "assistant", model }),
-        plugins: [new LibsqlStoragePlugin({ database: createTestDatabase(filename) })],
+        storage: new LibsqlStorage({ database: createTestDatabase(filename) }),
       });
       await controller.initialize();
       return controller;
@@ -253,7 +253,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
   });
   async function open(resumed = false, configurationId = "v1") {
     return MockRuntime.create({
-      backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
+      backend: await new LibsqlStorage({ database: createTestDatabase(filename) }).state(),
       plugins: [plugin(configurationId)],
       modelScripts: resumed
         ? [{ text: "finished" }]
@@ -419,8 +419,8 @@ it.each(["endpoint", "protocol"])(
       const controller = new Controller({
         id: "app",
         agent: new Agent({ id: "app", model }),
+        storage: new LibsqlStorage({ database: createTestDatabase(filename) }),
         plugins: [
-          new LibsqlStoragePlugin({ database: createTestDatabase(filename) }),
           {
             id: "approval",
             setup(beavory) {

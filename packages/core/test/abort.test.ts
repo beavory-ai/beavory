@@ -19,7 +19,7 @@ async function start(scripts: MockModelScript[], setup: Plugin["setup"] = () => 
   const backend = createMemoryBackend(), model = new MockModel(scripts), agent = new Agent({ id: randomUUID(), model, tools: { ask } });
   // Still readable after the Controller is disposed.
   backend.close = async () => { };
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "kept", setup(beavory) { beavory.storage.register(backend); } }, { id: "test", setup }] });
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{ id: "test", setup }], storage: { state: async () => backend } });
   await controller.initialize();
   const stored = async (threadId: string, streamId: string) => {
     const stream = await backend.executions.get("streams", streamId, { threadId });

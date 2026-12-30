@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { createTool } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { appendFileSync } from "node:fs";
 const OPENING_PROCESSES = 4;
 const OPENED_DATABASES = 20;
@@ -52,7 +52,7 @@ it.skipIf(!supportsSpawn)(
     }
   },
 );
-it.skipIf(!supportsSpawn).each(["state", "graph", "vector"])(
+it.skipIf(!supportsSpawn).each(["state", "graph", "evals", "vector"])(
   "lets several processes open the same empty databases for %s storage at once",
   async (kind) => {
     const directory = await mkdtemp(join(tmpdir(), "beavory-open-"));
@@ -106,7 +106,7 @@ it.skipIf(!supportsSpawn).each(["crash-model-result", "crash-tool-dispatch"])(
       );
       db.close();
       const harness = await MockRuntime.create({
-        backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
+        backend: await new LibsqlStorage({ database: createTestDatabase(filename) }).state(),
         plugins: [
           {
             id: "tools",

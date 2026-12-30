@@ -1,5 +1,5 @@
 import type { ErrorInfo, JsonObject, JsonValue, Page, PageOptions, Scope, StateQuery } from "@beavory/core";
-import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "./events.js";
+import type { AgentRunEntry, GraphCheckpoint, GraphInterrupt, StepEntry } from "./events.js";
 
 export const GRAPH_RUN_STATUS = {
   RUNNING: "running",
@@ -40,6 +40,8 @@ export interface GraphStepRecord {
   state: JsonObject;
   createdAt: string;
 }
+/** An Agent run of a node. It is stored with its step, or with the outcome of a run that failed, was cancelled or asks in that step. */
+export interface GraphAgentRecord extends AgentRunEntry { graphId: string; runId: string }
 /**
  * `context`, when set, replaces the run's stored context: the context a resume ran with. A failed run's reason is its
  * error's code; a cancelled or stopped run has a reason and no error.
@@ -49,7 +51,7 @@ export type GraphRunOutcome = (
   | { status: "completed"; state: JsonObject }
   | { status: "failed"; error: ErrorInfo }
   | { status: "cancelled" | "stopped"; reason: string }
-) & { context?: JsonObject | null };
+) & { context?: JsonObject | null; /** The Agents that ran in the step the run ended or paused in. */ agents?: readonly AgentRunEntry[] };
 export interface CreateGraphRun {
   graphId: string;
   runId?: string;
@@ -61,7 +63,8 @@ export type GraphRunsQuery = { graphId: string; status?: GraphRunStatus } & Stat
 
 /**
  * Persistence for graph runs. `claim`, `renew`, `step` and `finish` compare-and-set on `version`, which starts at a
- * random value; each applies its rule from `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`.
+ * random value; each applies its rule from `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`. `step` and
+ * `finish` store the `agents` they return in the same transaction, and replace one with the same step and id.
  */
 export interface GraphStore {
   create(run: CreateGraphRun): Promise<GraphRun>;
@@ -74,6 +77,8 @@ export interface GraphStore {
   get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null>;
   list(query: GraphRunsQuery): Promise<Page<GraphRun>>;
   steps(graphId: string, runId: string, query?: StateQuery & PageOptions): Promise<Page<GraphStepRecord>>;
+  /** The Agents its nodes ran, by step, then start and id. */
+  agents(graphId: string, runId: string, query?: StateQuery & PageOptions): Promise<Page<GraphAgentRecord>>;
   delete(graphId: string, runId: string, query?: StateQuery): Promise<boolean>;
   close(): Promise<void>;
 }

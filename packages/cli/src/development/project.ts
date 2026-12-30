@@ -9,11 +9,9 @@ import { BeavoryCLIError, CLI_ERROR_CODE } from "../errors.js";
 /** Modules resolved from the project, so the CLI uses the project's own installed versions. */
 export const PROJECT_MODULE = {
   RUNTIME: "beavory:runtime",
-  GRAPH: "beavory:graph",
 } as const;
 const PROJECT_SPECIFIER: Record<string, string> = {
   [PROJECT_MODULE.RUNTIME]: "@beavory/server",
-  [PROJECT_MODULE.GRAPH]: "@beavory/graph",
 };
 
 /** The package a CLI module name stands for; own keys only, so names like "constructor" pass through. */

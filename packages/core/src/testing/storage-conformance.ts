@@ -54,7 +54,7 @@ function nextBatch(previous: CommitBatch, suffix: string, messages: CommitBatch[
 }
 const streamRecord = (threadId: string, id: string, status: "running" | "completed" = "running"): RecordEntry => ({
   kind: "streams", id, threadId, data: {
-    id, threadId, scope: { userId: "u" },
+    id, agentId: "agent", threadId, scope: { userId: "u" },
     startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
     triggerMessageId: null, status, reason: null,
     outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
@@ -157,7 +157,7 @@ export function storageConformance(
             batch.records.push(
               {
                 kind: "streams", id: streamId, threadId, data: {
-                  ...timing, id: streamId, threadId, scope: { userId: "u" },
+                  ...timing, id: streamId, agentId: "agent", threadId, scope: { userId: "u" },
                   triggerMessageId: null, status, reason: null,
                   outputMessageIds: [], directUsage: aggregateUsage([]),
                   output: index === 2 ? storedOutput : null,
@@ -927,6 +927,45 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it.each(["a\u0000b", "a\ud800b"])("finds nothing under the id or scope %j, and stores it or refuses it as InvalidData", async (id) => {
+      const backend = await factory();
+      try {
+        await new CommitCoordinator(backend).commit(initialBatch(), await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 }));
+        const none = { items: [], nextCursor: null };
+        expect(await backend.threads.get(id)).toBeNull();
+        for (const scope of [{ userId: id }, { [id]: "u" }] as Record<string, string>[]) {
+          const query = { scope };
+          expect(await backend.threads.list(query)).toEqual([]);
+          expect(await backend.threads.page(query)).toEqual(none);
+          await expect(backend.checkpoints.history("t1", {}, query)).rejects.toMatchObject({ code: "ThreadNotFound" });
+        }
+        await expect(backend.threads.purge(id)).rejects.toMatchObject({ code: "ThreadNotFound" });
+        expect(await backend.checkpoints.get(id)).toBeNull();
+        expect(await backend.checkpoints.list(id)).toEqual([]);
+        expect(await backend.checkpoints.page(id, {})).toEqual(none);
+        await expect(backend.checkpoints.history(id, {})).rejects.toMatchObject({ code: "ThreadNotFound" });
+        await expect(backend.checkpoints.history("t1", { atCheckpointId: id })).rejects.toMatchObject({ code: "CheckpointNotFound" });
+        expect(await backend.executions.listStreams({ agentId: id })).toEqual(none);
+        expect(await backend.executions.listRecords("streams", id)).toEqual([]);
+        expect(await backend.executions.listRecords("streams", "t1", { atCheckpointId: id })).toEqual([]);
+        for (const query of [undefined, { threadId: "t1" }, { threadId: id }, { atCheckpointId: id }])
+          expect(await backend.executions.get("streams", id, query)).toBeNull();
+        await expect(backend.executions.page("streams", id, {})).rejects.toMatchObject({ code: "CheckpointNotFound" });
+        expect(await backend.executions.page("turns", "t1", { streamId: id })).toEqual(none);
+        expect(await backend.sessions.get(id)).toBeNull();
+        expect(await backend.commits.lookupCommit(id)).toBeNull();
+        expect(await backend.records.get(id, "r")).toBeNull();
+        expect(await backend.records.get("notes", id)).toBeNull();
+        expect(await backend.records.list({ namespace: id })).toEqual(none);
+        const lease = { threadId: id, ownerToken: id, fencingToken: 1, expiresAt: new Date().toISOString() };
+        await expect(backend.ownership.renew(lease, 1000)).rejects.toMatchObject({ code: "OwnershipLost" });
+        await backend.ownership.release(lease);
+        for (const write of [
+          () => backend.ownership.acquire({ threadId: id, ownerToken: "owner", ttlMs: 1000 }),
+          () => backend.records.append({ namespace: "notes", id, data: 1 }),
+        ]) await write().catch((error: unknown) => expect(error).toMatchObject({ code: "InvalidData" }));
+      } finally { await backend.close(); }
+    });
     it("rejects lone surrogates like U+0000 in every kind of stored data before the backend stores it", async () => {
       const backend = await factory();
       const harness = await MockRuntime.create({ backend });
@@ -992,7 +1031,9 @@ export function storageConformance(
         const winner = results.findIndex((result) => result.status === "fulfilled");
         expect((await backend.checkpoints.history("t1", {})).items)
           .toEqual([...history.slice(0, winner + 1), ...candidates[winner]!.messages.append]);
-        expect((await backend.checkpoints.get("cp-t1"))!.state.messages).toEqual(history);
+        const whole = (await backend.checkpoints.get("cp-t1"))!;
+        expect(whole.state.messages).toEqual(history);
+        expect(await backend.checkpoints.get("cp-t1", { messages: false })).toEqual({ ...whole, state: { ...whole.state, messages: [] } });
         expect((await backend.executions.listRecords("streams", "t1")).map((stream) => stream.id).sort(compareOrdinal))
           .toEqual([candidates[winner]!.records[0]!.id, "s1"]);
         expect(await backend.checkpoints.get(candidates[1 - winner]!.checkpoint.id)).toBeNull();
@@ -1125,6 +1166,56 @@ export function storageConformance(
         expect(await backend.threads.get("thread-deleted", { includeDeleted: true })).toMatchObject({ id: "thread-deleted", deleted: true });
       } finally { await backend.close(); }
     });
+    it("lists an Agent's executions across Threads, newest first", async () => {
+      const backend = await factory();
+      try {
+        /** One Thread with one execution, `held` by a live owner or not. */
+        const run = async (id: string, second: number, change: { agentId?: string; scope?: { userId: string }; status?: "completed" } = {}, held = false) => {
+          const threadId = "thread-" + id, scope = change.scope ?? { userId: "u" };
+          const { data } = streamRecord(threadId, id) as Extract<RecordEntry, { kind: "streams" }>;
+          const batch = initialBatch(threadId);
+          batch.checkpoint.state.scope = scope;
+          const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
+          await backend.commits.commit({
+            ...batch, records: [{ kind: "streams", id, threadId, data: { ...data, ...change, scope, startedAt: `2026-10-15T00:00:0${second}.000Z` } }],
+          }, lease);
+          if (!held) await backend.ownership.release(lease);
+          return { batch, threadId };
+        };
+        await run("oldest", 1);
+        // Same start: the id breaks the tie by code point.
+        for (const id of ["é", "Z", "a"]) await run(id, 2);
+        const taken = await run("newest", 3, {}, true);
+        await run("other-agent", 4, { agentId: "other" });
+        await run("other-scope", 5, { scope: { userId: "other" } });
+        await run("done", 6, { status: "completed" });
+        const gone = await run("deleted", 7);
+        const lease = await backend.ownership.acquire({ threadId: gone.threadId, ownerToken: "owner", ttlMs: 60000 });
+        await backend.commits.commit({ ...nextBatch(gone.batch, "deleted", { keep: 0, append: [], openToolCalls: false }), deleteThread: true }, lease);
+
+        const query = { agentId: "agent", scope: { userId: "u" }, status: "running" } as const;
+        const seen: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await backend.executions.listStreams({ ...query, limit: 2, cursor });
+          seen.push(...page.items.map(({ id }) => id));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+        expect(seen).toEqual(["newest", "é", "a", "Z", "oldest"]);
+        const all = await backend.executions.listStreams({ agentId: "agent" });
+        expect(all.items.map(({ id }) => id)).toEqual(["done", "other-scope", ...seen]);
+        expect(all.nextCursor).toBeNull();
+        // Only a live owner's Thread is owned, whatever the stored status says.
+        expect(all.items.filter(({ owned }) => owned).map(({ threadId }) => threadId)).toEqual([taken.threadId]);
+        const { owned: _owned, ...stored } = all.items[0]!;
+        expect(stored).toEqual(await backend.executions.get("streams", "done"));
+
+        const first = await backend.executions.listStreams({ ...query, limit: 1 });
+        for (const other of [{ ...query, agentId: "other" }, { ...query, status: "completed" as const }, { ...query, scope: { userId: "other" } }])
+          await expect(backend.executions.listStreams({ ...other, cursor: first.nextCursor! })).rejects.toMatchObject({ code: "InvalidCursor" });
+        for (const limit of [0, 201]) await expect(backend.executions.listStreams({ ...query, limit })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+      } finally { await backend.close(); }
+    });
     it("forks at safe points and keeps the source while a fork references it", async () => {
       const backend = await factory();
       try {
@@ -1172,6 +1263,7 @@ export function storageConformance(
         () => backend.threads.page({}),
         () => backend.threads.list(),
         () => backend.executions.page("streams", "t1", {}),
+        () => backend.executions.listStreams({ agentId: "agent" }),
         () => backend.executions.get("streams", "s1"),
         () => backend.executions.listRecords("streams", "t1"),
         () => backend.checkpoints.page("t1", {}),

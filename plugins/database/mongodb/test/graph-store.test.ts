@@ -3,7 +3,7 @@ import { Collection, MongoClient } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GraphStore } from "@beavory/graph";
 import { graphStoreConformance } from "@beavory/graph/testing";
-import { createMongoDBGraphStore } from "../src/graph.js";
+import { createMongoDBGraphStore } from "../src/graph-store.js";
 import { TEST_TIMEOUT_MS, uri } from "./database-fixture.js";
 
 const databases: string[] = [];

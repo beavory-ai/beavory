@@ -1,6 +1,6 @@
 import Database from "libsql";
 import { expect, it } from "vitest";
-import { createLibsqlBackend } from "../src/index.js";
+import { createLibsqlBackend } from "../src/backend.js";
 import { LibsqlVectorStore } from "../src/vector.js";
 
 it("isolates state and vectors by namespace without owning the application connection", async () => {

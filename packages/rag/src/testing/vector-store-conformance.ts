@@ -165,6 +165,12 @@ export function vectorStoreConformance(
       await expect(store.list({ cursor: "not a cursor" })).rejects.toEqual(code(ERROR_CODE.INVALID_DATA));
     }));
 
+    it.each(["a\u0000b", "a\ud800b"])("finds nothing under the id %j", (id) => withStore(async store => {
+      await insertMany(store, 2);
+      expect(await store.get(id)).toBeNull();
+      expect(await store.delete({ ids: [id] })).toBe(0);
+    })());
+
     it("delete by ids or by filter returns counts and removes records from get, list and search", withStore(async store => {
       const ids = await insertMany(store, 6, index => ({ group: index < 3 ? "a" : "b" }));
       expect(await store.delete({ ids: [ids[0]!, "missing"] })).toBe(1);

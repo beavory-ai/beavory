@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, it } from "vitest";
 import { Engine } from "../../packages/sandbox/src/docker/engine.js";
 
@@ -48,6 +48,16 @@ it.runIf(REACHABLE)("shares a machine between processes, and stops it once the l
   }
 }, CASE_TIMEOUT_MS);
 
+/** Removes what a killed process left in Docker: the stopped containers and the network of its sandbox on `root`. */
+async function removeLeft(root: string): Promise<void> {
+  const engine = new Engine(SOCKET);
+  const listed = await engine.call<{ Id: string; Labels: Record<string, string>; Mounts: { Source: string }[] }[]>("GET", `/containers/json?all=true&filters=${encodeURIComponent(JSON.stringify({ label: ["beavory.sandbox"] }))}`);
+  const id = listed.find(({ Mounts }) => Mounts.some(({ Source }) => Source.endsWith(basename(root))))?.Labels["beavory.sandbox"];
+  if (!id) return;
+  await Promise.all(listed.filter(({ Labels }) => Labels["beavory.sandbox"] === id).map(({ Id }) => engine.remove(`/containers/${Id}?force=true`)));
+  await engine.remove(`/networks/beavory-sandbox-${id}`);
+}
+
 it.runIf(REACHABLE)("a DockerSandbox ends with the process that opened it", async () => {
   const root = await mkdtemp(join(homedir(), ".beavory-integration-"));
   const probe = new DockerSandbox({ root });
@@ -65,6 +75,7 @@ setInterval(() => {}, 1000);`;
     await expect.poll(async () => await beat() === await new Promise((done) => setTimeout(done, 1_000)).then(beat), { timeout: 15_000 }).toBe(true);
   } finally {
     await probe.close();
+    await removeLeft(root);
     await rm(root, { recursive: true, force: true });
   }
 }, CASE_TIMEOUT_MS);

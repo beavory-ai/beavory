@@ -11,7 +11,7 @@ import {
   stream,
 } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { z } from "zod";
 
 const [command, filename] = process.argv.slice(2) as [string, string];
@@ -58,8 +58,8 @@ const agent: Agent = new Agent({ id: "assistant", model, tools: { ask } });
 const controller = new Controller({
   id: "host",
   agent,
+  storage: new LibsqlStorage({ database }),
   plugins: [
-    new LibsqlStoragePlugin({ database }),
     {
       id: "crash-boundary",
       setup(beavory) {

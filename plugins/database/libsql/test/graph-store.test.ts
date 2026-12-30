@@ -1,3 +1,4 @@
+import type Libsql from "libsql";
 import { z } from "zod";
 import { createTestDatabase } from "./database-fixture.js";
 import { removeSqliteTestDirectory as rm } from "../../../../tests/helpers/sqlite-cleanup.js";
@@ -7,7 +8,8 @@ import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { END, Graph, defineNodeInterruption, last, type GraphRun } from "@beavory/graph";
 import { graphStoreConformance } from "@beavory/graph/testing";
-import { createLibsqlGraphStore } from "../src/graph.js";
+import { createLibsqlGraphStore } from "../src/graph-store.js";
+import { LibsqlStorage } from "../src/index.js";
 
 graphStoreConformance("libsql graph store", () => createLibsqlGraphStore({ database: createTestDatabase(":memory:") }));
 
@@ -38,7 +40,7 @@ const approval = defineNodeInterruption({
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
-const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
+const approvalGraph = (database: Libsql.Database) => new Graph({ id: "approval", storage: new LibsqlStorage({ database }), state: { approved: last(z.boolean().optional()) } })
   .node("ask", (_state, ctx) => ctx.suspend(approval)).edge("ask", END).interruption(approval).start("ask");
 
 it("persists runs across reopen", async () => {
@@ -46,11 +48,11 @@ it("persists runs across reopen", async () => {
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const filename = join(directory, "graph.db");
   const first = createTestDatabase(filename);
-  const { runId } = await graph.run({}, { store: await createLibsqlGraphStore({ database: first }) });
+  const { runId } = await approvalGraph(first).run({});
   first.close();
-  const reopened = await createLibsqlGraphStore({ database: createTestDatabase(filename) });
+  const second = createTestDatabase(filename), reopened = await createLibsqlGraphStore({ database: second });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "suspended" });
-  await graph.run({ resume: { runId, answers: [{ interrupt: { id: "0:ask", definitionId: "approve" }, value: { ok: true } }] } }, { store: reopened });
+  await approvalGraph(second).run({ resume: { runId, answers: [{ interrupt: { id: "0:ask", definitionId: "approve" }, value: { ok: true } }] } });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "completed", state: { approved: true } });
 });
 

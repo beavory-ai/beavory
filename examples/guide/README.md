@@ -10,6 +10,7 @@ Getting started
 - [Installation](docs/installation.md)
 - [Quick start](docs/quick-start.md)
 - [CLI](docs/cli.md)
+- [Playground](docs/playground.md)
 
 Build
 
@@ -17,6 +18,7 @@ Build
 - [Controller](docs/controller.md)
 - **Sessions**: [Sessions overview](docs/sessions/index.md), [Messages and history](docs/sessions/messages.md), [Streaming](docs/sessions/streaming.md), [Structured output](docs/sessions/structured-output.md), [Signals](docs/sessions/signals.md), [Threads and forks](docs/sessions/threads.md), [Suspend and resume](docs/sessions/suspend-and-resume.md), [Errors and recovery](docs/sessions/errors-and-retries.md)
 - [Storage](docs/storage.md)
+- **Evals**: [Evals overview](docs/evals/index.md), [Datasets and cases](docs/evals/datasets.md), [Scoring](docs/evals/scoring.md), [Compare and CI](docs/evals/compare.md), [Server and client](docs/evals/server-and-client.md)
 
 Workflows
 
@@ -31,7 +33,7 @@ Deploy
 
 ## Plugins
 
-- **Plugins and hooks**: [Plugins overview](plugins/plugins-and-hooks/index.md), [Build a plugin](plugins/plugins-and-hooks/build.md), [Hooks](plugins/plugins-and-hooks/hooks.md), [Suspend and resume](plugins/plugins-and-hooks/suspend-and-resume.md), [State and effects](plugins/plugins-and-hooks/state.md), [Agents, models and storage](plugins/plugins-and-hooks/extend.md)
+- **Plugins and hooks**: [Plugins overview](plugins/plugins-and-hooks/index.md), [Build a plugin](plugins/plugins-and-hooks/build.md), [Hooks](plugins/plugins-and-hooks/hooks.md), [Suspend and resume](plugins/plugins-and-hooks/suspend-and-resume.md), [State and effects](plugins/plugins-and-hooks/state.md), [Agents and models](plugins/plugins-and-hooks/extend.md)
 - [Package and load plugins](plugins/authoring.md)
 - **Workspace tools**: [Workspace overview](plugins/workspace-tools/index.md), [Files](plugins/workspace-tools/files.md), [Commands](plugins/workspace-tools/commands.md)
 - **Code Mode**: [Code Mode overview](plugins/code-mode/index.md), [Tools and search](plugins/code-mode/tools.md), [Scripts](plugins/code-mode/scripts.md), [Suspend and resume](plugins/code-mode/suspend-and-resume.md)
@@ -50,7 +52,7 @@ Provider pages show the package README on the website.
 ## Reference
 
 - Core API: [Agent](reference/agent.md), [Controller](reference/controller.md), [Session](reference/session.md), [Thread](reference/thread.md), [createTool](reference/create-tool.md), [Messages](reference/messages.md), [Plugin](reference/plugin.md), [Storage](reference/storage.md), [Model provider](reference/model-provider.md), [Testing](reference/testing.md)
-- Workflows: [Graph](reference/graph.md), [RAG](reference/rag.md), [TypeSafe](reference/typesafe.md)
+- Workflows: [Graph](reference/graph.md), [RAG](reference/rag.md), [TypeSafe](reference/typesafe.md), [Evals](reference/evals.md)
 - [Server](reference/server.md), [Client](reference/client.md)
 - [Events and hooks](reference/events-and-hooks.md)
 - [Decisions](reference/decisions.md)

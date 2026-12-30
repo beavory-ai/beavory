@@ -116,8 +116,7 @@ call automatically. Tools can also be registered by plugins.
 | `Session`    | Queued follow-ups, subscriptions, model selection and thread selection |
 | `Thread`     | Conversation history, checkpoints, forks and execution records         |
 
-Plugins can register tools, model providers, storage backends and custom
-capabilities, and participate through typed hooks. Skills, long-term memory,
+Plugins can register tools, model providers and custom capabilities, and participate through typed hooks. Skills, long-term memory,
 commands, compaction and delegation strategies can be implemented with these
 extension APIs to suit your application.
 
@@ -155,11 +154,12 @@ Install the packages your application uses:
 | [`@beavory/code-mode`](plugins/code-mode/README.md)   | A `codemode` tool: the model writes JavaScript that calls your tools, optionally in a sandbox |
 | [`@beavory/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
 | [`@beavory/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |
+| [`@beavory/evals`](packages/evals/README.md)           | Evaluations: datasets, experiments that run the real agent with saved tool results, scoring and comparing; scores of real runs and feedback |
 | [`@beavory/opentelemetry`](packages/opentelemetry/README.md)     | OTLP tracing with Langfuse and Laminar adapters                 |
-| [`@beavory/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search and `/graph` entry for graph runs |
+| [`@beavory/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search, `/graph` for graph runs and `/evals` for evaluations |
 | [`@beavory/server`](packages/server/README.md)         | Runtime registration, standalone HTTP/SSE, Express/Hono/Fastify adapters and graph routes |
-| [`@beavory/postgresql`](plugins/database/postgresql/README.md) | PostgreSQL persistence; optional `/vector` and `/graph` entries                 |
-| [`@beavory/mongodb`](plugins/database/mongodb/README.md)       | MongoDB persistence; optional `/vector` and `/graph` entries                    |
+| [`@beavory/postgresql`](plugins/database/postgresql/README.md) | PostgreSQL persistence; optional `/vector`, `/graph` and `/evals` entries                 |
+| [`@beavory/mongodb`](plugins/database/mongodb/README.md)       | MongoDB persistence; optional `/vector`, `/graph` and `/evals` entries                    |
 
 Beavory is an early **0.x** SDK; APIs can change between releases. To work on Beavory
 itself, see [Contributing](CONTRIBUTING.md).

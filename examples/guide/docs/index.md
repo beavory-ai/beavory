@@ -148,23 +148,22 @@ Once an Agent belongs to a Controller, its direct `generate()` and `stream()` ca
 
 ### Storage
 
-Without a storage plugin, a Controller keeps everything in memory and loses it when the process exits. A storage plugin moves it to a database: Threads, messages, checkpoints, Sessions, and execution records (streams, turns, model attempts and tool executions) that you can query later.
+Without `storage`, everything is kept in memory and lost when the process stops. One storage object moves it to your database: Threads, messages, checkpoints, Sessions, and execution records (streams, turns, model attempts and tool executions) that you can query later.
 
 ```ts
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import Database from "libsql";
 
-const database = new Database("./state.db");
-const storage = new LibsqlStoragePlugin({ database });
-// new Controller({ id: "my-app", agent, plugins: [storage] })
-// After controller.dispose(): database.close()
+const database = new Database("./app.db");
+const storage = new LibsqlStorage({ database });
+// new Beavory({ storage, controllers, graphs, evals }), or new Controller({ id: "my-app", agent, storage })
 ```
 
-Beavory ships backends for libSQL (SQLite), PostgreSQL and MongoDB. You create the database connection and pass it in; Beavory never opens or closes it for you. Register one storage backend per Controller. The same packages also provide a vector store for [RAG](rag/index.md) and a run store for graphs. See [Storage](../integrations/storage.md).
+Beavory ships storages for libSQL (SQLite), PostgreSQL and MongoDB. You pass in the connection your application already has; Beavory never opens or closes it for you. The same object keeps graph runs and evals, and the same packages have a vector store for [RAG](rag/index.md). See [Storage](storage.md).
 
 ### Plugins and hooks
 
-A plugin adds behavior to every execution of a Controller without changing the Agent. It is an object with an `id` and a `setup(beavory)` method, in which it registers tools, hooks, storage or model providers:
+A plugin adds behavior to every execution of a Controller without changing the Agent. It is an object with an `id` and a `setup(beavory)` method, in which it registers tools, hooks or model providers:
 
 ```ts
 import { tool, type Plugin, type PluginContext } from "@beavory/core";
@@ -180,7 +179,7 @@ export class ToolLogPlugin implements Plugin {
 }
 ```
 
-A hook is a function Beavory calls at a named point of a run. Depending on the point, it watches (`tool.start`), changes what passes through (`context.prepare` can add to the instructions of every model request) or decides what happens next (`tool.before` can skip a tool call or stop the run). The logger, the storage backends, OpenTelemetry tracing, workspace tools and Code Mode are all plugins. See [Plugins and hooks](../plugins/plugins-and-hooks/index.md).
+A hook is a function Beavory calls at a named point of a run. Depending on the point, it watches (`tool.start`), changes what passes through (`context.prepare` can add to the instructions of every model request) or decides what happens next (`tool.before` can skip a tool call or stop the run). The logger, OpenTelemetry tracing, workspace tools and Code Mode are all plugins. See [Plugins and hooks](../plugins/plugins-and-hooks/index.md).
 
 ### Graphs
 
@@ -199,7 +198,11 @@ const done = await report.run({ topic: "solid-state batteries" });
 console.log(done.status); // "completed"
 ```
 
-A graph needs no Controller or Session. Runs can be saved in a graph store after every step, so a paused run can be resumed later, from your code, over HTTP or with `beavory graph resume`. See [Graphs](graph/index.md).
+A graph needs no Controller or Session. With a `storage`, runs are saved after every step, so a paused run can be resumed later, from your code, over HTTP or with `beavory graph resume`. See [Graphs](graph/index.md).
+
+### Evals
+
+A new prompt can fix one answer and break ten others. `@beavory/evals` runs your real Agent on saved questions, gives its tools saved results so that nothing is sent or paid again, scores the answers and compares them with the time before. It can also score what the Agent answers to real users, and keep their feedback. See [Evals](evals/index.md).
 
 ### Server and client
 
@@ -260,7 +263,7 @@ Beavory never creates runtime objects behind your back. Knowing who creates and 
 
 - **You create Agents, Controllers and Sessions.** Creating an Agent does not create a Controller, and registering `agents` on the server does not either.
 - **A Controller owns exactly one Agent.** Use one Controller per Agent and keep it for the life of the process. Create a Session per conversation.
-- **You own database connections.** Open them before the Controller, pass them to the storage plugin, and close them after `controller.dispose()`.
+- **You own database connections.** Open them before the Controller, pass them to the storage, and close them after `controller.dispose()`.
 - **Plugins clean up what they create.** A plugin releases its own resources with `beavory.defer()` or a cleanup function returned from `setup()`. A connection you pass into a plugin stays yours.
 - **The server exposes what you register.** It does not orchestrate agents, add access rules or create Sessions on its own. Deciding who may call what is your application's job.
 
@@ -271,7 +274,7 @@ Beavory never creates runtime objects behind your back. Knowing who creates and 
 | Who decides the steps | The model | The model | Your code | Whatever you register |
 | Remembers a conversation | No, pass history yourself | Yes, in a Thread | Through its state | Yes, for registered Controllers |
 | Plugins | Only through a Controller | Yes | Through the Agents it calls | Through registered Controllers |
-| Survives a restart | No | With a storage plugin | With a graph store | With the storage of what you registered |
+| Survives a restart | No | With `storage` | With `storage` | With `storage` |
 | Setup | None | `initialize()` and `dispose()` | None | `listen()` or an adapter |
 
 Most applications start with an Agent alone, add a Controller when they need a conversation or a plugin, and add the server when something outside the process must call them.
@@ -300,6 +303,7 @@ The [CLI](cli.md) can generate a project and files that follow the same layout a
 | Set up a project by hand | [Installation](installation.md) |
 | Run your first agent with a tool | [Quick start](quick-start.md) |
 | Generate a project and files | [CLI](cli.md) |
+| Chat with your agents and look inside their runs | [Playground](playground.md) |
 | Configure an Agent: instructions, limits, models | [Agents](agents/index.md) |
 | Give the model functions to call | [Tools](agents/tools.md) |
 | Show output as it arrives | [Streaming](agents/streaming.md) |

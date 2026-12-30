@@ -14,6 +14,7 @@ import type {
   ThreadInfo,
   RecordKind,
   RecordTypes,
+  StreamsQuery,
 } from "./schema.js";
 import { matchesScope } from "./scope.js";
 
@@ -74,6 +75,7 @@ export function pageRows<T extends { id: string }>(
   rows: readonly T[],
   options: PageOptions = {},
   binding = "",
+  newestFirst = false,
 ): Page<T> {
   const key = (row: T): [string, string] => [
     (row as T & { createdAt?: string; startedAt?: string }).createdAt ??
@@ -82,7 +84,7 @@ export function pageRows<T extends { id: string }>(
     row.id,
   ];
   const compare = (a: [string, string], b: [string, string]) =>
-    compareOrdinal(a[0], b[0]) || compareOrdinal(a[1], b[1]);
+    (compareOrdinal(a[0], b[0]) || compareOrdinal(a[1], b[1])) * (newestFirst ? -1 : 1);
   const limit = limitOf(options.limit),
     after = pageAfter(options, binding);
   const sorted = rows
@@ -110,6 +112,9 @@ export function recordBinding(
     status: query.status ?? null,
     checkpointId: query.atCheckpointId ?? null,
   });
+}
+export function streamsBinding({ agentId, scope = {}, status }: StreamsQuery): string {
+  return canonicalJson({ streams: agentId, scope, status: status ?? null });
 }
 export function historyCursor(
   id: string,

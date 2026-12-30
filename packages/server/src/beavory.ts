@@ -2,7 +2,7 @@ import type { Agent, Controller } from "@beavory/core";
 import { fields, invalid } from "./runtime/validation.js";
 import { BeavoryServerError, SERVER_ERROR_CODE } from "./errors.js";
 import { createRuntime, runtimeFor } from "./runtime/context.js";
-import type { AgentById, AgentIdOf, GraphById, GraphIdOf, GraphRegistration, ServerOptions, BeavoryOptions, BeavoryTypes } from "./types.js";
+import type { AgentById, AgentIdOf, GraphById, GraphIdOf, ServerGraph, ServerOptions, BeavoryOptions, BeavoryTypes } from "./types.js";
 import { snapshotAuth } from "./http/access.js";
 import type { SelfHost } from "./framework/self-host.js";
 
@@ -19,7 +19,7 @@ type OrWhenNever<T, Otherwise> = [T] extends [never] ? Otherwise : T;
 export class Beavory<
   const A extends readonly Agent<any, any, any>[] = [],
   const C extends readonly Controller<any>[] = [],
-  const G extends readonly GraphRegistration[] = [],
+  const G extends readonly ServerGraph[] = [],
   User extends object = any,
 > {
   readonly server: Readonly<ServerOptions<User>>;
@@ -27,7 +27,7 @@ export class Beavory<
   declare readonly "~types": BeavoryTypes<A, C, G>;
   private listening = false;
   constructor(options: BeavoryOptions<A, C, G, User>) {
-    fields(options, ["agents", "controllers", "graphs", "server"]);
+    fields(options, ["storage", "agents", "controllers", "graphs", "evals", "server"]);
     for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
     const config = options.server ?? {};
@@ -57,15 +57,15 @@ export class Beavory<
     if (!controller) throw new BeavoryServerError(SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND, "Controller not found: " + id);
     return controller;
   }
-  getGraph<Id extends GraphIdOf<G>>(id: Id): OrWhenNever<GraphById<G, Id>, GraphRegistration>;
+  getGraph<Id extends GraphIdOf<G>>(id: Id): OrWhenNever<GraphById<G, Id>, ServerGraph>;
   /** An id known only as a string may name any registered graph; a literal must be registered. */
-  getGraph<Id extends string>(id: string extends Id ? Id : never): OrWhenNever<G[number], GraphRegistration>;
-  getGraph(id: string): GraphRegistration {
-    const registration = runtimeFor(this).registry.graphs.get(id);
-    if (!registration) throw new BeavoryServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
-    return registration;
+  getGraph<Id extends string>(id: string extends Id ? Id : never): OrWhenNever<G[number], ServerGraph>;
+  getGraph(id: string): ServerGraph {
+    const graph = runtimeFor(this).registry.graphs.get(id);
+    if (!graph) throw new BeavoryServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
+    return graph;
   }
-  listGraphs(): readonly GraphRegistration[] { return [...runtimeFor(this).registry.graphs.values()]; }
+  listGraphs(): readonly ServerGraph[] { return [...runtimeFor(this).registry.graphs.values()]; }
   shutdown(): Promise<void> { return runtimeFor(this).shutdown(); }
   /** Serves the runtime standalone on Fastify. To serve it inside an existing app, use an adapter instead. */
   async listen(port = DEFAULT_PORT, hostname = DEFAULT_HOSTNAME): Promise<SelfHost> {

@@ -41,19 +41,23 @@ export {
   type GraphInterrupt,
   type GraphCheckpoint,
   type StepEntry,
+  type AgentRunEntry,
+  type AgentRunRequest,
 } from "./events.js";
+export type { AgentRunUpdate } from "./agent-runs.js";
 export {
   GRAPH_RUN_STATUS,
   type GraphRun,
   type GraphRunStatus,
   type GraphStepRecord,
+  type GraphAgentRecord,
   type GraphRunOutcome,
   type CreateGraphRun,
   type GraphRunsQuery,
   type GraphStore,
 } from "./store.js";
-export { MemoryGraphStore } from "./memory-store.js";
-export { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
+export type { GraphStorage } from "./storage.js";
+export { graphAgentsAfter, graphAgentsBinding, graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 export {
   claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, renewGraphRun, stepGraphRun,
 } from "./run-state.js";

@@ -94,7 +94,7 @@ export function registerFastifyApi(
     const response = await runtime.sessions.request(async () => {
       const body = bodies.get(request);
       bodies.delete(request);
-      const scope = auth ? await authenticate(webRequest(request, reply, prefix, body?.raw), auth) : undefined;
+      const scope = auth ? await authenticate(webRequest(request, reply, prefix, body?.raw), auth, endpoint.path, param) : undefined;
       const result = await handleEndpoint(runtime, endpoint, {
         scope, prefix, param, readJson: () => {
           if (body?.error) throw body.error;

@@ -14,13 +14,13 @@ import {
   ToolMessage,
   createTool,
 } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 it("recovers SQLite tool results committed before their messages without repeating external work", async () => {
   const directory = await mkdtemp(join(tmpdir(), "beavory-parallel-"));
-  const backend = await createLibsqlBackend({
+  const backend = await new LibsqlStorage({
     database: createTestDatabase(join(directory, "state.db")),
-  });
+  }).state();
   const originalCommit = backend.commits.commit;
   let failed = false,
     executed = 0;

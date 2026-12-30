@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => ({
       { find: "@beavory/rag/testing/vector-store-conformance", replacement: path("./packages/rag/src/testing/vector-store-conformance.ts") },
       { find: "@beavory/rag/testing", replacement: path("./packages/rag/src/testing/index.ts") },
       { find: "@beavory/rag", replacement: path("./packages/rag/src/index.ts") },
+      { find: "@beavory/evals/testing", replacement: path("./packages/evals/src/testing/index.ts") },
+      { find: "@beavory/evals", replacement: path("./packages/evals/src/index.ts") },
       { find: "@beavory/graph/testing", replacement: path("./packages/graph/src/testing/index.ts") },
       { find: "@beavory/graph", replacement: path("./packages/graph/src/index.ts") },
       { find: "@beavory/logger", replacement: path("./plugins/logger/src/index.ts") },
@@ -31,17 +33,14 @@ export default defineConfig(({ mode }) => ({
       { find: "@beavory/core/tool", replacement: path("./packages/core/src/tools/index.ts") },
       { find: "@beavory/core/plugin", replacement: path("./packages/core/src/plugins/node/index.ts") },
       { find: "@beavory/core", replacement: path("./packages/core/src/index.ts") },
-      { find: "@beavory/libsql/graph", replacement: path("./plugins/database/libsql/src/graph.ts") },
       { find: "@beavory/libsql/vector", replacement: path("./plugins/database/libsql/src/vector.ts") },
       { find: "@beavory/libsql", replacement: path("./plugins/database/libsql/src/index.ts") },
-      { find: "@beavory/postgresql/graph", replacement: path("./plugins/database/postgresql/src/graph.ts") },
       { find: "@beavory/postgresql/vector", replacement: path("./plugins/database/postgresql/src/vector.ts") },
       { find: "@beavory/postgresql", replacement: path("./plugins/database/postgresql/src/index.ts") },
-      { find: "@beavory/mongodb/graph", replacement: path("./plugins/database/mongodb/src/graph.ts") },
       { find: "@beavory/mongodb/vector", replacement: path("./plugins/database/mongodb/src/vector.ts") },
       { find: "@beavory/mongodb", replacement: path("./plugins/database/mongodb/src/index.ts") },
       { find: "@beavory/openai", replacement: path("./packages/openai/src/index.ts") },
     ]
   },
-  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
+  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
 }));

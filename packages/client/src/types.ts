@@ -4,7 +4,10 @@ import type {
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
-  MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
+  MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord, GraphAgentRecord, AgentRunUpdate,
+  EvalDataset, EvalCase, EvalExperiment, EvalResult, EvalResultStatus, EvalExperimentStatus, EvalComparison, EvalRunScore, EvalScoreDay, CreateFeedback,
+  EvalAnswer as WireEvalAnswer, CreateEvalDataset as WireCreateEvalDataset, EvalDatasetChanges as WireEvalDatasetChanges,
+  CreateEvalCase as WireCreateEvalCase, EvalCaseChanges as WireEvalCaseChanges,
 } from "./wire.js";
 import type { z } from "zod";
 import type { RequestOptions } from "./transport.js";
@@ -145,6 +148,8 @@ export type SnapshotData = CheckpointData & {
 export type CheckpointSummary = Serialized<CheckpointInfo>;
 export type HistoryPage = Serialized<HistoryDataPage>;
 export type StreamData = Serialized<StreamRecord>;
+/** `owned`: a live server holds the Thread. A `running` execution that is not owned was cut off and can be recovered. */
+export type ListedStreamData = StreamData & { owned: boolean };
 export type TurnData = Serialized<TurnRecord>;
 export type ModelAttemptData = Serialized<ModelAttemptRecord>;
 export type ToolExecutionData = Serialized<ToolExecutionRecord>;
@@ -154,6 +159,8 @@ export type ExecutionReceipt = Serialized<WireExecutionReceipt>;
 
 export type GraphRunData = Serialized<GraphRun>;
 export type GraphStepData = Serialized<GraphStepRecord>;
+/** An Agent run of a node, from `runs.get(runId).agents()`. */
+export type GraphAgentData = Serialized<GraphAgentRecord>;
 export type GraphInterruptData = Serialized<GraphInterrupt>;
 export type GraphOutcomeData<G extends GraphTypes = UntypedGraph> = Serialized<GraphOutcome<G["state"], G["interrupt"]>>;
 export type { GraphRunStatus, GraphOutcomeStatus };
@@ -178,7 +185,7 @@ export type GraphInput<G extends GraphTypes = UntypedGraph> =
   | Serialized<G["input"]> | { resume: { runId: string; answers: readonly GraphAnswerInput<G>[] } } | { recover: { runId: string } };
 type GraphContinuation = { resume: unknown } | { recover: unknown };
 /**
- * `GraphCallOptions` of `@beavory/graph` over HTTP; the server passes the store. `runId` names a new run: retrying with the
+ * `GraphCallOptions` of `@beavory/graph` over HTTP. `runId` names a new run: retrying with the
  * same id answers 409 `GraphRunConflict` instead of starting it twice. A resume or recover names its run in its target.
  */
 export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }
@@ -197,8 +204,47 @@ export type GraphStreamEvent<G extends GraphTypes = UntypedGraph> =
   | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: readonly string[] }
   | { type: "node.progress"; step: number; node: string; progress: JsonValue }
+  /** What a step of an Agent changed that the node called with `ctx.signal`: new or changed records, each whole, and new messages. */
+  | { type: "node.agent"; step: number; node: string; agent: Serialized<AgentRunUpdate> }
   | { type: "node.end"; step: number; node: string; update: JsonObject }
   | { type: "step.end"; step: number; state: Serialized<G["state"]> }
   | { type: "graph.suspended"; outcome: GraphOutcomeData<G> }
   /** Completed, failed or cancelled. */
   | { type: "graph.end"; outcome: GraphOutcomeData<G> };
+
+export type EvalDatasetData = Serialized<EvalDataset>;
+export type EvalCaseData = Serialized<EvalCase>;
+export type EvalExperimentData = Serialized<EvalExperiment>;
+export type EvalResultData = Serialized<EvalResult>;
+export type EvalComparisonData = Serialized<EvalComparison>;
+export type EvalRunScoreData = Serialized<EvalRunScore>;
+export type EvalScoreDayData = Serialized<EvalScoreDay>;
+export type { CreateFeedback, EvalExperimentStatus, EvalResultStatus };
+/** Inputs as in `@beavory/evals`; their lists are readonly, so what the client read can be sent back. */
+export type CreateEvalDataset = Serialized<WireCreateEvalDataset>;
+export type EvalDatasetChanges = Serialized<WireEvalDatasetChanges>;
+export type CreateEvalCase = Serialized<WireCreateEvalCase>;
+export type EvalCaseChanges = Serialized<WireEvalCaseChanges>;
+export type EvalAnswer = Serialized<WireEvalAnswer>;
+export interface EvalDatasetsOptions extends ScopedPageOptions { agentId?: string }
+/** The cases or experiments of a dataset. */
+export interface EvalDatasetPageOptions extends ScopedPageOptions { datasetId: string }
+export interface EvalResultsOptions extends ScopedPageOptions { status?: EvalResultStatus }
+/** `scorer: null` for users' feedback. */
+export interface EvalRunScoresOptions extends ScopedPageOptions { agentId: string; scorer?: string | null; passed?: boolean; streamId?: string }
+/** `since` is 30 days ago by default. */
+export interface EvalScoreDaysOptions extends ScopedRequestOptions { agentId: string; since?: string }
+/** `signal` only closes the request; `cancel` stops an experiment. */
+export interface ContinueExperimentOptions extends ScopedRequestOptions {
+  model?: string | ModelRef;
+  /** How many cases run at a time; 4 by default, at most 100. */
+  concurrency?: number;
+}
+export interface StartExperimentOptions extends ContinueExperimentOptions {
+  datasetId: string;
+  modelOptions?: JsonObject;
+  /** Instead of the agent's own. */
+  instructions?: string | Instruction;
+  /** How often each case runs; 1 by default, at most 1000. */
+  repeat?: number;
+}

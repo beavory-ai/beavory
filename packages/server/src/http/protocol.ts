@@ -60,6 +60,9 @@ export const ROUTE_PARAM = {
   GRAPH_ID: "graphId",
   RUN_ID: "runId",
   CALL_ID: "callId",
+  DATASET_ID: "datasetId",
+  CASE_ID: "caseId",
+  EXPERIMENT_ID: "experimentId",
 } as const;
 
 /** `@beavory/graph` error codes the server maps to HTTP statuses; owned here so the server needs no graph import. */
@@ -69,12 +72,24 @@ export const GRAPH_ERROR_CODE = {
   INVALID: "GraphInvalid",
 } as const;
 
+/** `@beavory/evals` error codes, as above. */
+export const EVAL_ERROR_CODE = {
+  DATASET_NOT_FOUND: "EvalDatasetNotFound",
+  CASE_NOT_FOUND: "EvalCaseNotFound",
+  EXPERIMENT_NOT_FOUND: "EvalExperimentNotFound",
+  RESULT_NOT_FOUND: "EvalResultNotFound",
+  CONFLICT: "EvalConflict",
+  CHANGED: "EvalChanged",
+} as const;
+
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
 export const SCOPED_PAGE_QUERY_FIELDS = ["scope", ...PAGE_QUERY_FIELDS] as const;
 const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName", "callId"];
 const EMPTY_STRING_FIELDS = ["reason", "title"];
 const OBJECT_FIELDS = ["metadata", "scope", "options", "modelOptions", "context", "limits", "attributes"];
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
+/** Deeper JSON would overflow the stack of what reads it. */
+const MAX_JSON_DEPTH = 200;
 const CONTENT_LENGTH_HEADER = "content-length";
 export const CONTENT_TYPE_HEADER = "content-type";
 /** Stream responses name their ids before the first event. */
@@ -108,13 +123,14 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,
     SERVER_ERROR_CODE.GRAPH_NOT_FOUND, SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
     "CheckpointNotFound", "InterruptNotFound", SERVER_ERROR_CODE.STREAM_NOT_FOUND, "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
+    EVAL_ERROR_CODE.DATASET_NOT_FOUND, EVAL_ERROR_CODE.CASE_NOT_FOUND, EVAL_ERROR_CODE.EXPERIMENT_NOT_FOUND, EVAL_ERROR_CODE.RESULT_NOT_FOUND,
   ].map(code => [code, HTTP_STATUS.NOT_FOUND] as const),
   ...[
     HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", SERVER_ERROR_CODE.CANCELLED,
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, EVAL_ERROR_CODE.CONFLICT, EVAL_ERROR_CODE.CHANGED,
     "EffectKeyConflict", "RecoveryUnsupported",
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
   // A provider adapter yielded parts out of order or with broken identity: an upstream fault, like provider errors.
@@ -166,6 +182,15 @@ export function limitBody(request: Request): Request {
   return request;
 }
 
+/** Goes level by level, so its own stack stays flat. */
+function deeperThan(value: object, depth: number): boolean {
+  let level = [value];
+  for (let reached = 0; level.length; reached++) {
+    if (reached === depth) return true;
+    level = level.flatMap(item => Object.values(item).filter(child => child !== null && typeof child === "object"));
+  }
+  return false;
+}
 /** `validate: false` skips the Agent field rules, for bodies whose `input` is not Agent input (graph state). */
 export async function body(request: Pick<EndpointRequest, "readJson">, allowed: readonly string[], validate = true): Promise<Record<string, any>> {
   let value: unknown;
@@ -175,6 +200,7 @@ export async function body(request: Pick<EndpointRequest, "readJson">, allowed: 
     return bad("Expected JSON object");
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) bad("Expected JSON object");
+  if (deeperThan(value, MAX_JSON_DEPTH)) bad(`JSON is nested more than ${MAX_JSON_DEPTH} levels deep`);
   const unexpected = unexpectedKey(value, allowed);
   if (unexpected !== undefined) bad("Unexpected request field " + echo(unexpected));
   const data = value as Record<string, any>;

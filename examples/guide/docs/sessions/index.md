@@ -4,7 +4,7 @@ description: "What a Session is, how to send messages, read history, choose a mo
 ---
 # Sessions overview
 
-A `Session` is one conversation, such as a chat tab, a support ticket or a background job. You send it messages and it streams the answers back. Its history lives in a `Thread`, so the Agent sees what was said earlier, and with a storage plugin the conversation survives a restart.
+A `Session` is one conversation, such as a chat tab, a support ticket or a background job. You send it messages and it streams the answers back. Its history lives in a `Thread`, so the Agent sees what was said earlier, and with a `storage` the conversation survives a restart.
 
 A direct `agent.generate()` call forgets everything when it returns. A Session keeps the history for you, queues messages that arrive while the model is still answering, remembers which model to use, and holds paused work until someone answers it. Sessions come from a [Controller](../controller.md), which you set up once per Agent.
 
@@ -110,7 +110,7 @@ All three run the same Agent. They differ in who keeps the history and who decid
 | Who decides the next step | The model, within one execution | The model; the user sends the next message | Your code: nodes and routes |
 | Messages that arrive while busy | Start an unrelated execution | Queue in order | Not applicable |
 | Needs a Controller | No | Yes | No; nodes call Agents |
-| Survives a restart | No | With a storage plugin | With a graph store |
+| Survives a restart | No | With `storage` | With `storage` |
 | Pause for a person | `agent.generate({ resume })` in the same process | `session.resume()`, from any process with storage | A node waits for input |
 | Typical use | A script, a classifier, one request in a handler | A chat, a support ticket, a long-running task a user follows | Research, then summarize, then approve |
 
@@ -157,7 +157,7 @@ A scope is a filter, not access control. Beavory trusts the scope you give it, s
 
 ## Restore after a restart
 
-With a storage plugin, a conversation outlives the process that started it. You need its Session ID to open it again.
+With a `storage`, a conversation outlives the process that started it. You need its Session ID to open it again.
 
 ### Open a stored Session
 
@@ -181,7 +181,7 @@ A restored Session never continues unfinished work by itself. If the process sto
 
 To restore a Session in a new process, three things must match the process that created it:
 
-- **The same storage.** Build the Controller with the same storage plugin and database. With the default in-memory backend, nothing survives.
+- **The same storage.** Give the Controller a storage on the same database. In memory, the default, nothing survives.
 - **The same Agent `id`.** A stored Session belongs to one Agent. Restoring it with an Agent that has another `id` throws `SessionAgentMismatch`.
 - **The same model connection.** Beavory stores which connection a Session's model uses, so a restored conversation does not move to other credentials or another endpoint by accident. `OpenAIChat` generates a random `connectionId` per instance unless you set one, so set a fixed, non-secret `connectionId`, as in [Wait across a restart](suspend-and-resume.md#wait-across-a-restart). Otherwise `getSession()` throws `ModelContextIncompatible`.
 

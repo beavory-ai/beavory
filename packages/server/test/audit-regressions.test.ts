@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { afterEach, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
-import { Agent, Controller, BeavoryError, createMemoryBackend, defineInterruption, ToolDecision, stream, stateChanged, type EventEnvelope } from "@beavory/core";
+import { Agent, Controller, BeavoryError, MemoryStorage, defineInterruption, ToolDecision, stream, stateChanged, type EventEnvelope } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { ObserverPlugin } from "../src/runtime/observer-plugin.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
@@ -141,7 +141,7 @@ test("Agent HTTP resume shares the new handle even when plugin snapshots arrive 
 });
 
 test("storage failure releases an execution view after its last Session closes", async () => {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const commit = backend.commits.commit.bind(backend.commits);
   let broken = false;
   backend.commits.commit = async (batch, lease) => {
@@ -153,7 +153,7 @@ test("storage failure releases an execution view after its last Session closes",
   provider.stream = (...args) => { broken = true; return generate(...args); };
   controller = new Controller({
     id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: provider }),
-    plugins: [{ id: "storage", setup(context) { context.storage.register(backend); } }]
+    storage: { state: async () => backend }
   });
   const hub = new ThreadStateHub();
   await controller.initialize();

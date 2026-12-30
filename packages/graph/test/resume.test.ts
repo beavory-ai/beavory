@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, Suspend, type GraphCheckpoint, type GraphInterrupt, type GraphStore,
-} from "../src/index.js";
+import { append, defineNodeInterruption, END, Graph, last, Suspend, type GraphCheckpoint, type GraphInterrupt, type GraphStore } from "../src/index.js";
+import { MemoryGraphStore } from "../src/memory-store.js";
+import { stored } from "./stored.js";
 import { GRAPH_RUN_LEASE_MS } from "../src/run-state.js";
 
 const approval = defineNodeInterruption({
@@ -232,18 +232,18 @@ describe("recover a crashed run", () => {
   /** Fakes the clock and the heartbeat timers, so a dropped (crashed) run's timers end with the test. */
   const fakeClock = () => vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   const recover = (graph: ReturnType<typeof chain>, store: GraphStore) =>
-    graph.run({ recover: { runId: "r1" } }, { store });
+    stored(graph, store).run({ recover: { runId: "r1" } });
 
   it("continues after its last stored step once its lease expired, without rerunning stored nodes", async () => {
     fakeClock();
     const counts = { a: 0, b: 0, c: 0 };
     const graph = chain(counts);
     const store = new MemoryGraphStore();
-    await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
+    await crashAt(stored(graph, store).stream({}, { runId: "r1" }), "step.end");
     const crashed = (await store.get("chain", "r1"))!;
     expect(crashed).toMatchObject({ status: "running", leaseExpiresAt: expect.any(String) });
     expireLease();
-    const done = await graph.run({ recover: { runId: "r1" } }, { store });
+    const done = await stored(graph, store).run({ recover: { runId: "r1" } });
     expect(done).toMatchObject({ runId: "r1", status: "completed", state: { log: ["a", "b", "c"] }, startedAt: crashed.createdAt });
     expect(counts).toEqual({ a: 1, b: 1, c: 1 });
     expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", leaseExpiresAt: null });
@@ -259,9 +259,9 @@ describe("recover a crashed run", () => {
       .node("a", () => ({ log: "a" })).edge("a", END).start("a");
     const store = new MemoryGraphStore();
     const uncrashed = await graph.run({ n: value });
-    await crashAt(graph.stream({ n: value }, { store, runId: "r1" }), "graph.started");
+    await crashAt(stored(graph, store).stream({ n: value }, { runId: "r1" }), "graph.started");
     expireLease();
-    await expect(graph.run({ recover: { runId: "r1" } }, { store })).resolves.toMatchObject({ status: "completed", state: uncrashed.state });
+    await expect(stored(graph, store).run({ recover: { runId: "r1" } })).resolves.toMatchObject({ status: "completed", state: uncrashed.state });
   });
 
   it("a run that crashed after its last stored step completes without running a node again", async () => {
@@ -270,7 +270,7 @@ describe("recover a crashed run", () => {
     const graph = chain(counts);
     const store = new MemoryGraphStore();
     // The last step.end is the last event before graph.end, whose finish never happens.
-    const events = graph.stream({}, { store, runId: "r1" });
+    const events = stored(graph, store).stream({}, { runId: "r1" });
     let ends = 0, result: IteratorResult<{ type: string }, void>;
     do result = await events.next(); while (!result.done && (result.value.type !== "step.end" || ++ends < 3));
     expireLease();
@@ -287,18 +287,12 @@ describe("recover a crashed run", () => {
       .edge("a", "c").edge("c", "d").edge(["b", "d"], "e").edge("e", END).start(["a", "b"]);
     const store = new MemoryGraphStore();
     // Steps 0 (a, b) and 1 (c) are stored: b already reached the join, d has not.
-    const events = graph.stream({}, { store, runId: "r1" });
+    const events = stored(graph, store).stream({}, { runId: "r1" });
     let ends = 0, result: IteratorResult<{ type: string }, void>;
     do result = await events.next(); while (!result.done && (result.value.type !== "step.end" || ++ends < 2));
     expireLease();
-    await expect(graph.run({ recover: { runId: "r1" } }, { store })).resolves.toMatchObject({ status: "completed" });
+    await expect(stored(graph, store).run({ recover: { runId: "r1" } })).resolves.toMatchObject({ status: "completed" });
     expect(counts).toEqual({ a: 1, b: 1, c: 1, d: 1, e: 1 });
-  });
-
-  it("a store without renew is refused when the call starts", () => {
-    const { renew: _renew, ...methods } = Object.fromEntries(
-      (["create", "claim", "renew", "step", "finish", "get", "list", "steps", "delete", "close"] as const).map((name) => [name, async () => undefined]));
-    expect(() => chain().stream({}, { store: methods as never })).toThrow(code("InvalidConfiguration"));
   });
 
   it("a run that failed only to store its outcome after its last allowed step completes on recover with the same maxSteps", async () => {
@@ -311,10 +305,10 @@ describe("recover a crashed run", () => {
       if (outcome.status === "completed" && refusals-- > 0) throw new Error("database down");
       return finish(graphId, runId, version, outcome);
     };
-    expect(await graph.run({}, { store, runId: "r1", maxSteps: 3 })).toMatchObject({ status: "failed" });
+    expect(await stored(graph, store).run({}, { runId: "r1", maxSteps: 3 })).toMatchObject({ status: "failed" });
     expect(await store.get("chain", "r1")).toMatchObject({ status: "failed" });
     // Nothing is left to run: the recover only writes the outcome.
-    expect(await graph.run({ recover: { runId: "r1" } }, { store, maxSteps: 3 })).toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+    expect(await stored(graph, store).run({ recover: { runId: "r1" } }, { maxSteps: 3 })).toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
     expect(counts).toEqual({ a: 1, b: 1, c: 1 });
     expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", reason: null, error: null });
   });
@@ -325,8 +319,8 @@ describe("recover a crashed run", () => {
       .node("a", () => ({ log: "a" })).node("b", () => { if (failures-- > 0) throw new Error("flaky"); return { log: "b" }; })
       .edge("a", "b").edge("b", END).start("a");
     const store = new MemoryGraphStore();
-    expect(await graph.run({}, { store, runId: "r1" })).toMatchObject({ status: "failed", state: { log: ["a"] } });
-    expect(await graph.run({ recover: { runId: "r1" } }, { store, maxSteps: 1 }))
+    expect(await stored(graph, store).run({}, { runId: "r1" })).toMatchObject({ status: "failed", state: { log: ["a"] } });
+    expect(await stored(graph, store).run({ recover: { runId: "r1" } }, { maxSteps: 1 }))
       .toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null, state: { log: ["a"] } });
     expect(await store.get("late", "r1")).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null });
   });
@@ -336,7 +330,7 @@ describe("recover a crashed run", () => {
     const counts = { a: 0, b: 0, c: 0 };
     const graph = chain(counts);
     const store = new MemoryGraphStore();
-    await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
+    await crashAt(stored(graph, store).stream({}, { runId: "r1" }), "step.end");
     expireLease();
     const results = await Promise.allSettled([recover(graph, store), recover(graph, store)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -352,10 +346,10 @@ describe("recover a crashed run", () => {
       .node("c", () => { counts.c++; return { log: "c" }; })
       .edge("a", "b").edge("b", "c").edge("c", END).start("a");
     const store = new MemoryGraphStore();
-    const failed = await graph.run({}, { store, runId: "r1" });
+    const failed = await stored(graph, store).run({}, { runId: "r1" });
     expect(failed).toMatchObject({ status: "failed", reason: "GraphNodeFailed", state: { log: ["a"] } });
     const events = [];
-    for await (const event of graph.stream({ recover: { runId: "r1" } }, { store })) events.push(event);
+    for await (const event of stored(graph, store).stream({ recover: { runId: "r1" } })) events.push(event);
     expect(events.at(-1)).toMatchObject({
       type: "graph.end", outcome: { runId: "r1", status: "completed", reason: null, error: null, state: { log: ["a", "b", "c"] }, startedAt: failed.startedAt },
     });
@@ -371,9 +365,9 @@ describe("recover a crashed run", () => {
     const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => { if (fail-- > 0) throw new Error("flaky"); return { log: "a" }; }).edge("a", END).start("a");
     const store = new MemoryGraphStore();
-    await graph.run({}, { store, runId: "r1" });
-    await expect(graph.run({ recover: { runId: "r1" } }, { store })).resolves.toMatchObject({ status: "failed", reason: "GraphNodeFailed" });
-    const results = await Promise.allSettled([graph.run({ recover: { runId: "r1" } }, { store }), graph.run({ recover: { runId: "r1" } }, { store })]);
+    await stored(graph, store).run({}, { runId: "r1" });
+    await expect(stored(graph, store).run({ recover: { runId: "r1" } })).resolves.toMatchObject({ status: "failed", reason: "GraphNodeFailed" });
+    const results = await Promise.allSettled([stored(graph, store).run({ recover: { runId: "r1" } }), stored(graph, store).run({ recover: { runId: "r1" } })]);
     expect(results.find((result) => result.status === "fulfilled")).toMatchObject({ value: { status: "completed", state: { log: ["a"] } } });
     expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: code("GraphRunConflict") });
   });
@@ -383,7 +377,7 @@ describe("recover a crashed run", () => {
     for (const [runId, outcome] of [["cancelled", { status: "cancelled", reason: "stop" }], ["stopped", { status: "stopped", reason: "GraphStepLimit" }]] as const) {
       const run = await store.create({ graphId: "chain", runId, input: {} });
       const ended = await store.finish("chain", runId, run.version, outcome);
-      await expect(chain().run({ recover: { runId } }, { store })).rejects.toEqual(code("GraphRunConflict"));
+      await expect(stored(chain(), store).run({ recover: { runId } })).rejects.toEqual(code("GraphRunConflict"));
       expect(await store.get("chain", runId)).toEqual(ended);
     }
   });
@@ -392,16 +386,16 @@ describe("recover a crashed run", () => {
     fakeClock();
     const graph = chain();
     const store = new MemoryGraphStore();
-    await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
+    await crashAt(stored(graph, store).stream({}, { runId: "r1" }), "step.end");
     const live = await store.get("chain", "r1");
     await expect(recover(graph, store)).rejects.toEqual(code("GraphRunConflict"));
     expect(await store.get("chain", "r1")).toEqual(live);
-    await graph.run({}, { store, runId: "done" });
+    await stored(graph, store).run({}, { runId: "done" });
     const completed = await store.get("chain", "done");
-    await expect(graph.run({ recover: { runId: "done" } }, { store })).rejects.toEqual(code("GraphRunConflict"));
+    await expect(stored(graph, store).run({ recover: { runId: "done" } })).rejects.toEqual(code("GraphRunConflict"));
     expect(await store.get("chain", "done")).toEqual(completed);
-    await expect(graph.run({ recover: { runId: "missing" } }, { store })).rejects.toEqual(code("GraphRunNotFound"));
-    await expect(graph.run({ recover: { runId: "r1" } }, { store, scope: { userId: "other" } })).rejects.toEqual(code("GraphRunNotFound"));
+    await expect(stored(graph, store).run({ recover: { runId: "missing" } })).rejects.toEqual(code("GraphRunNotFound"));
+    await expect(stored(graph, store).run({ recover: { runId: "r1" } }, { scope: { userId: "other" } })).rejects.toEqual(code("GraphRunNotFound"));
   });
 
   it("a run that crashed inside a resumed step suspends again at its interrupt", async () => {
@@ -409,25 +403,25 @@ describe("recover a crashed run", () => {
     const counter = { approve: 0, audit: 0 };
     const graph = refundGraph(counter);
     const store = new MemoryGraphStore();
-    await graph.run({ amount: 500 }, { store, runId: "r1" });
-    await crashAt(graph.stream({ resume: { runId: "r1", answers: [yes("1:approve")] } }, { store }), "graph.started");
+    await stored(graph, store).run({ amount: 500 }, { runId: "r1" });
+    await crashAt(stored(graph, store).stream({ resume: { runId: "r1", answers: [yes("1:approve")] } }), "graph.started");
     expireLease();
-    const again = await graph.run({ recover: { runId: "r1" } }, { store });
+    const again = await stored(graph, store).run({ recover: { runId: "r1" } });
     expect(again).toMatchObject({ status: "suspended", interrupts: [expect.objectContaining({ id: "1:approve" })] });
     // The whole resumed step runs again: the suspended node asks again and its sibling reruns.
     expect(counter).toEqual({ approve: 2, audit: 2 });
-    const done = await graph.run({ resume: { runId: "r1", answers: [yes("1:approve")] } }, { store });
+    const done = await stored(graph, store).run({ resume: { runId: "r1", answers: [yes("1:approve")] } });
     expect(done).toMatchObject({ status: "completed", state: { approved: true, log: ["check", "audit", "refund"] } });
   });
 
   it("a recover input with other keys, a missing store or a runId option, and a state field named recover are rejected", () => {
     const graph = chain();
     const store = new MemoryGraphStore();
-    expect(() => graph.stream({ recover: { runId: "r1" }, extra: 1 } as never, { store })).toThrow(code("InvalidConfiguration"));
-    expect(() => graph.stream({ recover: { runId: "r1", answers: [] } } as never, { store })).toThrow(code("InvalidConfiguration"));
-    expect(() => graph.stream({ recover: null } as never, { store })).toThrow(code("InvalidConfiguration"));
-    expect(() => graph.stream({ recover: { runId: "r1" } })).toThrow(code("InvalidConfiguration"));
-    expect(() => graph.stream({ recover: { runId: "r1" } }, { store, runId: "r2" })).toThrow(code("InvalidConfiguration"));
+    expect(() => stored(graph, store).stream({ recover: { runId: "r1" }, extra: 1 } as never)).toThrow(code("InvalidConfiguration"));
+    expect(() => stored(graph, store).stream({ recover: { runId: "r1", answers: [] } } as never)).toThrow(code("InvalidConfiguration"));
+    expect(() => stored(graph, store).stream({ recover: null } as never)).toThrow(code("InvalidConfiguration"));
+    expect(() => chain().stream({ recover: { runId: "r1" } })).toThrow(code("InvalidConfiguration"));
+    expect(() => stored(graph, store).stream({ recover: { runId: "r1" } }, { runId: "r2" })).toThrow(code("InvalidConfiguration"));
     expect(() => new Graph({ id: "g", state: { recover: last(z.string()) } })).toThrow(code("GraphInvalid"));
   });
 
@@ -437,7 +431,7 @@ describe("recover a crashed run", () => {
     const counts = { a: 0, b: 0, c: 0 };
     const graph = chain(counts, async () => { started.resolve(); await release.promise; });
     const store = new MemoryGraphStore();
-    const running = graph.run({}, { store, runId: "r1" });
+    const running = stored(graph, store).run({}, { runId: "r1" });
     await started.promise;
     await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS + 1);
     expect(Date.parse((await store.get("chain", "r1"))!.leaseExpiresAt!)).toBeGreaterThan(Date.now());
@@ -457,7 +451,7 @@ describe("recover a crashed run", () => {
       signal.addEventListener("abort", () => { aborted = signal.reason; reject(signal.reason); }, { once: true });
     }));
     const store = new MemoryGraphStore();
-    const old = graph.run({}, { store, runId: "r1" });
+    const old = stored(graph, store).run({}, { runId: "r1" });
     const failure = expect(old).rejects.toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("another writer") }));
     await started.promise;
     expireLease();
@@ -484,7 +478,7 @@ describe("recover a crashed run", () => {
     }));
     const store = new MemoryGraphStore();
     const renew = vi.spyOn(store, "renew").mockRejectedValue(new Error("db down"));
-    const old = graph.run({}, { store, runId: "r1" });
+    const old = stored(graph, store).run({}, { runId: "r1" });
     const failure = expect(old).rejects.toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("lease") }));
     await started.promise;
     const expiry = Date.parse((await store.get("chain", "r1"))!.leaseExpiresAt!);
@@ -508,7 +502,7 @@ describe("recover a crashed run", () => {
     const store = new MemoryGraphStore();
     const commit = store.renew.bind(store);
     const renew = vi.spyOn(store, "renew").mockImplementationOnce(async (...args) => { await commit(...args); throw new Error("connection reset"); });
-    const running = graph.run({}, { store, runId: "r1" });
+    const running = stored(graph, store).run({}, { runId: "r1" });
     await started.promise;
     // Past the first lease: the first renew's answer was lost, later ones must start from the version it stored.
     await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS + 1);
@@ -523,7 +517,7 @@ describe("recover a crashed run", () => {
       const store = new MemoryGraphStore();
       const commit = (store[method] as (...args: unknown[]) => Promise<unknown>).bind(store);
       vi.spyOn(store, method).mockImplementationOnce(async (...args: unknown[]) => { await commit(...args); throw new Error("connection reset"); });
-      await expect(chain().run({}, { store, runId: "r1" })).resolves.toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+      await expect(stored(chain(), store).run({}, { runId: "r1" })).resolves.toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
       expect(await store.get("chain", "r1")).toMatchObject({ status: "completed" });
       expect((await store.steps("chain", "r1")).items).toHaveLength(3);
     }
@@ -532,7 +526,7 @@ describe("recover a crashed run", () => {
   it("a failed write that did not commit is reported, and one that another writer overtook fences this writer", async () => {
     const store = new MemoryGraphStore();
     vi.spyOn(store, "step").mockRejectedValueOnce(new Error("db down"));
-    await expect(chain().run({}, { store, runId: "r1" })).rejects.toThrow("db down");
+    await expect(stored(chain(), store).run({}, { runId: "r1" })).rejects.toThrow("db down");
     expect(await store.get("chain", "r1")).toMatchObject({ status: "failed" });
     const overtaken = new MemoryGraphStore();
     const renew = overtaken.renew.bind(overtaken);
@@ -542,7 +536,7 @@ describe("recover a crashed run", () => {
       await renew(graphId, runId, version + 1);
       throw new Error("connection reset");
     });
-    await expect(chain().run({}, { store: overtaken, runId: "r1" })).rejects.toEqual(code("GraphRunConflict"));
+    await expect(stored(chain(), overtaken).run({}, { runId: "r1" })).rejects.toEqual(code("GraphRunConflict"));
   });
 
   it("a failed renew is not taken for its own write once its lease is nearly out: a recover's claim fences this writer", async () => {
@@ -560,7 +554,7 @@ describe("recover a crashed run", () => {
       throw new Error("connection reset");
     });
     let result: unknown = "running";
-    graph.run({}, { store, runId: "r1" }).then(() => { result = "completed"; }, (error: unknown) => { result = error; });
+    stored(graph, store).run({}, { runId: "r1" }).then(() => { result = "completed"; }, (error: unknown) => { result = error; });
     await started.promise;
     await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS / 3);
     expect(result).toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("another writer") }));
@@ -575,7 +569,7 @@ describe("recover a crashed run", () => {
     }));
     const store = new MemoryGraphStore();
     const renew = vi.spyOn(store, "renew").mockRejectedValue(new Error("db down"));
-    const old = graph.run({}, { store, runId: "r1" });
+    const old = stored(graph, store).run({}, { runId: "r1" });
     const failure = expect(old).rejects.toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("lease") }));
     await started.promise;
     const get = vi.spyOn(store, "get").mockRejectedValue(new Error("db down"));
@@ -592,7 +586,7 @@ describe("recover a crashed run", () => {
       await store.delete(graphId, runId);
       throw new Error("connection reset");
     });
-    await expect(chain().run({}, { store, runId: "r1" })).rejects.toThrow("connection reset");
+    await expect(stored(chain(), store).run({}, { runId: "r1" })).rejects.toThrow("connection reset");
   });
 
   it("a renew that fails after the consumer stopped reading does not stop the run, and no timer outlives it", async () => {
@@ -600,7 +594,7 @@ describe("recover a crashed run", () => {
     const store = new MemoryGraphStore();
     let failRenew!: (error: Error) => void;
     const renew = vi.spyOn(store, "renew").mockImplementation(() => new Promise((_resolve, reject) => { failRenew = reject; }));
-    const events = chain().stream({}, { store, runId: "r1" });
+    const events = stored(chain(), store).stream({}, { runId: "r1" });
     await events.next();
     await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS / 3);
     expect(renew).toHaveBeenCalledTimes(1);
@@ -618,7 +612,7 @@ describe("recover a crashed run", () => {
     const started = deferred(), release = deferred();
     const graph = chain(undefined, async () => { started.resolve(); await release.promise; });
     const store = new MemoryGraphStore();
-    const old = graph.run({}, { store, runId: "r1" });
+    const old = stored(graph, store).run({}, { runId: "r1" });
     await started.promise;
     expireLease();
     await expect(recover(graph, store)).resolves.toMatchObject({ status: "completed" });

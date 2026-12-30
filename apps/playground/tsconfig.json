@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client", "node"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@beavory/client": ["../../packages/client/src/index.ts"],
+      "@beavory/core": ["../../packages/core/src/index.ts"],
+      "@beavory/core/testing": ["../../packages/core/src/testing/index.ts"],
+      "@beavory/server": ["../../packages/server/src/index.ts"]
+    }
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}

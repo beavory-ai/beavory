@@ -36,9 +36,9 @@ for await (const event of graph.stream({ text: "hello" })) console.log(event.typ
 console.log(graph.toMermaid());
 ```
 
-`run` resolves with one `GraphOutcome`: `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `checkpoint` (set only when suspended), `error`, `startedAt` and `endedAt` (null while suspended). `stream` yields `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, and ends with one `graph.suspended` or `graph.end` that carries the same outcome. A node that throws, an invalid update (also in a step that suspends), a step limit or an aborted `signal` ends the run `failed` or `cancelled` with an `error`; `run` resolves with it. A cancelled run's `error.code` is core's `Cancelled`. Invalid wiring, options, input, context or answers, and a `signal` already aborted (core's `Cancelled`), reject before `graph.started`; nothing is created or claimed. Store failures reject too: before `graph.started` when the store cannot create or claim the run, and after it when a step write fails or the store refuses the outcome even as `failed`. `GraphOutcome<typeof graph>` and `GraphEvent<typeof graph>` type the state, interrupts and each node's progress.
+`run` resolves with one `GraphOutcome`: `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `checkpoint` (set only when suspended), `error`, `startedAt` and `endedAt` (null while suspended). `stream` yields `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, and ends with one `graph.suspended` or `graph.end` that carries the same outcome. A node that throws, an invalid update (also in a step that suspends), a step limit or an aborted `signal` ends the run `failed` or `cancelled` with an `error`; `run` resolves with it. A cancelled run's `error.code` is core's `Cancelled`. Invalid wiring, options, input, context or answers, and a `signal` already aborted (core's `Cancelled`), reject before `graph.started`; nothing is created or claimed. Storage failures reject too: before `graph.started` when the run cannot be created or claimed, and after it when a step write fails or the storage refuses the outcome even as `failed`. `GraphOutcome<typeof graph>` and `GraphEvent<typeof graph>` type the state, interrupts and each node's progress.
 
-Both take one `GraphCallOptions`: `{ store?, runId?, scope?, context?, signal?, maxSteps? }`. `runId` and `scope` need a `store`; without one, the `runId` is a generated UUID.
+Both take one `GraphCallOptions`: `{ runId?, scope?, context?, signal?, maxSteps? }`. `runId` and `scope` need a graph with [storage](#store-runs); without it, the `runId` is a generated UUID.
 
 | Builder | Meaning |
 |---|---|
@@ -55,7 +55,7 @@ Both take one `GraphCallOptions`: `{ store?, runId?, scope?, context?, signal?, 
 
 | Member | Use |
 |---|---|
-| `signal` | an AbortSignal for cancellation |
+| `signal` | an AbortSignal for cancellation; an Agent called with it is recorded: `node.agent` events, and `agents(graphId, runId)` of the stored run |
 | `step` | the step index |
 | `context` | the run's context parsed by `contextSchema`, `null` without one |
 | `progress(value)` | live `node.progress` stream events, parsed by the node's `progressSchema` (any JSON without one) |
@@ -87,7 +87,17 @@ if (paused.status === "suspended" && paused.checkpoint)
 
 ## Store runs
 
-Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, runId?, scope? })`, and resume it by id with `graph.run({ resume: { runId, answers } }, { store, scope? })`. The stored run keeps the input as the state schema's output and the parsed `context` (`null` without one), and a resume stores the context it ran with. A checkpoint resume (`{ resume: { checkpoint, answers } }`) takes no store. No state field can be named `resume` or `recover`.
+Give the graph a `storage` to keep its runs:
+
+```ts
+import { PostgresqlStorage } from "@beavory/postgresql";
+
+const graph = new Graph({ id: "report", state, storage: new PostgresqlStorage({ pool }) });
+```
+
+`LibsqlStorage`, `PostgresqlStorage` and `MongoDBStorage` use a connection of your own, and `MemoryStorage` from `@beavory/core` keeps runs until the process stops. A graph registered on `new Beavory({ storage, graphs: [graph] })` uses that storage and needs none of its own. See [Storage](../../examples/guide/docs/storage.md#choose-storage).
+
+Start a run with `graph.run(input, { runId?, scope? })`, and resume it by id with `graph.run({ resume: { runId, answers } }, { scope? })`. The stored run keeps the input as the state schema's output and the parsed `context` (`null` without one), and a resume stores the context it ran with. A checkpoint resume (`{ resume: { checkpoint, answers } }`) needs a graph without storage. No state field can be named `resume` or `recover`.
 
 | Behavior | Detail |
 |---|---|
@@ -97,29 +107,21 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 | A caller abort | stored as `cancelled` with its `reason`, and the outcome is `cancelled` |
 | The step limit | stored as `stopped` with reason `GraphStepLimit` (`GRAPH_STOP_REASON.STEP_LIMIT`), and the outcome is `stopped` |
 | A consumer that leaves `stream` early | only stops reading, as with an Agent stream: the run goes on to its end and is stored with its outcome; the `signal` or an abort cancels it |
-| An outcome the store refuses | stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects |
+| An outcome the database refuses | stored and reported as `failed` with the database's error when it accepts that; otherwise the error rejects |
 | A second concurrent resume | rejected with `GraphRunConflict` |
-| A crashed run | stays `running`; its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs. Once that expires, `graph.run({ recover: { runId } }, { store })` continues it after its last stored step, and the old writer stops at its next write with `GraphRunConflict` |
-| A failed run | `graph.run({ recover: { runId } }, { store })` retries it from the state before the failed step, as an Agent recover retries a failed execution |
+| A crashed run | stays `running`; its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs. Once that expires, `graph.run({ recover: { runId } })` continues it after its last stored step, and the old writer stops at its next write with `GraphRunConflict` |
+| A failed run | `graph.run({ recover: { runId } })` retries it from the state before the failed step, as an Agent recover retries a failed execution |
 | A rejected start | an invalid graph, `maxSteps`, input, context or answer is rejected before a run is created or claimed |
 | A resume or recover whose next step is outside `maxSteps` | ends `stopped` with reason `GraphStepLimit`, as an Agent resume past its `maxTurns` |
 
-`MemoryGraphStore` is an in-process store for tests and development. Database stores:
+## Implement a storage
 
-| Package entry | Factory |
-|---|---|
-| `@beavory/libsql/graph` | `createLibsqlGraphStore({ database, namespace? })` |
-| `@beavory/postgresql/graph` | `createPostgresqlGraphStore({ pool, schema? })` |
-| `@beavory/mongodb/graph` | `createMongoDBGraphStore({ database, namespace? })` |
-
-## Implement a store
-
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+A `GraphStorage` has one method, `graph()`, which returns a `GraphStore`; return the same one to every caller. A `GraphStore` keeps one record per run, one per completed step and one per Agent that a node ran. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter`/`graphAgentsAfter` and the `graphRunsBinding`/`graphStepsBinding`/`graphAgentsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@beavory/graph/testing";
 
-graphStoreConformance("my store", async () => createMyStore());
+graphStoreConformance("my storage", () => new MyStorage().graph());
 ```
 
 `close()` must be idempotent, and every later call must reject `Disposed`; the suite checks both. The suite needs `vitest` (an optional peer dependency).

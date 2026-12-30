@@ -42,19 +42,20 @@ export async function hydrateCheckpoint(
   versions: Collection<Row>,
   row: Row,
   session: ClientSession,
+  messages = true,
 ): Promise<Checkpoint> {
   const cp = decode<Checkpoint>(row)!;
   return immutable({
     ...cp,
     state: {
       ...cp.state,
-      messages: await readVersions<MessageData>(
+      messages: messages ? await readVersions<MessageData>(
         versions,
         MESSAGES,
         cp.threadId,
         cp.revision,
         session,
-      ),
+      ) : [],
     },
   });
 }
@@ -66,7 +67,7 @@ function version(
   data: object,
   position: number | null = null,
 ): Row {
-  const value = data as { streamId?: string; turnId?: string; status?: string; createdAt?: string; startedAt?: string };
+  const value = data as { agentId?: string; streamId?: string; turnId?: string; status?: string; createdAt?: string; startedAt?: string };
   return {
     _id: canonicalJson([threadId, kind, id, revision]),
     threadId,
@@ -78,6 +79,7 @@ function version(
     streamId: value.streamId ?? null,
     turnId: value.turnId ?? null,
     status: value.status ?? null,
+    ...(kind === "streams" ? { agentId: value.agentId } : {}),
     sortDate: value.createdAt ?? value.startedAt ?? "",
     body: canonicalJson(data),
   };

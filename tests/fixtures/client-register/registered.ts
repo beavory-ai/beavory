@@ -2,7 +2,7 @@
 import { expectTypeOf } from "vitest";
 import { z } from "zod";
 import { Agent, createTool, type AgentOutcome } from "@beavory/core";
-import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
+import { END, Graph, defineNodeInterruption, last } from "@beavory/graph";
 import { Beavory } from "@beavory/server";
 import { BeavoryClient, type JsonValue, type Serialized } from "@beavory/client";
 
@@ -45,7 +45,7 @@ const billing = new Graph({ id: "billing", state: { total: last(z.number()) }, c
 const open = new Graph({ id: "open", state: { q: last(z.string()) } }).node("n", () => ({})).edge("n", END).start("n");
 const beavory = new Beavory({
   agents: [support, plain],
-  graphs: [{ graph: triage, store: new MemoryGraphStore() }, { graph: billing, store: new MemoryGraphStore() }, { graph: open, store: new MemoryGraphStore() }],
+  graphs: [triage, billing, open],
 });
 
 declare module "@beavory/client" {

@@ -52,15 +52,17 @@ export function sqlPage<T>(
   map: (row: Record<string, any>) => T = (row) =>
     immutable(JSON.parse(row.body)),
   columns = "*",
+  newestFirst = false,
 ): Page<T> {
+  const [beyond, order] = newestFirst ? ["<", " DESC"] : [">", ""];
   const after = pageAfter(options, binding),
     limit = limitOf(options.limit);
   const filter = after
-    ? ` AND (${dateColumn}>? OR (${dateColumn}=? AND id COLLATE BINARY>?))`
+    ? ` AND (${dateColumn}${beyond}? OR (${dateColumn}=? AND id COLLATE BINARY${beyond}?))`
     : "";
   const rows = db
     .prepare(
-      `SELECT ${columns},${dateColumn} AS page_date FROM ${db.prefix}${table} WHERE ${where}${filter} ORDER BY ${dateColumn},id COLLATE BINARY LIMIT ?`,
+      `SELECT ${columns},${dateColumn} AS page_date FROM ${db.prefix}${table} WHERE ${where}${filter} ORDER BY ${dateColumn}${order},id COLLATE BINARY${order} LIMIT ?`,
     )
     .all(
       ...values,

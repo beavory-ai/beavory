@@ -8,7 +8,7 @@ import { parseOutput, wireOptions } from "../output.js";
 import type { z } from "zod";
 import type { Scope } from "../wire.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
-import type { AgentInfo, ToolInfo, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
+import type { AgentInfo, ToolInfo, ExecutionListOptions, ListedStreamData, StreamData, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** `A` is the registered Agent's types (see `Register`); JSON without a registration. */
 export class AgentClient<A extends AgentTypes = UntypedAgent> {
@@ -47,6 +47,11 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       call.end();
       throw call.failure(error);
     }
+  }
+  /** Executions of this Agent on every Thread, newest first; 404 SessionsNotSupported without a Controller. */
+  listStreams(options: ExecutionListOptions<StreamData["status"]> = {}): Promise<Page<ListedStreamData>> {
+    const { signal, ...query } = options;
+    return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STREAMS], { signal, query });
   }
   sendSignal(input: SignalInput, options?: RequestOptions): Promise<void> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.SIGNALS], { ...options, body: input });

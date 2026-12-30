@@ -19,6 +19,8 @@
       "@beavory/rag": ["./packages/rag/src/index.ts"],
       "@beavory/rag/testing": ["./packages/rag/src/testing/index.ts"],
       "@beavory/rag/testing/vector-store-conformance": ["./packages/rag/src/testing/vector-store-conformance.ts"],
+      "@beavory/evals": ["./packages/evals/src/index.ts"],
+      "@beavory/evals/testing": ["./packages/evals/src/testing/index.ts"],
       "@beavory/graph": ["./packages/graph/src/index.ts"],
       "@beavory/graph/testing": ["./packages/graph/src/testing/index.ts"],
       "@beavory/typesafe": ["./packages/typesafe/src/index.ts"],
@@ -42,7 +44,6 @@
         "./plugins/database/libsql/src/index.ts"
       ],
       "@beavory/libsql/vector": ["./plugins/database/libsql/src/vector.ts"],
-      "@beavory/libsql/graph": ["./plugins/database/libsql/src/graph.ts"],
       "@beavory/openai": [
         "./packages/openai/src/index.ts"
       ],
@@ -52,12 +53,10 @@
       "@beavory/postgresql": [
         "./plugins/database/postgresql/src/index.ts"
       ],
-      "@beavory/postgresql/graph": ["./plugins/database/postgresql/src/graph.ts"],
       "@beavory/postgresql/vector": ["./plugins/database/postgresql/src/vector.ts"],
       "@beavory/mongodb": [
         "./plugins/database/mongodb/src/index.ts"
       ],
-      "@beavory/mongodb/graph": ["./plugins/database/mongodb/src/graph.ts"],
       "@beavory/mongodb/vector": ["./plugins/database/mongodb/src/vector.ts"]
     }
   },

@@ -23,7 +23,6 @@ import {
 import { definePluginState } from "../state/plugin-state.js";
 import { EFFECT_STATE_SCHEMA } from "../engine/tracked-effects.js";
 import { systemClock } from "../helpers/json.js";
-import { guardStorage } from "../state/storage-errors.js";
 import { recordAccess, type RecordDefinition } from "../state/records.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 
@@ -37,7 +36,6 @@ export class PluginHost {
       { kind, version: 1 },
     ]),
   );
-  private storageSealed = false;
   async authorize<D extends OperationEvent>(
     name: D,
     payload: PayloadOf<D>,
@@ -49,9 +47,6 @@ export class PluginHost {
         "OperationDenied",
         decision.reason ?? "Operation denied by plugin policy",
       );
-  }
-  sealStorage(): void {
-    this.storageSealed = true;
   }
   kind(name: string): EventKind {
     return this.definitions.get(name)?.kind ?? "notification";
@@ -117,11 +112,6 @@ export class PluginHost {
         configurationId: string | null = plugin.configurationId ?? null,
       ) => {
         requireId(id);
-        if (kind === "storage" && this.storageSealed)
-          fail(
-            "InvalidTransition",
-            "Storage backend is fixed after initialization",
-          );
         const key = JSON.stringify([kind, id]);
         if (this.capabilityKeys.has(key) ||
           (slot.detached && slot.values.some((v) => v.kind === kind && v.id === id)))
@@ -218,11 +208,6 @@ export class PluginHost {
                 register("record", plugin.id + ":" + definition.namespace, definition);
             },
           }),
-          register: (backend) => {
-            const storage = guardStorage(backend);
-            register("storage", "primary", storage);
-            beavory.defer(() => storage.close());
-          },
         },
         defer: (disposer) => {
           slot.disposers.push(disposer);

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { defineNodeInterruption, END, Graph, last, MemoryGraphStore, type GraphStore } from "../src/index.js";
+import { defineNodeInterruption, END, Graph, last, type GraphStore } from "../src/index.js";
+import { MemoryGraphStore } from "../src/memory-store.js";
+import { stored } from "./stored.js";
 
 const approval = defineNodeInterruption({
   id: "approve",
@@ -112,43 +114,43 @@ describe("run context", () => {
   it("a stored run keeps the parsed context, and a resume with a bad one rejects before claiming", async () => {
     const store = new MemoryGraphStore();
     const graph = approvalGraph();
-    const events = await collect(graph.stream({}, { store, context: { tenantId: "t1" } }));
+    const events = await collect(stored(graph, store).stream({}, { context: { tenantId: "t1" } }));
     const runId = (events[0] as { runId: string }).runId;
     const run = (await store.get("approval", runId))!;
     expect(run.context).toEqual({ tenantId: "t1", region: "eu" });
-    await expect(collect(graph.stream({ resume: { runId, answers: [yes] } }, { store, context: { tenantId: 1 } as never }))).rejects.toEqual(code("InvalidData"));
+    await expect(collect(stored(graph, store).stream({ resume: { runId, answers: [yes] } }, { context: { tenantId: 1 } as never }))).rejects.toEqual(code("InvalidData"));
     expect((await store.get("approval", runId))!).toMatchObject({ status: "suspended", version: run.version });
-    await collect(graph.stream({ resume: { runId, answers: [yes] } }, { store }));
+    await collect(stored(graph, store).stream({ resume: { runId, answers: [yes] } }));
     expect((await store.get("approval", runId))!).toMatchObject({ status: "completed", context: { tenantId: "t1", region: "eu" }, state: { seen: "t1" } });
   });
 
   it("a resume with a new context stores it on the run, when it completes and when it suspends again", async () => {
     const store = new MemoryGraphStore();
-    const completed = await storedRun(store, approvalGraph().stream({}, { store, context: { tenantId: "t1" } }));
-    await collect(approvalGraph().stream({ resume: { runId: completed.runId, answers: [yes] } }, { store, context: { tenantId: "t2" } }));
+    const completed = await storedRun(store, stored(approvalGraph(), store).stream({}, { context: { tenantId: "t1" } }));
+    await collect(stored(approvalGraph(), store).stream({ resume: { runId: completed.runId, answers: [yes] } }, { context: { tenantId: "t2" } }));
     expect((await store.get("approval", completed.runId))!).toMatchObject({ status: "completed", context: { tenantId: "t2", region: "eu" }, state: { seen: "t2" } });
 
     const graph = twiceGraph();
-    const { runId } = await storedRun(store, graph.stream({}, { store, context: { tenantId: "t1" } }));
-    await collect(graph.stream({ resume: { runId, answers: [yes] } }, { store, context: { tenantId: "t2", region: "us" } }));
+    const { runId } = await storedRun(store, stored(graph, store).stream({}, { context: { tenantId: "t1" } }));
+    await collect(stored(graph, store).stream({ resume: { runId, answers: [yes] } }, { context: { tenantId: "t2", region: "us" } }));
     const again = (await store.get("approval", runId))!;
     expect(again).toMatchObject({ status: "suspended", context: { tenantId: "t2", region: "us" }, checkpoint: { context: { tenantId: "t2", region: "us" } } });
-    await collect(graph.stream({ resume: { runId, answers: [answer("1:again")] } }, { store }));
+    await collect(stored(graph, store).stream({ resume: { runId, answers: [answer("1:again")] } }));
     expect((await store.get("approval", runId))!).toMatchObject({ status: "completed", context: { tenantId: "t2", region: "us" }, state: { seen: "t2" } });
   });
 
   it("a stored run whose context no longer fits the graph is ResumeIncompatible before it is claimed", async () => {
     const store = new MemoryGraphStore();
     // Suspended without a context; the graph then gained a contextSchema.
-    const withoutContext = await storedRun(store, plainGraph().stream({}, { store }));
-    await expect(collect(approvalGraph().stream({ resume: { runId: withoutContext.runId, answers: [yes] } }, { store }))).rejects.toEqual(code("ResumeIncompatible"));
+    const withoutContext = await storedRun(store, stored(plainGraph(), store).stream({}));
+    await expect(collect(stored(approvalGraph(), store).stream({ resume: { runId: withoutContext.runId, answers: [yes] } }))).rejects.toEqual(code("ResumeIncompatible"));
     expect(await store.get("approval", withoutContext.runId)).toEqual(withoutContext);
     // A new context makes it resumable.
-    await collect(approvalGraph().stream({ resume: { runId: withoutContext.runId, answers: [yes] } }, { store, context: { tenantId: "t3" } }));
+    await collect(stored(approvalGraph(), store).stream({ resume: { runId: withoutContext.runId, answers: [yes] } }, { context: { tenantId: "t3" } }));
     expect((await store.get("approval", withoutContext.runId))!).toMatchObject({ status: "completed", context: { tenantId: "t3", region: "eu" } });
     // Suspended with a context; the graph then lost its contextSchema.
-    const withContext = await storedRun(store, approvalGraph().stream({}, { store, context: { tenantId: "t1" } }));
-    await expect(collect(plainGraph().stream({ resume: { runId: withContext.runId, answers: [yes] } }, { store }))).rejects.toEqual(code("ResumeIncompatible"));
+    const withContext = await storedRun(store, stored(approvalGraph(), store).stream({}, { context: { tenantId: "t1" } }));
+    await expect(collect(stored(plainGraph(), store).stream({ resume: { runId: withContext.runId, answers: [yes] } }))).rejects.toEqual(code("ResumeIncompatible"));
     expect(await store.get("approval", withContext.runId)).toEqual(withContext);
   });
 });

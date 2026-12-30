@@ -15,7 +15,7 @@ import {
 } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { z } from "zod";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { OpenAIPlugin } from "@beavory/openai";
 import { PluginManager } from "@beavory/core/plugin";
 import { resolve, isAbsolute } from "node:path";
@@ -119,7 +119,6 @@ try {
     if (filename) {
       database = new Database(filename);
       database.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000");
-      plugins.push(new LibsqlStoragePlugin({ database }));
     }
     if (live) {
       if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL)
@@ -146,6 +145,7 @@ try {
     controller = new Controller({
       id: "cli-runtime",
       agent,
+      storage: database && new LibsqlStorage({ database }),
       plugins: [...plugins, ...externalPlugins],
     });
     await controller.initialize();

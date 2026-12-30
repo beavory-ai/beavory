@@ -26,6 +26,8 @@ import {
   limitOf,
   matchesScope,
   recordBinding,
+  streamsBinding,
+  pageAfter,
   validateBatch,
   validateSession,
   type Checkpoint,
@@ -34,11 +36,12 @@ import {
   type PluginStateSnapshot,
   type RecordKind,
   type RecordTypes,
+  type StreamRecord,
   type SessionRecord,
   type StorageBackend,
   type ThreadInfo,
 } from "@beavory/core";
-import { decode, mongoPage, scopeFilter, scopeTokens } from "./queries.js";
+import { decode, mongoPage, pageOf, scopeFilter, scopeTokens, type Row } from "./queries.js";
 import { createRecordStore } from "./records.js";
 import { DISPOSED, guardClosed } from "./closed.js";
 
@@ -62,7 +65,6 @@ const validKind = (kind: RecordKind) => {
   if (!kinds.includes(kind))
     fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
 };
-export type { MongoDBStorageOptions } from "./database.js";
 
 export async function createMongoDBBackend(
   options: MongoDBStorageOptions,
@@ -258,10 +260,10 @@ export async function createMongoDBBackend(
       },
     },
     checkpoints: {
-      get: (id) =>
+      get: (id, options) =>
         storageTransaction(db, async (session) => {
           const row = await cpRow(id, session);
-          return row ? hydrateCheckpoint(versions, row, session) : null;
+          return row ? hydrateCheckpoint(versions, row, session, options?.messages) : null;
         }),
       list: (threadId) =>
         storageTransaction(db, async (session) => {
@@ -339,6 +341,28 @@ export async function createMongoDBBackend(
         }),
     },
     executions: {
+      listStreams: async (query) => {
+        const binding = streamsBinding(query), after = pageAfter(query, binding), limit = limitOf(query.limit), tokens = scopeTokens(query.scope);
+        const joined = (from: string, as: string) => ({ $lookup: { from, localField: "threadId", foreignField: "_id", as } });
+        const rows = await versions.aggregate<Row & { lease: Row[]; now: Date }>([
+          {
+            $match: {
+              agentId: query.agentId, toRevision: null,
+              ...(query.status === undefined ? {} : { status: query.status }),
+              ...(after ? { $or: [{ sortDate: { $lt: after[0] } }, { sortDate: after[0], id: { $lt: after[1] } }] } : {}),
+            },
+          },
+          { $sort: { sortDate: -1, id: -1 } },
+          // The Thread has the execution's scope, as tokens a query can match.
+          joined(threads.collectionName, "thread"),
+          { $match: { "thread.deleted": false, ...(tokens.length ? { "thread.scopeTokens": { $all: tokens } } : {}) } },
+          { $limit: limit + 1 },
+          joined(leases.collectionName, "lease"),
+          { $set: { now: "$$NOW" } },
+        ]).toArray();
+        return pageOf(rows, limit, binding, (row) =>
+          immutable({ ...decode<StreamRecord>(row)!, owned: row.lease.some(({ expiresAt }: Row) => expiresAt > row.now) }));
+      },
       page: (kind, threadId, query) =>
         storageTransaction(db, async (session) => {
           validKind(kind);

@@ -134,7 +134,7 @@ if (paused.status === "suspended" && paused.checkpoint) {
 - **Parallel steps.** If other nodes ran in the paused step, their updates wait in the checkpoint and merge together with the answers. They do not run again either.
 - **Register it.** A node that suspends with an interruption the graph did not register with `.interruption()` fails the run with `GraphInvalid`.
 - **Versions.** A checkpoint names the interruption's `id` and `version`. When the answer changes shape, add a new version and keep the old one registered until its paused runs are answered.
-- **Keep checkpoints in the process.** A checkpoint is plain JSON that holds the whole state and context. Anyone who can edit it can change the state, so never accept one from a client. A [graph store](storage.md#use-a-graph-store) keeps it for you, and the server never sends it.
+- **Keep checkpoints in the process.** A checkpoint is plain JSON that holds the whole state and context. Anyone who can edit it can change the state, so never accept one from a client. A graph's [storage](storage.md#give-the-graph-a-storage) keeps it for you, and the server never sends it.
 
 ## When an answer is rejected
 

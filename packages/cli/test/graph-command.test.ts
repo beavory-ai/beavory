@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, type GraphStore } from "@beavory/graph";
+import { END, Graph, append, defineNodeInterruption, last, type GraphStore } from "@beavory/graph";
 import { Beavory, type ServerGraph } from "@beavory/server";
 import { Agent } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
@@ -27,15 +27,16 @@ const twoAsks = () => new Graph({ id: "two", state: { approved: append(z.boolean
   .node("b", (_state, ctx) => ctx.suspend(approval, { who: "b" }))
   .edge("a", END).edge("b", END).interruption(approval).start(["a", "b"]);
 
-const runner = () => import("@beavory/graph");
 let directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.map((path) => rm(path, { recursive: true, force: true }))); directories = []; });
 
-function setup(graphs: ServerGraph[], store: GraphStore = new MemoryGraphStore()) {
-  const beavory = new Beavory({ graphs: graphs.map((graph) => ({ graph, store })) });
+const storageOf = (graph: ServerGraph) => (graph as unknown as Record<symbol, { store: GraphStore }>)[Symbol.for("beavory.storage")]!;
+/** Every graph stores in the one memory of their Beavory, `store`. */
+function setup(graphs: ServerGraph[]) {
+  const beavory = new Beavory({ graphs }), { store } = storageOf(graphs[0]!);
   const lines: string[] = [];
   const io: GraphIO = { print: (line) => { lines.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile: (path, text) => writeFile(path, text) };
-  const command = (...args: string[]) => graphCommand(beavory, runner, args, io);
+  const command = (...args: string[]) => graphCommand(beavory, args, io);
   return { beavory, store, lines, io, command };
 }
 const runIdOf = (lines: string[]) => lines.find((line) => line.startsWith("run "))!.slice(4);
@@ -47,7 +48,7 @@ describe("beavory graph", () => {
     expect(lines).toEqual(["linear  a", "approval  ask, done"]);
     const agentsOnly = new Beavory({ agents: [new Agent({ id: "assistant", model: new MockModel([]) })] });
     const empty: string[] = [];
-    await graphCommand(agentsOnly, runner, ["list"], { print: (line) => { empty.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile });
+    await graphCommand(agentsOnly, ["list"], { print: (line) => { empty.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile });
     expect(empty).toEqual(["No graphs registered."]);
   });
 
@@ -128,7 +129,7 @@ describe("beavory graph", () => {
   it("resume of an unknown run explains the in-memory store", async () => {
     const { command } = setup([approvalGraph()]);
     await expect(command("resume", "approval", "missing", "--answer", "{}")).rejects.toMatchObject({
-      code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore to resume, recover or list runs from the CLI."),
+      code: "GraphRunNotFound", message: expect.stringContaining("Give your Beavory or the graph a database storage to resume, recover or list runs from the CLI."),
     });
   });
 
@@ -140,7 +141,7 @@ describe("beavory graph", () => {
         .node("a", () => { a++; return { log: "a" }; }).node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
       const { command, lines, store } = setup([graph]);
       // A process that stored step 0 and then died, without finishing the run.
-      const events = graph.stream({}, { store, runId: "r1" });
+      const events = graph.stream({}, { runId: "r1" });
       let result: IteratorResult<{ type: string }, void>;
       do result = await events.next(); while (!result.done && result.value.type !== "step.end");
       await expect(command("recover", "chain", "r1")).rejects.toMatchObject({ code: "GraphRunConflict" });
@@ -156,26 +157,24 @@ describe("beavory graph", () => {
     for (const args of [["recover", "linear"], ["recover", "linear", "r1", "r2"], ["recover", "linear", "r1", "--answer", "{}"]])
       await expect(command(...args)).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("Usage: beavory graph recover <graphId> <runId>") });
     await expect(command("recover", "linear", "missing")).rejects.toMatchObject({
-      code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore"),
+      code: "GraphRunNotFound", message: expect.stringContaining("a database storage"),
     });
   });
 
   it("the in-memory hint survives an error from another copy of @beavory/core", async () => {
     // A globally installed CLI loads its own @beavory/core, so the project's errors are not its BeavoryError.
     const foreign = Object.assign(new Error("Run not found: missing"), { code: "GraphRunNotFound" });
-    class ForeignStore extends MemoryGraphStore {
-      override async get(): ReturnType<MemoryGraphStore["get"]> { throw foreign; }
-    }
-    const { beavory, io } = setup([approvalGraph()], new ForeignStore());
-    await expect(graphCommand(beavory, runner, ["resume", "approval", "missing", "--answer", "{}"], io)).rejects.toMatchObject({
-      code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore"),
+    const graph = approvalGraph(), { beavory, io } = setup([graph]);
+    Object.defineProperty(storageOf(graph), "store", { value: { get: async () => { throw foreign; } } });
+    await expect(graphCommand(beavory, ["resume", "approval", "missing", "--answer", "{}"], io)).rejects.toMatchObject({
+      code: "GraphRunNotFound", message: expect.stringContaining("a database storage"),
     });
   });
 
   it("runs filters by status; an unknown status is rejected", async () => {
     const { command, lines } = setup([approvalGraph()]);
     await command("runs", "approval");
-    expect(lines).toEqual(["This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI."]);
+    expect(lines).toEqual(["This graph stores its runs in memory, so they end with the process. Give your Beavory or the graph a database storage to resume, recover or list runs from the CLI."]);
     await command("run", "approval", "--input", "{}");
     const first = runIdOf(lines);
     await command("run", "approval", "--input", "{}");
@@ -195,7 +194,7 @@ describe("beavory graph", () => {
       const ids: string[] = [];
       for (let i = 0; i < 5; i++) {
         vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 0, i));
-        ids.push((await graph.run({}, { store })).runId);
+        ids.push((await graph.run({})).runId);
       }
       expect(await command("runs", "linear", "--limit", "2")).toBe(0);
       expect(lines.slice(0, 2).map((line) => line.split("  ")[0])).toEqual([ids[4], ids[3]]);
@@ -221,7 +220,7 @@ describe("beavory graph", () => {
   it("a run created with a scope can be listed and resumed", async () => {
     const graph = approvalGraph();
     const { command, lines, store } = setup([graph]);
-    const { runId } = await graph.run({}, { store, scope: { userId: "u" } });
+    const { runId } = await graph.run({}, { scope: { userId: "u" } });
     await command("runs", "approval");
     expect(lines[0]).toMatch(new RegExp(`^${runId}  suspended`));
     expect(await command("resume", "approval", runId, "--answer", '{"ok":true}')).toBe(0);
@@ -237,7 +236,7 @@ describe("beavory graph", () => {
     const { beavory, store, lines, io } = setup([graph]);
     const controller = new AbortController();
     const print = (line: string) => { lines.push(line); if (line.startsWith("step 0")) controller.abort("interrupted"); };
-    expect(await graphCommand(beavory, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
+    expect(await graphCommand(beavory, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
     // A cancelled run has a reason and no error, as an Agent's.
     expect(lines.at(-1)).toBe("cancelled: interrupted");
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled", reason: "interrupted" });
@@ -297,12 +296,12 @@ describe("beavory graph", () => {
     const { beavory, store, io } = setup([linear()]);
     const controller = new AbortController();
     controller.abort("Stopped by SIGINT");
-    await expect(graphCommand(beavory, runner, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toBe("Stopped by SIGINT");
+    await expect(graphCommand(beavory, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toBe("Stopped by SIGINT");
     expect((await store.list({ graphId: "linear" })).items).toEqual([]);
   });
 
   it("only the CLI's own module names map to project packages", () => {
-    expect(projectSpecifier("beavory:graph")).toBe("@beavory/graph");
+    expect(projectSpecifier("beavory:runtime")).toBe("@beavory/server");
     expect(projectSpecifier("constructor")).toBeUndefined();
     expect(projectSpecifier("toString")).toBeUndefined();
   });

@@ -5,9 +5,9 @@ import type { Server } from "node:http";
 import Database from "libsql";
 import { appendFileSync } from "node:fs";
 import { z } from "zod";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, createTool, defineInterruption, ToolDecision, turn } from "@beavory/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, createTool, defineInterruption, ToolDecision, tool, turn } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
 
 const database = process.env.BEAVORY_FIXTURE_DB ? new Database(process.env.BEAVORY_FIXTURE_DB) : undefined;
@@ -15,7 +15,7 @@ const model = new MockModel(process.env.BEAVORY_FIXTURE_SUSPEND && !process.env.
   response: {
     message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "work", toolCallId: "work-call", arguments: {} }])),
   }
-}] : [{ text: "server fixture answer" }, { text: "second answer" }]);
+}] : [{ text: process.env.BEAVORY_FIXTURE_ANSWER ?? "server fixture answer" }, { text: "second answer" }]);
 const approval = defineInterruption({
   id: "continue", version: 1,
   responseSchema: z.boolean(),
@@ -23,18 +23,20 @@ const approval = defineInterruption({
 });
 const notes = defineRecord({ namespace: "notes", schema: z.object({ saved: z.boolean() }) });
 const controller = new Controller({
-  id: "fixture", agent: new Agent({ id: "assistant", model }), records: [notes],
+  id: "fixture", agent: new Agent({ id: "assistant", model }), records: [notes], storage: database && new LibsqlStorage({ database }),
   plugins: process.env.BEAVORY_FIXTURE_FAIL ? [{ id: "failure", setup() { throw new Error("fixture initialization failure"); } }] :
-    [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.BEAVORY_FIXTURE_SUSPEND ? [{
+    process.env.BEAVORY_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@beavory/core").PluginContext) {
         context.interruptions.register(approval);
         context.tools.register(createTool({
           name: "work", description: "Persist one effect", inputSchema: z.object({}),
-          execute() { appendFileSync(process.env.BEAVORY_FIXTURE_EFFECT!, "effect\n"); return "done"; }
+          execute() { appendFileSync(process.env.BEAVORY_FIXTURE_EFFECT!, "effect\n"); return process.env.BEAVORY_FIXTURE_HANG ? new Promise<string>(() => { }) : "done"; }
         }));
-        context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval); });
+        // "tool" asks before the tool runs, anything else after it.
+        if (process.env.BEAVORY_FIXTURE_SUSPEND === "tool") context.hook(tool.before, (_event, execution) => execution.suspend(approval));
+        else context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval); });
       },
-    }] : [])],
+    }] : [],
 });
 const beavory = new Beavory({ controllers: [controller] });
 const port = Number(process.env.BEAVORY_FIXTURE_PORT ?? 0);

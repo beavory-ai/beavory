@@ -1,9 +1,9 @@
 ---
-title: Agents, models and storage
-description: "Bring an Agent, a model provider or a database in a plugin, and let plugins work together."
+title: Agents and models
+description: "Bring an Agent or a model provider in a plugin, and let plugins work together."
 ---
 
-# Agents, models and storage
+# Agents and models
 
 A plugin is not limited to hooks and tools. It can bring whole parts of an application, and share them with other plugins.
 
@@ -95,29 +95,6 @@ await agent.generate("Summarize this ticket.", { model: "local/llama3" });
 - For a service with an API of its own, write a `ModelAdapter`. [Model providers](../../reference/model-provider.md#usage-example) has a small one that runs.
 
 **Make it your own.** Combine it with a `model.select` hook to send short follow-up turns to a cheap local model and the rest to a large one; see [Choose the model](hooks.md#choose-the-model-with-modelselect).
-
-## Bring a database
-
-The storage plugins of Beavory register a backend the same way yours can. A Controller has one backend, and it must be registered in `setup()`:
-
-```ts
-import type { Plugin, PluginContext, StorageBackend } from "@beavory/core";
-
-class StoragePlugin implements Plugin {
-  readonly id = "storage";
-  private readonly backend: StorageBackend;
-
-  constructor(backend: StorageBackend) {
-    this.backend = backend;
-  }
-
-  setup(beavory: PluginContext): void {
-    beavory.storage.register(this.backend);
-  }
-}
-```
-
-For libSQL, PostgreSQL or MongoDB, use the [ready-made plugins](../../integrations/storage.md). For another database, implement `StorageBackend` and check it with `storageConformance()`, the same tests the official backends pass; see [Reference: Storage](../../reference/storage.md).
 
 ## Let plugins work together
 

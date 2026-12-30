@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Db } from "mongodb";
 import { describe, expect, it } from "vitest";
-import { createMongoDBBackend } from "../src/index.js";
-import { createMongoDBGraphStore } from "../src/graph.js";
+import { createMongoDBBackend } from "../src/backend.js";
+import { createMongoDBEvalStore } from "../src/eval-store.js";
+import { createMongoDBGraphStore } from "../src/graph-store.js";
 import { MongoDBVectorStore } from "../src/vector.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
@@ -15,10 +16,11 @@ const vectors = (database: Db, namespace?: string) => new MongoDBVectorStore({ d
 const open = {
   state: (database: Db, namespace?: string): Promise<unknown> => createMongoDBBackend({ database, namespace }),
   graph: (database: Db, namespace?: string): Promise<unknown> => createMongoDBGraphStore({ database, namespace }),
+  evals: (database: Db, namespace?: string): Promise<unknown> => createMongoDBEvalStore({ database, namespace }),
   vector: (database: Db, namespace?: string): Promise<unknown> => vectors(database, namespace).info(),
 };
 type Kind = keyof typeof open;
-const KINDS = ["state", "graph", "vector"] as const;
+const KINDS = ["state", "graph", "evals", "vector"] as const;
 const COLLECTION = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 40);
 const { newDatabase } = testDatabase();
 
@@ -55,6 +57,7 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires BEAVORY_
     ["state", "schema", "a document with the marker's id", (database) => database.collection<{ _id: string; version: number }>("schema").insertOne({ _id: "state", version: 1 })],
     ["graph", "schema", "a document", insert("schema", { type: "object" })],
     ["vector", "schema", "a view", view("schema")],
+    ["evals", "eval_results", "a document", insert("eval_results", { id: 1 })],
     ["graph", "graph_runs", "a document", insert("graph_runs", { id: 1 })],
     ["graph", "graph_steps", "a view", view("graph_steps")],
     ["vector", "vector_collections", "a document", insert("vector_collections", { id: 1 })],
@@ -135,12 +138,12 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires BEAVORY_
     expect(await database.collection("posts").indexes()).toHaveLength(1);
   });
 
-  it.each([["state", "graph", "vector"], ["graph", "vector", "state"], ["vector", "state", "graph"]] as const)(
-    "opens %s, %s and %s storage in one database, again and again, with one marker each", async (...kinds) => {
+  it.each([["state", "graph", "evals", "vector"], ["evals", "graph", "vector", "state"], ["vector", "state", "evals", "graph"]] as const)(
+    "opens %s, %s, %s and %s storage in one database, again and again, with one marker each", async (...kinds) => {
       const database = newDatabase();
       for (const kind of [...kinds, ...kinds]) await open[kind](database);
       expect(await database.collection("schema").find().sort({ _id: 1 }).toArray()).toEqual(
-        ["graph", "state", "vectors"].map((_id) => ({ _id, owner: "beavory", version: 1 })));
+        ["evals", "graph", "state", "vectors"].map((_id) => ({ _id, owner: "beavory", version: 1 })));
     });
 
   it("does not take the application's documents for its own because another kind is stored there", async () => {
@@ -150,7 +153,7 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires BEAVORY_
     await expect(open.state(database)).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining(`"sessions"`) });
   });
 
-  it.each(["state", "graph", "vector"] as const)("refuses %s storage of an unsupported version and changes nothing", async (kind) => {
+  it.each(["state", "graph", "evals", "vector"] as const)("refuses %s storage of an unsupported version and changes nothing", async (kind) => {
     const database = newDatabase();
     await open[kind](database);
     await database.collection("schema").updateMany({}, { $set: { version: 99 } });

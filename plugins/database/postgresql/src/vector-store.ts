@@ -1,9 +1,10 @@
 import { openDatabase, type Database } from "./database.js";
+import { select } from "./queries.js";
 import { retryTakenNames, transaction } from "./transaction.js";
 import { createTextIndex, createVectorIndex, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { canonicalJson, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
+import { canonicalJson, hasUnstorableText, immutable, requireSchema, BeavoryError, type JsonObject, type ModelRef, type Page } from "@beavory/core";
 import {
   BeavoryRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
@@ -21,7 +22,10 @@ const PG_DEFAULT_EF_SEARCH = 40;
 export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   pool: Pool;
   embedding: EmbeddingModel;
+  /** As in PostgresqlStorage. */
   schema?: string;
+  /** As in PostgresqlStorage. */
+  namespace?: string;
   collection?: string;
   /** Parses each content's metadata on insert; the store saves and returns the schema's output. */
   metadataSchema?: z.ZodType<Metadata, MetadataInput>;
@@ -33,7 +37,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   readonly #collection: string;
   readonly #embedding: EmbeddingModel;
   readonly #model: Readonly<ModelRef>;
-  /** The data table's plain name, and its quoted one with the schema. */
+  /** The data table's plain name, and its quoted one with the schema and the prefix. */
   readonly #name: string;
   readonly #table: string;
   readonly #collections: string;
@@ -47,7 +51,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   constructor(options: PostgresqlVectorStoreOptions<Metadata, MetadataInput>) {
     try {
       object(options, "vector store options");
-      keys(options, ["pool", "embedding", "schema", "collection", "metadataSchema"]);
+      keys(options, ["pool", "embedding", "schema", "namespace", "collection", "metadataSchema"]);
       requireSchema(options.metadataSchema, "metadataSchema");
       this.#db = openDatabase(options);
       nonempty(options.collection === undefined ? "default" : options.collection, "collection");
@@ -66,7 +70,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     this.#embedding = options.embedding;
     this.#metadataSchema = options.metadataSchema;
     this.#collection = options.collection ?? "default";
-    this.#name = "v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40);
+    this.#name = "v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 24);
     this.#table = this.#db.table(this.#name);
     this.#collections = this.#db.table("vector_collections");
   }
@@ -111,8 +115,8 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     nonempty(id, "record id");
     await this.#init();
     return this.#transaction(async client => {
-      const result = await client.query(`SELECT id,created_at,content,vector FROM ${this.#table} WHERE id=$1`, [id]);
-      return result.rows[0] ? record<Metadata>(result.rows[0]) : null;
+      const [row] = await select(client, `SELECT id,created_at,content,vector FROM ${this.#table} WHERE id=$1`, [id]);
+      return row ? record<Metadata>(row) : null;
     });
   }
 
@@ -225,7 +229,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
       if (!Array.isArray(selector.ids) || !selector.ids.length) invalid("Delete IDs must be a nonempty array");
       const ids = Array.from(selector.ids);
       for (const id of ids) nonempty(id, "record id");
-      return { sql: "id=ANY($1::text[])", values: [ids] };
+      return { sql: "id=ANY($1::text[])", values: [ids.filter(id => !hasUnstorableText(id))] };
     });
     await this.#init();
     return this.#transaction(async client => (await client.query(`DELETE FROM ${this.#table} WHERE ${where.sql}`, where.values)).rowCount ?? 0, true);

@@ -1,9 +1,14 @@
 import type { PoolClient } from "pg";
-import { fail } from "@beavory/core";
+import { BeavoryError, fail } from "@beavory/core";
 import type { Database } from "./database.js";
 
 const COMMIT_CONFLICT = "CommitConflict";
+const INVALID_DATA = "InvalidData";
 const UNIQUE_VIOLATION = "23505";
+const PROGRAM_LIMIT_EXCEEDED = "54000";
+/** U+0000 in a text, and in JSON. */
+const INVALID_TEXT: readonly unknown[] = ["22021", "22P05"];
+const NUL = "\u0000";
 /** A unique violation in the catalogs, or a table, index, type or schema that exists. */
 const NAME_TAKEN: readonly (string | undefined)[] = [UNIQUE_VIOLATION, "42P07", "42710", "42P06"];
 /** The first two can meet a new schema and then a new table; a third needs yet another writer. */
@@ -14,6 +19,7 @@ export async function transaction<T>(
   db: Database,
   action: (client: PoolClient) => Promise<T>,
   keys?: readonly string[],
+  shared = false,
 ): Promise<T> {
   const client = await db.pool.connect();
   let discard: Error | true | undefined;
@@ -27,8 +33,8 @@ export async function transaction<T>(
     // unnest keeps the order of the array, so one statement takes them one after another.
     if (keys?.length)
       await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended(key,0)) FROM unnest($1::text[]) AS key",
-        [[...new Set(keys)].sort().map((key) => db.schema + ":" + key)],
+        `SELECT pg_advisory_xact_lock${shared ? "_shared" : ""}(hashtextextended(key,0)) FROM unnest($1::text[]) AS key`,
+        [[...new Set(keys)].sort().map((key) => (db.schema + ":" + key).replaceAll(NUL, "\\0"))],
       );
     const result = await action(client);
     await client.query("COMMIT");
@@ -39,6 +45,7 @@ export async function transaction<T>(
     } catch (rollbackError) {
       discard = rollbackError instanceof Error ? rollbackError : true;
     }
+    if (INVALID_TEXT.includes((error as { code?: string } | null)?.code)) throw new BeavoryError(INVALID_DATA, "PostgreSQL cannot store text with U+0000", { cause: error });
     throw error;
   } finally {
     client.release(discard);
@@ -69,6 +76,12 @@ export async function retryTakenNames<T>(run: () => Promise<T>): Promise<T> {
     } catch (error) {
       if (attempt === NAME_ATTEMPTS || !NAME_TAKEN.includes((error as { code?: string } | null)?.code)) throw error;
     }
+}
+
+/** An index row, and so an id, has a size limit in PostgreSQL. */
+export function refuseLongId(error: unknown): never {
+  if ((error as { code?: string } | null)?.code === PROGRAM_LIMIT_EXCEEDED) throw new BeavoryError(INVALID_DATA, "PostgreSQL cannot store an id this long", { cause: error });
+  throw error;
 }
 
 export const isUniqueViolation = (error: unknown): boolean =>

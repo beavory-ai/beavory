@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import type { CommitBatch, MessageData } from "@beavory/core";
 import { initialBatch } from "@beavory/core/testing/storage-conformance";
-import { createPostgresqlBackend } from "../src/index.js";
+import { createPostgresqlBackend } from "../src/backend.js";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 
 const { newPool, newSchema } = testDatabase();

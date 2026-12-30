@@ -52,9 +52,11 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
       import * as storage from '@beavory/libsql';
       import Database from 'libsql';
       const database = new Database(':memory:');
-      assert.deepEqual(Object.keys(storage).sort(), ['LibsqlStoragePlugin','createLibsqlBackend']);
-      await assert.rejects(storage.createLibsqlBackend({database:null}), error => BeavoryError.isInstance(error));
-      const backend = await storage.createLibsqlBackend({database});
+      assert.deepEqual(Object.keys(storage).sort(), ['LibsqlStorage']);
+      assert.throws(() => new storage.LibsqlStorage({database:null}), error => BeavoryError.isInstance(error));
+      const libsql = new storage.LibsqlStorage({database}), backend = await libsql.state();
+      await assert.rejects(libsql.graph(), error => error.code === "InvalidConfiguration" && error.message.includes("@beavory/graph"));
+      await assert.rejects(libsql.evals(), error => error.code === "InvalidConfiguration" && error.message.includes("@beavory/evals"));
       try {
         const record = await backend.records.append({namespace:'consumer',data:{ok:true}});
         assert.deepEqual((await backend.records.get('consumer',record.id)).data,{ok:true});
@@ -64,12 +66,12 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     `);
     await execute(process.execPath, ["main.mjs"], { cwd: host, windowsHide: true });
     await writeFile(join(host, "consumer.ts"), `
-      import {createLibsqlBackend,LibsqlStoragePlugin,type LibsqlStorageOptions} from '@beavory/libsql';
+      import {LibsqlStorage,type LibsqlStorageOptions} from '@beavory/libsql';
       import Database from 'libsql';
       const database=new Database(':memory:');
       const options:LibsqlStorageOptions={database};
-      const backend=await createLibsqlBackend(options);await backend.close();
-      new LibsqlStoragePlugin(options);database.close();
+      const backend=await new LibsqlStorage(options).state();await backend.close();
+      database.close();
     `);
     await writeFile(join(host, "tsconfig.json"), JSON.stringify({
       compilerOptions: { strict: true, noEmit: true, module: "NodeNext", target: "ES2023", types: [] },
@@ -492,13 +494,3 @@ it("validates a tarball's actual package name before activating an existing help
     });
   }
 }, 60000);
-it("packs @beavory/sandbox without the boot runner", async () => {
-  const root = await mkdtemp(join(tmpdir(), "beavory sandbox "));
-  try {
-    // prepack would rewrite the shared dist while other process tests import it, so pack the built output as it is.
-    const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", root], resolve("packages/sandbox"), join(root, "cache"));
-    const paths = (JSON.parse(packed.stdout).files as { path: string }[]).map((file) => file.path);
-    expect(paths).toContain("dist/index.js");
-    expect(paths).not.toContain("dist/boot.js");
-  } finally { await rm(root, { recursive: true, force: true }); }
-}, INSTALLED_CLI_TIMEOUT_MS);

@@ -1,3 +1,4 @@
+import { trialModel, trialOf } from "./engine/trial.js";
 import { ExecutionPhase } from "./state/schema.js";
 import {
   turn as turnHooks,
@@ -288,8 +289,9 @@ async function callModel(
   const attemptStartedAt = performance.now();
   let response: ModelResponse | undefined;
   try {
+    const trial = trialOf(frame.request.signal);
     for await (const chunk of streamModel(
-      adapter,
+      trial ? trialModel(trial, adapter) : adapter,
       immutable(request),
       {
         signal: frame.sink.controller.signal,

@@ -10,15 +10,8 @@ import {
 import { aggregateUsage } from "../src/trace/usage.js";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import {
-  AssistantMessage,
-  HumanMessage,
-  MessageCodec,
-  createTool,
-  defineInterruption,
-  ToolDecision,
-  createMemoryBackend,
-} from "../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, createTool, defineInterruption, ToolDecision } from "../src/index.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { Agent, Controller } from "../src/index.js";
 import { MockModel } from "../src/testing/mock-model.js";
 import { fixture } from "./test-fixture.js";
@@ -67,11 +60,10 @@ it.each(["resume", "recover"] as const)("holds Session controls while %s reads i
   });
   const { controller } = await fixture([{ text: "answer A" }], [{
     id: "pause", setup(beavory) {
-      beavory.storage.register(backend);
       beavory.interruptions.register(pause);
       beavory.hook(streamHooks.before, (_, context) => context.suspend(pause));
     },
-  }]);
+  }], { state: async () => backend });
   let continuing: Promise<unknown> | undefined;
   try {
     const session = await controller.createSession();
@@ -144,9 +136,7 @@ it.each([false, true])("rejects follow-up racing with a pending thread switch (a
     if (holdRead) { holdRead = false; enteredRead(); await readGate; }
     return value;
   };
-  const { controller, provider } = await fixture([{ text: "ok" }], [{
-    id: "gated-session", setup(beavory) { beavory.storage.register(backend); },
-  }]);
+  const { controller, provider } = await fixture([{ text: "ok" }], [], { state: async () => backend });
   try {
     const session = await controller.createSession();
     const old = await session.thread.create();
@@ -381,14 +371,7 @@ it("accepts a follow-up from a terminal observer after releasing the prior lease
   };
   const { controller, provider } = await fixture(
     [{ text: "one" }, { text: "two" }],
-    [
-      {
-        id: "slow-release",
-        setup(beavory) {
-          beavory.storage.register(backend);
-        },
-      },
-    ],
+    [], { state: async () => backend },
   );
   try {
     const session = await controller.createSession();
@@ -853,7 +836,7 @@ it("discards a follow-up whose signal aborts during its admission and keeps the 
   const blocker = blockingTool();
   const { controller, provider } = await fixture(
     [toolCall("block"), { text: "A done" }, { text: "C done" }],
-    [blocker.plugin, { id: "held-admission", setup(beavory) { beavory.storage.register(backend); } }],
+    [blocker.plugin], { state: async () => backend },
   );
   try {
     const session = await controller.createSession();
@@ -1226,4 +1209,21 @@ it("rejects a resume without an interrupt object with InvalidConfiguration, as r
       await expect(session.resume(input), JSON.stringify(input)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "resume takes { interrupt: { id }, value }" });
     await expect(session.resume(null as never)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "Call options must be an object" });
   } finally { await controller.dispose(); }
+});
+
+it("keeps showing the stored execution after a refused recover, because another Session still runs it", async () => {
+  const gate = Promise.withResolvers<void>();
+  const model = new MockModel([{ text: "One", gate: gate.promise }]);
+  const controller = new Controller({ id: "main", agent: new Agent({ id: "a", model }) });
+  await controller.initialize();
+  const owner = await controller.createSession(), other = await controller.createSession();
+  const thread = await owner.thread.create();
+  const { streamId } = await owner.followUp("Hi");
+  await vi.waitFor(() => expect(model.calls).toHaveLength(1));
+  await other.thread.switch(thread.id);
+  expect(other.state.get()).toMatchObject({ status: "running", streamId });
+  await expect(other.recover({ streamId })).rejects.toMatchObject({ code: "OwnerActive" });
+  await vi.waitFor(() => expect(other.state.get()).toMatchObject({ status: "running", streamId, error: null }));
+  gate.resolve();
+  await controller.dispose();
 });

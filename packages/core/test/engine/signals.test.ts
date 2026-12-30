@@ -317,7 +317,7 @@ it("reports a failed signal write through execution events after acknowledging r
   const controller = new Controller({
     id: "signal-write-fail",
     agent,
-    plugins: [{ id: "storage", setup(beavory) { beavory.storage.register(backend); } }],
+    storage: { state: async () => backend },
   });
   await controller.initialize();
   try {

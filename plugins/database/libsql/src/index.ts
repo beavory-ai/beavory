@@ -1,2 +1,2 @@
-export { createLibsqlBackend, type LibsqlStorageOptions } from "./backend.js";
-export { LibsqlStoragePlugin } from "./plugin.js";
+export type { LibsqlStorageOptions } from "./database.js";
+export { LibsqlStorage } from "./storage.js";

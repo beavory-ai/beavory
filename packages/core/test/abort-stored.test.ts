@@ -36,9 +36,8 @@ async function process({ backend, id }: Database, { scripts = [], id: agentId = 
   const agent = new Agent({ id: agentId, model: new MockModel(scripts), ...(tools ? { tools: { ask, work } } : {}) }) as unknown as Agent;
   const controller = new Controller({
     id: randomUUID(), agent, plugins: [
-      { id: "kept", setup(beavory) { beavory.storage.register(backend); } },
       { id: "test", setup(beavory) { beavory.hook("stream.cancel", ({ payload }) => { hooks.push(payload.reason); }); return setup(beavory as never); } },
-    ],
+    ], storage: { state: async () => backend },
   }) as unknown as Controller;
   await controller.initialize();
   return { agent, controller, runs, hooks };

@@ -1,12 +1,15 @@
-import type { ErrorInfo, JsonObject, JsonValue, Scope } from "@beavory/core";
+import type {
+  ErrorInfo, ExecutionOutput, Instruction, JsonObject, JsonValue, MessageData, ModelAttemptRecord, Scope, StreamRecord, ToolExecutionRecord, TurnRecord,
+} from "@beavory/core";
+import type { AgentRunUpdate } from "./agent-runs.js";
 import type { CHECKPOINT_VERSION } from "./engine.js";
-import type { GraphStore } from "./store.js";
 
 export const GRAPH_EVENT = {
   STARTED: "graph.started",
   STEP_START: "step.start",
   NODE_END: "node.end",
   NODE_PROGRESS: "node.progress",
+  NODE_AGENT: "node.agent",
   STEP_END: "step.end",
   SUSPENDED: "graph.suspended",
   END: "graph.end",
@@ -31,6 +34,33 @@ export interface StepEntry<S, U = Record<string, unknown>> {
   nodes: string[];
   updates: Record<string, U>;
   state: S;
+  /** The Agents that its nodes ran. */
+  agents?: readonly AgentRunEntry[];
+}
+/** What every model call of an Agent run was given beside the messages before it. */
+export interface AgentRunRequest {
+  instructions: Instruction;
+  tools: string[];
+  modelOptions: JsonObject | null;
+  output: ExecutionOutput | null;
+}
+/** One run of an Agent that a node called with its `ctx.signal`. */
+export interface AgentRunEntry {
+  step: number;
+  node: string;
+  /** The id of its stream. */
+  id: string;
+  agentId: string;
+  /** True for an Agent with a Controller: its own storage has the rest, under `stream.threadId` and `id`. */
+  stored: boolean;
+  /** Null when `stored`, or when the run was too large to keep. */
+  request: AgentRunRequest | null;
+  stream: StreamRecord;
+  turns: TurnRecord[];
+  modelAttempts: ModelAttemptRecord[];
+  toolExecutions: ToolExecutionRecord[];
+  /** Null when the run was too large to keep; its tool executions then have no arguments and results. */
+  messages: MessageData[] | null;
 }
 export interface GraphInterrupt {
   id: string;
@@ -81,6 +111,8 @@ export type GraphEventShape<State, Update, Progress extends { node: string }, In
   | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: string[] }
   | ({ type: "node.progress"; step: number } & Progress)
+  /** What a step of an Agent changed that the node called with `ctx.signal`. */
+  | { type: "node.agent"; step: number; node: string; agent: AgentRunUpdate }
   | { type: "node.end"; step: number; node: string; update: Update }
   | { type: "step.end"; step: number; state: State }
   | { type: "graph.suspended"; outcome: GraphOutcomeShape<State, Interrupt> }
@@ -89,11 +121,9 @@ export type GraphEventShape<State, Update, Progress extends { node: string }, In
 
 /** The second argument of `run` and `stream`. `Context` is what `context` takes: the contextSchema input. */
 export interface GraphCallOptions<Context = unknown> {
-  /** Stores the run, its steps and its outcome; a resume by `runId` reads the run from it. */
-  store?: GraphStore;
-  /** The new stored run's id, so a retried call does not create it twice; needs `store`. Generated otherwise. */
+  /** The new stored run's id, so a retried call does not create it twice; needs a graph with `storage`. Generated otherwise. */
   runId?: string;
-  /** The stored run's scope; needs `store`. */
+  /** The stored run's scope; needs a graph with `storage`. */
   scope?: Scope;
   /** Parsed by the graph's contextSchema (InvalidData, target `context`); a graph without one takes none (InvalidConfiguration). */
   context?: Context;
@@ -102,6 +132,6 @@ export interface GraphCallOptions<Context = unknown> {
   maxSteps?: number;
 }
 
-/** Continues a suspended run: a stored one by `runId` (needs `store`), or one from its checkpoint. */
+/** Continues a suspended run: a stored one by `runId` (needs a graph with `storage`), or one from its checkpoint. */
 export type GraphResumeTarget<Answer = { interrupt: { id: string }; value: JsonValue }> =
   ({ runId: string } | { checkpoint: GraphCheckpoint }) & { answers: readonly Answer[] };

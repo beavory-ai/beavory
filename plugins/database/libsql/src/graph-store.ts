@@ -1,7 +1,7 @@
 import { canonicalJson, immutable, limitOf, type Scope } from "@beavory/core";
 import {
-  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
-  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
+  claimGraphRun, finishGraphRun, graphAgentsAfter, graphAgentsBinding, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
+  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphAgentRecord, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@beavory/graph";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
 import { scopePredicate } from "./queries.js";
@@ -15,7 +15,7 @@ const GRAPH_STORE_CLOSED = "Graph store closed";
 export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   await initializeGraphSchema(db);
-  const runs = `${db.prefix}${GRAPH_TABLE.RUNS}`, steps = `${db.prefix}${GRAPH_TABLE.STEPS}`;
+  const runs = `${db.prefix}${GRAPH_TABLE.RUNS}`, steps = `${db.prefix}${GRAPH_TABLE.STEPS}`, agents = `${db.prefix}${GRAPH_TABLE.AGENTS}`;
   const parse = <T>(row: { body: string } | undefined): T | null => (row ? immutable(JSON.parse(row.body)) as T : null);
   const find = (graphId: string, runId: string, scope?: Scope) => {
     const where = scopePredicate(scope);
@@ -27,12 +27,18 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
       .run(run.status, run.version, canonicalJson(run), run.graphId, run.runId);
     return run;
   };
+  const saveAgents = (records: readonly GraphAgentRecord[]) => {
+    for (const record of records)
+      db.prepare(`INSERT INTO ${agents}(graph_id,run_id,step_index,started_at,id,body) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(graph_id,run_id,step_index,id) DO UPDATE SET started_at=excluded.started_at,body=excluded.body`)
+        .run(record.graphId, record.runId, record.step, record.stream.startedAt, record.id, canonicalJson(record));
+  };
   let closed = false;
   return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
-      const result = db.prepare(`INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
-        .run(run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run));
+      const result = transaction(db, () => db.prepare(`INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
+        .run(run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run)));
       return result.changes ? run : graphRunAlreadyExists(run.runId);
     },
     claim: async (graphId, runId, version, query) =>
@@ -45,10 +51,15 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
         graphStepAlreadyExists(runId, next.step.index);
       db.prepare(`INSERT INTO ${steps}(graph_id,run_id,step_index,body) VALUES(?,?,?,?)`)
         .run(graphId, runId, next.step.index, canonicalJson(next.step));
+      saveAgents(next.agents);
       return save(next.run);
     }),
     finish: async (graphId, runId, version, outcome) =>
-      transaction(db, () => save(finishGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version, outcome))),
+      transaction(db, () => {
+        const next = finishGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version, outcome);
+        saveAgents(next.agents);
+        return save(next.run);
+      }),
     get: async (graphId, runId, query) => find(graphId, runId, query?.scope),
     list: async (query) => {
       const limit = limitOf(query.limit);
@@ -74,8 +85,20 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
         return graphPage(rows.map((row) => parse<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
       }, "read");
     },
+    agents: async (graphId, runId, query = {}) => {
+      const limit = limitOf(query.limit);
+      const binding = graphAgentsBinding(graphId, runId, query.scope);
+      const after = graphAgentsAfter(query, binding);
+      return transaction(db, () => {
+        if (!find(graphId, runId, query.scope)) return { items: [], nextCursor: null };
+        const rows = db.prepare(`SELECT body FROM ${agents} WHERE graph_id=? AND run_id=?${after ? " AND (step_index,started_at,id)>(?,?,?)" : ""}
+          ORDER BY step_index,started_at,id LIMIT ?`).all(graphId, runId, ...(after ?? []), limit + 1) as { body: string }[];
+        return graphPage(rows.map((row) => parse<GraphAgentRecord>(row)!), limit, binding, (agent) => [agent.step, agent.stream.startedAt, agent.id]);
+      }, "read");
+    },
     delete: async (graphId, runId, query) => transaction(db, () => {
       if (!find(graphId, runId, query?.scope)) return false;
+      db.prepare(`DELETE FROM ${agents} WHERE graph_id=? AND run_id=?`).run(graphId, runId);
       db.prepare(`DELETE FROM ${steps} WHERE graph_id=? AND run_id=?`).run(graphId, runId);
       db.prepare(`DELETE FROM ${runs} WHERE graph_id=? AND run_id=?`).run(graphId, runId);
       return true;

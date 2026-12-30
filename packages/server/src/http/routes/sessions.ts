@@ -6,7 +6,7 @@ import {
 } from "@beavory/core";
 import {
   body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
-  SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
+  safeError, SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
 } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
@@ -121,6 +121,11 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     const options = query(c, SCOPED_PAGE_QUERY_FIELDS);
     options.scope = scoped(c.scope, options.scope);
     return json(await controller(c).listSessions(options));
+  });
+  app.get(AGENT_PATH + "/streams", async c => {
+    const options = query(c, [...SCOPED_PAGE_QUERY_FIELDS, "status"]);
+    const page = await controller(c).listStreams({ ...options, scope: scoped(c.scope, options.scope) });
+    return json({ ...page, items: page.items.map(record => ({ ...record, error: safeError(record.error) })) });
   });
   const get = (c: EndpointRequest) => sessions().get(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
   /** For GET routes of the Session itself: `?scope` filters it like `listSessions`. */

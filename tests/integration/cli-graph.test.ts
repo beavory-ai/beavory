@@ -21,7 +21,7 @@ beforeAll(async () => {
   await writeFile(join(root, "src/index.ts"), `
 import Database from "libsql";
 import { END, Graph, append, defineNodeInterruption, last } from "@beavory/graph";
-import { createLibsqlGraphStore } from "@beavory/libsql/graph";
+import { LibsqlStorage } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
 import { z } from "zod";
 const approval = defineNodeInterruption({
@@ -29,7 +29,7 @@ const approval = defineNodeInterruption({
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
-const store = await createLibsqlGraphStore({ database: new Database("graphs.db") });
+const storage = new LibsqlStorage({ database: new Database("graphs.db") });
 // Stands in for a pooled database connection that the project keeps open: the command must still exit.
 setInterval(() => {}, 60_000);
 const approvalGraph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
@@ -45,7 +45,7 @@ const waits = new Graph({ id: "waits", state: { v: last(z.number().optional()) }
   })).edge("a", END).start("a");
 const large = new Graph({ id: "large", state: { text: last(z.string().optional()) } })
   .node("a", () => ({ text: "x".repeat(1_000_000) })).edge("a", END).start("a");
-export default new Beavory({ graphs: [{ graph: approvalGraph, store }, { graph: boom, store }, { graph: waits, store }, { graph: large, store }] });
+export default new Beavory({ storage, graphs: [approvalGraph, boom, waits, large] });
 `);
 });
 afterAll(async () => {

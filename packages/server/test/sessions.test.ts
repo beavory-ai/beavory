@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, Session, createMemoryBackend, createTool, stream, type ExecutionReceipt, type PluginContext } from "@beavory/core";
+import { Agent, Controller, Session, MemoryStorage, createTool, stream, type ExecutionReceipt, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
@@ -205,13 +205,13 @@ test("a Session abort refuses a reason that cannot be stored, with or without a 
 });
 
 test.each([["model", 0, 1, "running"], ["tool", 0, 1, "running"], ["tool", 1, 1, "interrupted"], ["model", 0, Infinity, "running"]] as const)("a streamId abort answers the error when the cancel cannot be stored (%s running, commit %s, %s refusals)", async (running, at, refusals, left) => {
-  const backend = createMemoryBackend(), { commit } = backend.commits, reached = Promise.withResolvers<void>(), untilAborted = new Promise<void>(() => { });
+  const backend = await new MemoryStorage().state(), { commit } = backend.commits, reached = Promise.withResolvers<void>(), untilAborted = new Promise<void>(() => { });
   const wait = createTool({
     name: "wait", description: "Wait", inputSchema: z.object({}),
     execute: (_input, context) => new Promise<string>((_resolve, reject) => { context.signal.addEventListener("abort", () => reject(context.signal.reason)); reached.resolve(); }),
   });
   const model = new MockModel([running === "tool" ? { toolCalls: [{ name: "wait", input: {} }] } : { text: "A", gate: untilAborted }]), agent = new Agent({ id: crypto.randomUUID(), model, tools: { wait } });
-  const host = await start({ controllers: [new Controller({ id: agent.id, agent, plugins: [{ id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } }] })] }); server = host.server;
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent, storage: { state: async () => backend } })] }); server = host.server;
   const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {}), path = `/api/agents/${agent.id}/sessions/${session.id}`;
   await host.request(path + "/threads", "POST", {});
   const { data: { streamId } } = await host.request(path + "/follow-up", "POST", { input: "A" });

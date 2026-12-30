@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "vitest";
-import { Agent, AssistantMessage, Controller, MessageCodec, BeavoryError, createTool, type AgentInput } from "@beavory/core";
+import { Agent, AssistantMessage, Controller, MemoryStorage, MessageCodec, BeavoryError, createTool, type AgentInput } from "@beavory/core";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { BeavoryClient, type StateEvent, type StateStream } from "@beavory/client";
 import { z } from "zod";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@beavory/graph";
+import { END, Graph, append, defineNodeInterruption, last as lastValue } from "@beavory/graph";
 import { start } from "../../packages/server/test/helpers.js";
 
 /**
@@ -180,9 +180,9 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
   const GRAPH_FIELDS = ["runId", "status", "reason", "state", "interrupts"] as const;
   let graphs = 0, waiting = 0;
   /** `mode` picks the path: suspend for approval, throw, throw every other time, or wait until aborted. */
-  function review(id: string) {
+  function review(id: string, storage?: MemoryStorage) {
     let flaky = 0;
-    return new Graph({ id, state: { mode: lastValue(z.enum(["ask", "fail", "flaky", "wait", "done"])), approved: lastValue(z.boolean().optional()), log: append(z.string()) } })
+    return new Graph({ id, storage, state: { mode: lastValue(z.enum(["ask", "fail", "flaky", "wait", "done"])), approved: lastValue(z.boolean().optional()), log: append(z.string()) } })
       .node("work", async (state, ctx) => {
         if (state.mode === "fail" || (state.mode === "flaky" && flaky++ % 2 === 0)) throw new Error("node exploded");
         if (state.mode === "wait") { waiting++; await new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))); }
@@ -200,11 +200,11 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
     | { recover: { runId: string } };
   type Run = (input: GraphInput, options?: { signal?: AbortSignal; maxSteps?: number }) => Promise<GraphOutcome>;
   async function across(scenario: (run: Run) => Promise<GraphOutcome[]>) {
-    const core = review(`parity-core-${++graphs}`), coreStore = new MemoryGraphStore();
+    const core = review(`parity-core-${++graphs}`, new MemoryStorage());
     const served = review(`parity-served-${graphs}`);
-    const host = await start({ graphs: [{ graph: served, store: new MemoryGraphStore() }] }); server = host.server;
+    const host = await start({ graphs: [served] }); server = host.server;
     const client = new BeavoryClient({ baseURL: host.url }).getGraph(served.id);
-    const inCore = await scenario((input, options) => core.run(input, { store: coreStore, ...options }));
+    const inCore = await scenario((input, options) => core.run(input, { ...options }));
     const ran = await scenario((input, options) => client.run(input, options));
     const streamed = await scenario(async (input, options) => {
       const events = await client.stream(input, options);
@@ -269,7 +269,7 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
 
   test("the client returns the route's values, with the same relationships between their ids", async () => {
     const served = review(`parity-served-${++graphs}`);
-    const host = await start({ graphs: [{ graph: served, store: new MemoryGraphStore() }] }); server = host.server;
+    const host = await start({ graphs: [served] }); server = host.server;
     const post = async (body: object) => (await fetch(`${host.url}/api/graphs/${served.id}/run`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, options: {} }),
     })).json() as Promise<GraphOutcome>;

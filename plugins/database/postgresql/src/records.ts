@@ -9,7 +9,7 @@ import {
   type StoredRecord,
 } from "@beavory/core";
 import type { Database } from "./database.js";
-import { page, scopeFilter } from "./queries.js";
+import { page, scopeFilter, select } from "./queries.js";
 
 export function createRecordStore(db: Database): RecordStore {
   const table = db.table("records");
@@ -31,7 +31,8 @@ export function createRecordStore(db: Database): RecordStore {
       requireId(id, "record id");
       const values: unknown[] = [namespace, id];
       const scope = scopeFilter(query.scope, values);
-      const { rows } = await db.pool.query(
+      const rows = await select(
+        db.pool,
         `SELECT body FROM ${table} WHERE namespace=$1 AND id=$2 AND ${scope}`,
         values,
       );

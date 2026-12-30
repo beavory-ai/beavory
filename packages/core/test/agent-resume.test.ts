@@ -17,6 +17,7 @@ import {
   type Session,
   type Stream,
   type Tool,
+  type AgentStorage,
 } from "../src/index.js";
 import { MockModel } from "../src/testing/mock-model.js";
 import { standaloneFor } from "../src/engine/continuation.js";
@@ -130,7 +131,7 @@ it("an abort from outside a hook resolves while a run that failed before its fra
 });
 
 /** A Controller whose stream.error handler, once armed, awaits `session.abort()` of the Session it was given. */
-async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = []) {
+async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = [], storage?: AgentStorage) {
   const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "a" }]) });
   const state: { session?: Session; aborted?: string } = {};
   const controller = new Controller({
@@ -144,7 +145,8 @@ async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = [
           await state.session.abort().then(() => { state.aborted = "resolved"; }, (error) => { state.aborted = "rejected " + error.code; });
         });
       },
-    }]
+    }],
+    storage,
   });
   await controller.initialize();
   const session = await controller.createSession();
@@ -173,7 +175,7 @@ it("a stream.error handler awaiting session.abort does not block a Session input
     if (refuse) throw new BeavoryError("LeaseConflict", "Thread lease is held elsewhere");
     return acquire(...args);
   };
-  const { controller, session, state } = await failingSessionAdmission([], [{ id: "refused-lease", setup(plugin) { plugin.storage.register(backend); } }]);
+  const { controller, session, state } = await failingSessionAdmission([], [], { state: async () => backend });
   try {
     refuse = true;
     await session.followUp("work");
@@ -711,9 +713,7 @@ it.each([
     if (value === false) backend.threads.get = async (...args) => { await held(); return getThread(...args); };
     else backend.ownership.acquire = async (...args) => { const lease = await acquire(...args); await held(); return lease; };
     const controller = new Controller({
-      id: randomUUID(), agent, plugins: [
-        { id: "held-lease", setup(plugin) { plugin.storage.register(backend); } },
-      ]
+      id: randomUUID(), agent, storage: { state: async () => backend }
     });
     try {
       await controller.initialize();

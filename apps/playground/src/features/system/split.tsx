@@ -3,8 +3,7 @@ import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
 import { useMedia } from "@/hooks/use-media";
 
-const DETAILS_BESIDE = "(min-width: 64rem)";
-
+export const DETAILS_BESIDE = "(min-width: 64rem)";
 
 /**
  * A list, or a drawing, with what the user picked from it in the right column, or above it where there is no room.
@@ -17,7 +16,7 @@ export function Split({ title, details, locked, onClose, width = "w-[58%]", clas
       <div className={"flex min-w-0 flex-1 flex-col text-sm " + className}>{children}</div>
       {beside && open && (
         <aside aria-label={title} className={"flex shrink-0 flex-col border-l " + width}>
-          <div className="flex h-11 shrink-0 items-center justify-between border-b px-3 text-sm font-medium">{title}<Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><XIcon /></Button></div>
+          <div className="flex h-11 shrink-0 items-center justify-between border-b px-3 text-sm font-medium"><span className="min-w-0 truncate">{title}</span><Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}><XIcon /></Button></div>
           <div className="min-h-0 flex-1">{details}</div>
         </aside>
       )}

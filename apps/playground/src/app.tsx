@@ -105,7 +105,7 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
             <div className="flex min-w-0 flex-1 flex-col">
               {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
               <p role="status" className="sr-only">{alerts.text && alerts.label}</p>
-              <Alerts client={client} store={store} agents={agents} open={page === "alerts"} onCount={setWaiting} show={show} />
+              <Alerts client={client} store={store} agents={agents} locked={locked} open={page === "alerts"} onCount={setWaiting} show={show} />
               {page !== "alerts" && (page !== "agents" || !openAgent) && (
                 <main className="flex min-h-0 flex-1 flex-col">
                   <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />

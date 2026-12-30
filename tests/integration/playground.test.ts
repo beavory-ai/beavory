@@ -138,11 +138,11 @@ test("works on a phone's width and by keyboard", async context => {
     reached.push(await page.evaluate(() => document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent!));
     await page.keyboard.press("Tab");
   }
-  expect(reached).toEqual(expect.arrayContaining(["Chats", "Configuration", "Trace", "Approve", "Reject", "Message"]));
-  await page.getByRole("button", { name: "Trace", exact: true }).press("Enter");
-  await page.getByRole("dialog", { name: "Details" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
+  expect(reached).toEqual(expect.arrayContaining(["Chats", "Configuration", "Approve", "Reject", "Message"]));
+  await page.getByRole("button", { name: "Configuration", exact: true }).press("Enter");
+  await page.getByRole("dialog", { name: "Configuration" }).getByRole("region", { name: "Trace" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("dialog", { name: "Details" }).waitFor({ state: "hidden" });
+  await page.getByRole("dialog", { name: "Configuration" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -164,25 +164,31 @@ test("another page of the menu keeps the draft", async context => {
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
-test("starts with the run alone; the columns open, close and hide together", async context => {
+test("the chat and the configuration fold, and one of them is always open", async context => {
   const server = await start(SERVER, []);
   const opened = await openPage(server.url);
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened;
-  const chats = page.getByRole("complementary", { name: "Chat list" }), details = page.getByRole("complementary", { name: "Details" });
-  await composer(page).waitFor();
-  expect([await chats.count(), await details.count()]).toEqual([0, 0]);
-  await page.getByRole("button", { name: "Chats", exact: true }).click();
-  await chats.getByRole("button", { name: "New chat" }).waitFor();
-  await page.getByRole("button", { name: "Configuration", exact: true }).click();
-  await details.getByRole("button", { name: "Agent: assistant" }).waitFor();
-  await details.getByRole("tab", { name: "Trace" }).click();
-  await page.getByRole("button", { name: "Hide the side columns" }).click();
-  expect([await chats.count(), await details.count()]).toEqual([0, 0]);
-  await page.getByRole("button", { name: "Show the side columns" }).click();
-  expect([await chats.count(), await details.count()]).toEqual([1, 1]);
-  await page.getByRole("button", { name: "Trace", exact: true }).click();
-  expect([await chats.count(), await details.count()]).toEqual([1, 0]);
+  const lane = (name: string) => page.getByRole("button", { name, exact: true }), isOpen = async (name: string) => await lane(name).getAttribute("aria-expanded") === "true";
+  await page.getByRole("heading", { name: "What should assistant do?" }).waitFor();
+  await page.getByRole("region", { name: "Chats" }).getByRole("button", { name: "New chat" }).waitFor();
+  expect([await isOpen("Chats"), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([true, true, false]);
+  await composer(page).fill("half a message");
+  await lane("Configuration").click();
+  await page.getByRole("button", { name: "Agent: assistant" }).waitFor();
+  await page.getByRole("region", { name: "Trace" }).waitFor();
+  await lane("Chat").click();
+  expect([await composer(page).isVisible(), await lane("Chats").isVisible()]).toEqual([false, false]);
+  // Folding the last open one opens the other, with what was written in it.
+  await lane("Configuration").click();
+  expect(await composer(page).inputValue()).toBe("half a message");
+  expect([await composer(page).isVisible(), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([true, true, false]);
+  // Where there is no room for all, the chats and the configuration take turns.
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await lane("Configuration").click();
+  expect([await isOpen("Chats"), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([false, true, true]);
+  await lane("Chats").click();
+  expect([await isOpen("Chats"), await isOpen("Configuration")]).toEqual([true, false]);
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -213,7 +219,8 @@ test("an approval in Alerts runs the tool once and tells a second person that it
   // The chat asks in its place too.
   await other.goto(new URL("/tools", page.url()).href);
   await other.getByRole("button", { name: "Alerts, 1 to look at" }).click();
-  const approval = other.getByRole("main");
+  const approval = other.getByRole("main"), row = { name: "Approval", exact: true };
+  await approval.getByRole("button", row).click();
   await approval.getByText("This runs the tool for real.").waitFor();
   expect(existsSync(effect)).toBe(false);
   // This second person does not learn by itself that the run went on.
@@ -222,15 +229,63 @@ test("an approval in Alerts runs the tool once and tells a second person that it
   await other.waitForEvent("requestfailed");
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await page.getByRole("button", { name: "Alerts, 1 to look at" }).click();
+  await page.getByRole("main").getByRole("button", row).click();
   await page.getByRole("main").getByRole("button", { name: "Approve" }).click();
   await page.getByText("Nothing waits for you.").waitFor();
   await page.getByRole("button", { name: "Alerts", exact: true, includeHidden: true }).waitFor({ state: "attached" });
   await approval.getByRole("button", { name: "Approve" }).click();
   await approval.getByText("Someone already answered this.").waitFor();
+  // The reason stays when the list learns it too.
+  await other.unroute(/status=suspended/);
+  await other.getByRole("button", { name: "Alerts", exact: true }).waitFor();
+  await approval.getByText("Someone already answered this.").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
   // The chat it came from goes on by itself.
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await page.getByRole("button", { name: "Approve" }).waitFor({ state: "hidden" });
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("Alerts keeps a half-written answer, and closes the column after an answer, so that no other approval takes its place", async context => {
+  const legal = defineNodeInterruption({ id: "legal", version: 1, responseSchema: z.object({ reason: z.string() }), resolve: () => ({}) }), brand = defineNodeInterruption({ id: "brand", version: 1, responseSchema: z.boolean(), resolve: () => ({}) });
+  const graph = new Graph({ id: "article", state: { title: last(z.string()) } })
+    .node("ask legal", (_state, node) => node.suspend(legal)).node("ask brand", (_state, node) => node.suspend(brand))
+    .interruption(legal).interruption(brand).start(["ask legal", "ask brand"]).edge("ask legal", END).edge("ask brand", END);
+  const host = await new Beavory({ graphs: [graph] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await page.getByRole("button", { name: "Graphs", exact: true }).click();
+  await page.getByRole("textbox", { name: "title" }).fill("Mice");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("region", { name: "Approval" }).nth(1).waitFor();
+  await page.getByRole("button", { name: "Alerts, 2 to look at" }).click();
+  const main = page.getByRole("main"), column = main.getByRole("complementary"), row = (name: string) => main.getByRole("button", { name, exact: true }), reason = column.getByRole("textbox", { name: "reason" });
+  await row("Approval").waitFor();
+  expect(await column.count()).toBe(0);
+  await row("Question").click();
+  await reason.fill("It is fine");
+  await row("Approval").click();
+  await column.getByRole("button", { name: "Approve" }).waitFor();
+  await row("Question").click();
+  expect(await reason.inputValue()).toBe("It is fine");
+  // Back from a look at the run, the same one is open.
+  await column.getByRole("button", { name: "Open the run" }).click();
+  await page.waitForURL(/graphs/);
+  await page.goBack();
+  expect(await reason.inputValue()).toBe("It is fine");
+  await page.setViewportSize(PHONE);
+  expect(await page.getByRole("dialog", { name: "Question: article, ask legal" }).getByRole("textbox", { name: "reason" }).inputValue()).toBe("It is fine");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
+  await page.setViewportSize(DESKTOP);
+  await row("Approval").click();
+  await column.getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Alerts, 1 to look at" }).waitFor();
+  expect(await column.count()).toBe(0);
+  await row("Question").click();
+  await column.getByRole("button", { name: "Send answer" }).click();
+  await page.getByText("Nothing waits for you.").waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -255,7 +310,8 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   await page.getByRole("cell", { name: "cut off" }).waitFor({ timeout: LEASE_TIMEOUT_MS });
   await page.getByRole("button", { name: /^Alerts/ }).click();
   const alerts = page.getByRole("main");
-  await alerts.getByRole("region", { name: "Cut off" }).getByRole("button", { name: "Continue" }).click();
+  await alerts.getByRole("button", { name: "Run cut off" }).click();
+  await alerts.getByRole("complementary", { name: "Run cut off" }).getByRole("button", { name: "Continue" }).click();
   await alerts.getByText("Nothing waits for you.").waitFor();
   await page.goBack();
   await page.getByRole("cell", { name: "cancelled" }).click();
@@ -406,7 +462,8 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "needs an answer" }).waitFor();
   await page.getByRole("button", { name: /^Alerts/ }).click();
-  await page.getByRole("region", { name: "Experiments that need you" }).getByText("1 result needs an answer").waitFor();
+  await page.getByRole("button", { name: "Experiment waits" }).click();
+  await page.getByRole("complementary", { name: "Experiment waits" }).getByText("1 result needs an answer").waitFor();
   await page.goBack();
   await page.getByRole("button", { name: "needs an answer" }).click();
   await page.getByRole("textbox", { name: "Its result" }).fill("42");
@@ -446,7 +503,11 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByText("Looks for thanks").first().waitFor();
   // Both ended, which Alerts tells once.
   await menu("Alerts, 2 to look at");
-  await page.getByRole("main").getByRole("button", { name: /The experiment on orders ended\s*, new\s*0 of 1 passed/ }).click();
+  const ended = page.getByRole("main").getByRole("button", { name: /^Experiment ended\s*, new$/ });
+  await ended.nth(1).waitFor();
+  await ended.first().click();
+  await page.getByRole("complementary", { name: "Experiment ended" }).getByText("0 of 1 passed").waitFor();
+  await page.getByRole("button", { name: "Open the experiment" }).click();
   await page.getByRole("button", { name: "failed", exact: true }).waitFor();
   await page.getByRole("button", { name: "Alerts", exact: true }).waitFor();
 

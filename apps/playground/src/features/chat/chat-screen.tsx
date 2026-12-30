@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from "react";
 import type { AgentInfo, State } from "@beavory/client";
+import { Hero } from "@/components/hero";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
@@ -123,11 +124,10 @@ function Checkpoint({ label, action, hint, onAction }: { label: string; action: 
 
 function Welcome({ agent, stored }: { agent: AgentInfo; stored: boolean }) {
   return (
-    <div className="m-auto flex max-w-sm flex-col gap-1 text-center text-sm text-muted-foreground">
-      <h2 className="font-medium wrap-anywhere text-foreground">Run {agent.id}</h2>
+    <Hero title={`What should ${agent.id} do?`}>
       <p>Send an input to see each model and tool call it makes.</p>
       {!stored && <p>This agent does not store its chats. They end when you close this tab.</p>}
-    </div>
+    </Hero>
   );
 }
 

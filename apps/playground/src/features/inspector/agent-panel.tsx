@@ -29,16 +29,14 @@ export function AgentPanel({ client, store, agents, agent, onAgent, settings, on
   const instructions = agent.instructions.sections.filter(section => section.content);
   return (
     <div className="flex flex-col gap-5 text-sm">
-      <Section title="Agent">
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Picker label={"Agent: " + agent.id} value={agent.id} />} />
-          <DropdownMenuContent align="start" className="max-h-96">
-            <DropdownMenuRadioGroup value={agent.id} onValueChange={onAgent}>
-              {agents.map(({ id }) => <DropdownMenuRadioItem closeOnClick key={id} value={id}>{id}</DropdownMenuRadioItem>)}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </Section>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Picker label={"Agent: " + agent.id} value={agent.id} />} />
+        <DropdownMenuContent align="start" className="max-h-96">
+          <DropdownMenuRadioGroup value={agent.id} onValueChange={onAgent}>
+            {agents.map(({ id }) => <DropdownMenuRadioItem closeOnClick key={id} value={id}>{id}</DropdownMenuRadioItem>)}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       {form && <Section title="Context"><JsonFormFields form={form} values={settings.context} onChange={context => onSettings({ context })} jsonLabel="Context as JSON" /></Section>}
       <Section title="Instructions">
         {instructions.length === 0 && <p className="text-muted-foreground">None</p>}

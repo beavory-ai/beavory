@@ -11,7 +11,7 @@ import { shouldSend } from "@/lib/composer";
 import { routePath } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
-export const titleOf = ({ metadata: { title }, id }: ThreadData): string => typeof title === "string" && title ? title : "Chat " + id.slice(0, 8);
+export const titleOf = ({ metadata: { title }, id }: Pick<ThreadData, "id" | "metadata">): string => typeof title === "string" && title ? title : "Chat " + id.slice(0, 8);
 
 interface Props {
   agentId: string;

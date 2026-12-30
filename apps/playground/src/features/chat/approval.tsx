@@ -17,8 +17,8 @@ export const problemOf = (error: unknown): string => {
 
 export interface AskingTool { id: string; toolName: string; arguments: JsonObject }
 export type Question = Pick<Interrupt, "kind" | "payload" | "responseJsonSchema" | "actionRef">;
-export function Approval({ interrupt, tools, asker = "agent", onAnswer }: { interrupt: Question; tools: readonly AskingTool[]; asker?: "agent" | "graph"; onAnswer: (value: JsonValue) => Promise<void> }) {
-  const [values, setValues] = useState<FormValues>({}), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+export function Approval({ interrupt, tools, asker = "agent", draft = {}, onDraft, onAnswer }: { interrupt: Question; tools: readonly AskingTool[]; asker?: "agent" | "graph"; /** What was written before it was taken off the page. */ draft?: FormValues; onDraft?: (values: FormValues) => void; onAnswer: (value: JsonValue) => Promise<void> }) {
+  const [values, setValues] = useState(draft), [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
   const form = describeForm(interrupt.responseJsonSchema);
   const action = interrupt.actionRef as { toolExecutionId?: string; toolName?: string } | null;
   const tool = action && tools.find(({ id }) => id === action.toolExecutionId);
@@ -40,7 +40,7 @@ export function Approval({ interrupt, tools, asker = "agent", onAnswer }: { inte
       {hasContent(interrupt.payload) && <Json title={name && !asksItself ? "Details" : "Question"} value={interrupt.payload} />}
       {tool && hasContent(tool.arguments) && <Json title="Arguments" value={tool.arguments} />}
       <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); void answer(values); }}>
-        <JsonFormFields form={form} values={values} onChange={setValues} jsonLabel="Answer as JSON" />
+        <JsonFormFields form={form} values={values} onChange={next => { setValues(next); onDraft?.(next); }} jsonLabel="Answer as JSON" />
         {problem && <p role="alert" className="text-destructive">{problem}</p>}
         <ConfirmationActions>
           {form.kind === "confirm" ? <>

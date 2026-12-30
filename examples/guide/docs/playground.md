@@ -39,7 +39,7 @@ Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
 ## Configuration
 
-The **Agents** page starts with the run alone. Buttons at the top open columns beside it, and the last one hides or shows them all. **Chats**, at the left, lists the chats before and starts a new one. At the right, **Trace** and **Configuration** share a column.
+The **Agents** page has two areas. **Chat** has the run, with the list of chats and **New chat** beside it. **Configuration** has the agent and, below it, the trace of the run. The panel icon at the top of each folds it to a strip or opens it again. Fold the chat to give the whole page to the configuration. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
 
 The configuration holds what the next run uses:
 
@@ -62,7 +62,7 @@ The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index
 - **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.
 - **Restore**, after each earlier answer, is a checkpoint: it continues from that point in a copy of the chat, and the original stays.
 - **Continue** appears when a run failed or was cut off, for example because the server crashed. The run goes on from its last saved step, and finished tools do not run again. After a crash this works once the lost process no longer owns the run, up to 30 seconds later. A run cut off during a model call needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover).
-- **Chats** keeps the chats before. Rename or delete them there.
+- **Chats** keeps the earlier chats. Rename or delete them there.
 - **Commands**: a tool that runs a command, such as `exec_command`, shows it in a terminal.
 
 Tools run for real: an agent that sends email in your application sends it from here too.
@@ -89,7 +89,7 @@ The nodes run for real. The runs are kept in the [storage](graph/storage.md) of 
 
 ## Look inside a run
 
-**Trace** shows the run of this chat while it happens: a tree of the run with its model and tool calls, each with its time and status. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
+**Trace**, in the configuration, shows the run of this chat while it happens: a tree of the run with its model and tool calls, each with its time and status. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
 
 **What the model saw**, in a model call, is what that call was given: the instructions, every message, the names of the tools, the model options and the required output. It is read from the step stored before the call. When a plugin has a hook that may change the request after that, the page names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
 
@@ -135,11 +135,11 @@ An experiment asks the model for real, but does not run your tools, except those
 
 ## See everything in Alerts
 
-The page **Alerts** gathers what needs you and what happened on the whole server, and the menu shows how many there are to look at. A **!** means that something could not be read:
+The page **Alerts** lists what needs you and what happened on the whole server. Click one to read all of it and answer beside the list. The menu shows how many there are to look at. A **!** means that something could not be read:
 
-- **Approvals and questions** of every agent and graph, the longest waiting first, up to 50 runs of each at a time. Answer there, or open the run and answer in its place.
-- **Cut off** runs that started in the last 7 days and whose server stopped. Click **Continue** to go on with one.
-- **Experiments that need you**, from the last 7 days: a case waits for an answer, or the server stopped.
+- **Approval** or **Question**: from every agent and graph, the longest waiting first, up to 50 runs of each at a time. Answer beside the list, or open the run and answer in its place.
+- **Run cut off**: a run that started in the last 7 days and whose server stopped. Click **Continue** to go on with it.
+- **Experiment waits** or **Experiment cut off**, from the last 7 days: a case waits for an answer, or the server stopped.
 - **Last 24 hours**: runs that failed, experiments that ended and answers that users disliked. They no longer count once you leave the page, in this browser. A failed run that started more than 7 days ago is only in Traces.
 
 Approving runs the tool for real. Two people can look at the same approval: the first answer counts, the second person reads that it is answered, and the tool runs once. A graph that asks several questions at once goes on when all are answered.

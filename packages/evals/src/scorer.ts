@@ -3,6 +3,8 @@ import { INVALID_CONFIGURATION } from "./errors.js";
 import type { EvalCaseContent, EvalResult, EvalScore, ScorerDescription } from "./types.js";
 
 const INVALID_DATA = "InvalidData";
+/** It is part of keys, and PostgreSQL limits the length of those. */
+const MAX_ID_CHARS = 200;
 
 /** What a scorer may look at. All of it can also be read from a stored run. */
 export type ScorerInput = Pick<EvalCaseContent, "input" | "context" | "expected" | "metadata"> & Pick<EvalResult, "output" | "text" | "tools" | "usage" | "durationMs">
@@ -38,6 +40,7 @@ export function defineScorer({ id, min, score }: ScorerOptions): Scorer {
 
 export function describeScorer(id: string, min?: number): Pick<ScorerDescription, "id" | "min"> {
   requireId(id, "scorer id");
+  if (id.length > MAX_ID_CHARS) fail(INVALID_CONFIGURATION, `A scorer id has at most ${MAX_ID_CHARS} characters`);
   if (min !== undefined && !isScore(min)) fail(INVALID_CONFIGURATION, `min of scorer ${id} must be a number from 0 to 1`);
   return { id, min: min ?? null };
 }

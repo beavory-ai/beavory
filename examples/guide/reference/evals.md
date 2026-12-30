@@ -181,7 +181,7 @@ Scores the runs that a Controller stored. See [Monitor and feedback](../docs/eva
 | --- | --- | --- | --- |
 | `agentId` | `string` | required | Its runs must be stored by a Controller, otherwise `InvalidConfiguration`. |
 | `scorers` | `readonly string[]` | required | Ids of scorers of this `Evals`. |
-| `sample` | `number` | `1` | The share of the runs to score, 0 to 1. Decided from the run's id, so every pass and server decides alike. |
+| `sample` | `number` | `1` | The share of the runs to score, 0 to 1. Decided from the run's id, so every pass and server decides alike. Applies to every run not scored yet. |
 | `limit` | `number` | `100` | Runs this pass scores at most, 1 to 1000. |
 | `concurrency` | `number` | `4` | Runs scored at a time, 1 to 100. |
 | `since` | `string` | now | ISO date. Used only by the first pass of this Agent and `scope`: where to start. |
@@ -193,10 +193,10 @@ Scores the runs that a Controller stored. See [Monitor and feedback](../docs/eva
 | Field | Description |
 | --- | --- |
 | `scored` | Runs whose scorers all answered |
-| `errors` | Runs with a scorer that broke, and runs given up because more than 1000 were waiting to end |
-| `remaining` | Runs left for the next pass. `null` when another pass holds the monitor and this one did nothing |
+| `errors` | Runs with a scorer that broke, and runs given up because more than 1000 were waiting to end or to be recovered |
+| `remaining` | Runs left for the next pass: at least so many, and 0 only when none is. `null` when another pass holds the monitor and this one did nothing |
 
-Only `completed` and `stopped` runs are scored. A scorer that broke is tried in three passes, then its error is stored as the score. The pass holds the monitor for 5 minutes after its last write (`EVAL_LEASE_MS`) and renews it while it works; a pass that lost it rejects with `EvalConflict`.
+Only `completed` and `stopped` runs are scored, and a `failed` one that is recovered within a day of its start. Of the runs that wait for more than an hour, a pass looks at 100. A scorer that broke, or gave no answer in 5 minutes, is tried in three passes, then its error is stored as the score. So is a reason of more than 100,000 characters. The pass holds the monitor for 5 minutes after its last write (`EVAL_LEASE_MS`) and renews it while it works; a pass that lost it rejects with `EvalConflict`.
 
 ### EvalRunScore
 
@@ -241,7 +241,7 @@ defineScorer(options: {
 }): Scorer
 ```
 
-`ScorerInput` has `input`, `context`, `expected` and `metadata` of the case, and `text`, `output`, `messages`, `tools`, `usage` and `durationMs` of the result. For a real run, `expected` is `{}` and `metadata` is `null`. `ScoreValue` is a number from 0 to 1, a boolean, `{ score, reason? }` or `null` when the scorer does not apply. A scorer that throws or returns something else makes the result an `error`.
+`ScorerInput` has `input`, `context`, `expected` and `metadata` of the case, and `text`, `output`, `messages`, `tools`, `usage` and `durationMs` of the result. For a real run, `expected` is `{}` and `metadata` is `null`. An `id` has at most 200 characters. `ScoreValue` is a number from 0 to 1, a boolean, `{ score, reason? }` or `null` when the scorer does not apply. A scorer that throws or returns something else makes the result an `error`.
 
 ## EvalStore
 

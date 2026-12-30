@@ -428,3 +428,30 @@ it("exports the rules a store of one's own needs", () => {
   ])
     expect((entry as Record<string, unknown>)[name], name).toBeTypeOf("function");
 });
+
+it("refuses an answer that another one overtook, and leaves the experiment as it was", async () => {
+  const busy = defineScorer({ id: "busy", score: () => { throw new Error("busy"); } }), store = new MemoryEvalStore();
+  const { evals, model } = await setup([call(1), { text: "Refunded" }], { scorers: [busy], scorerIds: ["busy"], store });
+  const { id } = await evals.experiments.run({ datasetId: "d" }), [result] = (await evals.experiments.results(id)).items;
+  const answers = [{ tool: "refund", arguments: { order: 1 }, output: 1 }], read = store.getResult.bind(store);
+  let late!: () => void;
+  // The second answer read the result while it still waited.
+  vi.spyOn(store, "getResult").mockImplementationOnce(async (...args) => {
+    const seen = await read(...args);
+    await new Promise<void>((resolve) => { late = resolve; });
+    return seen;
+  });
+  const second = evals.experiments.answer(id, { resultId: result!.id, answers });
+  await evals.experiments.answer(id, { resultId: result!.id, answers });
+  const { summary } = await ended(evals, id, "completed");
+  expect(summary.errors).toBe(1);
+  late();
+  await expect(second).rejects.toEqual(code("EvalConflict"));
+  expect(await evals.experiments.get(id)).toMatchObject({ status: "completed" });
+  expect((await evals.cases.get("c0"))!.toolResults).toEqual(answers);
+  expect(model.calls).toHaveLength(2);
+});
+
+it("refuses a scorer id too long for a key", () => {
+  expect(() => defineScorer({ id: "x".repeat(201), score: () => 1 })).toThrow(code("InvalidConfiguration"));
+});

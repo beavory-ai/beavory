@@ -155,7 +155,8 @@ export interface TrialAgent {
   tools(): readonly Tool[];
   model(selection?: ModelSelection): ModelRef;
   /** Null when no such run is stored in the scope, undefined when the Agent stores none. */
-  readRun(streamId: string, scope?: Scope): Promise<StoredRun | null | undefined>;
+  /** `walks`, a map of its own, lets the reads of one job share what they read. */
+  readRun(streamId: string, scope?: Scope, walks?: Map<string, never>): Promise<StoredRun | null | undefined>;
   storesRuns(): boolean;
   runs(query: { scope?: Scope; limit?: number; cursor?: string }): Promise<Page<StreamRecord>>;
   run(streamId: string, scope?: Scope): Promise<StreamRecord | null>;

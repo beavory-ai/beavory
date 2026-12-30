@@ -1,5 +1,5 @@
 import {
-  aggregateUsage, assertStorableJson, BeavoryError, errorInfo, STREAM_STATUS, type Agent, type JsonObject, type Page, type Scope, type StreamStatus, type StreamRecord,
+  aggregateUsage, assertStorableJson, BeavoryError, errorInfo, fail, STREAM_STATUS, type Agent, type JsonObject, type Page, type Scope, type StreamStatus, type StreamRecord,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { BeavoryEvalError } from "./errors.js";
@@ -13,9 +13,18 @@ import type { EvalMonitor, EvalMonitorPosition, EvalRunScore, EvalToolCall } fro
 const LEASE_RENEW_INTERVAL_MS = EVAL_LEASE_MS / 3;
 /** Servers' clocks differ, so a run that started earlier may be listed later; the runs of the last minute are listed again. */
 const OVERLAP_MS = 60_000;
-/** A longer backlog stays unlisted until there is room, and of runs that do not end the oldest are given up. */
+/** A longer backlog stays unlisted until there is room, and of runs that wait for longer than that the oldest are given up. */
 const MAX_PENDING = 1_000;
 const MAX_TRIES = 3;
+/** How long a failed run may still be recovered, from its start. */
+const RECOVERY_MS = 24 * 3_600_000;
+/** Runs that started earlier and still wait, often for a person who never answers, take turns: so many a pass. */
+const OLD_WAITING_MS = 3_600_000;
+const MAX_OLD_CHECKS = 100;
+const SCORER_TIMEOUT_MS = 5 * 60_000;
+/** Of a reason or an error; more is a mistake, and some databases refuse it. */
+const MAX_TEXT_CHARS = 100_000;
+const INVALID_DATA = "InvalidData";
 const PAGE_LIMIT = 200;
 /** From here on feedback passes. */
 const GOOD_FEEDBACK = 0.5;
@@ -43,9 +52,9 @@ export interface RunMonitorOptions {
 export interface EvalMonitorPass {
   /** Runs whose scorers all answered. */
   scored: number;
-  /** Runs with a scorer that broke, which three passes try, and runs given up because they never ended. */
+  /** Runs with a scorer that broke, which three passes try, and runs given up because too many wait to end. */
   errors: number;
-  /** Runs left for the next pass; null when another pass is at work and this one did nothing. */
+  /** Runs left for the next pass, or more when the pass had no room to look for new ones; null when another pass is at work and this one did nothing. */
   remaining: number | null;
 }
 export interface CreateFeedback {
@@ -75,13 +84,14 @@ export class MonitorPass {
   readonly #lost = new AbortController();
   readonly #signal: AbortSignal;
   #monitor: EvalMonitor;
-  /** What the next pass would have to look at if this one ended now, oldest first. */
+  /** What the next pass would have to look at if this one ended now. */
   readonly #pending: Map<string, Pending>;
   #scannedTo: string;
   /** New runs that found no room in `pending`. */
   #unlisted = 0;
   /** Runs this pass or an earlier one is done with. */
   readonly #handled: { id: string; at: string }[];
+  readonly #walks = new Map<string, never>();
   #taken = 0;
   #scored = 0;
   #errors = 0;
@@ -106,18 +116,13 @@ export class MonitorPass {
       });
     }, LEASE_RENEW_INTERVAL_MS);
     try {
-      await this.#list();
-      const work = [...this.#pending.values()].values();
-      const worker = async () => {
-        for (const run of work) {
-          this.#signal.throwIfAborted();
-          await this.#look(run);
-        }
-      };
-      await Promise.all(Array.from({ length: this.#options.concurrency }, () => worker().catch((error) => {
-        this.#lost.abort(error);
-        throw error;
-      })));
+      // A backlog is walked again only when it is needed.
+      for (let listed = false; !listed;) {
+        listed = this.#ready().length <= this.#options.limit;
+        if (listed) await this.#list();
+        await this.#work();
+        if (this.#ready().length) break;
+      }
     } catch (error) {
       // When this write fails too, the lease ends by itself.
       await this.#finish().catch(() => { });
@@ -129,15 +134,30 @@ export class MonitorPass {
     return { scored: this.#scored, errors: this.#errors, remaining: this.#ready().length + this.#unlisted };
   }
 
-  #ready = () => [...this.#pending.values()].filter(({ open }) => !open);
+  #ready = () => [...this.#pending.values()].filter(({ waitsFor }) => !waitsFor);
+
+  async #work(): Promise<void> {
+    const old = new Date(Date.now() - OLD_WAITING_MS).toISOString();
+    let checks = MAX_OLD_CHECKS;
+    const work = [...this.#pending.values()].filter(({ waitsFor, at }) => !waitsFor || at > old || checks-- > 0).values();
+    const worker = async () => {
+      for (const run of work) {
+        this.#signal.throwIfAborted();
+        await this.#look(run);
+      }
+    };
+    // All of them end before the pass does, so nothing is written after it.
+    const ended = await Promise.allSettled(Array.from({ length: this.#options.concurrency }, () => worker().catch((error) => {
+      this.#lost.abort(error);
+      throw error;
+    })));
+    for (const one of ended) if (one.status === "rejected") throw one.reason;
+  }
 
   /** Adds the runs that started since the last pass. */
   async #list(): Promise<void> {
-    const waiting = this.#ready().length;
-    // A backlog is walked again only when it is needed.
-    if (waiting >= this.#options.limit) return;
     const { scannedTo, recent, scope } = this.#monitor, known = new Set([...recent.map(({ id }) => id), ...this.#pending.keys()]);
-    const settled = new Date(Date.now() - OVERLAP_MS).toISOString(), room = MAX_PENDING - waiting;
+    const settled = new Date(Date.now() - OVERLAP_MS).toISOString(), room = MAX_PENDING - this.#ready().length;
     let found: Pending[] = [];
     // Newest first, so the oldest are kept.
     const trim = () => {
@@ -149,8 +169,8 @@ export class MonitorPass {
       const { items, nextCursor }: Page<StreamRecord> = await this.#trial.runs({ scope, limit: PAGE_LIMIT, cursor });
       for (const { id, startedAt: at, status } of items) {
         if (at < scannedTo) break walk;
-        if (!known.has(id) && (SCORED.includes(status) || !ENDED.includes(status)) && inSample(id, this.#options.sample))
-          found.push({ id, at, tries: 0, scorers: null, open: !ENDED.includes(status) });
+        const waitsFor = waitOf(status, at);
+        if (!known.has(id) && waitsFor !== undefined && inSample(id, this.#options.sample)) found.push({ id, at, tries: 0, scorers: null, waitsFor });
       }
       trim();
       if (!nextCursor) break;
@@ -164,16 +184,19 @@ export class MonitorPass {
 
   async #look(run: Pending): Promise<void> {
     const { scope } = this.#monitor, { store, agent, scorers, limit } = this.#options;
-    if (run.open) {
-      const stream = await this.#trial.run(run.id, scope);
-      if (stream && !ENDED.includes(stream.status)) return;
-      if (!stream || !SCORED.includes(stream.status)) return this.#done(run);
-      run = { ...run, open: false };
+    if (!inSample(run.id, this.#options.sample)) return this.#done(run);
+    if (run.waitsFor) {
+      const stream = await this.#trial.run(run.id, scope), waitsFor = stream ? waitOf(stream.status, run.at) : undefined;
+      if (waitsFor === undefined) return this.#done(run);
+      run = { ...run, waitsFor };
+      // To the end, so that the old ones take turns.
+      if (waitsFor) this.#pending.delete(run.id);
       this.#pending.set(run.id, run);
+      if (waitsFor) return;
     }
     if (this.#taken >= limit) return;
     this.#taken++;
-    const stored = await this.#trial.readRun(run.id, scope);
+    const stored = await this.#trial.readRun(run.id, scope, this.#walks);
     if (!stored?.outcome || !SCORED.includes(stored.status)) return this.#done(run);
     // A pass that crashed stored scores but not its position.
     const { items } = await store.listRunScores({ agentId: agent.id, streamId: run.id, limit: PAGE_LIMIT }), has = new Set(items.map(({ scorer }) => scorer));
@@ -182,7 +205,7 @@ export class MonitorPass {
       this.#taken--;
       return this.#done(run);
     }
-    const settled = await settleScores(left, inputOf(agent, stored), this.#signal);
+    const input = inputOf(agent, stored), settled = await Promise.all(left.map((scorer) => this.#score(scorer, input)));
     const rows: EvalRunScore[] = [], broken: string[] = [];
     for (const [index, { score, usage, error: failure }] of settled.entries()) {
       const { id: scorer } = left[index]!, { score: value = null, passed = null, reason = null } = score ?? {};
@@ -195,11 +218,27 @@ export class MonitorPass {
       if (run.tries + 1 >= MAX_TRIES) rows.push({ ...row, error: storableError(error) });
     }
     this.#signal.throwIfAborted();
-    if (rows.length) await store.saveRunScores(rows);
+    // Who deletes a conversation deletes its scores right after.
+    if (rows.length && !await this.#trial.run(run.id, scope)) return this.#done(run);
+    if (rows.length) await store.saveRunScores(rows).catch((error) => {
+      if (!BeavoryError.isInstance(error) || error.code !== INVALID_DATA) throw error;
+      return store.saveRunScores(rows.map((row) => ({ ...row, score: null, passed: null, reason: null, error: storableError(errorInfo(error)) })));
+    });
     if (!broken.length) this.#scored++;
     else this.#errors++;
     if (broken.length && run.tries + 1 < MAX_TRIES) this.#pending.set(run.id, { ...run, tries: run.tries + 1, scorers: broken });
     else this.#done(run);
+  }
+
+  async #score(scorer: Scorer, input: ScorerInput) {
+    const late = AbortSignal.timeout(SCORER_TIMEOUT_MS);
+    try {
+      return (await settleScores([scorer], input, AbortSignal.any([this.#signal, late])))[0]!;
+    } catch (error) {
+      if (!late.aborted) throw error;
+      this.#signal.throwIfAborted();
+      return { score: null, usage: aggregateUsage([]), error: errorInfo(new Error(`Scorer ${scorer.id} gave no answer in ${SCORER_TIMEOUT_MS / 60_000} minutes`)) };
+    }
   }
 
   #done({ id, at }: Pending): void {
@@ -208,10 +247,11 @@ export class MonitorPass {
   }
 
   async #finish(): Promise<void> {
-    const open = [...this.#pending.values()].filter((run) => run.open);
-    for (const run of open.slice(0, Math.max(0, open.length - MAX_PENDING))) {
+    // Failed runs go first, then the oldest.
+    const waiting = [...this.#pending.values()].filter(({ waitsFor }) => waitsFor).sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
+    for (const run of waiting.slice(0, Math.max(0, waiting.length - MAX_PENDING))) {
       this.#done(run);
-      this.#errors++;
+      if (run.waitsFor === "end") this.#errors++;
     }
     const pending = [...this.#pending.values()], recent = this.#handled.filter(({ at }) => at >= this.#scannedTo);
     await this.#write((version) => this.#options.store.finishMonitor(this.#monitor.id, version, { scannedTo: this.#scannedTo, recent, pending }));
@@ -223,6 +263,14 @@ export class MonitorPass {
     return written;
   }
 }
+
+/** What a run waits for before it can be scored: null for nothing, undefined when it never will be. */
+function waitOf(status: StreamStatus, startedAt: string): Pending["waitsFor"] | undefined {
+  if (SCORED.includes(status)) return null;
+  if (!ENDED.includes(status)) return "end";
+  return status === STREAM_STATUS.FAILED && Date.parse(startedAt) > Date.now() - RECOVERY_MS ? "recovery" : undefined;
+}
+const rank = ({ waitsFor, at }: Pending) => (waitsFor === "end" ? "1" : "0") + at;
 
 /** Decided from the id, so that every pass and server decides alike. */
 const inSample = (id: string, sample: number): boolean => createHash("sha256").update(id).digest().readUInt32BE() < sample * 2 ** 32;
@@ -251,6 +299,7 @@ const rowOf = ({ id: streamId, agentId, threadId, scope, startedAt }: StreamReco
 function unstorable(value: unknown) {
   try {
     assertStorableJson(value as never);
+    if (value !== null && JSON.stringify(value).length > MAX_TEXT_CHARS) fail(INVALID_DATA, `A reason or an error has more than ${MAX_TEXT_CHARS} characters`);
     return null;
   } catch (error) {
     return errorInfo(error);

@@ -358,7 +358,7 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       expect(await store.claimMonitor({ agentId: AGENT, scope: {}, since })).not.toBeNull();
       const { id, version } = claimed!, renewed = await store.renewMonitor(id, version);
       await expect(store.renewMonitor(id, version)).rejects.toEqual(code("EvalConflict"));
-      const position = { scannedTo: "2026-01-02T00:00:00.000Z", recent: [{ id: "s1", at: "2026-01-02T00:00:00.000Z" }], pending: [{ id: "s2", at: since, tries: 1, scorers: ["polite"], open: false }] };
+      const position = { scannedTo: "2026-01-02T00:00:00.000Z", recent: [{ id: "s1", at: "2026-01-02T00:00:00.000Z" }], pending: [{ id: "s2", at: since, tries: 1, scorers: ["polite"], waitsFor: null }] };
       await store.finishMonitor(id, renewed.version, position);
       await expect(store.finishMonitor(id, renewed.version, position)).rejects.toEqual(code("EvalConflict"));
       const again = await store.claimMonitor({ ...first, since: "2020-01-01T00:00:00.000Z" });
@@ -371,6 +371,8 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
 
     it("keeps one score per run and scorer, lists the newest runs first and counts them per day", withStore(async (store) => {
       const day = (n: number) => `2026-01-0${n}T10:00:00.000Z`;
+      await Promise.all([0, 1, 0, 1].map((score) => store.saveRunScores([runScore("s0", null, score, day(1), { agentId: "clicks" })])));
+      expect((await store.listRunScores({ agentId: "clicks" })).items).toHaveLength(1);
       await store.saveRunScores([runScore("s1", "polite", 0.5, day(1)), runScore("s1", "kind", 1, day(1), { passed: true })]);
       await store.saveRunScores([runScore("s2", "polite", 0, day(2), { passed: false }), runScore("s2", null, 0, day(2), { passed: false, reason: "Bad" })]);
       await store.saveRunScores([runScore("s3", "polite", 1, day(2)), runScore("s3", "kind", null, day(2), { error: ERROR })]);

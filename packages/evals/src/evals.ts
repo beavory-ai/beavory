@@ -228,7 +228,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       } catch (error) {
         // As it was. When this write fails too, the lease ends by itself.
         const { status, error: failure } = experiment;
-        await this.#store.finishExperiment(id, claimed.version, status === "failed" ? { status, error: failure! } : { status: "waiting" }).catch(() => { });
+        await this.#store.finishExperiment(id, claimed.version, status === "failed" ? { status, error: failure! } : { status: status === "completed" ? status : "waiting" }).catch(() => { });
         throw error;
       }
     }
@@ -253,11 +253,15 @@ export class Evals<A extends AnyAgent = AnyAgent> {
 
   async #answer(id: string, { resultId, answers: given }: { resultId: string; answers: readonly EvalAnswer[] }, options?: ContinueExperimentOptions): Promise<EvalExperiment> {
     const answers = parseAnswers(given), scope = options?.scope;
-    const result = await this.#store.getResult(resultId, { scope });
-    if (result?.experimentId !== id) evalError(EVAL_ERROR_CODE.RESULT_NOT_FOUND, "Result not found: " + resultId);
-    if (result!.status !== EVAL_RESULT_STATUS.WAITING) evalError(EVAL_ERROR_CODE.CONFLICT, `Result ${resultId} is ${result!.status}`, { status: result!.status });
-    // Claimed first, so that an experiment that cannot continue leaves the case as it is.
-    return this.#continue(id, options, () => this.#store.answerCase(result!.caseId, answers, { scope }));
+    const waiting = async () => {
+      const result = await this.#store.getResult(resultId, { scope });
+      if (result?.experimentId !== id) evalError(EVAL_ERROR_CODE.RESULT_NOT_FOUND, "Result not found: " + resultId);
+      if (result!.status !== EVAL_RESULT_STATUS.WAITING) evalError(EVAL_ERROR_CODE.CONFLICT, `Result ${resultId} is ${result!.status}`, { status: result!.status });
+      return result!;
+    };
+    await waiting();
+    // Claimed first, so that an experiment that cannot continue leaves the case as it is. Another answer may have come before the claim.
+    return this.#continue(id, options, async () => this.#store.answerCase((await waiting()).caseId, answers, { scope }));
   }
 
   async #cancel(id: string, query?: StateQuery): Promise<EvalExperiment> {

@@ -143,9 +143,9 @@ await evals.feedback.create({ streamId, score: 0, comment: "Wrong order" });
 const { items } = await evals.monitor.scores({ agentId: "support", passed: false });
 ```
 
-`monitor.run` scores the runs that the agent's Controller stored since the last pass, each once per scorer, also when several servers call it. Call it from a timer or a cron job of your own: judges cost tokens. The first pass starts from now unless you give `since`. It runs no agent, tool or hook again. A scorer that broke is tried in three passes.
+`monitor.run` scores the runs that the agent's Controller stored since the last pass. Each gets one score per scorer, also when several servers call it. Call it from a timer or a cron job of your own: judges cost tokens. The first pass starts from now unless you give `since`. It runs no agent, tool or hook again. A scorer that broke is tried in three passes. A failed run counts when it is recovered within a day.
 
-`feedback.create` keeps one opinion per run, from 0 to 1. `monitor.scores`, `monitor.summary` (per day) and `monitor.delete` read and delete both. Scores hold ids, not the conversation, but a judge's reason may quote it. See [Monitor and feedback](../../examples/guide/docs/evals/monitor.md).
+`feedback.create` keeps one opinion per run, from 0 to 1. `monitor.scores`, `monitor.summary` (per day) and `monitor.delete` read and delete both. Scores hold ids, not the conversation, but a judge's reason may quote it. Before you let browsers send feedback, let normal users call only that route: the others can start experiments. See [Monitor and feedback](../../examples/guide/docs/evals/monitor.md).
 
 ## Over HTTP
 

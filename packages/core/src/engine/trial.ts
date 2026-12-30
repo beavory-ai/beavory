@@ -37,6 +37,13 @@ export interface TrialRun {
   /** What the call that ended it resolved with; null while it runs. */
   outcome: StreamOutcome | null;
 }
+/** How far each Thread was read back, by its head; shared by the reads of one job, so that runs of one Thread do not each walk it. */
+export type TrialWalks = Map<string, TrialWalk>;
+interface TrialWalk {
+  next: Checkpoint | null;
+  contexts: Map<string, JsonObject | null>;
+  step?: Promise<void>;
+}
 /** What every Agent carries under TRIAL. */
 export interface TrialAgent {
   /** The tools of the Agent and of its plugins. */
@@ -44,7 +51,7 @@ export interface TrialAgent {
   /** What a selection, or none for the Agent's own, runs as; throws when nothing can run it. */
   model(selection?: ModelSelection): ModelRef;
   /** Null when no execution of that id is stored in the scope, undefined for an Agent without a Controller, which stores none. */
-  readRun(streamId: string, scope?: Scope): Promise<TrialRun | null | undefined>;
+  readRun(streamId: string, scope?: Scope, walks?: TrialWalks): Promise<TrialRun | null | undefined>;
   /** Whether it has a Controller; the two below need one. */
   storesRuns(): boolean;
   /** Its executions, newest `startedAt` first. */
@@ -88,7 +95,7 @@ export function trialModel(trial: AgentTrial, adapter: ModelAdapter): ModelAdapt
   };
 }
 
-export async function readTrialRun({ executions, threads, checkpoints }: StorageBackend, queries: StateQueries, streamId: string, scope?: Scope): Promise<TrialRun | null> {
+export async function readTrialRun({ executions, threads, checkpoints }: StorageBackend, queries: StateQueries, streamId: string, scope?: Scope, walks: TrialWalks = new Map()): Promise<TrialRun | null> {
   const stream = await executions.get("streams", streamId);
   const thread = stream && await queries.getThread(stream.threadId, { scope });
   if (!stream || !thread) return null;
@@ -97,7 +104,7 @@ export async function readTrialRun({ executions, threads, checkpoints }: Storage
   const trigger = messages.findIndex(({ id }) => id === stream.triggerMessageId);
   const [tools, interrupts] = await Promise.all([executions.listRecords("tool_executions", thread.id), executions.listRecords("interrupts", thread.id)]);
   return {
-    agentId: stream.agentId, status: stream.status, context: await contextOf(checkpoints, head, streamId, stream.startedAt),
+    agentId: stream.agentId, status: stream.status, context: await contextOf(checkpoints, head, streamId, walks),
     input: messages.slice(0, first < 0 ? trigger + 1 : first),
     tools: tools.filter((tool) => tool.streamId === streamId), interrupts: interrupts.filter((interrupt) => interrupt.streamId === streamId),
     pluginStates, stream,
@@ -106,22 +113,23 @@ export async function readTrialRun({ executions, threads, checkpoints }: Storage
   };
 }
 
-/** The context is only in the checkpoints made while the execution ran. */
-async function contextOf(checkpoints: StorageBackend["checkpoints"], { threadId, parentCheckpointId }: Checkpoint, streamId: string, startedAt: string): Promise<JsonObject | null> {
-  // The Thread's last execution, usually the one asked for, ended right after its last own checkpoint.
-  const last = parentCheckpointId === null ? null : (await checkpoints.get(parentCheckpointId))?.execution;
-  if (last?.streamId === streamId) return last.context;
-  // shortcut: reads the checkpoint list from the start of the Thread, give the stream record its context if long chats make this slow.
-  for (let cursor: string | undefined; ;) {
-    const page = await checkpoints.page(threadId, { cursor });
-    for (const { id, createdAt } of page.items) {
-      if (createdAt < startedAt) continue;
-      const execution = (await checkpoints.get(id))?.execution;
-      if (execution?.streamId === streamId) return execution.context;
-    }
-    if (!page.nextCursor) return null;
-    cursor = page.nextCursor;
-  }
+/**
+ * The context is only in the checkpoints made while the execution ran. Walks back from the Thread's head, so the reads
+ * follow what happened since the execution, not the length of the Thread.
+ */
+async function contextOf(checkpoints: StorageBackend["checkpoints"], head: Checkpoint, streamId: string, walks: TrialWalks): Promise<JsonObject | null> {
+  let walk = walks.get(head.id);
+  if (!walk) walks.set(head.id, walk = { next: head, contexts: new Map() });
+  // Reads at the same time share each step.
+  while (!walk.contexts.has(streamId) && walk.next) await (walk.step ??= stepBack(checkpoints, walk));
+  return walk.contexts.get(streamId) ?? null;
+}
+async function stepBack(checkpoints: StorageBackend["checkpoints"], walk: TrialWalk): Promise<void> {
+  const { execution, parentCheckpointId } = walk.next!;
+  try {
+    if (execution && !walk.contexts.has(execution.streamId)) walk.contexts.set(execution.streamId, execution.context);
+    walk.next = parentCheckpointId === null ? null : await checkpoints.get(parentCheckpointId);
+  } finally { walk.step = undefined; }
 }
 
 /** What an Agent carries under TRIAL; `controller` is read when asked, since an Agent is bound after it is made. */
@@ -141,15 +149,17 @@ export function trialAgent(
       void lease.release();
       return tools;
     },
-    readRun: async (streamId, scope) => {
+    readRun: async (streamId, scope, walks) => {
       const bound = controller();
       bound?.requireReady();
-      return bound ? readTrialRun(bound.backend, bound.queries, streamId, scope) : undefined;
+      return bound ? readTrialRun(bound.backend, bound.queries, streamId, scope, walks) : undefined;
     },
     storesRuns: () => controller() !== undefined,
     runs: (query) => controller()!.listStreams(query),
     run: async (streamId, scope) => {
-      const { backend, queries } = controller()!, stream = await backend.executions.get("streams", streamId);
+      const bound = controller()!;
+      bound.requireReady();
+      const { backend, queries } = bound, stream = await backend.executions.get("streams", streamId);
       return stream?.agentId === agent.id && await queries.getThread(stream.threadId, { scope }) ? stream : null;
     },
   };

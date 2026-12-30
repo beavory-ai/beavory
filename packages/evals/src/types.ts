@@ -216,8 +216,8 @@ export interface EvalMonitorPosition {
   scannedTo: string;
   /** The runs from `scannedTo` on that are done. */
   recent: { id: string; at: string }[];
-  /** Runs to look at again, oldest first. `open`: it had not ended. `scorers`: only these are left; null for all. */
-  pending: { id: string; at: string; tries: number; scorers: string[] | null; open: boolean }[];
+  /** Runs to look at again. `waitsFor`: it had not ended, or failed and may be recovered; null when it can be scored. `scorers`: only these are left; null for all. */
+  pending: { id: string; at: string; tries: number; scorers: string[] | null; waitsFor: "end" | "recovery" | null }[];
 }
 export interface EvalMonitor extends EvalMonitorPosition {
   id: string;

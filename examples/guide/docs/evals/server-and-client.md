@@ -54,7 +54,7 @@ A few things differ from calling `Evals` directly:
 | Errors have their text | Errors of scorers, stores and real tools arrive without it. Your store keeps it |
 | Pages have up to 200 items | `cases.list()` and `experiments.results()` give at most 20 at a time |
 
-Scorers and `realTools` exist only in your code: no caller can make a tool run for real.
+Scorers and `realTools` exist only in your code: no caller can make a tool run for real. `scorers.list()` tells which scorers a dataset may name, with the criteria of a judge but without your code.
 
 ## When the server stops
 

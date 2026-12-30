@@ -78,7 +78,7 @@ const evalContent: Record<string, Schema> = {
 const evalDataset: Record<string, Schema> = { description: nullableString, scorers: array(string) };
 const evalContinue: Record<string, Schema> = { model: modelSelection, concurrency: { ...positiveInteger, maximum: 100 }, scope: object };
 const EVALS = /^\/api\/evals\//;
-const EVAL_SCORES = "/api/evals/scores";
+const EVAL_SCORES = "/api/evals/scores", EVAL_SCORERS = "/api/evals/scorers";
 const EVAL_DATASETS = "/api/evals/datasets", EVAL_DATASET = EVAL_DATASETS + "/:datasetId", EVAL_EXPERIMENT = "/api/evals/experiments/:experimentId";
 /** The bodies of the evals routes. A POST with `creates` answers 201; the other writes answer 200 with what they changed. */
 const evalWrites: Record<string, { body: Schema; creates?: boolean }> = {
@@ -147,7 +147,7 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (path === "/api/agents") return { status: 200, schema: array(agent) };
   if (path === "/api/agents/:agentId") return { status: 200, schema: agent };
   if (path.endsWith("/tools")) return { status: 200, schema: array(tool) };
-  if (path === "/api/graphs" || path === EVAL_SCORES + "/summary" || path.endsWith("/models")) return { status: 200, schema: array(object) };
+  if (path === "/api/graphs" || path === EVAL_SCORES + "/summary" || path === EVAL_SCORERS || path.endsWith("/models")) return { status: 200, schema: array(object) };
   if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps|runs\/:runId\/agents|datasets|cases|experiments|results|evals\/scores)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };
 }
@@ -163,7 +163,7 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       const paged = success(route.path, route.method).schema?.$ref === "#/components/schemas/Page";
       const query = [...(paged ? ["limit", "cursor"] : []),
       ...(/\/api\/agents\/:agentId\/(sessions(?:\/:sessionId(?:\/(?:queue|models?|state(?:\/stream)?|threads(?:\/.+)?))?)?|records\/:namespace(?:\/:recordId)?|streams)$/.test(route.path) ? ["scope"] : []),
-      ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) || EVALS.test(route.path) ? ["scope"] : []),
+      ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) || (EVALS.test(route.path) && route.path !== EVAL_SCORERS) ? ["scope"] : []),
       ...(route.path === EVAL_DATASETS ? ["agentId"] : []),
       ...(route.path === EVAL_SCORES ? ["agentId", "scorer", "passed", "streamId"] : route.path === EVAL_SCORES + "/summary" ? ["agentId", "since"] : []),
       ...(route.path === EVAL_EXPERIMENT + "/compare" ? ["baselineId"] : []),

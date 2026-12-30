@@ -181,6 +181,7 @@ Registered with `new Beavory({ agents, evals })`. Routes start with `/api/evals`
 | GET | `/cases/:caseId` | 200 | |
 | PATCH | `/cases/:caseId` | 200 | Body: the fields to change, `scope?`. |
 | DELETE | `/cases/:caseId` | 204 | |
+| GET | `/scorers` | 200 | An array of the scorers that datasets may name: `{ id, min, judge }`. |
 | GET | `/experiments/:experimentId` | 200 | Read it until its `status` is no longer `running`. |
 | DELETE | `/experiments/:experimentId` | 204 | Deletes its results too. |
 | GET | `/experiments/:experimentId/results` | 200 | Page, oldest first, at most 20 results. Query `status`. |

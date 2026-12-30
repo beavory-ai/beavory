@@ -11,6 +11,7 @@ export const RESOURCE = {
   ANSWER: "answer",
   CONTINUE: "continue",
   CANCEL: "cancel",
+  SCORERS: "scorers",
   SCORES: "scores",
   SUMMARY: "summary",
   FEEDBACK: "feedback",

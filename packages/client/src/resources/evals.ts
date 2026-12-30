@@ -33,6 +33,10 @@ export class EvalsClient {
     update: (id: string, changes: EvalCaseChanges, options?: ScopedRequestOptions): Promise<EvalCaseData> => this.write(HTTP_METHOD.PATCH, [...CASES, id], changes, options),
     delete: (id: string, options?: ScopedRequestOptions): Promise<void> => this.read([...CASES, id], options, HTTP_METHOD.DELETE),
   };
+  readonly scorers = {
+    /** Those that datasets may name; the server's code defines them. */
+    list: (options?: RequestOptions): Promise<EvalExperimentData["scorers"][number][]> => this.read([RESOURCE.EVALS, RESOURCE.SCORERS], options),
+  };
   readonly experiments = {
     /** Resolves with the running experiment, which goes on on the server; read it with `get` until it ended or waits. */
     start: ({ datasetId, ...options }: StartExperimentOptions): Promise<EvalExperimentData> => this.write(HTTP_METHOD.POST, [...DATASETS, datasetId, RESOURCE.EXPERIMENTS], {}, options),

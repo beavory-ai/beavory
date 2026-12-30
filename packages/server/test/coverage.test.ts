@@ -39,7 +39,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     "GET /api/evals/datasets", "POST /api/evals/datasets", ...["GET", "PATCH", "DELETE"].flatMap(method => [`${method} ${d}`, `${method} /api/evals/cases/:caseId`]),
     `GET ${d}/cases`, `POST ${d}/cases`, `POST ${d}/cases/from-run`, `GET ${d}/experiments`, `POST ${d}/experiments`,
     `GET ${x}`, `DELETE ${x}`, `GET ${x}/results`, `GET ${x}/compare`, `POST ${x}/answer`, `POST ${x}/continue`, `POST ${x}/cancel`,
-    "GET /api/evals/scores", "GET /api/evals/scores/summary", "DELETE /api/evals/scores/:streamId", "POST /api/evals/feedback",
+    "GET /api/evals/scorers", "GET /api/evals/scores", "GET /api/evals/scores/summary", "DELETE /api/evals/scores/:streamId", "POST /api/evals/feedback",
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
   const document = openapiDocument(app.routes, "/beavory");
@@ -158,6 +158,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect([read(scores + "/summary"), needed(scores + "/summary")]).toEqual([["scope", "agentId", "since"], ["agentId"]]);
   expect(read(scores + "/{streamId}", "delete")).toEqual(["scope"]);
   expect(json(op(scores, "get"), "200")).toEqual({ $ref: "#/components/schemas/Page" });
+  expect([read("/api/evals/scorers"), json(op("/api/evals/scorers", "get"), "200")]).toEqual([[], expect.objectContaining({ type: "array" })]);
   expect(json(op(scores + "/summary", "get"), "200")).toMatchObject({ type: "array" });
   expect(json(op("/api/evals/feedback", "post"), "201")).toBeDefined();
   const ok = (path: string, method: string) => Object.keys(op(path, method).responses)[0];

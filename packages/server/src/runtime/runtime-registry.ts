@@ -9,10 +9,11 @@ const GRAPH_METHODS = ["describe", "stream"] as const;
 const EVAL_METHODS = {
   datasets: ["create", "get", "list", "update", "delete"],
   cases: ["create", "createFromRun", "get", "list", "update", "delete"],
+  scorers: ["list"],
   experiments: ["start", "get", "list", "results", "answer", "continue", "cancel", "compare", "delete"],
   monitor: ["scores", "summary", "delete"],
   feedback: ["create"],
-} as const satisfies { [Group in "datasets" | "cases" | "experiments" | "monitor" | "feedback"]: readonly (keyof ServerEvals[Group])[] };
+} as const satisfies { [Group in "datasets" | "cases" | "scorers" | "experiments" | "monitor" | "feedback"]: readonly (keyof ServerEvals[Group])[] };
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();

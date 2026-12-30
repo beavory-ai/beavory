@@ -55,6 +55,8 @@ test("evals DTOs and inputs are those of @beavory/evals", () => {
   expectTypeOf<keyof Mine["experiments"]>().toEqualTypeOf<Exclude<keyof Core["experiments"], "run">>();
   // `run` belongs to a schedule on the server.
   expectTypeOf<keyof Mine["monitor"]>().toEqualTypeOf<Exclude<keyof Core["monitor"], "run">>();
+  expectTypeOf<keyof Mine["scorers"]>().toEqualTypeOf<keyof Core["scorers"]>();
+  expectTypeOf<Awaited<ReturnType<Mine["scorers"]["list"]>>>().toEqualTypeOf<Client.Serialized<Evals.ScorerDescription>[]>();
   expectTypeOf<keyof Mine["feedback"]>().toEqualTypeOf<keyof Core["feedback"]>();
   type Input<F extends (...args: any[]) => unknown, N extends number = 0> = Client.Serialized<NonNullable<Parameters<F>[N]>>;
   expectTypeOf<Input<Mine["datasets"]["create"]>>().toEqualTypeOf<Client.Serialized<Evals.CreateEvalDataset>>();

@@ -51,6 +51,12 @@ describe("registration", () => {
 });
 
 describe("routes", () => {
+  it("lists the scorers without their code", async () => {
+    const { call, evals } = await serve({ scorers: [defineScorer({ id: "short", min: 0.5, score: () => 1 })] });
+    expect(await call("/scorers")).toEqual({ status: 200, data: [{ id: "short", min: 0.5, judge: null }] });
+    expect((await call("/scorers")).data).toEqual(await evals.scorers.list());
+  });
+
   it("creates, reads, changes and deletes datasets", async () => {
     const { call, agent, evals } = await serve();
     const { status, data } = await call("/datasets", "POST", { id: "d/1", agentId: agent.id, description: null, scorers: [], scope: { team: "a" } });

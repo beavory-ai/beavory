@@ -191,6 +191,7 @@ reconnect restores the current handle without replaying failed input.
 | `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId`. Only namespaces registered with `defineRecord` (Controller `records` or a plugin) are served; others answer 404 |
 | `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream` (`{ input }` or `{ resume }`, with `options`; `/stream` sends `beavory-run-id`); GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/abort` |
 | `/api/evals/datasets` | GET list; POST create; `/:datasetId` GET, PATCH, DELETE; `/:datasetId/cases` GET list, POST create, POST `/from-run`; `/:datasetId/experiments` GET list, POST start. Only with `new Beavory({ evals })`, an `Evals` of `@beavory/evals`; others answer 404 |
+| `/api/evals/scorers` | GET the scorers that datasets may name |
 | `/api/evals/cases/:caseId` | GET, PATCH, DELETE |
 | `/api/evals/experiments/:experimentId` | GET, DELETE; GET `/results`, `/compare?baselineId=`; POST `/answer`, `/continue`, `/cancel`. Starting answers at once; read the experiment until it ended or waits |
 | `/api/evals/scores` | GET scores of real runs and feedback, `/summary?agentId=`; DELETE `/:streamId` |

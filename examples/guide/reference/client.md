@@ -817,6 +817,7 @@ const done = await review.run({ resume: { runId, answers } });
 | --- | --- |
 | `datasets` | `create`, `get`, `list`, `update`, `delete` |
 | `cases` | `create`, `createFromRun`, `get`, `list`, `update`, `delete` |
+| `scorers` | `list` |
 | `experiments` | `start`, `get`, `list`, `results`, `answer`, `continue`, `cancel`, `compare`, `delete` |
 | `monitor` | `scores`, `summary`, `delete` |
 | `feedback` | `create` |

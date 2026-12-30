@@ -88,6 +88,8 @@ export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegist
   });
   app.delete(CASE_PATH, async c => remove(evals().cases.delete(caseId(c), { scope: readScope(c) })));
 
+  app.get(EVALS_PATH + "/scorers", async () => json(await evals().scorers.list()));
+
   app.get(EXPERIMENTS_PATH, async c => {
     const { items, nextCursor } = await evals().experiments.list({ ...page(c), datasetId: datasetId(c) });
     return json({ items: items.map(publicExperiment), nextCursor });

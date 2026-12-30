@@ -224,6 +224,8 @@ Only `completed` and `stopped` runs are scored, and a `failed` one that is recov
 
 ## Scorers
 
+`evals.scorers.list()` resolves with those given to the constructor, as `{ id, min, judge }`. `min` is `null` without a limit. `judge` has the `model` and `criteria` of a judge and is `null` for your own function.
+
 ### judge()
 
 ```ts

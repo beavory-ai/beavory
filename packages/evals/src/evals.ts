@@ -77,6 +77,10 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     update(id: string, changes: EvalCaseChanges, query?: StateQuery): Promise<EvalCase>;
     delete(id: string, query?: StateQuery): Promise<boolean>;
   };
+  readonly scorers: {
+    /** Those that datasets may name. */
+    list(): Promise<ScorerDescription[]>;
+  };
   readonly experiments: {
     /** Resolves when nothing is left to do, or when all that is left waits. Rejects when the experiment failed. */
     run(options: RunExperimentOptions): Promise<EvalExperiment>;
@@ -155,6 +159,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       update: async (id, changes, query) => store.updateCase(id, parseCaseChanges(changes), query),
       delete: (id, query) => store.deleteCase(id, query),
     };
+    this.scorers = { list: async () => [...this.#scorers.values()].map(describe) };
     this.experiments = {
       run: async (options) => (await this.#take(this.#start(options))).run.done,
       start: async (options) => (await this.#take(this.#start(options))).experiment,
@@ -314,10 +319,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     const paths = definitions.flatMap(({ name }) => trialToolOf(agent, name)?.paths ?? []);
     const tools = definitions.map(({ name }) => name).sort();
     for (const name of realTools) if (!tools.includes(name) && !paths.includes(name)) fail(INVALID_CONFIGURATION, `realTools names ${name}, which agent ${agent.id} does not have`);
-    const scorers = scorerIds.map((id): ScorerDescription => {
-      const { min, judge } = this.#scorer(id);
-      return { id, min, judge };
-    });
+    const scorers = scorerIds.map((id) => describe(this.#scorer(id)));
     const described = definitions.map(({ name, description, configurationId }) => [name, description, configurationId]).sort(([a], [b]) => (a! < b! ? -1 : 1));
     return { agentDigest: createHash("sha256").update(canonicalJson(given ? [given, described, "given"] : [agent.getInstructions(), described])).digest("hex"), tools, realTools, scorers };
   }
@@ -339,6 +341,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   }
 }
 
+const describe = ({ id, min, judge }: Scorer): ScorerDescription => ({ id, min, judge });
 const closedWhileRunning = () => new BeavoryError(DISPOSED, "Evals was closed while the experiment ran; continue it");
 
 function instant(value: string): string {

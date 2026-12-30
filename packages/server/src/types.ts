@@ -68,6 +68,7 @@ export interface ServerEvals {
   readonly agents: readonly AnyAgent[];
   readonly datasets: EvalOperations<"create" | "get" | "list" | "update" | "delete">;
   readonly cases: EvalOperations<"create" | "createFromRun" | "get" | "list" | "update" | "delete">;
+  readonly scorers: EvalOperations<"list">;
   readonly experiments: EvalOperations<"start" | "get" | "list" | "results" | "answer" | "continue" | "cancel" | "compare" | "delete">;
   /** Without `run`: a pass spends money on its own schedule, not on a request. */
   readonly monitor: EvalOperations<"scores" | "summary" | "delete">;

@@ -55,5 +55,6 @@ test("the server serves every operation of Evals but both runs", () => {
   expectTypeOf<keyof ServerEvals["experiments"]>().toEqualTypeOf<Exclude<keyof Evals["experiments"], "run">>();
   // A pass of a monitor spends money on the developer's schedule, not on a request.
   expectTypeOf<keyof ServerEvals["monitor"]>().toEqualTypeOf<Exclude<keyof Evals["monitor"], "run">>();
+  expectTypeOf<keyof ServerEvals["scorers"]>().toEqualTypeOf<keyof Evals["scorers"]>();
   expectTypeOf<keyof ServerEvals["feedback"]>().toEqualTypeOf<keyof Evals["feedback"]>();
 });

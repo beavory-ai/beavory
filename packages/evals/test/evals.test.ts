@@ -497,3 +497,13 @@ it("refuses instructions that are none before it stores an experiment", async ()
     await expect(evals.experiments.start({ datasetId: "d", instructions: instructions as never })).rejects.toEqual(expect.objectContaining({ code: expect.stringMatching(/^Invalid(Data|Configuration)$/) }));
   expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([]);
 });
+
+it("lists the scorers that a dataset may name, without their code", async () => {
+  const model = new MockModel([]), scorers = [judge({ id: "polite", model, criteria: "Polite?", min: 0.8 }), defineScorer({ id: "short", score: () => true })];
+  const { evals } = await setup([], { scorers });
+  expect(await evals.scorers.list()).toEqual([
+    { id: "polite", min: 0.8, judge: { model: scorers[0]!.judge!.model, criteria: "Polite?" } },
+    { id: "short", min: null, judge: null },
+  ]);
+  expect(await (await setup([])).evals.scorers.list()).toEqual([]);
+});

@@ -79,7 +79,7 @@ const GRAPH: Record<"runs" | "steps" | "agents", CollectionSchema> = {
   agents: { name: "graph_agents", indexes: [{ key: { graphId: 1, runId: 1, index: 1, sortDate: 1, id: 1 } }] },
 };
 
-const EVALS: Record<"datasets" | "cases" | "experiments" | "results", CollectionSchema> = {
+const EVALS: Record<"datasets" | "cases" | "experiments" | "results" | "monitors" | "runScores", CollectionSchema> = {
   datasets: {
     name: "eval_datasets", indexes: [
       { key: { sortDate: 1, _id: 1 } },
@@ -93,6 +93,15 @@ const EVALS: Record<"datasets" | "cases" | "experiments" | "results", Collection
     name: "eval_results", indexes: [
       { key: { experimentId: 1, sortDate: 1, _id: 1 } },
       { key: { experimentId: 1, status: 1, sortDate: 1, _id: 1 } },
+    ],
+  },
+  monitors: { name: "eval_monitors", indexes: [] },
+  // `sortDate` is when the run started; `scorer` and `passed` are empty for null.
+  runScores: {
+    name: "eval_run_scores", indexes: [
+      { key: { agentId: 1, sortDate: 1, _id: 1 } },
+      { key: { agentId: 1, passed: 1, sortDate: 1, _id: 1 } },
+      { key: { streamId: 1 } },
     ],
   },
 };

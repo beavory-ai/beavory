@@ -5,7 +5,7 @@ import type {
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
   MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord, GraphAgentRecord, AgentRunUpdate,
-  EvalDataset, EvalCase, EvalExperiment, EvalResult, EvalResultStatus, EvalExperimentStatus, EvalComparison,
+  EvalDataset, EvalCase, EvalExperiment, EvalResult, EvalResultStatus, EvalExperimentStatus, EvalComparison, EvalRunScore, EvalScoreDay, CreateFeedback,
   EvalAnswer as WireEvalAnswer, CreateEvalDataset as WireCreateEvalDataset, EvalDatasetChanges as WireEvalDatasetChanges,
   CreateEvalCase as WireCreateEvalCase, EvalCaseChanges as WireEvalCaseChanges,
 } from "./wire.js";
@@ -217,7 +217,9 @@ export type EvalCaseData = Serialized<EvalCase>;
 export type EvalExperimentData = Serialized<EvalExperiment>;
 export type EvalResultData = Serialized<EvalResult>;
 export type EvalComparisonData = Serialized<EvalComparison>;
-export type { EvalExperimentStatus, EvalResultStatus };
+export type EvalRunScoreData = Serialized<EvalRunScore>;
+export type EvalScoreDayData = Serialized<EvalScoreDay>;
+export type { CreateFeedback, EvalExperimentStatus, EvalResultStatus };
 /** Inputs as in `@beavory/evals`; their lists are readonly, so what the client read can be sent back. */
 export type CreateEvalDataset = Serialized<WireCreateEvalDataset>;
 export type EvalDatasetChanges = Serialized<WireEvalDatasetChanges>;
@@ -228,6 +230,10 @@ export interface EvalDatasetsOptions extends ScopedPageOptions { agentId?: strin
 /** The cases or experiments of a dataset. */
 export interface EvalDatasetPageOptions extends ScopedPageOptions { datasetId: string }
 export interface EvalResultsOptions extends ScopedPageOptions { status?: EvalResultStatus }
+/** `scorer: null` for users' feedback. */
+export interface EvalRunScoresOptions extends ScopedPageOptions { agentId: string; scorer?: string | null; passed?: boolean; streamId?: string }
+/** `since` is 30 days ago by default. */
+export interface EvalScoreDaysOptions extends ScopedRequestOptions { agentId: string; since?: string }
 /** `signal` only closes the request; `cancel` stops an experiment. */
 export interface ContinueExperimentOptions extends ScopedRequestOptions {
   model?: string | ModelRef;

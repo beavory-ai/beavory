@@ -825,6 +825,49 @@ export interface EvalComparison {
   durationMs: { baseline: number; experiment: number };
 }
 
+/** The score a scorer or a user gave to a real run. */
+export interface EvalRunScore {
+  id: string;
+  agentId: string;
+  streamId: string;
+  threadId: string;
+  /** The run's. */
+  scope: Scope;
+  /** Null for a user's feedback. */
+  scorer: string | null;
+  /** From 0 to 1; null when the scorer broke. */
+  score: number | null;
+  /** Null for a number without a `min`: information only. Feedback passes from 0.5. */
+  passed: boolean | null;
+  /** The scorer's reason, or the user's comment. */
+  reason: string | null;
+  /** The judge's tokens. */
+  usage: UsageSummary;
+  error: ErrorInfo | null;
+  /** When the run started. */
+  ranAt: string;
+  createdAt: string;
+}
+/** The scores of the runs that started on one day. */
+export interface EvalScoreDay {
+  /** In UTC, as `2026-12-30`. */
+  day: string;
+  /** Null for users' feedback. */
+  scorer: string | null;
+  /** Scores without those that broke. */
+  count: number;
+  average: number | null;
+  failed: number;
+  errors: number;
+}
+export interface CreateFeedback {
+  streamId: string;
+  /** From 0, bad, to 1, good. */
+  score: number;
+  /** At most 2000 characters. */
+  comment?: string;
+}
+
 /** What an experiment waited for: saved results and approvals. */
 export type EvalAnswer = SavedToolResult | SavedApproval;
 export interface CreateEvalDataset {

@@ -1,8 +1,8 @@
 import { canonicalJson, immutable, limitOf, type Page, type PageOptions, type StateQuery } from "@beavory/core";
 import {
   answerEvalCase, changeEvalCase, changeEvalDataset, claimEvalExperiment, evalAfter, evalAlreadyExists, evalBinding, evalCaseNotFound, evalDatasetInUse, evalDatasetNotFound,
-  evalExperimentNotFound, evalPage, evalResultId, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
-  type EvalCase, type EvalDataset, type EvalExperiment, type EvalProgress, type EvalReplay, type EvalResult, type EvalStore,
+  claimEvalMonitor, evalExperimentNotFound, evalMonitorId, evalPage, evalResultId, evalScoreDays, finishEvalMonitor, prepareEvalRunScore, renewEvalMonitor, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalMonitor, type EvalProgress, type EvalReplay, type EvalResult, type EvalRunScore, type EvalStore,
 } from "@beavory/evals";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
 import { scopePredicate } from "./queries.js";
@@ -25,6 +25,7 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
   await initializeEvalSchema(db);
   const datasets = db.prefix + EVAL_TABLE.DATASETS, cases = db.prefix + EVAL_TABLE.CASES, results = db.prefix + EVAL_TABLE.RESULTS;
   const experiments = db.prefix + EVAL_TABLE.EXPERIMENTS, progress = db.prefix + EVAL_TABLE.PROGRESS;
+  const monitors = db.prefix + EVAL_TABLE.MONITORS, runScores = db.prefix + EVAL_TABLE.RUN_SCORES;
   const from = (table: string) => table === experiments ? `r.body,p.body AS state FROM ${table} r JOIN ${progress} p ON p.id=r.id` : `r.body FROM ${table} r`;
   const parse = <T>({ body, state }: Row): T => immutable({ ...JSON.parse(body), ...(state ? JSON.parse(state) : {}) }) as T;
   const find = <T>(table: string, id: string, query?: StateQuery): T | null => {
@@ -33,7 +34,7 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
     return row ? parse<T>(row) : null;
   };
   /** `direction`: `>` lists oldest first, `<` newest first. */
-  const list = async <T extends { id: string; createdAt: string }>(
+  const list = async <T extends { id: string; createdAt: string; ranAt?: string }>(
     table: string, name: Lists, query: StateQuery & PageOptions, equal: Record<string, string | undefined>, direction: ">" | "<",
   ): Promise<Page<T>> => {
     const limit = limitOf(query.limit), binding = evalBinding(name, query), after = evalAfter(query, binding), scope = scopePredicate(query.scope, "r.body");
@@ -54,6 +55,10 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
   const advance = <T extends EvalProgress>(next: T): T => {
     db.prepare(`UPDATE ${progress} SET body=? WHERE id=?`).run(stateOf(next), next.id);
     return next;
+  };
+  const monitorOf = (id: string) => {
+    const row = db.prepare(`SELECT body FROM ${monitors} WHERE id=?`).get(id) as Row | undefined;
+    return row ? parse<EvalMonitor>(row) : null;
   };
   let closed = false;
   return guardClosed<EvalStore>({
@@ -115,6 +120,28 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
     getReplay: async (id) => {
       const row = db.prepare(`SELECT replay FROM ${results} WHERE id=?`).get(id) as { replay: string | null } | undefined;
       return row?.replay ? immutable(JSON.parse(row.replay)) as EvalReplay : null;
+    },
+    claimMonitor: async (claim) => transaction(db, () => {
+      const next = claimEvalMonitor(monitorOf(evalMonitorId(claim.agentId, claim.scope)), claim);
+      if (next) db.prepare(`INSERT INTO ${monitors}(id,body) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body`).run(next.id, canonicalJson(next));
+      return next;
+    }),
+    renewMonitor: async (id, version) => transaction(db, () => update(monitors, renewEvalMonitor(monitorOf(id), id, version))),
+    finishMonitor: async (id, version, position) => transaction(db, () => update(monitors, finishEvalMonitor(monitorOf(id), id, version, position))),
+    saveRunScores: async (scores) => transaction(db, () => {
+      const save = db.prepare(`INSERT INTO ${runScores}(id,agent_id,stream_id,scorer,passed,created_at,body) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET passed=excluded.passed,body=excluded.body`);
+      for (const row of scores.map(prepareEvalRunScore)) save.run(row.id, row.agentId, row.streamId, row.scorer ?? "", String(row.passed ?? ""), row.ranAt, canonicalJson(row));
+    }),
+    listRunScores: async (query) => list<EvalRunScore>(runScores, "runScores", query,
+      { agent_id: query.agentId, stream_id: query.streamId, scorer: query.scorer === null ? "" : query.scorer, passed: query.passed?.toString() }, "<"),
+    summarizeRunScores: async ({ agentId, since, scope: wanted }) => {
+      const scope = scopePredicate(wanted, "r.body"), score = "json_extract(r.body,'$.score')";
+      return evalScoreDays(db.prepare(`SELECT substr(r.created_at,1,10) AS day,r.scorer,COUNT(${score}) AS count,AVG(${score}) AS average,SUM(r.passed='false') AS failed,SUM(json_extract(r.body,'$.error') IS NOT NULL) AS errors
+        FROM ${runScores} r WHERE r.agent_id=? AND r.created_at>=? AND ${scope.sql} GROUP BY 1,2`).all(agentId, since, ...scope.values) as unknown as Parameters<typeof evalScoreDays>[0]);
+    },
+    deleteRunScores: async (streamId, query) => {
+      const scope = scopePredicate(query?.scope, "body");
+      return db.prepare(`DELETE FROM ${runScores} WHERE stream_id=? AND ${scope.sql}`).run(streamId, ...scope.values).changes > 0;
     },
     close: async () => {
       closed = true;

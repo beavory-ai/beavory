@@ -192,6 +192,7 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
 
 export const EVAL_TABLE = {
   DATASETS: "eval_datasets", CASES: "eval_cases", EXPERIMENTS: "eval_experiments", PROGRESS: "eval_progress", RESULTS: "eval_results",
+  MONITORS: "eval_monitors", RUN_SCORES: "eval_run_scores",
 } as const;
 
 /** Evaluation tables; created on demand by the eval store, so other applications never get them. */
@@ -221,6 +222,16 @@ export async function initializeEvalSchema(db: Database): Promise<void> {
       name: EVAL_TABLE.RESULTS,
       columns: ["id TEXT PRIMARY KEY NOT NULL", "experiment_id TEXT NOT NULL", "status TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL", "replay TEXT"],
       indexes: [{ name: "page", on: "(experiment_id,created_at,id)" }, { name: "status", on: "(experiment_id,status,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.MONITORS,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "body TEXT NOT NULL"],
+    },
+    {
+      // `created_at` is when the run started; `scorer` and `passed` are empty for null.
+      name: EVAL_TABLE.RUN_SCORES,
+      columns: ["id TEXT PRIMARY KEY NOT NULL", "agent_id TEXT NOT NULL", "stream_id TEXT NOT NULL", "scorer TEXT NOT NULL", "passed TEXT NOT NULL", "created_at TEXT NOT NULL", "body TEXT NOT NULL"],
+      indexes: [{ name: "page", on: "(agent_id,created_at,id)" }, { name: "passed", on: "(agent_id,passed,created_at,id)" }, { name: "stream", on: "(stream_id)" }],
     },
   ]));
 }

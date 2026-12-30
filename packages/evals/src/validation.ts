@@ -1,6 +1,7 @@
 import { DATA_TARGET, Message, MessageCodec, parseData, type MessageData } from "@beavory/core";
 import { z } from "zod";
 import type { CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalDatasetChanges } from "./store.js";
+import type { CreateFeedback } from "./monitor.js";
 import type { Expected, SavedApproval, SavedToolResult } from "./types.js";
 
 const NAME = z.string().min(1);
@@ -31,6 +32,8 @@ const DATASET_CHANGES = z.strictObject(DATASET_CONTENT);
 /** What an experiment waited for: saved results and approvals. */
 export type EvalAnswer = SavedToolResult | SavedApproval;
 const ANSWERS = z.array(z.union([TOOL_RESULT, APPROVAL])).min(1);
+const MAX_COMMENT_CHARS = 2_000;
+const FEEDBACK: z.ZodType<CreateFeedback> = z.strictObject({ streamId: NAME, score: z.number().min(0).max(1), comment: z.string().max(MAX_COMMENT_CHARS).optional() });
 
 /** Message instances as their data. An optional field given as undefined is left out: no store keeps it. */
 function plain(value: unknown): unknown {
@@ -44,6 +47,7 @@ export const parseDataset = (value: unknown): CreateEvalDataset => parse(DATASET
 export const parseDatasetChanges = (value: unknown): EvalDatasetChanges => parse(DATASET_CHANGES, value);
 export const parseCase = (value: unknown): CreateEvalCase => parse(CASE, value);
 export const parseCaseChanges = (value: unknown): EvalCaseChanges => parse(CASE_CHANGES, value);
+export const parseFeedback = (value: unknown): CreateFeedback => parse(FEEDBACK, value);
 export function parseAnswers(value: unknown): { toolResults: SavedToolResult[]; approvals: SavedApproval[] } {
   const answers = parse<EvalAnswer[]>(ANSWERS, value);
   return {

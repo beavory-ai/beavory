@@ -69,7 +69,10 @@ export interface ServerEvals {
   readonly datasets: EvalOperations<"create" | "get" | "list" | "update" | "delete">;
   readonly cases: EvalOperations<"create" | "createFromRun" | "get" | "list" | "update" | "delete">;
   readonly experiments: EvalOperations<"start" | "get" | "list" | "results" | "answer" | "continue" | "cancel" | "compare" | "delete">;
-  /** Called on shutdown: it stops the running experiments, which can then continue. */
+  /** Without `run`: a pass spends money on its own schedule, not on a request. */
+  readonly monitor: EvalOperations<"scores" | "summary" | "delete">;
+  readonly feedback: EvalOperations<"create">;
+  /** Called on shutdown: it stops running experiments, which can then continue, and passes of monitors. */
   close(): Promise<void>;
 }
 export interface BeavoryOptions<

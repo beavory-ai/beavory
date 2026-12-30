@@ -1,11 +1,11 @@
 import {
   adapterUsage, aggregateUsage, canonicalJson, DATA_TARGET, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type ErrorInfo, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
-  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type ModelUsage, type Scope, type StateTool, type StreamOutcome, type StreamStatus, type Tool, type ToolExecutionRecord, type UsageSummary,
+  type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type ModelUsage, type Page, type Scope, type StateTool, type StreamOutcome, type StreamRecord, type StreamStatus, type Tool, type ToolExecutionRecord, type UsageSummary,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { checkExpected } from "./expected.js";
 import { findApprovals, SavedResults } from "./saved-results.js";
-import { NoScoreError, type Scorer } from "./scorer.js";
+import { NoScoreError, type Scorer, type ScorerInput } from "./scorer.js";
 import type { SaveEvalResult } from "./store.js";
 import { addUsage } from "./store-state.js";
 import {
@@ -102,20 +102,21 @@ function verdict(checks: readonly EvalCheck[], scores: readonly EvalScore[], com
   return (verdicts.length ? verdicts.every(Boolean) : completed) ? EVAL_RESULT_STATUS.PASSED : EVAL_RESULT_STATUS.FAILED;
 }
 
-async function score(scorers: readonly Scorer[], input: Parameters<Scorer["run"]>[0], signal: AbortSignal) {
+/** What each scorer gave, or why it broke. Rejects only when the signal aborts. */
+export async function settleScores(scorers: readonly Scorer[], input: ScorerInput, signal: AbortSignal): Promise<{ score: EvalScore | null; usage: UsageSummary; error: ErrorInfo | null }[]> {
   // A copy each, so that one that sorts in place changes neither the result nor what the others see.
   const settled = await untilAborted(Promise.allSettled(scorers.map(async (scorer) => scorer.run(structuredClone(input), signal))), signal);
+  return settled.map((one) => one.status === "fulfilled" ? { ...one.value, error: null }
+    : { score: null, usage: one.reason instanceof NoScoreError ? one.reason.usage : aggregateUsage([]), error: errorInfo(one.reason) });
+}
+
+async function score(scorers: readonly Scorer[], input: ScorerInput, signal: AbortSignal) {
   const scores: EvalScore[] = [];
   let judgeUsage: UsageSummary = aggregateUsage([]), error: CaseResult["error"] = null;
-  for (const [index, one] of settled.entries()) {
-    if (one.status === "fulfilled") {
-      if (one.value.score) scores.push(one.value.score);
-      judgeUsage = addUsage(judgeUsage, one.value.usage);
-    } else {
-      if (one.reason instanceof NoScoreError) judgeUsage = addUsage(judgeUsage, one.reason.usage);
-      const info = errorInfo(one.reason);
-      error ??= { ...info, message: `Scorer ${scorers[index]!.id}: ${info.message}` };
-    }
+  for (const [index, one] of (await settleScores(scorers, input, signal)).entries()) {
+    if (one.score) scores.push(one.score);
+    judgeUsage = addUsage(judgeUsage, one.usage);
+    if (one.error) error ??= { ...one.error, message: `Scorer ${scorers[index]!.id}: ${one.error.message}` };
   }
   return { scores, judgeUsage, error };
 }
@@ -155,6 +156,9 @@ export interface TrialAgent {
   model(selection?: ModelSelection): ModelRef;
   /** Null when no such run is stored in the scope, undefined when the Agent stores none. */
   readRun(streamId: string, scope?: Scope): Promise<StoredRun | null | undefined>;
+  storesRuns(): boolean;
+  runs(query: { scope?: Scope; limit?: number; cursor?: string }): Promise<Page<StreamRecord>>;
+  run(streamId: string, scope?: Scope): Promise<StreamRecord | null>;
 }
 /** Core's `TrialRun`. */
 export interface StoredRun {
@@ -165,6 +169,8 @@ export interface StoredRun {
   tools: readonly ToolExecutionRecord[];
   interrupts: readonly InterruptRecord[];
   pluginStates: readonly { readonly namespace: string; readonly data: JsonValue }[];
+  stream: StreamRecord;
+  outcome: StreamOutcome | null;
 }
 /** What core puts on an Agent for experiments. */
 export const trialAgent = (agent: Agent<any, any, any>): TrialAgent => (agent as unknown as { [TRIAL]: TrialAgent })[TRIAL];

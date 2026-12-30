@@ -1,17 +1,18 @@
-import { BeavoryError, canonicalJson, fail, type Agent, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
+import { BeavoryError, canonicalJson, fail, normalizeScope, type Agent, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { compareExperiments, type EvalComparison } from "./compare.js";
 import { EVAL_ERROR_CODE, evalError, INVALID_CONFIGURATION } from "./errors.js";
 import { ExperimentRun, pagesOf } from "./experiment-run.js";
 import { contentOfRun, trialToolOf } from "./from-run.js";
+import { createFeedback, MonitorPass, type CreateFeedback, type EvalMonitorPass, type RunMonitorOptions } from "./monitor.js";
 import { TRIAL, trialAgent } from "./run-case.js";
 import type { Scorer } from "./scorer.js";
 import { datasetNotFound, experimentNotFound } from "./store-state.js";
 import type {
-  CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalCasesQuery, EvalDatasetChanges, EvalDatasetsQuery, EvalExperimentsQuery, EvalResultsQuery, EvalStore,
+  CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalCasesQuery, EvalDatasetChanges, EvalDatasetsQuery, EvalExperimentsQuery, EvalResultsQuery, EvalRunScoresQuery, EvalScoreDaysQuery, EvalStore,
 } from "./store.js";
-import { EVAL_RESULT_STATUS, type EvalCase, type EvalDataset, type EvalExperiment, type EvalResult, type ScorerDescription } from "./types.js";
-import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetChanges, type EvalAnswer } from "./validation.js";
+import { EVAL_RESULT_STATUS, type EvalCase, type EvalDataset, type EvalExperiment, type EvalResult, type EvalRunScore, type EvalScoreDay, type ScorerDescription } from "./types.js";
+import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetChanges, parseFeedback, type EvalAnswer } from "./validation.js";
 
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_REPEAT = 1;
@@ -19,6 +20,10 @@ const MAX_REPEAT = 1_000;
 /** A server's callers choose it, and each case that runs is held in memory. */
 const MAX_CONCURRENCY = 100;
 const PAGE_LIMIT = 200;
+const DEFAULT_MONITOR_LIMIT = 100;
+/** A pass that is cut off is looked through again. */
+const MAX_MONITOR_LIMIT = 1_000;
+const DEFAULT_SUMMARY_MS = 30 * 24 * 60 * 60 * 1_000;
 const DISPOSED = "Disposed";
 
 type AnyAgent = Agent<any, any, any, any>;
@@ -88,10 +93,26 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     compare(baselineId: string, id: string, query?: StateQuery): Promise<EvalComparison>;
     delete(id: string, query?: StateQuery): Promise<boolean>;
   };
+  readonly monitor: {
+    /** Scores the real runs of an agent that ended since the last pass, each once. Call it from a timer of your own. */
+    run(options: RunMonitorOptions & { agentId: A["id"] }): Promise<EvalMonitorPass>;
+    /** Scores and feedback, of the newest run first. */
+    scores(query: EvalRunScoresQuery): Promise<Page<EvalRunScore>>;
+    /** Per day and scorer; `since` is 30 days ago by default. */
+    summary(query: Omit<EvalScoreDaysQuery, "since"> & { since?: string }): Promise<EvalScoreDay[]>;
+    /** Deletes the scores and the feedback of a run. */
+    delete(run: { streamId: string }, query?: StateQuery): Promise<boolean>;
+  };
+  readonly feedback: {
+    /** What a user thought of a run, one per run: a second one replaces it. */
+    create(feedback: CreateFeedback, query?: StateQuery): Promise<EvalRunScore>;
+  };
   readonly #store: EvalStore;
   readonly #scorers = new Map<string, Scorer>();
   readonly #realTools: Readonly<Record<string, readonly string[] | undefined>>;
   readonly #runs = new Map<string, ExperimentRun>();
+  /** Stops the passes of monitors. */
+  readonly #stop = new AbortController();
   /** Starts and continues that hold no run yet; `close` waits for them, or their experiments would stay `running`. */
   readonly #taking = new Set<Promise<unknown>>();
   #closed = false;
@@ -147,11 +168,19 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       },
       delete: (id, query) => store.deleteExperiment(id, query),
     };
+    this.monitor = {
+      run: (options) => this.#take(this.#monitor(options)),
+      scores: (query) => store.listRunScores(query),
+      summary: async ({ since = new Date(Date.now() - DEFAULT_SUMMARY_MS).toISOString(), ...query }) => store.summarizeRunScores({ ...query, since: instant(since) }),
+      delete: ({ streamId }, query) => store.deleteRunScores(streamId, query),
+    };
+    this.feedback = { create: async (feedback, query) => createFeedback(store, this.agents, parseFeedback(feedback), query?.scope) };
   }
 
-  /** Stops the experiments this process runs; `continue` takes them up again. The store stays open: it is yours. */
+  /** Stops the experiments this process runs, which `continue` takes up again, and passes of monitors, which the next one goes on with. The store stays open: it is yours. */
   async close(): Promise<void> {
     this.#closed = true;
+    this.#stop.abort(new BeavoryError(DISPOSED, "Evals was closed during the pass; the next one goes on"));
     await Promise.allSettled(this.#taking);
     const runs = [...this.#runs.values()];
     for (const run of runs) run.interrupt(closedWhileRunning());
@@ -207,6 +236,21 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     return claimed;
   }
 
+  async #monitor({ agentId, scorers: scorerIds, sample = 1, limit = DEFAULT_MONITOR_LIMIT, concurrency = DEFAULT_CONCURRENCY, since, scope, signal }: RunMonitorOptions): Promise<EvalMonitorPass> {
+    this.#requireOpen();
+    requireCount(limit, "limit", MAX_MONITOR_LIMIT);
+    requireCount(concurrency, "concurrency", MAX_CONCURRENCY);
+    if (!(sample >= 0 && sample <= 1)) fail(INVALID_CONFIGURATION, "sample must be a number from 0 to 1");
+    const agent = this.#agent(agentId);
+    if (!Array.isArray(scorerIds) || !scorerIds.length || new Set(scorerIds).size !== scorerIds.length) fail(INVALID_CONFIGURATION, "scorers must name one or more scorers, each once");
+    const scorers = scorerIds.map((id) => this.#scorer(id)), from = instant(since ?? new Date().toISOString());
+    if (!trialAgent(agent).storesRuns()) fail(INVALID_CONFIGURATION, `Agent ${agentId} stores no runs: it has no Controller`);
+    signal?.throwIfAborted();
+    const monitor = await this.#store.claimMonitor({ agentId, scope: normalizeScope(scope), since: from });
+    if (!monitor) return { scored: 0, errors: 0, remaining: null };
+    return new MonitorPass(monitor, { store: this.#store, agent, scorers, sample, limit, concurrency }, signal ? AbortSignal.any([signal, this.#stop.signal]) : this.#stop.signal).run();
+  }
+
   async #answer(id: string, { resultId, answers: given }: { resultId: string; answers: readonly EvalAnswer[] }, options?: ContinueExperimentOptions): Promise<EvalExperiment> {
     const answers = parseAnswers(given), scope = options?.scope;
     const result = await this.#store.getResult(resultId, { scope });
@@ -250,6 +294,10 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     return this.agents.find((agent) => agent.id === id) ?? fail(INVALID_CONFIGURATION, `Agent ${id} is not one of the agents of Evals`);
   }
 
+  #scorer(id: string): Scorer {
+    return this.#scorers.get(id) ?? fail(INVALID_CONFIGURATION, `Scorer ${id} is not one of the scorers of Evals`);
+  }
+
   /** What an experiment depends on, checked before any model call: a plugin's tools are known only now. */
   #describe(agent: AnyAgent, scorerIds: readonly string[]): Pick<EvalExperiment, "agentDigest" | "tools" | "realTools" | "scorers"> {
     const definitions = trialAgent(agent).tools(), realTools = [...this.#realTools[agent.id] ?? []].sort();
@@ -257,7 +305,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     const tools = definitions.map(({ name }) => name).sort();
     for (const name of realTools) if (!tools.includes(name) && !paths.includes(name)) fail(INVALID_CONFIGURATION, `realTools names ${name}, which agent ${agent.id} does not have`);
     const scorers = scorerIds.map((id): ScorerDescription => {
-      const { min, judge } = this.#scorers.get(id) ?? fail(INVALID_CONFIGURATION, `Scorer ${id} is not one of the scorers of Evals`);
+      const { min, judge } = this.#scorer(id);
       return { id, min, judge };
     });
     const described = definitions.map(({ name, description, configurationId }) => [name, description, configurationId]).sort(([a], [b]) => (a! < b! ? -1 : 1));
@@ -282,6 +330,11 @@ export class Evals<A extends AnyAgent = AnyAgent> {
 }
 
 const closedWhileRunning = () => new BeavoryError(DISPOSED, "Evals was closed while the experiment ran; continue it");
+
+function instant(value: string): string {
+  const time = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(time) ? fail(INVALID_CONFIGURATION, "since must be a date in ISO 8601") : new Date(time).toISOString();
+}
 
 function requireCount(value: number, name: string, most: number): void {
   if (!Number.isSafeInteger(value) || value < 1 || value > most) fail(INVALID_CONFIGURATION, `${name} must be an integer from 1 to ${most}`);

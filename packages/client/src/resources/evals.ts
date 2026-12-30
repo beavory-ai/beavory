@@ -1,13 +1,14 @@
 import { Transport, HTTP_METHOD, type RequestOptions } from "../transport.js";
 import { RESOURCE } from "./paths.js";
 import type {
-  ContinueExperimentOptions, CreateEvalCase, CreateEvalDataset, EvalAnswer, EvalCaseChanges, EvalCaseData, EvalComparisonData, EvalDatasetChanges, EvalDatasetData,
-  EvalDatasetPageOptions, EvalDatasetsOptions, EvalExperimentData, EvalResultData, EvalResultsOptions, Page, ScopedRequestOptions, StartExperimentOptions,
+  ContinueExperimentOptions, CreateEvalCase, CreateEvalDataset, CreateFeedback, EvalAnswer, EvalCaseChanges, EvalCaseData, EvalComparisonData, EvalDatasetChanges, EvalDatasetData,
+  EvalDatasetPageOptions, EvalDatasetsOptions, EvalExperimentData, EvalResultData, EvalResultsOptions, EvalRunScoreData, EvalRunScoresOptions, EvalScoreDayData, EvalScoreDaysOptions, Page, ScopedRequestOptions, StartExperimentOptions,
 } from "../types.js";
 
 const DATASETS = [RESOURCE.EVALS, RESOURCE.DATASETS] as const;
 const CASES = [RESOURCE.EVALS, RESOURCE.CASES] as const;
 const EXPERIMENTS = [RESOURCE.EVALS, RESOURCE.EXPERIMENTS] as const;
+const SCORES = [RESOURCE.EVALS, RESOURCE.SCORES] as const;
 
 /** The operations of `Evals` in `@beavory/evals`. An unknown id rejects with 404. */
 export class EvalsClient {
@@ -50,8 +51,21 @@ export class EvalsClient {
       this.read([...EXPERIMENTS, id, RESOURCE.COMPARE], { ...options, baselineId }),
     delete: (id: string, options?: ScopedRequestOptions): Promise<void> => this.read([...EXPERIMENTS, id], options, HTTP_METHOD.DELETE),
   };
+  /** The server scores the runs, on its own schedule. */
+  readonly monitor = {
+    /** Scores and feedback, of the newest run first. */
+    scores: ({ scorer, ...options }: EvalRunScoresOptions): Promise<Page<EvalRunScoreData>> => this.read(SCORES, { ...options, scorer: scorer === null ? "" : scorer }),
+    /** Per day and scorer. */
+    summary: (options: EvalScoreDaysOptions): Promise<EvalScoreDayData[]> => this.read([...SCORES, RESOURCE.SUMMARY], options),
+    /** Deletes the scores and the feedback of a run. */
+    delete: ({ streamId }: { streamId: string }, options?: ScopedRequestOptions): Promise<void> => this.read([...SCORES, streamId], options, HTTP_METHOD.DELETE),
+  };
+  readonly feedback = {
+    /** What a user thought of a run, one per run: a second one replaces it. */
+    create: (feedback: CreateFeedback, options?: ScopedRequestOptions): Promise<EvalRunScoreData> => this.write(HTTP_METHOD.POST, [RESOURCE.EVALS, RESOURCE.FEEDBACK], feedback, options),
+  };
   /** A request without a body: the options go into the query. */
-  private read<T>(path: readonly string[], { signal, ...query }: RequestOptions & { baselineId?: string } = {}, method: string = HTTP_METHOD.GET): Promise<T> {
+  private read<T>(path: readonly string[], { signal, ...query }: RequestOptions & { baselineId?: string; scorer?: string } = {}, method: string = HTTP_METHOD.GET): Promise<T> {
     return this.transport.request(method, path, { signal, query });
   }
   private write<T>(method: string, path: readonly string[], fields: object, { signal, ...options }: RequestOptions = {}): Promise<T> {

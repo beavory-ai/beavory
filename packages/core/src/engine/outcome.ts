@@ -15,7 +15,7 @@ function isOutcomeStatus(status: StreamStatus): status is StreamStatus & StreamO
 
 /** The one place an outcome is built, from the stream record and checkpoint the frame holds. */
 export function streamOutcome(
-  frame: ExecutionFrame,
+  frame: { stream: ExecutionFrame["stream"]; cp: Pick<ExecutionFrame["cp"], "threadId" | "state">; records: ExecutionFrame["records"] },
   interrupt: InterruptRecord | null,
   status: StreamStatus = frame.stream.status,
 ): StreamOutcome {

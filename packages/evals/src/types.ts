@@ -174,6 +174,62 @@ export interface EvalResult {
   createdAt: string;
 }
 
+/** The score a scorer or a user gave to a real run. */
+export interface EvalRunScore {
+  id: string;
+  agentId: string;
+  streamId: string;
+  threadId: string;
+  /** The run's. */
+  scope: Scope;
+  /** Null for a user's feedback. */
+  scorer: string | null;
+  /** From 0 to 1; null when the scorer broke. */
+  score: number | null;
+  /** Null for a number without a `min`: information only. Feedback passes from 0.5. */
+  passed: boolean | null;
+  /** The scorer's reason, or the user's comment. */
+  reason: string | null;
+  /** The judge's tokens. */
+  usage: UsageSummary;
+  error: ErrorInfo | null;
+  /** When the run started. */
+  ranAt: string;
+  createdAt: string;
+}
+/** The scores of the runs that started on one day. */
+export interface EvalScoreDay {
+  /** In UTC, as `2026-12-30`. */
+  day: string;
+  /** Null for users' feedback. */
+  scorer: string | null;
+  /** Scores without those that broke. */
+  count: number;
+  average: number | null;
+  failed: number;
+  errors: number;
+}
+
+/** Up to where the runs of an agent in a scope are scored. */
+export interface EvalMonitorPosition {
+  /** Every run that started before it was looked at. */
+  scannedTo: string;
+  /** The runs from `scannedTo` on that are done. */
+  recent: { id: string; at: string }[];
+  /** Runs to look at again, oldest first. `open`: it had not ended. `scorers`: only these are left; null for all. */
+  pending: { id: string; at: string; tries: number; scorers: string[] | null; open: boolean }[];
+}
+export interface EvalMonitor extends EvalMonitorPosition {
+  id: string;
+  agentId: string;
+  scope: Scope;
+  version: number;
+  /** Until when a pass holds it; null when none does. */
+  leaseExpiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** What a waiting result already paid for, given to it again when it continues. */
 export interface EvalReplay {
   /** Tokens of model answers that no longer fit the run; they stay in its usage. */

@@ -260,7 +260,7 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
   await openTables(db, tables);
 }
 
-export const EVAL_TABLE = { DATASETS: "eval_datasets", CASES: "eval_cases", EXPERIMENTS: "eval_experiments", RESULTS: "eval_results" } as const;
+export const EVAL_TABLE = { DATASETS: "eval_datasets", CASES: "eval_cases", EXPERIMENTS: "eval_experiments", RESULTS: "eval_results", MONITORS: "eval_monitors", RUN_SCORES: "eval_run_scores" } as const;
 
 /** Evaluation tables; created on demand by the eval store, so other applications never get them. */
 export async function initializeEvalSchema(db: Database): Promise<void> {
@@ -284,6 +284,19 @@ export async function initializeEvalSchema(db: Database): Promise<void> {
       name: EVAL_TABLE.RESULTS,
       columns: [`id TEXT COLLATE "C" PRIMARY KEY`, `experiment_id TEXT COLLATE "C" NOT NULL`, "status TEXT NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "scope JSONB NOT NULL", "body JSONB NOT NULL", "replay JSONB"],
       indexes: [{ name: "page", on: "(experiment_id,created_at,id)" }, { name: "status", on: "(experiment_id,status,created_at,id)" }],
+    },
+    {
+      name: EVAL_TABLE.MONITORS,
+      columns: [`id TEXT COLLATE "C" PRIMARY KEY`, "body JSONB NOT NULL"],
+    },
+    {
+      // `created_at` is when the run started; `scorer` and `passed` are empty for null.
+      name: EVAL_TABLE.RUN_SCORES,
+      columns: [
+        `id TEXT COLLATE "C" PRIMARY KEY`, `agent_id TEXT COLLATE "C" NOT NULL`, `stream_id TEXT COLLATE "C" NOT NULL`, `scorer TEXT COLLATE "C" NOT NULL`, "passed TEXT NOT NULL",
+        `created_at TEXT COLLATE "C" NOT NULL`, "scope JSONB NOT NULL", "body JSONB NOT NULL",
+      ],
+      indexes: [{ name: "page", on: "(agent_id,created_at,id)" }, { name: "passed", on: "(agent_id,passed,created_at,id)" }, { name: "stream", on: "(stream_id)" }],
     },
   ]);
 }

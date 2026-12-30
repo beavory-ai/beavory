@@ -2,11 +2,11 @@ import { expectTypeOf, test } from "vitest";
 import type { AgentCallOptions, SendSignalOptions, Session, SessionCallOptions, SessionOptions } from "@beavory/core";
 import type { GraphCallOptions, GraphRunStatus } from "@beavory/graph";
 import type {
-  ContinueExperimentOptions, CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalDatasetChanges, EvalErrorCode, EvalResultStatus, Evals, RunExperimentOptions,
+  ContinueExperimentOptions, CreateEvalCase, CreateEvalDataset, CreateFeedback, EvalCaseChanges, EvalDatasetChanges, EvalErrorCode, EvalResultStatus, Evals, RunExperimentOptions,
 } from "@beavory/evals";
 import type { ServerEvals } from "../src/index.js";
 import {
-  CASE_CREATE_FIELDS, CASE_UPDATE_FIELDS, DATASET_CREATE_FIELDS, DATASET_UPDATE_FIELDS, EXPERIMENT_CONTINUE_FIELDS, EXPERIMENT_START_FIELDS, RESULT_STATUSES,
+  CASE_CREATE_FIELDS, CASE_UPDATE_FIELDS, DATASET_CREATE_FIELDS, DATASET_UPDATE_FIELDS, EXPERIMENT_CONTINUE_FIELDS, EXPERIMENT_START_FIELDS, FEEDBACK_FIELDS, RESULT_STATUSES,
 } from "../src/http/routes/evals.js";
 import { AGENT_CALL_OPTION_FIELDS, EVAL_ERROR_CODE, SESSION_CALL_OPTION_FIELDS } from "../src/http/protocol.js";
 import { AGENT_SIGNAL_FIELDS } from "../src/http/routes/agents.js";
@@ -42,14 +42,18 @@ test("the server's evals body keys and result statuses are those of @beavory/eva
   expectTypeOf<(typeof CASE_UPDATE_FIELDS)[number]>().toEqualTypeOf<keyof EvalCaseChanges>();
   expectTypeOf<(typeof EXPERIMENT_START_FIELDS)[number]>().toEqualTypeOf<Exclude<keyof RunExperimentOptions, "datasetId" | "signal">>();
   expectTypeOf<(typeof EXPERIMENT_CONTINUE_FIELDS)[number]>().toEqualTypeOf<Exclude<keyof ContinueExperimentOptions, "signal">>();
+  expectTypeOf<(typeof FEEDBACK_FIELDS)[number]>().toEqualTypeOf<keyof CreateFeedback>();
   expectTypeOf<(typeof RESULT_STATUSES)[number]>().toEqualTypeOf<EvalResultStatus>();
   expectTypeOf<(typeof EVAL_ERROR_CODE)[keyof typeof EVAL_ERROR_CODE]>().toEqualTypeOf<EvalErrorCode>();
 });
 
-test("the server serves every operation of Evals but run", () => {
+test("the server serves every operation of Evals but both runs", () => {
   expectTypeOf<Evals>().toExtend<ServerEvals>();
   expectTypeOf<keyof ServerEvals>().toEqualTypeOf<keyof Evals>();
   expectTypeOf<keyof ServerEvals["datasets"]>().toEqualTypeOf<keyof Evals["datasets"]>();
   expectTypeOf<keyof ServerEvals["cases"]>().toEqualTypeOf<keyof Evals["cases"]>();
   expectTypeOf<keyof ServerEvals["experiments"]>().toEqualTypeOf<Exclude<keyof Evals["experiments"], "run">>();
+  // A pass of a monitor spends money on the developer's schedule, not on a request.
+  expectTypeOf<keyof ServerEvals["monitor"]>().toEqualTypeOf<Exclude<keyof Evals["monitor"], "run">>();
+  expectTypeOf<keyof ServerEvals["feedback"]>().toEqualTypeOf<keyof Evals["feedback"]>();
 });

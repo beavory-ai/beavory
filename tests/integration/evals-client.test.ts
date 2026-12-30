@@ -1,8 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { Agent, createTool, HumanMessage, MessageCodec } from "@beavory/core";
+import { Agent, Controller, createTool, HumanMessage, MessageCodec } from "@beavory/core";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { BeavoryClient } from "@beavory/client";
-import { Evals, MemoryEvalStore } from "@beavory/evals";
+import { defineScorer, Evals, MemoryEvalStore } from "@beavory/evals";
 import { Beavory } from "@beavory/server";
 import { z } from "zod";
 import { startServer } from "../../packages/server/test/helpers.js";
@@ -50,4 +50,20 @@ it("the client runs, answers and compares experiments as Evals does", async () =
   await remote.experiments.delete(second.id);
   await remote.datasets.delete(dataset.id);
   await expect(remote.cases.get(created.id)).rejects.toMatchObject({ status: 404 });
+});
+
+it("the client rates a run and reads its scores as Evals does", async () => {
+  const agent = new Agent({ id: "evals-monitor-client", model: new MockModel([{ text: "Hi" }]) });
+  const controller = new Controller({ id: "evals-monitor-desk", agent });
+  const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent], scorers: [defineScorer({ id: "short", min: 0.5, score: ({ text }) => text.length < 10 })] });
+  host = await startServer(new Beavory({ controllers: [controller], evals }));
+  const { evals: remote } = new BeavoryClient({ baseURL: host.url }), agentId = agent.id;
+  const { streamId } = await agent.generate("Hello");
+  expect(await remote.feedback.create({ streamId, score: 0, comment: "Curt" })).toEqual((await evals.monitor.scores({ agentId })).items[0]);
+  await evals.monitor.run({ agentId, scorers: ["short"], since: "2020-01-01" });
+  expect((await remote.monitor.scores({ agentId, scorer: null })).items).toMatchObject([{ reason: "Curt", passed: false }]);
+  expect(await remote.monitor.scores({ agentId })).toEqual(await evals.monitor.scores({ agentId }));
+  expect(await remote.monitor.summary({ agentId })).toEqual(await evals.monitor.summary({ agentId }));
+  await remote.monitor.delete({ streamId });
+  expect((await remote.monitor.scores({ agentId })).items).toEqual([]);
 });

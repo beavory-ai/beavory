@@ -1,6 +1,6 @@
 import type { ErrorInfo, Page, PageOptions, Scope, StateQuery } from "@beavory/core";
 import type {
-  EvalCase, EvalCaseContent, EvalDataset, EvalExperiment, EvalProgress, EvalReplay, EvalResult, EvalResultStatus, SavedApproval, SavedToolResult,
+  EvalCase, EvalCaseContent, EvalDataset, EvalExperiment, EvalMonitor, EvalMonitorPosition, EvalProgress, EvalReplay, EvalResult, EvalResultStatus, EvalRunScore, EvalScoreDay, SavedApproval, SavedToolResult,
 } from "./types.js";
 
 export interface CreateEvalDataset {
@@ -24,12 +24,15 @@ export type EvalDatasetsQuery = { agentId?: string } & StateQuery & PageOptions;
 export type EvalCasesQuery = { datasetId: string } & StateQuery & PageOptions;
 export type EvalExperimentsQuery = { datasetId: string } & StateQuery & PageOptions;
 export type EvalResultsQuery = { experimentId: string; status?: EvalResultStatus } & StateQuery & PageOptions;
+/** `scorer: null` for users' feedback. */
+export type EvalRunScoresQuery = { agentId: string; scorer?: string | null; passed?: boolean; streamId?: string } & StateQuery & PageOptions;
+export type EvalScoreDaysQuery = { agentId: string; since: string } & StateQuery;
 
 /**
  * Persistence for evaluations. Every write applies its rule from `store-state` to the stored record, atomically.
  * `claimExperiment`, `renewExperiment`, `saveResult` and `finishExperiment` compare-and-set on `version`, which starts at a
  * random value. A `scope` hides what does not match it: a read finds nothing and a write rejects as for an unknown id.
- * Datasets and experiments list newest first, cases and results oldest first.
+ * Datasets and experiments list newest first, cases and results oldest first, run scores by the newest run.
  */
 export interface EvalStore {
   createDataset(dataset: CreateEvalDataset): Promise<EvalDataset>;
@@ -62,5 +65,17 @@ export interface EvalStore {
   getResult(id: string, query?: StateQuery): Promise<EvalResult | null>;
   listResults(query: EvalResultsQuery): Promise<Page<EvalResult>>;
   getReplay(resultId: string): Promise<EvalReplay | null>;
+
+  /** Takes the monitor of an agent and scope for one pass, making it at `since` the first time; null while another pass holds it. */
+  claimMonitor(monitor: { agentId: string; scope: Scope; since: string }): Promise<EvalMonitor | null>;
+  /** Compare-and-set on `version`, as is `finishMonitor`, which ends the pass. */
+  renewMonitor(id: string, version: number): Promise<EvalMonitor>;
+  finishMonitor(id: string, version: number, position: EvalMonitorPosition): Promise<EvalMonitor>;
+  /** All or none; one with a stored id replaces it. */
+  saveRunScores(scores: readonly EvalRunScore[]): Promise<void>;
+  listRunScores(query: EvalRunScoresQuery): Promise<Page<EvalRunScore>>;
+  /** Of the runs that started at `since` or later, by day and then by scorer, feedback first. */
+  summarizeRunScores(query: EvalScoreDaysQuery): Promise<EvalScoreDay[]>;
+  deleteRunScores(streamId: string, query?: StateQuery): Promise<boolean>;
   close(): Promise<void>;
 }

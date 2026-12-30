@@ -1,9 +1,9 @@
 import { aggregateUsage, encodeCursor, tokenMetrics, type ErrorInfo, type ModelUsage, type Page, type UsageSummary } from "@beavory/core";
 import { describe, expect, it, vi } from "vitest";
 import { evalBinding } from "../cursor.js";
-import { EVAL_LEASE_MS, MAX_RESULT_CHARS } from "../store-state.js";
+import { EVAL_LEASE_MS, MAX_RESULT_CHARS, runScoreId } from "../store-state.js";
 import type { CreateEvalExperiment, EvalStore, SaveEvalResult } from "../store.js";
-import type { EvalReplay } from "../types.js";
+import type { EvalReplay, EvalRunScore } from "../types.js";
 
 const AGENT = "support";
 const SCOPE = { tenant: "a" };
@@ -22,6 +22,10 @@ const result = (caseId: string, status: SaveEvalResult["status"], over: Partial<
   caseId, repetition: 0, status, case: { input: "hi", context: null, toolResults: [], approvals: [], expected: {}, metadata: null }, text: "hello", output: null,
   messages: [], tools: [{ toolName: "refund", arguments: { order: 1 }, status: "succeeded", output: { ok: true }, error: null, real: false }], checks: [], scores: [], waitingFor: [],
   usage: usage(10), judgeUsage: aggregateUsage([]), durationMs: 5, error: null, ...over,
+});
+const runScore = (streamId: string, scorer: string | null, score: number | null, ranAt: string, over: Partial<EvalRunScore> = {}): EvalRunScore => ({
+  id: runScoreId(streamId, scorer), agentId: AGENT, streamId, threadId: "t", scope: SCOPE, scorer, score, passed: null, reason: null, usage: usage(1), error: null, ranAt,
+  createdAt: "2026-02-01T00:00:00.000Z", ...over,
 });
 const REPLAY: EvalReplay = { unusedUsage: aggregateUsage([]), models: [], tools: [{ tool: "look_up", arguments: { order: 1 }, result: { output: "found" } }] };
 
@@ -344,6 +348,58 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       expect((await store.getExperiment(id))!.version).toBe(version);
     }));
 
+    it("lets one process at a time hold a monitor and keeps its position", withFakeDate(async (store) => {
+      const since = "2026-01-01T00:00:00.000Z", first = { agentId: AGENT, scope: SCOPE, since };
+      const claims = await Promise.all([store.claimMonitor(first), store.claimMonitor(first)]);
+      const [claimed, ...others] = claims.filter((one) => one !== null);
+      expect(others).toEqual([]);
+      expect(claimed).toMatchObject({ agentId: AGENT, scope: SCOPE, scannedTo: since, recent: [], pending: [], leaseExpiresAt: leaseFromNow() });
+      // Another scope is another monitor.
+      expect(await store.claimMonitor({ agentId: AGENT, scope: {}, since })).not.toBeNull();
+      const { id, version } = claimed!, renewed = await store.renewMonitor(id, version);
+      await expect(store.renewMonitor(id, version)).rejects.toEqual(code("EvalConflict"));
+      const position = { scannedTo: "2026-01-02T00:00:00.000Z", recent: [{ id: "s1", at: "2026-01-02T00:00:00.000Z" }], pending: [{ id: "s2", at: since, tries: 1, scorers: ["polite"], open: false }] };
+      await store.finishMonitor(id, renewed.version, position);
+      await expect(store.finishMonitor(id, renewed.version, position)).rejects.toEqual(code("EvalConflict"));
+      const again = await store.claimMonitor({ ...first, since: "2020-01-01T00:00:00.000Z" });
+      expect(again).toMatchObject(position);
+      expireLease();
+      const taken = await store.claimMonitor(first);
+      expect(taken).toMatchObject(position);
+      await expect(store.renewMonitor(id, again!.version)).rejects.toEqual(code("EvalConflict"));
+    }));
+
+    it("keeps one score per run and scorer, lists the newest runs first and counts them per day", withStore(async (store) => {
+      const day = (n: number) => `2026-01-0${n}T10:00:00.000Z`;
+      await store.saveRunScores([runScore("s1", "polite", 0.5, day(1)), runScore("s1", "kind", 1, day(1), { passed: true })]);
+      await store.saveRunScores([runScore("s2", "polite", 0, day(2), { passed: false }), runScore("s2", null, 0, day(2), { passed: false, reason: "Bad" })]);
+      await store.saveRunScores([runScore("s3", "polite", 1, day(2)), runScore("s3", "kind", null, day(2), { error: ERROR })]);
+      await store.saveRunScores([runScore("s4", "polite", 1, day(3), { scope: OTHER.scope }), runScore("s5", "polite", 1, day(3), { agentId: "other" })]);
+      const replaced = runScore("s2", null, 1, day(2), { passed: true });
+      await store.saveRunScores([replaced]);
+      const query = { agentId: AGENT, scope: SCOPE };
+      expect((await store.listRunScores({ ...query, scorer: null })).items).toEqual([replaced]);
+      const all = await paged((page) => store.listRunScores({ ...query, ...page }));
+      expect(all).toHaveLength(6);
+      expect((await store.listRunScores(query)).items.map(({ ranAt }) => ranAt)).toEqual([day(2), day(2), day(2), day(2), day(1), day(1)]);
+      expect((await store.listRunScores({ ...query, passed: false })).items.map(({ id }) => id)).toEqual([runScore("s2", "polite", 0, day(2)).id]);
+      expect((await store.listRunScores({ ...query, passed: true })).items).toHaveLength(2);
+      expect((await store.listRunScores({ ...query, streamId: "s1", scorer: "kind" })).items).toHaveLength(1);
+      expect((await store.listRunScores({ agentId: AGENT })).items).toHaveLength(7);
+      expect(await store.summarizeRunScores({ ...query, since: day(1) })).toEqual([
+        { day: "2026-01-01", scorer: "kind", count: 1, average: 1, failed: 0, errors: 0 }, { day: "2026-01-01", scorer: "polite", count: 1, average: 0.5, failed: 0, errors: 0 },
+        { day: "2026-01-02", scorer: null, count: 1, average: 1, failed: 0, errors: 0 }, { day: "2026-01-02", scorer: "kind", count: 0, average: null, failed: 0, errors: 1 },
+        { day: "2026-01-02", scorer: "polite", count: 2, average: 0.5, failed: 1, errors: 0 },
+      ]);
+      expect(await store.summarizeRunScores({ ...query, since: day(3) })).toEqual([]);
+      expect(await store.deleteRunScores("s1", OTHER)).toBe(false);
+      expect(await store.deleteRunScores("s1", { scope: SCOPE })).toBe(true);
+      expect(await store.deleteRunScores("s1")).toBe(false);
+      expect((await store.listRunScores(query)).items).toHaveLength(4);
+      await expect(store.saveRunScores([runScore("s6", "polite", 1, day(3)), runScore("s6", "kind", 1, day(3), { reason: "a\u0000" })])).rejects.toEqual(code("InvalidData"));
+      expect((await store.listRunScores({ ...query, streamId: "s6" })).items).toEqual([]);
+    }));
+
     it("rejects Disposed after close, which may be called again", async () => {
       const store = await factory();
       await Promise.all([store.close(), store.close()]);
@@ -354,6 +410,8 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
         () => store.getExperiment("a"), () => store.listExperiments({ datasetId: "a" }), () => store.claimExperiment("a", 1), () => store.renewExperiment("a", 1),
         () => store.saveResult("a", 1, result("c1", "passed"), null), () => store.finishExperiment("a", 1, { status: "completed" }), () => store.deleteExperiment("a"),
         () => store.getResult("a"), () => store.listResults({ experimentId: "a" }), () => store.getReplay("a"),
+        () => store.claimMonitor({ agentId: "a", scope: {}, since: "" }), () => store.renewMonitor("a", 1), () => store.finishMonitor("a", 1, { scannedTo: "", recent: [], pending: [] }),
+        () => store.saveRunScores([]), () => store.listRunScores({ agentId: "a" }), () => store.summarizeRunScores({ agentId: "a", since: "" }), () => store.deleteRunScores("a"),
       ])
         await expect(call()).rejects.toEqual(code("Disposed"));
     });

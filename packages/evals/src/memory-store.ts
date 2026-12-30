@@ -1,18 +1,18 @@
 import { fail, limitOf, matchesScope, type Page, type PageOptions, type Scope, type StateQuery } from "@beavory/core";
 import { evalAfter, evalBinding, evalPage } from "./cursor.js";
 import {
-  addAnswers, alreadyExists, caseNotFound, changeCase, changeDataset, claimExperiment, datasetInUse, datasetNotFound, experimentNotFound, finishExperiment,
+  addAnswers, alreadyExists, caseNotFound, changeCase, changeDataset, claimExperiment, claimMonitor, finishMonitor, monitorId, prepareRunScore, renewMonitor, scoreDays, datasetInUse, datasetNotFound, experimentNotFound, finishExperiment,
   prepareCase, prepareDataset, prepareExperiment, renewExperiment, resultId, saveResult,
 } from "./store-state.js";
 import type {
   CreateEvalCase, CreateEvalDataset, CreateEvalExperiment, EvalCaseChanges, EvalCasesQuery, EvalDatasetChanges, EvalDatasetsQuery, EvalExperimentOutcome,
-  EvalExperimentsQuery, EvalResultsQuery, EvalStore, SaveEvalResult,
+  EvalExperimentsQuery, EvalResultsQuery, EvalRunScoresQuery, EvalScoreDaysQuery, EvalStore, SaveEvalResult,
 } from "./store.js";
-import type { EvalCase, EvalDataset, EvalExperiment, EvalReplay, EvalResult } from "./types.js";
+import type { EvalCase, EvalDataset, EvalExperiment, EvalMonitor, EvalMonitorPosition, EvalReplay, EvalResult, EvalRunScore, EvalScoreDay } from "./types.js";
 
 const DISPOSED = "Disposed";
 const EVAL_STORE_CLOSED = "Eval store closed";
-type Row = { id: string; createdAt: string; scope: Scope };
+type Row = { id: string; createdAt: string; ranAt?: string; scope: Scope };
 
 /** In-process EvalStore for tests and one-off checks; everything is lost when the process exits. */
 export class MemoryEvalStore implements EvalStore {
@@ -21,6 +21,8 @@ export class MemoryEvalStore implements EvalStore {
   readonly #experiments = new Map<string, EvalExperiment>();
   readonly #results = new Map<string, EvalResult>();
   readonly #replays = new Map<string, EvalReplay>();
+  readonly #monitors = new Map<string, EvalMonitor>();
+  readonly #runScores = new Map<string, EvalRunScore>();
   #closed = false;
 
   async createDataset(dataset: CreateEvalDataset): Promise<EvalDataset> {
@@ -108,9 +110,48 @@ export class MemoryEvalStore implements EvalStore {
     return this.#replays.get(id) ?? null;
   }
 
+  async claimMonitor(claim: Parameters<EvalStore["claimMonitor"]>[0]): Promise<EvalMonitor | null> {
+    const claimed = claimMonitor(this.#monitor(monitorId(claim.agentId, claim.scope)), claim);
+    return claimed && this.#save(this.#monitors, claimed);
+  }
+  async renewMonitor(id: string, version: number): Promise<EvalMonitor> {
+    return this.#save(this.#monitors, renewMonitor(this.#monitor(id), id, version));
+  }
+  async finishMonitor(id: string, version: number, position: EvalMonitorPosition): Promise<EvalMonitor> {
+    return this.#save(this.#monitors, finishMonitor(this.#monitor(id), id, version, position));
+  }
+  async saveRunScores(scores: readonly EvalRunScore[]): Promise<void> {
+    this.#assertOpen();
+    for (const score of scores.map(prepareRunScore)) this.#save(this.#runScores, score);
+  }
+  async listRunScores(query: EvalRunScoresQuery): Promise<Page<EvalRunScore>> {
+    return this.#list(this.#runScores, "runScores", query, ({ agentId, scorer, passed, streamId }) => agentId === query.agentId
+      && (query.scorer === undefined || scorer === query.scorer) && (query.passed === undefined || passed === query.passed) && (query.streamId === undefined || streamId === query.streamId), -1);
+  }
+  async summarizeRunScores({ agentId, since, scope }: EvalScoreDaysQuery): Promise<EvalScoreDay[]> {
+    this.#assertOpen();
+    const days = new Map<string, Parameters<typeof scoreDays>[0][number]>();
+    for (const row of this.#runScores.values()) {
+      if (row.agentId !== agentId || row.ranAt < since || !matchesScope(row.scope, scope)) continue;
+      const day = row.ranAt.slice(0, 10), scorer = row.scorer ?? "", key = `${day}:${scorer}`;
+      const sum = days.get(key) ?? { day, scorer, count: 0, average: null, failed: 0, errors: 0 }, count = sum.count + Number(row.score !== null);
+      days.set(key, {
+        ...sum, count, average: row.score === null ? sum.average : ((sum.average ?? 0) * sum.count + row.score) / count,
+        failed: sum.failed + Number(row.passed === false), errors: sum.errors + Number(row.error !== null),
+      });
+    }
+    return scoreDays([...days.values()]);
+  }
+  async deleteRunScores(streamId: string, query?: StateQuery): Promise<boolean> {
+    this.#assertOpen();
+    const found = [...this.#runScores.values()].filter((row) => row.streamId === streamId && matchesScope(row.scope, query?.scope));
+    for (const { id } of found) this.#runScores.delete(id);
+    return found.length > 0;
+  }
+
   async close(): Promise<void> {
     this.#closed = true;
-    for (const rows of [this.#datasets, this.#cases, this.#experiments, this.#results, this.#replays]) rows.clear();
+    for (const rows of [this.#datasets, this.#cases, this.#experiments, this.#results, this.#replays, this.#monitors, this.#runScores]) rows.clear();
   }
 
   #assertOpen(): void {
@@ -118,6 +159,9 @@ export class MemoryEvalStore implements EvalStore {
   }
   #experiment(id: string, query?: StateQuery): EvalExperiment {
     return this.#find(this.#experiments, id, query) ?? experimentNotFound(id);
+  }
+  #monitor(id: string): EvalMonitor | null {
+    return this.#find(this.#monitors, id) ?? null;
   }
   #find<T extends Row>(rows: Map<string, T>, id: string, query?: StateQuery): T | undefined {
     this.#assertOpen();
@@ -138,7 +182,7 @@ export class MemoryEvalStore implements EvalStore {
     const limit = limitOf(query.limit), binding = evalBinding(list, query), after = evalAfter(query, binding);
     const compare = (a: readonly [string, string], b: readonly [string, string]) =>
       direction * (text(a[0], b[0]) || text(a[1], b[1]));
-    const key = ({ createdAt, id }: T) => [createdAt, id] as const;
+    const key = ({ createdAt, ranAt = createdAt, id }: T) => [ranAt, id] as const;
     const found = [...rows.values()]
       .filter((row) => matches(row) && matchesScope(row.scope, query.scope) && (!after || compare(key(row), after) > 0))
       .sort((a, b) => compare(key(a), key(b)));

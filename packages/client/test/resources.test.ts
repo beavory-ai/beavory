@@ -141,6 +141,11 @@ test("evals operations map to the evals routes", async () => {
     [() => evals.experiments.continue("x"), "POST", X + "/continue", {}], [() => evals.experiments.cancel("x", { scope }), "POST", X + "/cancel", { scope }],
     [() => evals.experiments.compare("base", "x", { scope }), "GET", `${X}/compare?${scoped}&baselineId=base`],
     [() => evals.experiments.delete("x"), "DELETE", X],
+    [() => evals.monitor.scores({ agentId: "a" }), "GET", E + "/scores?agentId=a"],
+    [() => evals.monitor.scores({ agentId: "a", scorer: null, passed: false, streamId: "s", limit: 2 }), "GET", E + "/scores?agentId=a&passed=false&streamId=s&limit=2&scorer="],
+    [() => evals.monitor.summary({ agentId: "a", since: "2026-12-01", scope }), "GET", `${E}/scores/summary?agentId=a&since=2026-12-01&${scoped}`],
+    [() => evals.monitor.delete({ streamId: "s" }, { scope }), "DELETE", `${E}/scores/s?${scoped}`],
+    [() => evals.feedback.create({ streamId: "s", score: 0, comment: "Bad" }, { scope }), "POST", E + "/feedback", { streamId: "s", score: 0, comment: "Bad", scope }],
   ];
   expect(fetcher).not.toHaveBeenCalled();
   const { signal } = new AbortController();

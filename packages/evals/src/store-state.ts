@@ -1,17 +1,18 @@
 import {
-  aggregateUsage, assertStorableJson, fail, immutable, normalizeScope, randomIds, requireId, systemClock, type UsageSummary,
+  aggregateUsage, assertStorableJson, canonicalJson, fail, immutable, normalizeScope, randomIds, requireId, systemClock, type UsageSummary,
 } from "@beavory/core";
+import { createHash } from "node:crypto";
 import { EVAL_ERROR_CODE, evalError } from "./errors.js";
 import type {
   CreateEvalCase, CreateEvalDataset, CreateEvalExperiment, EvalCaseChanges, EvalDatasetChanges, EvalExperimentOutcome, SaveEvalResult,
 } from "./store.js";
 import {
   EVAL_EXPERIMENT_STATUS, EVAL_RESULT_STATUS,
-  type EvalCase, type EvalDataset, type EvalExperiment, type EvalExperimentStatus, type EvalProgress, type EvalReplay, type EvalResult, type EvalSummary,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalExperimentStatus, type EvalMonitor, type EvalMonitorPosition, type EvalProgress, type EvalReplay, type EvalResult, type EvalRunScore, type EvalScoreDay, type EvalSummary,
   type SavedApproval, type SavedToolResult,
 } from "./types.js";
 
-/** How long a `running` experiment stays its process's after its last write. */
+/** How long a `running` experiment, or the pass of a monitor, stays its process's after its last write. */
 export const EVAL_LEASE_MS = 300_000;
 // Fits a 32-bit INTEGER column with room for 2^30 writes.
 const MAX_INITIAL_VERSION = 2 ** 30;
@@ -108,6 +109,33 @@ export function finishExperiment<T extends EvalProgress>(experiment: T, version:
 export const resultId = (experimentId: string, caseId: string, repetition: number): string => `${part(experimentId)}:${part(caseId)}:${repetition}`;
 /** So that `x` with case `y:c` and `x:y` with case `c` differ. */
 const part = (id: string): string => id.replaceAll("%", "%25").replaceAll(":", "%3A");
+
+export const monitorId = (agentId: string, scope: EvalMonitor["scope"]): string => createHash("sha256").update(canonicalJson([agentId, scope])).digest("hex");
+/** `previous`: the stored monitor with the id of `monitorId`. Null while another pass holds it. */
+export function claimMonitor(previous: EvalMonitor | null, { agentId, scope, since }: { agentId: string; scope: EvalMonitor["scope"]; since: string }): EvalMonitor | null {
+  const now = systemClock.now();
+  if (previous?.leaseExpiresAt && Date.parse(previous.leaseExpiresAt) > Date.parse(now)) return null;
+  return nextMonitor(previous ?? { id: monitorId(agentId, scope), agentId, scope, version: 0, leaseExpiresAt: null, scannedTo: since, recent: [], pending: [], createdAt: now, updatedAt: now }, true);
+}
+export const renewMonitor = (monitor: EvalMonitor | null, id: string, version: number): EvalMonitor => nextMonitor(expectMonitor(monitor, id, version), true);
+export const finishMonitor = (monitor: EvalMonitor | null, id: string, version: number, { scannedTo, recent, pending }: EvalMonitorPosition): EvalMonitor =>
+  nextMonitor({ ...expectMonitor(monitor, id, version), scannedTo, recent, pending }, false);
+function expectMonitor(monitor: EvalMonitor | null, id: string, version: number): EvalMonitor {
+  if (monitor?.version !== version || monitor.leaseExpiresAt === null) evalError(EVAL_ERROR_CODE.CONFLICT, `Another pass took monitor ${id}`, { version: monitor?.version ?? null });
+  return monitor!;
+}
+function nextMonitor(monitor: EvalMonitor, held: boolean): EvalMonitor {
+  const now = systemClock.now();
+  return storable({ ...monitor, version: monitor.version + 1, updatedAt: now, leaseExpiresAt: held ? leaseFrom(now) : null });
+}
+
+/** One per run and scorer, so that a second write replaces the first. */
+export const runScoreId = (streamId: string, scorer: string | null): string => `${part(streamId)}:${scorer === null ? "feedback" : `scorer:${part(scorer)}`}`;
+export const prepareRunScore = (score: EvalRunScore): EvalRunScore => storable(score);
+/** The days as `summarizeRunScores` gives them; `scorer` is empty for feedback. */
+export const scoreDays = (rows: readonly (Omit<EvalScoreDay, "scorer"> & { scorer: string })[]): EvalScoreDay[] =>
+  rows.map(({ day, scorer, count, average, failed, errors }) => ({ day, scorer, count: Number(count), average, failed: Number(failed), errors: Number(errors) }))
+    .sort((a, b) => (a.day + "\0" + a.scorer < b.day + "\0" + b.scorer ? -1 : 1)).map((row) => ({ ...row, scorer: row.scorer || null }));
 
 export const datasetNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.DATASET_NOT_FOUND, "Dataset not found: " + id);
 export const caseNotFound = (id: string): never => evalError(EVAL_ERROR_CODE.CASE_NOT_FOUND, "Case not found: " + id);

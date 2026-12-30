@@ -2,8 +2,8 @@ import type { PoolClient } from "pg";
 import { canonicalJson, immutable, limitOf, type Page, type PageOptions, type StateQuery } from "@beavory/core";
 import {
   answerEvalCase, changeEvalCase, changeEvalDataset, claimEvalExperiment, evalAfter, evalAlreadyExists, evalBinding, evalCaseNotFound, evalDatasetInUse, evalDatasetNotFound,
-  evalExperimentNotFound, evalPage, evalResultId, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
-  type EvalCase, type EvalDataset, type EvalExperiment, type EvalProgress, type EvalReplay, type EvalResult, type EvalStore,
+  claimEvalMonitor, evalExperimentNotFound, evalMonitorId, evalPage, evalResultId, evalScoreDays, finishEvalMonitor, prepareEvalRunScore, renewEvalMonitor, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalMonitor, type EvalProgress, type EvalReplay, type EvalResult, type EvalRunScore, type EvalStore,
 } from "@beavory/evals";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
 import { scopeFilter, select } from "./queries.js";
@@ -24,6 +24,7 @@ export async function createPostgresqlEvalStore(options: PostgresqlStorageOption
   const db = openDatabase(options);
   await initializeEvalSchema(db);
   const datasets = db.table(EVAL_TABLE.DATASETS), cases = db.table(EVAL_TABLE.CASES), experiments = db.table(EVAL_TABLE.EXPERIMENTS), results = db.table(EVAL_TABLE.RESULTS);
+  const monitors = db.table(EVAL_TABLE.MONITORS), runScores = db.table(EVAL_TABLE.RUN_SCORES);
   const columns = (table: string) => table === experiments ? "body,state" : "body";
   const parse = <T>({ body, state }: { body: object; state?: object }): T => immutable({ ...body, ...state }) as T;
   const find = async <T>(client: Pick<PoolClient, "query">, table: string, id: string, query?: StateQuery): Promise<T | null> => {
@@ -31,7 +32,7 @@ export async function createPostgresqlEvalStore(options: PostgresqlStorageOption
     return rows[0] ? parse<T>(rows[0]) : null;
   };
   /** `direction`: `>` lists oldest first, `<` newest first. */
-  const list = async <T extends { id: string; createdAt: string }>(
+  const list = async <T extends { id: string; createdAt: string; ranAt?: string }>(
     table: string, name: Lists, query: StateQuery & PageOptions, equal: Record<string, string | undefined>, direction: ">" | "<",
   ): Promise<Page<T>> => {
     const limit = limitOf(query.limit), binding = evalBinding(name, query), after = evalAfter(query, binding);
@@ -64,6 +65,10 @@ export async function createPostgresqlEvalStore(options: PostgresqlStorageOption
   const advance = async <T extends EvalProgress>(client: PoolClient, next: T): Promise<T> => {
     await client.query(`UPDATE ${experiments} SET state=$1 WHERE id=$2`, [stateOf(next), next.id]);
     return next;
+  };
+  const monitorOf = async (client: PoolClient, id: string) => {
+    const [row] = await select(client, `SELECT body FROM ${monitors} WHERE id=$1`, [id]);
+    return row ? parse<EvalMonitor>(row) : null;
   };
   let closed = false;
   return guardClosed<EvalStore>({
@@ -123,6 +128,35 @@ export async function createPostgresqlEvalStore(options: PostgresqlStorageOption
     getReplay: async (id) => {
       const [row] = await select(db.pool, `SELECT replay FROM ${results} WHERE id=$1`, [id]);
       return row?.replay ? immutable(row.replay) as EvalReplay : null;
+    },
+    claimMonitor: async (claim) => {
+      const id = evalMonitorId(claim.agentId, claim.scope);
+      return write(monitors, id, async (client) => {
+        const next = claimEvalMonitor(await monitorOf(client, id), claim);
+        if (next) await client.query(`INSERT INTO ${monitors}(id,body) VALUES($1,$2) ON CONFLICT(id) DO UPDATE SET body=excluded.body`, [id, canonicalJson(next)]);
+        return next;
+      });
+    },
+    renewMonitor: async (id, version) => write(monitors, id, async (client) => update(client, monitors, renewEvalMonitor(await monitorOf(client, id), id, version))),
+    finishMonitor: async (id, version, position) => write(monitors, id, async (client) => update(client, monitors, finishEvalMonitor(await monitorOf(client, id), id, version, position))),
+    saveRunScores: async (scores) => {
+      const rows = scores.map(prepareEvalRunScore);
+      await transaction(db, async (client) => {
+        for (const row of rows)
+          await insert(client, runScores, { ...row, createdAt: row.ranAt }, { agent_id: row.agentId, stream_id: row.streamId, scorer: row.scorer ?? "", passed: String(row.passed ?? ""), body: canonicalJson(row) },
+            "UPDATE SET passed=excluded.passed,body=excluded.body");
+      }, rows.map(({ streamId }) => `${runScores}:${canonicalJson(streamId)}`));
+    },
+    listRunScores: async (query) => list<EvalRunScore>(runScores, "runScores", query,
+      { agent_id: query.agentId, stream_id: query.streamId, scorer: query.scorer === null ? "" : query.scorer, passed: query.passed?.toString() }, "<"),
+    summarizeRunScores: async ({ agentId, since, scope }) => {
+      const values: unknown[] = [agentId, since], score = "(body->>'score')::float8";
+      return evalScoreDays(await select(db.pool, `SELECT substr(created_at,1,10) AS day,scorer,COUNT(${score}) AS count,AVG(${score}) AS average,COUNT(*) FILTER (WHERE passed='false') AS failed,COUNT(body->>'error') AS errors
+        FROM ${runScores} WHERE agent_id=$1 AND created_at>=$2 AND ${scopeFilter(scope, values, "scope")} GROUP BY 1,2`, values));
+    },
+    deleteRunScores: async (streamId, query) => {
+      const values: unknown[] = [streamId];
+      return (await select(db.pool, `DELETE FROM ${runScores} WHERE stream_id=$1 AND ${scopeFilter(query?.scope, values, "scope")} RETURNING id`, values)).length > 0;
     },
     close: async () => {
       closed = true;

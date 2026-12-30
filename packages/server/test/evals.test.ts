@@ -204,6 +204,37 @@ it("keeps each signed-in user to their own scope on every route", async () => {
   expect((await call("/datasets/d", "GET", undefined, "ann")).data.description).toBeNull();
 });
 
+it("takes feedback and shows scores, each user's own", async () => {
+  const agent = agentOf(hello(2)), controller = new Controller({ id: `desk-${ids}`, agent });
+  const auth = {
+    provider: { authenticate: (request: Request) => { const id = request.headers.get("x-user"); return id ? { id } : null; } },
+    scope: (user: { id: string }) => ({ userId: user.id }),
+  };
+  const broken = defineScorer({ id: "broken", score: () => { throw new Error("password hunter2"); } });
+  const { call, evals } = await serve({ agent, controller, server: { auth }, scorers: [broken] });
+  const { streamId } = await agent.generate("Hi", { scope: { userId: "ann" } });
+  expect((await call("/feedback", "POST", { streamId, score: 0 })).status).toBe(401);
+  expect(await call("/feedback", "POST", { streamId, score: 0 }, "bob")).toEqual({ status: 404, data: error("StreamNotFound") });
+  expect(await call("/feedback", "POST", { streamId, score: 0, comment: "Wrong" }, "ann")).toMatchObject({ status: 201, data: { scorer: null, passed: false, reason: "Wrong", scope: { userId: "ann" } } });
+  for (const wrong of [{}, { streamId }, { streamId, score: 2 }, { streamId, score: 1, comment: "x".repeat(2001) }, { streamId, score: 1, agentId: agent.id }])
+    expect((await call("/feedback", "POST", wrong, "ann")).status, JSON.stringify(wrong).slice(0, 80)).toBe(400);
+  for (let pass = 0; pass < 3; pass++) await evals.monitor.run({ agentId: agent.id, scorers: ["broken"], since: "2020-01-01" });
+  const of = `?agentId=${agent.id}`;
+  const { data } = await call(`/scores${of}`, "GET", undefined, "ann");
+  expect(data.items).toHaveLength(2);
+  expect(JSON.stringify(data)).not.toContain("hunter2");
+  expect((await call(`/scores${of}&scorer=`, "GET", undefined, "ann")).data.items).toMatchObject([{ scorer: null }]);
+  expect((await call(`/scores${of}&scorer=broken&streamId=${streamId}`, "GET", undefined, "ann")).data.items).toMatchObject([{ scorer: "broken", score: null }]);
+  expect((await call(`/scores${of}&passed=true`, "GET", undefined, "ann")).data.items).toEqual([]);
+  expect((await call(`/scores${of}&passed=false&limit=1`, "GET", undefined, "ann")).data).toMatchObject({ items: [{ scorer: null }], nextCursor: null });
+  expect((await call(`/scores/summary${of}&since=2020-01-01`, "GET", undefined, "ann")).data).toMatchObject([{ scorer: null, failed: 1 }, { scorer: "broken", errors: 1 }]);
+  for (const path of ["/scores", "/scores/summary", `/scores${of}&passed=maybe`, `/scores/summary${of}&since=soon`]) expect((await call(path, "GET", undefined, "ann")).status, path).toBe(400);
+  for (const path of [`/scores${of}`, `/scores/summary${of}`]) expect(JSON.stringify((await call(path, "GET", undefined, "bob")).data)).not.toContain("broken");
+  expect((await call(`/scores/${streamId}`, "DELETE", undefined, "bob")).status).toBe(404);
+  expect((await call(`/scores/${streamId}`, "DELETE", undefined, "ann")).status).toBe(204);
+  expect((await call(`/scores${of}`, "GET", undefined, "ann")).data.items).toEqual([]);
+});
+
 it("bounds a page of results and of cases, which may be large", async () => {
   const { call, agent, evals, ended } = await serve({ agent: agentOf(hello(21)) });
   await evals.datasets.create({ id: "d", agentId: agent.id });

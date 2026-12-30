@@ -10,7 +10,9 @@ const EVAL_METHODS = {
   datasets: ["create", "get", "list", "update", "delete"],
   cases: ["create", "createFromRun", "get", "list", "update", "delete"],
   experiments: ["start", "get", "list", "results", "answer", "continue", "cancel", "compare", "delete"],
-} as const satisfies { [Group in "datasets" | "cases" | "experiments"]: readonly (keyof ServerEvals[Group])[] };
+  monitor: ["scores", "summary", "delete"],
+  feedback: ["create"],
+} as const satisfies { [Group in "datasets" | "cases" | "experiments" | "monitor" | "feedback"]: readonly (keyof ServerEvals[Group])[] };
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();

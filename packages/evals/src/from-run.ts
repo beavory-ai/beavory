@@ -5,7 +5,7 @@ import type { CreateEvalCase } from "./store.js";
 import type { SavedApproval, SavedToolResult } from "./types.js";
 
 /** Core's code for a run that is not there. */
-const STREAM_NOT_FOUND = "StreamNotFound";
+export const STREAM_NOT_FOUND = "StreamNotFound";
 const ENDED: readonly string[] = [STREAM_STATUS.COMPLETED, STREAM_STATUS.STOPPED, STREAM_STATUS.FAILED, STREAM_STATUS.CANCELLED];
 
 /** What a tool that calls tools itself (Code Mode) gives under TRIAL. */

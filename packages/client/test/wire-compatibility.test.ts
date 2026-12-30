@@ -45,12 +45,17 @@ test("evals DTOs and inputs are those of @beavory/evals", () => {
   expectTypeOf<Client.EvalExperimentData>().toEqualTypeOf<Client.Serialized<Evals.EvalExperiment>>();
   expectTypeOf<Client.EvalResultData>().toEqualTypeOf<Client.Serialized<Evals.EvalResult>>();
   expectTypeOf<Client.EvalComparisonData>().toEqualTypeOf<Client.Serialized<Evals.EvalComparison>>();
+  expectTypeOf<Client.EvalRunScoreData>().toEqualTypeOf<Client.Serialized<Evals.EvalRunScore>>();
+  expectTypeOf<Client.EvalScoreDayData>().toEqualTypeOf<Client.Serialized<Evals.EvalScoreDay>>();
   type Core = Evals.Evals;
   type Mine = Client.EvalsClient;
   expectTypeOf<keyof Mine["datasets"]>().toEqualTypeOf<keyof Core["datasets"]>();
   expectTypeOf<keyof Mine["cases"]>().toEqualTypeOf<keyof Core["cases"]>();
   // `run` would hold a request open for minutes: start, then read the experiment until it ended.
   expectTypeOf<keyof Mine["experiments"]>().toEqualTypeOf<Exclude<keyof Core["experiments"], "run">>();
+  // `run` belongs to a schedule on the server.
+  expectTypeOf<keyof Mine["monitor"]>().toEqualTypeOf<Exclude<keyof Core["monitor"], "run">>();
+  expectTypeOf<keyof Mine["feedback"]>().toEqualTypeOf<keyof Core["feedback"]>();
   type Input<F extends (...args: any[]) => unknown, N extends number = 0> = Client.Serialized<NonNullable<Parameters<F>[N]>>;
   expectTypeOf<Input<Mine["datasets"]["create"]>>().toEqualTypeOf<Client.Serialized<Evals.CreateEvalDataset>>();
   expectTypeOf<Input<Mine["datasets"]["update"], 1>>().toEqualTypeOf<Input<Core["datasets"]["update"], 1>>();
@@ -65,6 +70,10 @@ test("evals DTOs and inputs are those of @beavory/evals", () => {
   expectTypeOf<Keys<Mine["experiments"]["results"], 1>>().toEqualTypeOf<Keys<Core["experiments"]["results"], 1>>();
   expectTypeOf<Keys<Mine["experiments"]["start"]>>().toEqualTypeOf<Keys<Core["experiments"]["start"]>>();
   expectTypeOf<Keys<Mine["experiments"]["continue"], 1>>().toEqualTypeOf<Keys<Core["experiments"]["continue"], 1>>();
+  expectTypeOf<Keys<Mine["monitor"]["scores"]>>().toEqualTypeOf<Keys<Core["monitor"]["scores"]>>();
+  expectTypeOf<Keys<Mine["monitor"]["summary"]>>().toEqualTypeOf<Keys<Core["monitor"]["summary"]>>();
+  expectTypeOf<Input<Mine["monitor"]["delete"]>>().toEqualTypeOf<Input<Core["monitor"]["delete"]>>();
+  expectTypeOf<Input<Mine["feedback"]["create"]>>().toEqualTypeOf<Input<Core["feedback"]["create"]>>();
   // What the client reads fits what it sends.
   expectTypeOf<Client.EvalCaseData["expected"]>().toExtend<NonNullable<Client.EvalCaseChanges["expected"]>>();
   expectTypeOf<Client.EvalCaseData["input"]>().toExtend<Client.CreateEvalCase["input"]>();

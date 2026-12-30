@@ -1,5 +1,5 @@
 import type {
-  ContinueExperimentOptions, CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalDatasetChanges, EvalExperiment, EvalResult, EvalResultStatus, RunExperimentOptions,
+  ContinueExperimentOptions, CreateEvalCase, CreateEvalDataset, EvalCaseChanges, CreateFeedback, EvalDatasetChanges, EvalExperiment, EvalResult, EvalResultStatus, EvalRunScore, EvalRunScoresQuery, RunExperimentOptions,
 } from "@beavory/evals";
 import type { Scope } from "@beavory/core";
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
@@ -15,6 +15,8 @@ const CASE_PATH = EVALS_PATH + "/cases/:caseId";
 const EXPERIMENTS_PATH = DATASET_PATH + "/experiments";
 const EXPERIMENT_PATH = EVALS_PATH + "/experiments/:experimentId";
 
+const SCORES_PATH = EVALS_PATH + "/scores";
+
 /** What each write takes, as in `@beavory/evals`; the path names the dataset. `parity.types.test.ts` checks the lists are complete. */
 export const DATASET_CREATE_FIELDS = ["id", "agentId", "description", "scorers", "scope"] as const satisfies readonly (keyof CreateEvalDataset)[];
 export const DATASET_UPDATE_FIELDS = ["description", "scorers"] as const satisfies readonly (keyof EvalDatasetChanges)[];
@@ -23,6 +25,7 @@ export const CASE_CREATE_FIELDS = ["id", ...CASE_UPDATE_FIELDS] as const satisfi
 /** The request's signal stays out: the experiment goes on after the answer, and `/cancel` stops it. */
 export const EXPERIMENT_CONTINUE_FIELDS = ["model", "concurrency", "scope"] as const satisfies readonly (keyof ContinueExperimentOptions)[];
 export const EXPERIMENT_START_FIELDS = [...EXPERIMENT_CONTINUE_FIELDS, "modelOptions", "repeat"] as const satisfies readonly (keyof RunExperimentOptions)[];
+export const FEEDBACK_FIELDS = ["streamId", "score", "comment"] as const satisfies readonly (keyof CreateFeedback)[];
 /** The `status` filter of a result list; `parity.types.test.ts` checks it names every status. */
 export const RESULT_STATUSES = ["passed", "failed", "error", "waiting"] as const satisfies readonly EvalResultStatus[];
 
@@ -32,6 +35,7 @@ const publicResult = (result: EvalResult): EvalResult => ({
   ...result, error: safeError(result.error),
   tools: result.tools.map(tool => tool.real && tool.error !== null ? { ...tool, error: HTTP_ERROR_MESSAGE.REQUEST_FAILED } : tool),
 });
+const publicScore = (score: EvalRunScore): EvalRunScore => ({ ...score, error: safeError(score.error) });
 /** Each case or result may have millions of characters; a longer page ends early and has a cursor. */
 const LARGE_ITEMS_PAGE_LIMIT = 20;
 const shortPage = <T extends { limit?: number }>(options: T): T => ({ ...options, limit: Math.min(options.limit ?? LARGE_ITEMS_PAGE_LIMIT, LARGE_ITEMS_PAGE_LIMIT) });
@@ -115,5 +119,25 @@ export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegist
   app.post(EXPERIMENT_PATH + "/cancel", async c => {
     const { scope } = await fieldsOf(c, []);
     return json(publicExperiment(await evals().experiments.cancel(experimentId(c), { scope })));
+  });
+
+  app.get(SCORES_PATH, async c => {
+    const { agentId, streamId, scorer, passed, ...options } = page(c, ["agentId", "scorer", "passed", "streamId"]) as Record<string, any>;
+    if (!agentId) bad("agentId is required");
+    if (passed !== undefined && passed !== "true" && passed !== "false") bad("Invalid passed");
+    // An empty scorer, which no scorer can have, is users' feedback.
+    const query: EvalRunScoresQuery = { ...options, agentId, streamId, scorer: scorer === "" ? null : scorer, passed: passed === undefined ? undefined : passed === "true" };
+    const { items, nextCursor } = await evals().monitor.scores(query);
+    return json({ items: items.map(publicScore), nextCursor });
+  });
+  app.get(SCORES_PATH + "/summary", async c => {
+    const { scope, query: { agentId, since } } = readQuery(c, ["agentId", "since"]);
+    if (!agentId) bad("agentId is required");
+    return json(await evals().monitor.summary({ agentId, since, scope }));
+  });
+  app.delete(SCORES_PATH + "/:streamId", async c => remove(evals().monitor.delete({ streamId: c.param(ROUTE_PARAM.STREAM_ID)! }, { scope: readScope(c) })));
+  app.post(EVALS_PATH + "/feedback", async c => {
+    const { scope, ...feedback } = await fieldsOf(c, FEEDBACK_FIELDS);
+    return json(await evals().feedback.create(feedback as CreateFeedback, { scope }), HTTP_STATUS.CREATED);
   });
 }

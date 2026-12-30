@@ -2,8 +2,8 @@ import type { ClientSession, Collection, Filter } from "mongodb";
 import { canonicalJson, immutable, limitOf, type Page, type PageOptions, type StateQuery } from "@beavory/core";
 import {
   answerEvalCase, changeEvalCase, changeEvalDataset, claimEvalExperiment, evalAfter, evalAlreadyExists, evalBinding, evalCaseNotFound, evalDatasetInUse, evalDatasetNotFound,
-  evalExperimentNotFound, evalPage, evalResultId, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
-  type EvalCase, type EvalDataset, type EvalExperiment, type EvalProgress, type EvalReplay, type EvalResult, type EvalStore,
+  claimEvalMonitor, evalExperimentNotFound, evalMonitorId, evalPage, evalResultId, evalScoreDays, finishEvalMonitor, prepareEvalRunScore, renewEvalMonitor, finishEvalExperiment, prepareEvalCase, prepareEvalDataset, prepareEvalExperiment, renewEvalExperiment, saveEvalResult,
+  type EvalCase, type EvalDataset, type EvalExperiment, type EvalMonitor, type EvalProgress, type EvalReplay, type EvalResult, type EvalRunScore, type EvalStore,
 } from "@beavory/evals";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
 import { scopeFilter, scopeTokens, type Row } from "./queries.js";
@@ -24,14 +24,14 @@ const WITHOUT_REPLAY = { replay: 0 } as const;
 /** An EvalStore in the developer's MongoDB database; `close()` leaves the client open; later calls reject `Disposed`. */
 export async function createMongoDBEvalStore(options: MongoDBStorageOptions): Promise<EvalStore> {
   const db = openDatabase(options);
-  const { datasets, cases, experiments, results } = await initializeEvalSchema(db);
+  const { datasets, cases, experiments, results, monitors, runScores } = await initializeEvalSchema(db);
   const write = <T>(action: (session: ClientSession) => Promise<T>) => transaction(db, action).catch(refuseTooLarge);
   const parse = <T>({ body, state }: Row): T => immutable({ ...JSON.parse(body), ...(state ? JSON.parse(state) : {}) }) as T;
   const find = async <T>(rows: Collection<Row>, id: string, query?: StateQuery, session?: ClientSession): Promise<T | null> => {
     const row = await rows.findOne({ _id: id, ...scopeFilter(query?.scope) }, { session, projection: WITHOUT_REPLAY });
     return row ? parse<T>(row) : null;
   };
-  const list = async <T extends { id: string; createdAt: string }>(
+  const list = async <T extends { id: string; createdAt: string; ranAt?: string }>(
     rows: Collection<Row>, name: Lists, query: StateQuery & PageOptions, equal: Record<string, string | undefined>, direction: 1 | -1,
   ): Promise<Page<T>> => {
     const limit = limitOf(query.limit), binding = evalBinding(name, query), after = evalAfter(query, binding), next = direction === 1 ? "$gt" : "$lt";
@@ -75,6 +75,10 @@ export async function createMongoDBEvalStore(options: MongoDBStorageOptions): Pr
     return next;
   };
   // A snapshot transaction makes each read-check-write atomic: a concurrent write to the record aborts and retries it.
+  const monitorOf = async (id: string, session: ClientSession) => {
+    const row = await monitors.findOne({ _id: id }, { session });
+    return row ? parse<EvalMonitor>(row) : null;
+  };
   let closed = false;
   return guardClosed<EvalStore>({
     createDataset: async (input) => {
@@ -137,6 +141,36 @@ export async function createMongoDBEvalStore(options: MongoDBStorageOptions): Pr
       const row = await results.findOne({ _id: id }, { projection: { replay: 1 } });
       return row?.replay ? immutable(JSON.parse(row.replay)) as EvalReplay : null;
     },
+    claimMonitor: async (claim) => write(async (session) => {
+      const next = claimEvalMonitor(await monitorOf(evalMonitorId(claim.agentId, claim.scope), session), claim);
+      if (next) await monitors.replaceOne({ _id: next.id }, { body: canonicalJson(next) }, { session, upsert: true });
+      return next;
+    }),
+    renewMonitor: async (id, version) => write(async (session) => update(monitors, renewEvalMonitor(await monitorOf(id, session), id, version), session)),
+    finishMonitor: async (id, version, position) => write(async (session) => update(monitors, finishEvalMonitor(await monitorOf(id, session), id, version, position), session)),
+    saveRunScores: async (scores) => {
+      const rows = scores.map(prepareEvalRunScore);
+      await write(async (session) => {
+        for (const row of rows)
+          await runScores.replaceOne({ _id: row.id }, {
+            agentId: row.agentId, streamId: row.streamId, scorer: row.scorer ?? "", passed: String(row.passed ?? ""), score: row.score, broken: row.error !== null,
+            sortDate: row.ranAt, scopeTokens: scopeTokens(row.scope), body: canonicalJson(row),
+          }, { session, upsert: true });
+      });
+    },
+    listRunScores: async (query) => list<EvalRunScore>(runScores, "runScores", query,
+      { agentId: query.agentId, streamId: query.streamId, scorer: query.scorer === null ? "" : query.scorer, passed: query.passed?.toString() }, -1),
+    summarizeRunScores: async ({ agentId, since, scope }) => evalScoreDays(await runScores.aggregate<Parameters<typeof evalScoreDays>[0][number]>([
+      { $match: { agentId, sortDate: { $gte: since }, ...scopeFilter(scope) } },
+      {
+        $group: {
+          _id: { day: { $substrBytes: ["$sortDate", 0, 10] }, scorer: "$scorer" }, count: { $sum: { $cond: [{ $eq: ["$score", null] }, 0, 1] } }, average: { $avg: "$score" },
+          failed: { $sum: { $cond: [{ $eq: ["$passed", "false"] }, 1, 0] } }, errors: { $sum: { $cond: ["$broken", 1, 0] } },
+        },
+      },
+      { $project: { _id: 0, day: "$_id.day", scorer: "$_id.scorer", count: 1, average: 1, failed: 1, errors: 1 } },
+    ]).toArray()),
+    deleteRunScores: async (streamId, query) => (await runScores.deleteMany({ streamId, ...scopeFilter(query?.scope) })).deletedCount > 0,
     close: async () => {
       closed = true;
     },

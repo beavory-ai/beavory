@@ -1,8 +1,8 @@
 import type { GraphInfo } from "@beavory/client";
 
 export interface GraphPoint { id: string; kind: "start" | "end" | "join" | "node"; name: string; x: number; y: number }
-/** `maybe`: a route in the code decides whether the run goes this way. */
-export interface GraphLine { id: string; from: string; to: string; maybe: boolean }
+/** `maybe`: a route in the code decides whether the run goes this way. `back`: it leads to a node that ran before. */
+export interface GraphLine { id: string; from: string; to: string; maybe: boolean; back: boolean }
 export interface GraphDrawing { points: GraphPoint[]; lines: GraphLine[] }
 
 export const NODE_WIDTH = 288, NODE_HEIGHT = 44, DOT_SIZE = 28;
@@ -21,7 +21,7 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
     const node = NODE_LINE.exec(line)?.[1], join = JOIN_LINE.exec(line)?.[1], edge = EDGE_LINE.exec(line);
     if (node !== undefined && names.size < nodes.length) names.set(node, nodes[names.size]!);
     else if (join !== undefined) joins.add(join);
-    else if (edge) lines.push({ id: `${lines.length}`, from: edge[1]!, to: edge[3]!, maybe: edge[2] !== "-->" });
+    else if (edge) lines.push({ id: `${lines.length}`, from: edge[1]!, to: edge[3]!, maybe: edge[2] !== "-->", back: false });
   }
   // Text this page cannot read must not hide a node.
   for (const name of nodes.slice(names.size)) names.set("node " + name, name);
@@ -43,7 +43,7 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
     });
     top += tallest + GAP;
   }
-  return { points, lines: drawn };
+  return { points, lines: drawn.map(line => ({ ...line, back: columns.get(line.to)! <= columns.get(line.from)! })) };
 }
 
 /** The longest way to each node from the start; a line that closes a circle does not count. */

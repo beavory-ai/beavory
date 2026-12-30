@@ -14,12 +14,17 @@ it("draws what the server says of a graph: names of any kind, joins, routes and 
   expect(points.filter(({ kind }) => kind === "join")).toHaveLength(1);
   expect(lines).toHaveLength(9);
   expect(lines.filter(({ maybe }) => maybe).map(({ to }) => to)).toEqual([at("write").id, "__end__"]);
+  expect(lines.filter(({ back }) => back).map(({ to }) => to)).toEqual([at("write").id]);
   // Top to bottom, although a line leads back.
   expect(at("write").y).toBeLessThan(at("brand").y);
   expect(at("brand").y).toBe(at('ask "legal"').y);
   expect(at("brand").x).not.toBe(at('ask "legal"').x);
   expect(at("brand").y).toBeLessThan(at("publish").y);
   expect(Math.max(...points.map(({ y }) => y))).toBe(points.find(({ kind }) => kind === "end")!.y);
+});
+it("knows a node that repeats itself", () => {
+  const graph = new Graph({ id: "g", state: {} }).node("try", nothing).start("try").edge("try", () => END, ["try", END]);
+  expect(drawGraph(graph.describe()).lines.filter(({ back }) => back)).toMatchObject([{ maybe: true }]);
 });
 it("makes room for a node that grew", () => {
   const graph = new Graph({ id: "g", state: {} }).node("a", nothing).node("b", nothing).start("a").edge("a", "b").edge("b", END).describe();

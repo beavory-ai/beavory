@@ -140,7 +140,7 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
           : <Side side="left" title="New run" open={inputOpen && !locked} onOpen={setInputOpen}>{newRun}</Side>}
         <Split title="Details" locked={locked} width={PANEL_WIDTH} from={ROOMY} className="" onClose={() => setPicked(null)} details={item ? (
           <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 text-sm">
-            {again.length > 1 && <Choice label="Time it ran" className="self-start" value={item.id} onChange={setPicked} options={again.map(({ id }, index) => [id, `Run ${index + 1} of ${again.length}`])} />}
+            {again.length > 1 && <Choice label="Time it ran" className="self-start" value={item.id} onChange={setPicked} options={again.map(({ id }, index) => [id, `Time ${index + 1} of ${again.length}`])} />}
             <StepDetails key={item.id} item={item}><OwnRuns item={item} show={show} /></StepDetails>
           </div>
         ) : null}>

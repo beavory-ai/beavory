@@ -117,6 +117,24 @@ test("approve after the server crashed and restarted, without reloading: the too
   await expect.poll(() => page.url()).not.toBe(first);
   await page.getByRole("region", { name: "User", exact: true }).getByText("Do the work").waitFor();
   await page.getByRole("button", { name: "Approve" }).or(answer).first().waitFor();
+  // A chat of the list is found by its name, and forked: the copy opens beside the chat it came from.
+  await page.goto(first);
+  const list = page.getByRole("navigation", { name: "Chats" }).getByRole("listitem"), current = list.filter({ has: page.locator("[aria-current=page]") });
+  await expect.poll(() => list.count()).toBe(2);
+  await current.getByRole("button", { name: /^Options for/ }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Chat name" }).fill("The first");
+  await page.keyboard.press("Enter");
+  const search = page.getByRole("searchbox", { name: "Search chats" });
+  await search.fill("the FIRST");
+  await expect.poll(() => list.count()).toBe(1);
+  await current.getByRole("button", { name: /^Options for/ }).click();
+  await page.getByRole("menuitem", { name: "Fork" }).click();
+  await expect.poll(() => page.url()).not.toBe(first);
+  await answer.getByText("server fixture answer").waitFor();
+  await expect.poll(() => list.count()).toBe(2);
+  await search.fill("nothing like it");
+  await page.getByText("No chat has this name.").waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 

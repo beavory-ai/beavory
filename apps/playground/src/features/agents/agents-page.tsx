@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
+import { PanelLeftIcon, PanelRightIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
 import { Bar } from "@/components/bar";
 import { Column, Columns, Divider } from "@/components/columns";
@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
-import { ChatList, titleOf } from "@/features/threads/chat-list";
+import { ChatsPanel, titleOf } from "@/features/threads/chat-list";
 import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePicked, useStore } from "@/hooks/use-store";
@@ -71,15 +71,18 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   useEffect(() => { if (beside || !active) setSheet(null); }, [beside, active]);
   const openDetails = (tab: DetailsTab) => { setTab(tab); if (!beside) setSheet("details"); };
   // The list and a message under way outlive a render, so both call the latest version of what they were given.
-  const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, remove: async (_id: string) => { } });
+  const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, fork: async (_id: string) => { }, remove: async (_id: string) => { } });
   latest.current = {
     refresh,
     open: id => go(at(id)),
     rename: async (id, title) => { await change(store.rename(agent, id, title)); },
+    fork: async id => {
+      try { go(at(await store.fork(agent, id))); setProblem(""); } catch (error) { setProblem(errorOf(error).message); }
+    },
     remove: async id => { if (await change(store.remove(agent, id)) && id === chat.get().threadId) show(at(null)); },
   };
   const [actions] = useState(() => ({
-    onOpen: (id: string) => latest.current.open(id), onRename: (id: string, title: string) => latest.current.rename(id, title), onRemove: (id: string) => latest.current.remove(id),
+    onOpen: (id: string) => latest.current.open(id), onRename: (id: string, title: string) => latest.current.rename(id, title), onFork: (id: string) => latest.current.fork(id), onRemove: (id: string) => latest.current.remove(id),
   }));
   const options = (): SendOptions => {
     const form = agent.contextJsonSchema && describeForm(agent.contextJsonSchema), profile = settings.model?.profile;
@@ -97,13 +100,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   };
   const current = chats.find(({ id }) => id === threadId), title = threadId === null ? "New chat" : titleOf(current ?? { id: threadId, metadata: {} });
   const startNew = () => go(at(null), store.open(agent, null, true));
-  const chatList = (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-      {problem && <p role="alert" className="px-2 text-sm text-destructive">{problem}</p>}
-      {!stored ? <p className="px-2 text-sm text-muted-foreground">This agent does not store its chats.</p> : chats.length === 0 && !problem && <p className="px-2 text-sm text-muted-foreground">No chats yet.</p>}
-      <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto"><ChatList agentId={agent.id} chats={chats} current={threadId} {...actions} /></nav>
-    </div>
-  );
+  const chatList = <ChatsPanel key={agent.id} agentId={agent.id} stored={stored} problem={problem} chats={chats} current={threadId} onNew={startNew} {...actions} />;
   /** Once it was looked at, the trace keeps its place; until then nothing is read for it. */
   const traced = useRef(false);
   if (tab === "trace") traced.current = true;
@@ -127,7 +124,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
         </Bar>
         <Columns id="agent" shown={beside ? ["chat", "configuration"] : ["chat"]}>
           <Column id="chat" min={beside ? 460 : 0}>
-            <Lane title="Chat" heading={title} bare={!beside} action={<Button variant="outline" size="xs" onClick={startNew}><PlusIcon />New chat</Button>}>
+            <Lane title="Chat" heading={title} bare={!beside}>
               <Columns id="chat" shown={beside ? ["chats", "messages"] : ["messages"]}>
                 {beside && <Column id="chats" size={200} min={140}>{chatList}</Column>}
                 {beside && <Divider label="Width of the chats" />}
@@ -145,7 +142,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
       </main>
       {/* Sheets lie above everything, the sign-in too. */}
       {!beside && <>
-        <Side side="left" title="Chats" open={sheet === "chats" && !locked && active} onOpen={open => setSheet(open ? "chats" : null)}><div className="flex h-full min-h-0 flex-col"><Button variant="outline" size="sm" className="mx-3 mt-2 justify-start" onClick={startNew}><PlusIcon />New chat</Button>{chatList}</div></Side>
+        <Side side="left" title="Chats" open={sheet === "chats" && !locked && active} onOpen={open => setSheet(open ? "chats" : null)}><div className="flex h-full min-h-0 flex-col">{chatList}</div></Side>
         <Side side="right" title="Configuration" open={sheet === "details" && !locked && active} onOpen={open => setSheet(open ? "details" : null)}><div className="flex h-full min-h-0 flex-col pt-10">{details}</div></Side>
       </>}
     </>

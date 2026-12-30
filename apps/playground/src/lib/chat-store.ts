@@ -314,6 +314,10 @@ export class ChatStore {
   rename(agent: AgentInfo, threadId: string, title: string): Promise<void> {
     return this.withSession(agent, session => session.thread.rename(title, { threadId }));
   }
+  /** A copy of the whole chat; the chat itself stays as it is. */
+  fork(agent: AgentInfo, threadId: string): Promise<string> {
+    return this.withSession(agent, async session => (await session.thread.fork({ threadId })).id);
+  }
   async remove(agent: AgentInfo, threadId: string): Promise<void> {
     await this.withSession(agent, session => session.thread.delete({ threadId }));
     for (const { chat } of this.chats.filter(entry => entry.agentId === agent.id && entry.chat.get().threadId === threadId)) chat.close();

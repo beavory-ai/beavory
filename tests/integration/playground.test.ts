@@ -223,7 +223,7 @@ test("an approval in Alerts runs the tool once and tells a second person that it
   await other.getByRole("button", { name: "Alerts, 1 to look at" }).click();
   const approval = other.getByRole("main"), row = { name: "Approval", exact: true };
   await approval.getByRole("button", row).click();
-  await approval.getByText("This runs the tool for real.").waitFor();
+  await approval.getByRole("button", { name: "Approve" }).waitFor();
   expect(existsSync(effect)).toBe(false);
   // This second person does not learn by itself that the run went on.
   await other.route(/status=suspended/, route => route.abort());
@@ -357,13 +357,24 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("button", { name: "publish, failed" }).waitFor();
   await page.getByRole("button", { name: "ask brand, done" }).waitFor();
   expect(new URL(page.url()).pathname).toMatch(/^\/graphs\/article\/runs\/./);
+  // The input stays for the next run, and a click opens a step on the other side of the drawing.
+  const details = page.getByRole("complementary", { name: "Details" }), title = page.getByRole("region", { name: "New run" }).getByRole("textbox", { name: "title" });
+  expect([await title.inputValue(), await details.count()]).toEqual(["Mice", 0]);
   // The agent works inside its node.
   await page.getByRole("button", { name: "test, succeeded" }).click();
+  await details.waitFor();
+  expect(await title.isVisible()).toBe(true);
   await page.getByRole("region", { name: "What the model saw" }).getByText("Be exact.").waitFor();
   await page.reload();
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();
   await page.getByRole("region", { name: "Output" }).getByText("Update").waitFor();
+  await details.getByRole("button", { name: "Close" }).click();
+  await page.setViewportSize(PHONE);
+  await page.getByRole("button", { name: "New run" }).click();
+  await page.getByRole("dialog", { name: "New run" }).getByRole("textbox", { name: "title" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize(DESKTOP);
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await page.getByRole("figure", { name: "Runs over time" }).waitFor();
   await page.getByRole("region", { name: "Latest failures" }).getByRole("row", { name: "failed article" }).click();

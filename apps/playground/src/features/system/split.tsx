@@ -8,9 +8,10 @@ export const DETAILS_BESIDE = "(min-width: 64rem)";
 /**
  * A list, or a drawing, with what the user picked from it in the right column, or above it where there is no room.
  * The column is wide enough for the steps of a run and one of them beside each other, unless `width` says otherwise.
+ * `from` is the width of the page that has room for it.
  */
-export function Split({ title, details, locked, onClose, width = "w-[58%]", className = "gap-4 overflow-y-auto p-4", children }: { title: string; width?: string; className?: string; details: React.ReactNode; locked: boolean; onClose: () => void; children: React.ReactNode }) {
-  const beside = useMedia(DETAILS_BESIDE), open = Boolean(details);
+export function Split({ title, details, locked, onClose, width = "w-[58%]", from = DETAILS_BESIDE, className = "gap-4 overflow-y-auto p-4", children }: { title: string; width?: string; from?: string; className?: string; details: React.ReactNode; locked: boolean; onClose: () => void; children: React.ReactNode }) {
+  const beside = useMedia(from), open = Boolean(details);
   return (
     <div className="flex min-h-0 flex-1">
       <div className={"flex min-w-0 flex-1 flex-col text-sm " + className}>{children}</div>

@@ -36,7 +36,6 @@ export function Approval({ interrupt, tools, asker = "agent", draft = {}, onDraf
       <ConfirmationTitle>
         {!name ? `The ${asker} asks you` : asksItself ? <><code className="font-mono">{name}</code> asks you</> : <>Run <code className="font-mono">{name}</code>?</>}
       </ConfirmationTitle>
-      {name && <p className="text-muted-foreground">{asksItself ? "The tool continues with your answer, for real." : "This runs the tool for real."}</p>}
       {hasContent(interrupt.payload) && <Json title={name && !asksItself ? "Details" : "Question"} value={interrupt.payload} />}
       {tool && hasContent(tool.arguments) && <Json title="Arguments" value={tool.arguments} />}
       <form className="flex flex-col gap-3" onSubmit={event => { event.preventDefault(); void answer(values); }}>

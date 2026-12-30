@@ -31,7 +31,7 @@ export function RunForm({ client, store, agent, datasetId, onStart }: { client: 
   const own = `${agent.model.providerId}/${agent.model.modelId}`, total = (cases ?? 0) * (Number(repeat) || 0);
   return (
     <PanelForm label="Run experiment" onSubmit={() => void act(async () => { const { id } = await client.evals.experiments.start({ datasetId, ...startOptions({ prompt, model, repeat }, agent.instructions) }); onStart(id); })}
-      footer={<><p className="mr-auto text-xs text-muted-foreground">{total ? `Asks the model for ${total} ${total === 1 ? "answer" : "answers"}, for real.` : ""} Tools do not run, except those the server's code lists in <code>realTools</code>.</p><Button type="submit" size="sm" disabled={busy || cases === 0}><PlayIcon />Run</Button></>}>
+      footer={<><p className="mr-auto text-xs text-muted-foreground">{total ? `Asks the model for ${total} ${total === 1 ? "answer" : "answers"}.` : ""} Tools do not run, except those the server's code lists in <code>realTools</code>.</p><Button type="submit" size="sm" disabled={busy || cases === 0}><PlayIcon />Run</Button></>}>
       {cases === 0 && <Empty>This dataset has no cases yet.</Empty>}
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Model</span>

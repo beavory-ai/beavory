@@ -3,7 +3,9 @@ import { z } from "zod";
 import { BeavoryClient } from "@beavory/client";
 import { Agent, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { defineNodeInterruption, END, Graph, last, MemoryGraphStore } from "@beavory/graph";
+import { defineNodeInterruption, END, Graph, last } from "@beavory/graph";
+import { MemoryGraphStore } from "../../../packages/graph/src/memory-store.js";
+import { stored } from "../../../packages/graph/test/stored.js";
 import { Beavory } from "@beavory/server";
 import { failedNodeOf, followed, NO_RUN, storedProgress, type GraphProgress } from "../src/lib/graph-progress";
 import { recordedModelRequest } from "../src/lib/model-request";
@@ -18,7 +20,7 @@ it("shows the same run whether it is followed or read from storage", async () =>
     .node("write", ({ title }) => ({ draft: title + "!" })).node("legal", (_state, context) => context.suspend(legal))
     .node("publish", ({ legal }) => { if (!legal) throw new Error("not allowed"); return {}; })
     .interruption(legal).start("write").edge("write", "legal").edge("legal", "publish").edge("publish", END);
-  const host = await new Beavory({ graphs: [{ graph, store }] }).listen(0);
+  const host = await new Beavory({ graphs: [stored(graph, store)] }).listen(0);
   try {
     const client = new BeavoryClient({ baseURL: host.url }).getGraph("article");
     const read = async (runId: string, failedNode?: string) => { const run = client.runs.get(runId); return storedProgress(await run.info(), (await run.steps()).items, [], failedNode); };
@@ -46,7 +48,7 @@ it("shows what the agent of a node did, live and from storage, with the messages
   const agent = new Agent({ id: "playground-writer", instructions: "Write.", model: new MockModel([{ toolCalls: [{ name: "search", input: {} }] }, { text: "Mice!" }]), tools: { search: tool } });
   const graph = new Graph({ id: "article", state: { title: last(z.string()), draft: last(z.string().optional()) } })
     .node("write", async ({ title }, { signal }) => ({ draft: (await agent.generate(title, { signal })).text })).start("write").edge("write", END);
-  const host = await new Beavory({ graphs: [{ graph, store: new MemoryGraphStore() }] }).listen(0);
+  const host = await new Beavory({ graphs: [graph] }).listen(0);
   try {
     const client = new BeavoryClient({ baseURL: host.url }).getGraph("article"), stream = await client.stream({ title: "Mice" });
     let live = NO_RUN;

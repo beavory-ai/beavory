@@ -9,7 +9,7 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { DocumentReader, DocumentSplitter, BeavoryRagError, type Content, type VectorFilter } from "@beavory/rag";
 import { LibsqlVectorStore } from "../src/vector.js";
-import * as sqlite from "../src/index.js";
+import * as sqlite from "../src/backend.js";
 
 const content = (text: string): Content => ({ text, format: "text", metadata: {} });
 const open = (options = {}) => {

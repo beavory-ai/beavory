@@ -3,7 +3,9 @@ import { z } from "zod";
 import { Agent, Controller, MemoryStorage, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { BeavoryClient } from "@beavory/client";
-import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
+import { END, Graph, defineNodeInterruption, last } from "@beavory/graph";
+import { MemoryGraphStore } from "../../packages/graph/src/memory-store.js";
+import { stored } from "../../packages/graph/test/stored.js";
 import { start } from "../../packages/server/test/helpers.js";
 
 /**
@@ -86,7 +88,7 @@ async function graphSide() {
   const approval = defineNodeInterruption({ id: "approve", version: 1, responseSchema: z.boolean(), resolve: (approved) => ({ approved }) });
   const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
     .node("ask", (_state, ctx) => ctx.suspend(approval)).edge("ask", END).interruption(approval).start("ask");
-  const host = await start({ graphs: [{ graph, store }] });
+  const host = await start({ graphs: [stored(graph, store)] });
   shutdown = () => host.server.shutdown();
   const client = new BeavoryClient({ baseURL: host.url, fetch: net.fetcher }).getGraph("g");
   const call = async (method: Method, input: any, signal?: AbortSignal, options: object = {}): Promise<Result> => {

@@ -4,5 +4,5 @@ export { BeavoryServerAdapter } from "./framework/server-adapter.js";
 export { BeavoryServerError } from "./errors.js";
 export type {
   BeavoryOptions, ServerOptions, BeavoryRequestHandler, BeavoryServerOptions,
-  GraphRegistration, BeavoryTypes, ServerEvals, ServerGraph, ServerGraphCallOptions, ServerGraphDescription, ServerGraphStore,
+  BeavoryTypes, ServerEvals, ServerGraph, ServerGraphCallOptions, ServerGraphDescription, ServerStorage,
 } from "./types.js";

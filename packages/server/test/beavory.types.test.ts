@@ -5,8 +5,8 @@ import { ApiKeyAuth } from "@beavory/auth-api-key";
 import { ClerkAuth, type ClerkAuthOptions, type ClerkUser } from "@beavory/auth-clerk";
 import { GoogleAuth, type GoogleAuthOptions, type GoogleUser } from "@beavory/auth-google";
 import { JwtAuth, type JwtAuthOptions, type JwtUser } from "@beavory/auth-jwt";
-import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@beavory/graph";
-import { Beavory, type AuthProvider, type ServerGraph, type ServerGraphStore } from "../src/index.js";
+import { END, Graph, defineNodeInterruption, last, type GraphInterruptView } from "@beavory/graph";
+import { Beavory, type AuthProvider, type ServerGraph } from "../src/index.js";
 
 // Nothing here runs: each check builds its values inside a function that is never called.
 const model: ModelRef = { providerId: "p", modelId: "m" };
@@ -33,7 +33,7 @@ const triage = () => new Graph({ id: "triage", state: { q: last(z.string()), app
 const registered = () => {
   const support = new Agent({ id: "support", model, contextSchema, tools: { lookup } });
   const chat = new Controller({ id: "chat", agent: new Agent({ id: "assistant", model }) });
-  const beavory = new Beavory({ agents: [support], controllers: [chat], graphs: [{ graph: triage(), store: new MemoryGraphStore() }] });
+  const beavory = new Beavory({ agents: [support], controllers: [chat], graphs: [triage()] });
   return { support, chat, beavory };
 };
 
@@ -47,9 +47,9 @@ test("getAgent and getGraph are typed by registered id", () => {
     expectTypeOf(beavory.getAgent("assistant").id).toEqualTypeOf<"assistant">();
     // @ts-expect-error no Agent is registered as "nope"
     beavory.getAgent("nope");
-    void beavory.getGraph("triage").graph.run({ q: "x" }, { context: { region: "eu" } });
+    void beavory.getGraph("triage").run({ q: "x" }, { context: { region: "eu" } });
     // @ts-expect-error q is a string
-    void beavory.getGraph("triage").graph.run({ q: 1 }, { context: { region: "eu" } });
+    void beavory.getGraph("triage").run({ q: 1 }, { context: { region: "eu" } });
     // @ts-expect-error no graph is registered as "nope"
     beavory.getGraph("nope");
     expectTypeOf(beavory.listAgents()).toEqualTypeOf<readonly Agent[]>();
@@ -61,7 +61,7 @@ test("a string id looks up any registered Agent or graph", () => {
     const { support, chat, beavory } = registered();
     const id = String(Math.random());
     expectTypeOf(beavory.getAgent(id)).toEqualTypeOf<typeof support | typeof chat.agent>();
-    expectTypeOf(beavory.getGraph(id).graph.id).toEqualTypeOf<"triage">();
+    expectTypeOf(beavory.getGraph(id).id).toEqualTypeOf<"triage">();
     const generated = new Agent({ id: crypto.randomUUID(), model });
     const runtime = new Beavory({ agents: [generated] });
     expectTypeOf(runtime.getAgent(id)).toEqualTypeOf<typeof generated>();
@@ -188,7 +188,7 @@ test("\"~types\" holds plain resolved types per registered agent and graph", () 
 test("a graph without \"~types\" has JSON types, and its interrupts carry the id an answer passes back", () => {
   if (false) {
     const raw = {} as ServerGraph & { readonly id: "raw" };
-    const beavory = new Beavory({ graphs: [{ graph: raw, store: {} as ServerGraphStore }] });
+    const beavory = new Beavory({ graphs: [raw] });
     type Raw = typeof beavory["~types"]["graphs"]["raw"];
     expectTypeOf<Raw["interrupt"]["id"]>().toEqualTypeOf<string>();
     expectTypeOf<Raw["interrupt"]>().toExtend<Raw["answer"]["interrupt"]>();

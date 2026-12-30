@@ -91,7 +91,7 @@ it("compiles every generated template and hook against the public SDK and runs g
     for (const [name, answers] of COMPOSITIONS) await run(cli, ["new", name], root, answers);
     for (const kind of ["agent", "tool", "controller", "session"])
       await run(cli, ["generate", kind, "sample"], project);
-    for (const type of ["basic", "tool", "provider", "storage", "capability"])
+    for (const type of ["basic", "tool", "provider", "capability"])
       await run(cli, ["g", "plugin", `${type}-example`, "--type", type], project);
     for (const [index, event] of Object.keys(hookKinds).entries())
       await run(cli, ["g", "plugin", `hook-${index}`, "--type", "hook", "--event", event], project);
@@ -194,7 +194,7 @@ it("packs and installs the standalone CLI and scaffolds from a different working
       : await execute(launcher, ["--version"], { cwd: work, timeout: 10000 });
     expect(launched.stdout.trim()).toBe(manifest.version);
     const help = await run(bin, ["--help"], work);
-    for (const text of ["new", "generate", "agent", "tool", "controller", "session", "basic", "hook", "provider", "storage", "capability"])
+    for (const text of ["new", "generate", "agent", "tool", "controller", "session", "basic", "hook", "provider", "capability"])
       expect(help.stdout).toContain(text);
     expect((await run(bin, ["--version"], work)).stdout.trim()).toBe(manifest.version);
     const local = join(root, "local");
@@ -211,7 +211,7 @@ it("packs and installs the standalone CLI and scaffolds from a different working
     await run(bin, ["g", "plugin", "installed-hook", "--type", "hook", "--event", "context.prepare"], project);
     for (const kind of ["agent", "tool", "controller", "session"])
       await run(bin, ["g", kind, "installed-example"], project);
-    for (const type of ["basic", "tool", "provider", "storage", "capability"])
+    for (const type of ["basic", "tool", "provider", "capability"])
       await run(bin, ["g", "plugin", `installed-${type}`, "--type", type], project);
     await run(bin, ["g", "plugin", "installed-notification", "--type", "hook", "--event", "ready"], project);
     expect(await readFile(join(project, "src/plugins/installed-hook.ts"), "utf8")).toContain("context.prepare");

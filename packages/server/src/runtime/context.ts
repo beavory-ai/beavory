@@ -37,6 +37,7 @@ export class RuntimeContext {
         if (this.closing) return;
         await controller.plugins.attach(new ObserverPlugin(store => this.registry.records.set(controller.id, store), this.hub));
       }
+      await this.registry.openStorage();
     } catch (error) {
       await this.registry.dispose().catch(() => { });
       throw error;

@@ -63,7 +63,7 @@ describe("CLI scaffolding", () => {
     expect(output).toEqual([[
       "Created src/graphs/review-flow.ts.",
       "Install @beavory/graph: npm install @beavory/graph",
-      "Then register it in src/index.ts with a store: new Beavory({ agents: [...], graphs: [{ graph: reviewFlowGraph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @beavory/graph; use a database graph store to keep runs)",
+      "Then register it in src/index.ts: new Beavory({ agents: [...], graphs: [reviewFlowGraph] }) (give Beavory a database storage to keep its runs)",
     ].join("\n")]);
     expect(await readFile(join(cwd, "package.json"), "utf8")).toBe("{}");
     const error = await cli.run(["g", "graph", "review-flow"]).catch(error => error);

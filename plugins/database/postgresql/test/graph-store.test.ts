@@ -3,7 +3,7 @@ import { Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GraphStore } from "@beavory/graph";
 import { graphStoreConformance } from "@beavory/graph/testing";
-import { createPostgresqlGraphStore } from "../src/graph.js";
+import { createPostgresqlGraphStore } from "../src/graph-store.js";
 
 const connectionString = process.env.BEAVORY_TEST_POSTGRES_URL;
 const schemas: string[] = [];

@@ -46,7 +46,6 @@ const ERROR_CODE = {
   COMMIT_CONFLICT: "CommitConflict",
 } as const;
 const BACKEND_CLOSED = "Backend closed";
-export type { LibsqlStorageOptions } from "./database.js";
 export async function createLibsqlBackend(
   options: LibsqlStorageOptions,
 ): Promise<StorageBackend> {

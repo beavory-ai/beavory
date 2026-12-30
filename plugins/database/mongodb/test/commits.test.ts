@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommitBatch, MessageData, StorageBackend } from "@beavory/core";
 import { initialBatch } from "@beavory/core/testing/storage-conformance";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
-import { createMongoDBBackend } from "../src/index.js";
+import { createMongoDBBackend } from "../src/backend.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 const { newClient, newName, newDatabase } = testDatabase();

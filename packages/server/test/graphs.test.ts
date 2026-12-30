@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last } from "@beavory/graph";
+import { END, Graph, append, defineNodeInterruption, last } from "@beavory/graph";
+import { MemoryGraphStore } from "../../graph/src/memory-store.js";
+import { stored } from "../../graph/test/stored.js";
 import { Agent, DEFAULT_CANCEL_REASON } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { Beavory, type GraphRegistration, type ServerOptions } from "../src/index.js";
+import { Beavory, type ServerGraph, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
 
@@ -13,27 +15,24 @@ const drain = async (events: AsyncIterable<unknown>) => { for await (const _even
 
 describe("graph registration", () => {
   it("a runtime may register only graphs", () => {
-    expect(() => new Beavory({ graphs: [{ graph: linear(), store: new MemoryGraphStore() }] })).not.toThrow();
+    expect(() => new Beavory({ graphs: [linear()] })).not.toThrow();
   });
 
   it("Beavory exposes registered graphs", () => {
     const store = new MemoryGraphStore();
-    const beavory = new Beavory({ graphs: [{ graph: linear("a"), store }, { graph: linear("b"), store }] });
-    expect(beavory.listGraphs().map(({ graph }) => graph.id)).toEqual(["a", "b"]);
-    expect(beavory.getGraph("b").store).toBe(store);
+    const beavory = new Beavory({ graphs: [stored(linear("a"), store), stored(linear("b"), store)] });
+    expect(beavory.listGraphs().map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(beavory.getGraph("b").id).toBe("b");
     expect(() => beavory.getGraph("c")).toThrow(expect.objectContaining({ code: "GraphNotFound", message: "Graph not found: c" }));
   });
 
   it("duplicate or malformed graph registrations are rejected", () => {
     const store = new MemoryGraphStore();
     const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
-    expect(() => new Beavory({ graphs: [{ graph: linear(), store }, { graph: linear(), store }] })).toThrow(invalid);
-    expect(() => new Beavory({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [stored(linear(), store), stored(linear(), store)] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [stored({} as never, store)] })).toThrow(invalid);
     // Only what the HTTP descriptor reads: without stream, the first run would be a 500.
-    expect(() => new Beavory({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
-    const { steps: _steps, ...partial } = { create: 1, claim: 1, renew: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, agents: 1, delete: 1, close: 1 };
-    const missing = Object.fromEntries(Object.keys(partial).map((key) => [key, () => undefined]));
-    expect(() => new Beavory({ graphs: [{ graph: linear(), store: missing as never }] })).toThrow(invalid);
+    expect(() => new Beavory({ graphs: [stored({ id: "fake", describe: () => linear().describe() } as never, store)] })).toThrow(invalid);
     expect(() => new Beavory({ graphs: {} as never })).toThrow(invalid);
     expect(() => new Beavory({})).toThrow(expect.objectContaining({ message: "Register at least one Agent, Controller or graph" }));
   });
@@ -49,13 +48,13 @@ describe("graph registration", () => {
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
       }))
       .edge("wait", END).start("wait");
-    const beavory = new Beavory({ graphs: [{ graph, store }] });
-    const run = runtimeFor(beavory).track("slow", "r1", (signal) => drain(graph.stream({}, { store, runId: "r1", signal }))).catch(() => undefined);
+    const beavory = new Beavory({ graphs: [stored(graph, store)] });
+    const run = runtimeFor(beavory).track("slow", "r1", (signal) => drain(graph.stream({}, { runId: "r1", signal }))).catch(() => undefined);
     await running;
     await beavory.shutdown();
-    const [stored] = (await store.list({ graphId: "slow" })).items;
+    const [run1] = (await store.list({ graphId: "slow" })).items;
     // Like an Agent cancelled with a string reason, the run records why it stopped, with no error.
-    expect(stored).toMatchObject({ status: "cancelled", reason: "Beavory is shut down", error: null });
+    expect(run1).toMatchObject({ status: "cancelled", reason: "Beavory is shut down", error: null });
     expect(close).not.toHaveBeenCalled();
     await run;
     await expect(runtimeFor(beavory).track("slow", "r2", async () => undefined)).rejects.toMatchObject({ code: "Disposed" });
@@ -75,7 +74,7 @@ const approvalGraph = () => new Graph({ id: "approval", state: { approved: last(
 
 let hosts: { shutdown(): Promise<void> }[] = [];
 afterEach(async () => { await Promise.all(hosts.map((host) => host.shutdown())); hosts = []; });
-async function serve(graphs: GraphRegistration[], server?: ServerOptions<any>) {
+async function serve(graphs: ServerGraph[], server?: ServerOptions<any>) {
   const host = await start({ graphs, server });
   hosts.push(host.server);
   const call = async (path: string, method = "GET", body?: unknown, user?: string) => {
@@ -104,7 +103,7 @@ async function streamEvents(url: string, body: unknown) {
 describe("graph routes", () => {
   it("lists and describes registered graphs", async () => {
     const graph = approvalGraph();
-    const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { call } = await serve([graph]);
     const expected = { ...graph.describe(), links: { runs: "/api/graphs/approval/runs" } };
     expect((await call("/api/graphs")).data).toEqual([expected]);
     expect((await call("/api/graphs/approval")).data).toEqual(expected);
@@ -114,7 +113,7 @@ describe("graph routes", () => {
   it("run takes options and answers the outcome without its checkpoint", async () => {
     const graph = new Graph({ id: "tenant", state: { tenant: last(z.string().optional()) }, contextSchema: z.object({ tenant: z.string() }) })
       .node("a", (_state, ctx) => ({ tenant: ctx.context.tenant })).edge("a", END).start("a");
-    const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { call } = await serve([graph]);
     const { status, data } = await call("/api/graphs/tenant/run", "POST", { input: {}, options: { runId: "r1", context: { tenant: "acme" } } });
     expect(status).toBe(200);
     expect(data).toEqual({
@@ -127,7 +126,7 @@ describe("graph routes", () => {
   });
 
   it("a suspended run answers its interrupts, and run with resume completes it; a second resume conflicts", async () => {
-    const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
+    const { call } = await serve([approvalGraph()]);
     const { status, data } = await call("/api/graphs/approval/run", "POST", { input: {} });
     expect(status).toBe(200);
     expect(data).toMatchObject({ graphId: "approval", status: "suspended", runId: expect.any(String), interrupts: [{ id: "0:ask", payload: { amount: 5 } }] });
@@ -152,9 +151,9 @@ describe("graph routes", () => {
 
     it("an abort cancels a crashed run once its lease expired; a live lease is 409, and a failed write leaves the run running", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
-      const { graph, counts } = chain(), store = new MemoryGraphStore(), { call } = await serve([{ graph, store }]);
+      const { graph, counts } = chain(), store = new MemoryGraphStore(), { call } = await serve([stored(graph, store)]);
       const crash = async (runId: string) => {
-        const events = graph.stream({}, { store, runId });
+        const events = graph.stream({}, { runId });
         let result: IteratorResult<{ type: string }, void>;
         do result = await events.next(); while (!result.done && result.value.type !== "step.end");
       };
@@ -182,9 +181,9 @@ describe("graph routes", () => {
       vi.useFakeTimers({ toFake: ["Date"] });
       const { graph, counts } = chain();
       const store = new MemoryGraphStore();
-      const { call, url } = await serve([{ graph, store }]);
+      const { call, url } = await serve([stored(graph, store)]);
       // A process that stored step 0 and then died, without finishing the run.
-      const events = graph.stream({}, { store, runId: "r1" });
+      const events = graph.stream({}, { runId: "r1" });
       let result: IteratorResult<{ type: string }, void>;
       do result = await events.next(); while (!result.done && result.value.type !== "step.end");
       expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" } })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
@@ -195,7 +194,7 @@ describe("graph routes", () => {
       expect((await call("/api/graphs/chain/runs/r1")).data).toMatchObject({ status: "completed", leaseExpiresAt: null });
       expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "missing" } })).toMatchObject({ status: 404, data: { error: { code: "GraphRunNotFound" } } });
       // The stream names the recovered run in its header.
-      const crashed = graph.stream({}, { store, runId: "r2" });
+      const crashed = graph.stream({}, { runId: "r2" });
       do result = await crashed.next(); while (!result.done && result.value.type !== "step.end");
       vi.setSystemTime(Date.now() + LEASE_MS + 1);
       const streamed = await fetch(url + "/api/graphs/chain/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recover: { runId: "r2" } }) });
@@ -209,7 +208,7 @@ describe("graph routes", () => {
         .node("a", () => ({ log: "a" }))
         .node("b", () => { if (failures-- > 0) throw new Error("flaky"); return { log: "b" }; }).edge("a", "b").edge("b", END).start("a");
       const store = new MemoryGraphStore();
-      const { call, url } = await serve([{ graph, store }]);
+      const { call, url } = await serve([stored(graph, store)]);
       expect(await call("/api/graphs/flaky/run", "POST", { input: {}, options: { runId: "r1" } }))
         .toMatchObject({ status: 200, data: { status: "failed", reason: "GraphNodeFailed", state: { log: ["a"] } } });
       expect((await call("/api/graphs/flaky/runs/r1")).data).toMatchObject({ status: "failed", reason: "GraphNodeFailed", error: { code: "GraphNodeFailed" } });
@@ -240,7 +239,7 @@ describe("graph routes", () => {
       const late = new Graph({ id: "late", state: { approved: last(z.boolean().optional()) } })
         .node("first", () => ({})).node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
         .edge("first", "ask").edge("ask", END).interruption(approval).start("first");
-      const { call } = await serve([{ graph: chain().graph, store }, { graph: late, store }]);
+      const { call } = await serve([stored(chain().graph, store), stored(late, store)]);
       expect((await call("/api/graphs/chain/run", "POST", { input: {}, options: { runId: "r1", maxSteps: 2 } })).data).toMatchObject({ status: "failed" });
       expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" }, options: { maxSteps: 2 } }))
         .toMatchObject({ status: 200, data: { status: "completed", state: { log: ["a", "b"] } } });
@@ -252,7 +251,7 @@ describe("graph routes", () => {
     });
 
     it("refuses a malformed recover body with 400", async () => {
-      const { call } = await serve([{ graph: chain().graph, store: new MemoryGraphStore() }]);
+      const { call } = await serve([chain().graph]);
       for (const body of [
         { recover: { runId: "" } },
         { recover: {}, input: 1 },
@@ -272,7 +271,7 @@ describe("graph routes", () => {
       let release!: () => void;
       const { graph, counts } = chain(new Promise<void>((done) => { release = done; }));
       const store = new MemoryGraphStore();
-      const { call } = await serve([{ graph, store }]);
+      const { call } = await serve([stored(graph, store)]);
       const old = call("/api/graphs/chain/run", "POST", { input: {}, options: { runId: "r1" } });
       await vi.waitFor(() => expect(counts.a).toBe(1));
       vi.setSystemTime(Date.now() + LEASE_MS + 1);
@@ -288,7 +287,7 @@ describe("graph routes", () => {
       let release!: () => void;
       const { graph, counts } = chain(new Promise<void>((done) => { release = done; }));
       const store = new MemoryGraphStore();
-      const { call, url } = await serve([{ graph, store }]);
+      const { call, url } = await serve([stored(graph, store)]);
       const warn = vi.spyOn(console, "warn");
       const old = fetch(url + "/api/graphs/chain/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "r1" } }) });
       await vi.waitFor(() => expect(counts.a).toBe(1));
@@ -304,7 +303,7 @@ describe("graph routes", () => {
   });
 
   it("a bad answer is 400 and the run stays suspended", async () => {
-    const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
+    const { call } = await serve([approvalGraph()]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const answer = (id: string, value: unknown) => ({ interrupt: { id }, value });
     const resume = (answers: unknown[], target = runId) => call("/api/graphs/approval/run", "POST", { resume: { runId: target, answers } });
@@ -316,7 +315,7 @@ describe("graph routes", () => {
   });
 
   it("old request shapes are refused, naming the field, and the old resume routes are gone", async () => {
-    const { call, url } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
+    const { call, url } = await serve([approvalGraph()]);
     const { runId, interrupts } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const answers = [{ interrupt: { id: interrupts[0].id }, value: { ok: true } }];
     const refused = (field: string) => ({ status: 400, data: { error: { code: "InvalidRequest", message: expect.stringContaining(field) } } });
@@ -341,7 +340,7 @@ describe("graph routes", () => {
 
   it("invalid input is 400 and creates no run", async () => {
     const graph = new Graph({ id: "typed", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
-    const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { call } = await serve([graph]);
     expect(await call("/api/graphs/typed/run", "POST", { input: { bad: true } })).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
     expect((await call("/api/graphs/typed/run", "POST", {})).status).toBe(400);
     expect((await call("/api/graphs/typed/runs")).data.items).toEqual([]);
@@ -350,7 +349,7 @@ describe("graph routes", () => {
   it("a failed run is a 200 result with a safe error, and its streamed outcome too", async () => {
     const graph = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => { throw new Error("secret"); }).edge("a", END).start("a");
-    const { call, url } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { call, url } = await serve([graph]);
     const { status, data } = await call("/api/graphs/boom/run", "POST", { input: {} });
     expect(status).toBe(200);
     expect(data).toMatchObject({ status: "failed", error: { code: "GraphNodeFailed" } });
@@ -364,7 +363,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "events", state: { log: append(z.string()) } })
       .node("a", (_state, ctx) => { ctx.progress({ note: "hi" }); ctx.progress(null); return { log: "a" }; })
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
-    const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { url } = await serve([graph]);
     const response = await fetch(url + "/api/graphs/events/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "заказ 1" } }) });
     expect(response.headers.get("beavory-run-id")).toBe(encodeURIComponent("заказ 1"));
     const events = parseEvents(await response.text());
@@ -384,7 +383,7 @@ describe("graph routes", () => {
     const warn = vi.spyOn(console, "warn");
     const graph = new Graph({ id: "progress", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => { ctx.progress(new Map() as never); return {}; }).edge("a", END).start("a");
-    const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { url } = await serve([graph]);
     try {
       const events = await streamEvents(url + "/api/graphs/progress/stream", { input: {} });
       expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "failed", error: { code: "InvalidData" } } });
@@ -393,7 +392,7 @@ describe("graph routes", () => {
   });
 
   it("checkpoints never reach the client", async () => {
-    const { call, url } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
+    const { call, url } = await serve([approvalGraph()]);
     const run = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const read = (await call(`/api/graphs/approval/runs/${run.runId}`)).data;
     const list = (await call("/api/graphs/approval/runs")).data;
@@ -410,7 +409,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "slow", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", async () => { await gate; finished(); return { log: "b" }; })
       .edge("a", "b").edge("b", END).start("a");
-    const { url, call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { url, call } = await serve([graph]);
     const controller = new AbortController();
     const response = await fetch(url + "/api/graphs/slow/stream", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }), signal: controller.signal,
@@ -434,7 +433,7 @@ describe("graph routes", () => {
       provider: { async authenticate(request: Request) { const id = request.headers.get("x-user"); return id ? { id } : null; } },
       scope: (user: { id: string }) => ({ userId: user.id }),
     };
-    const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }], { auth });
+    const { call } = await serve([approvalGraph()], { auth });
     const run = await call("/api/graphs/approval/run", "POST", { input: {} }, "u1");
     const base = `/api/graphs/approval/runs/${run.data.runId}`;
     expect((await call(base, "GET", undefined, "u1")).data.scope).toEqual({ userId: "u1" });
@@ -449,7 +448,7 @@ describe("graph routes", () => {
   });
 
   it("runs list filters by status and pages; unknown status is 400", async () => {
-    const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
+    const { call } = await serve([approvalGraph()]);
     const first = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     await call("/api/graphs/approval/run", "POST", { input: {} });
     await call("/api/graphs/approval/run", "POST", { resume: { runId: first.runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: false } }] } });
@@ -467,7 +466,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "three", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
       .edge("a", "b").edge("b", "c").edge("c", END).start("a");
-    const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { call } = await serve([graph]);
     const { runId } = (await call("/api/graphs/three/run", "POST", { input: {} })).data;
     const first = await call(`/api/graphs/three/runs/${runId}/steps?limit=2`);
     expect(first.data.items.map((step: { index: number }) => step.index)).toEqual([0, 1]);
@@ -483,7 +482,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "writes", state: { v: last(z.string().optional()) } })
       .node("a", async (_state, { signal }) => ({ v: (await agent.generate("one", { signal })).text }))
       .node("b", async (_state, { signal }) => { await agent.generate("two", { signal }); }).edge("a", "b").edge("b", END).start("a");
-    const { url, call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { url, call } = await serve([graph]);
     const response = await fetch(url + "/api/graphs/writes/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "r" } }) });
     const live = await response.text();
     expect(live).toContain("event: node.agent");
@@ -503,7 +502,7 @@ describe("graph routes", () => {
       override async finish(): ReturnType<MemoryGraphStore["finish"]> { throw new Error("disk gone"); }
     }
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { url } = await serve([{ graph: linear("broken"), store: new BrokenStore() }]);
+    const { url } = await serve([stored(linear("broken"), new BrokenStore())]);
     const events = await streamEvents(url + "/api/graphs/broken/stream", { input: {} });
     expect(events[0].type).toBe("graph.started");
     expect(events.at(-1)).toMatchObject({
@@ -526,7 +525,7 @@ describe("graph routes", () => {
       provider: { async authenticate(request: Request) { const id = request.headers.get("x-user"); return id ? { id } : null; } },
       scope: (user: { id: string }) => ({ userId: user.id }),
     };
-    const { call } = await serve([{ graph, store }, { graph: linear(), store: new MemoryGraphStore() }], { auth });
+    const { call } = await serve([stored(graph, store), linear()], { auth });
     const pending = call("/api/graphs/waits/run", "POST", { input: {} }, "u1");
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
     const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
@@ -551,7 +550,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))))
       .edge("a", END).start("a");
-    const { call } = await serve([{ graph, store }]);
+    const { call } = await serve([stored(graph, store)]);
     const pending = call("/api/graphs/waits/run", "POST", { input: {} });
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
     const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
@@ -562,7 +561,7 @@ describe("graph routes", () => {
 
   it("an abort of a suspended run cancels it, as an Agent abort cancels a waiting execution; then it is 409", async () => {
     const store = new MemoryGraphStore();
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const path = `/api/graphs/approval/runs/${runId}/abort`;
     expect((await call(path, "POST", { reason: "no answer" })).status).toBe(204);
@@ -584,7 +583,7 @@ describe("graph routes", () => {
       if (outcome.status === "cancelled" && refusals-- > 0) throw new Error("database down");
       return finish(graphId, runId, version, outcome);
     };
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     refusals = 1;
     expect((await call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason: "no answer" })).status).toBe(204);
@@ -607,7 +606,7 @@ describe("graph routes", () => {
       if (moment === "ended") await gate();
       return run;
     };
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     for (const [method, path] of [["POST", "/api/graphs/approval/runs/r1/abort"], ["DELETE", "/api/graphs/approval/runs/r2"]] as const) {
       [storing, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       const runId = method === "POST" ? "r1" : "r2";
@@ -627,7 +626,7 @@ describe("graph routes", () => {
   it("an abort whose reason cannot be stored is refused before anything stops, for a suspended and a running run", async () => {
     const store = new MemoryGraphStore(), go = Promise.withResolvers<object>(), started = Promise.withResolvers<void>();
     const waits = new Graph({ id: "waits", state: {} }).node("a", () => { started.resolve(); return go.promise; }).edge("a", END).start("a");
-    const { call } = await serve([{ graph: approvalGraph(), store }, { graph: waits, store }]);
+    const { call } = await serve([stored(approvalGraph(), store), stored(waits, store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const running = call("/api/graphs/waits/run", "POST", { input: {}, options: { runId: "slow" } });
     await started.promise;
@@ -654,7 +653,7 @@ describe("graph routes", () => {
       }
     }
     const store = new SlowClaim();
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const resumed = call("/api/graphs/approval/run", "POST", { resume: { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] } });
     await claimed;
@@ -678,7 +677,7 @@ describe("graph routes", () => {
         return super.create(...args);
       }
     }
-    const { call } = await serve([{ graph: approvalGraph(), store: new SlowCreate() }]);
+    const { call } = await serve([stored(approvalGraph(), new SlowCreate())]);
     const pending = call("/api/graphs/approval/run", "POST", { input: {}, options: { runId: "early" } });
     await created;
     expect(await call("/api/graphs/approval/runs/early/abort", "POST", {})).toMatchObject({ status: 404, data: { error: { code: "NotFound" } } });
@@ -689,7 +688,7 @@ describe("graph routes", () => {
   it("an abort that arrives while the run's suspension is stored cancels it", async () => {
     const store = new MemoryGraphStore(), finish = store.finish.bind(store);
     let aborting: Promise<{ status: number }> | undefined;
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     store.finish = async (graphId, runId, version, outcome) => {
       if (outcome.status === "suspended" && !aborting) {
         const read = Promise.withResolvers<void>(), get = store.get.bind(store);
@@ -707,7 +706,7 @@ describe("graph routes", () => {
 
   it("an abort uses the run as it is when it cancels, not as it first read it", async () => {
     const store = new MemoryGraphStore(), get = store.get.bind(store);
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     // The first read shows the run before it suspended; the second one a version that a resume has replaced.
     let reads = 0;
@@ -723,7 +722,7 @@ describe("graph routes", () => {
 
   it("two aborts of a suspended run both answer 204, as two Agent aborts both resolve", async () => {
     const store = new MemoryGraphStore(), claim = store.claim.bind(store);
-    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { call } = await serve([stored(approvalGraph(), store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data, path = `/api/graphs/approval/runs/${runId}/abort`;
     let second: Promise<{ status: number }> | undefined;
     store.claim = async (...args) => {
@@ -740,7 +739,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => { ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)); started.resolve(); }))
       .edge("a", END).start("a");
-    const { call } = await serve([{ graph, store }]);
+    const { call } = await serve([stored(graph, store)]);
     let lost = false;
     store.finish = async (...args) => {
       const run = await finish(...args);
@@ -762,7 +761,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => { ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)); started.resolve(); }))
       .edge("a", END).start("a");
-    const { call } = await serve([{ graph, store }]);
+    const { call } = await serve([stored(graph, store)]);
     const running = call("/api/graphs/waits/run", "POST", { input: {}, options: { runId: "r1" } });
     await started.promise;
     expect((await call("/api/graphs/waits/runs/r1/abort", "POST", {})).status).toBe(500);
@@ -777,7 +776,7 @@ describe("graph routes", () => {
       .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
       .node("work", (_state, ctx) => new Promise((_resolve, reject) => { ctx.signal.addEventListener("abort", () => { observed = true; reject(ctx.signal.reason); }); started.resolve(); }))
       .edge("ask", "work").edge("work", END).interruption(approval).start("ask");
-    const { call } = await serve([{ graph, store }]);
+    const { call } = await serve([stored(graph, store)]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data, get = store.get.bind(store), remove = store.delete.bind(store);
     let resuming: Promise<unknown> | undefined;
     const resume = async () => {
@@ -804,7 +803,7 @@ describe("graph routes", () => {
         setTimeout(() => { after = true; reject(ctx.signal.reason); }, 20);
       })))
       .edge("a", END).start("a");
-    const { call } = await serve([{ graph, store }]);
+    const { call } = await serve([stored(graph, store)]);
     const pending = call("/api/graphs/waits/run", "POST", { input: {} });
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
     const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
@@ -822,7 +821,7 @@ describe("graph routes", () => {
     const three = new Graph({ id: "three", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
       .edge("a", "b").edge("b", "c").edge("c", END).start("a");
-    const { call, url } = await serve([{ graph: three, store }, { graph: approvalGraph(), store }]);
+    const { call, url } = await serve([stored(three, store), stored(approvalGraph(), store)]);
     expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { runId: "order-42" } }))
       .toMatchObject({ status: 200, data: { runId: "order-42", status: "completed" } });
     expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { runId: "order-42" } }))
@@ -845,7 +844,7 @@ describe("graph routes", () => {
   it("graph errors raised before a run starts answer 4xx with their message", async () => {
     // No edge leaves "a": the graph is only checked when it runs.
     const miswired = new Graph({ id: "miswired", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).start("a");
-    const { call } = await serve([{ graph: miswired, store: new MemoryGraphStore() }]);
+    const { call } = await serve([miswired]);
     expect(await call("/api/graphs/miswired/run", "POST", { input: {} }))
       .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "Node has no outgoing edge: a" } } });
   });
@@ -858,7 +857,7 @@ describe("graph routes", () => {
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
       }))
       .edge("a", END).start("a");
-    const beavory = new Beavory({ graphs: [{ graph, store }] });
+    const beavory = new Beavory({ graphs: [stored(graph, store)] });
     const host = await startServer(beavory);
     hosts.push(host);
     const pending = fetch(host.url + "/api/graphs/waits/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) });
@@ -876,7 +875,7 @@ describe("graph routes", () => {
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))))
       .edge("a", END).start("a");
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { url, server } = await serve([{ graph, store }]);
+    const { url, server } = await serve([stored(graph, store)]);
     const response = await fetch(url + "/api/graphs/waits/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) });
     const text = response.text();
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
@@ -914,7 +913,7 @@ describe("graph routes on application adapters", () => {
   const cleanup: (() => Promise<void>)[] = [];
   afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
   const runtime = () => {
-    const beavory = new Beavory({ graphs: [{ graph: approvalGraph(), store: new MemoryGraphStore() }] });
+    const beavory = new Beavory({ graphs: [approvalGraph()] });
     cleanup.push(() => beavory.shutdown());
     return beavory;
   };

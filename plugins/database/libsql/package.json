@@ -38,14 +38,6 @@
     "./vector": {
       "types": "./dist/vector.d.ts",
       "import": "./dist/vector.js"
-    },
-    "./graph": {
-      "types": "./dist/graph.d.ts",
-      "import": "./dist/graph.js"
-    },
-    "./evals": {
-      "types": "./dist/evals.d.ts",
-      "import": "./dist/evals.js"
     }
   },
   "peerDependencies": {

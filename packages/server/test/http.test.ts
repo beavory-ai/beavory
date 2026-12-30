@@ -4,7 +4,7 @@ import { Beavory } from "../src/index.js";
 import { Agent, Controller, MemoryStorage, defineRecord, createTool, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
-import { Graph, MemoryGraphStore, last } from "@beavory/graph";
+import { Graph, last } from "@beavory/graph";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
 
@@ -24,7 +24,7 @@ test("HTTP creation and registration reject dot-segment resource IDs", async () 
   try {
     expect(() => new Beavory({ agents: [invalidAgent] })).toThrow(invalid);
     expect(() => new Beavory({ controllers: [invalidController] })).toThrow(invalid);
-    expect(() => new Beavory({ graphs: [{ graph: new Graph({ id: "..", state: { value: last(z.number().optional()) } }), store: new MemoryGraphStore() }] }))
+    expect(() => new Beavory({ graphs: [new Graph({ id: "..", state: { value: last(z.number().optional()) } })] }))
       .toThrow(invalid);
   } finally { await invalidController.dispose(); }
 });

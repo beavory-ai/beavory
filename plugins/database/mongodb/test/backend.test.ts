@@ -19,7 +19,7 @@ import {
   initialBatch,
   storageConformance,
 } from "@beavory/core/testing/storage-conformance";
-import { createMongoDBBackend } from "../src/index.js";
+import { createMongoDBBackend } from "../src/backend.js";
 import { SERVER_SELECTION_TIMEOUT_MS, TEST_TIMEOUT_MS } from "./database-fixture.js";
 
 const uri = process.env.BEAVORY_TEST_MONGODB_URL;

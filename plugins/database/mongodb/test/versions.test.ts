@@ -2,7 +2,7 @@ import type { CommandStartedEvent, Document } from "mongodb";
 import { describe, expect, it } from "vitest";
 import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@beavory/core";
 import { initialBatch } from "@beavory/core/testing/storage-conformance";
-import { createMongoDBBackend } from "../src/index.js";
+import { createMongoDBBackend } from "../src/backend.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 const { newClient, newName } = testDatabase();

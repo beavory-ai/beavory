@@ -6,7 +6,7 @@ import { MockModel } from "@beavory/core/testing";
 import { Beavory } from "../src/index.js";
 import type { Hono, MiddlewareHandler } from "hono";
 import Database from "libsql";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 const servers: { shutdown(): Promise<void> }[] = [];
 afterEach(async () => { await Promise.all(servers.map(server => server.shutdown())); vi.restoreAllMocks(); });
@@ -68,7 +68,7 @@ test("host shutdown leaves the developer database connection open", async () => 
   try {
     const controller = new Controller({
       id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
-      plugins: [new LibsqlStoragePlugin({ database })]
+      storage: new LibsqlStorage({ database })
     });
     const { server } = await start({ agents: [], controllers: [controller] });
     await server.shutdown();

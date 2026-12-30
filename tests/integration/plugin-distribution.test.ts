@@ -52,9 +52,11 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
       import * as storage from '@beavory/libsql';
       import Database from 'libsql';
       const database = new Database(':memory:');
-      assert.deepEqual(Object.keys(storage).sort(), ['LibsqlStoragePlugin','createLibsqlBackend']);
-      await assert.rejects(storage.createLibsqlBackend({database:null}), error => BeavoryError.isInstance(error));
-      const backend = await storage.createLibsqlBackend({database});
+      assert.deepEqual(Object.keys(storage).sort(), ['LibsqlStorage']);
+      assert.throws(() => new storage.LibsqlStorage({database:null}), error => BeavoryError.isInstance(error));
+      const libsql = new storage.LibsqlStorage({database}), backend = await libsql.state();
+      await assert.rejects(libsql.graph(), error => error.code === "InvalidConfiguration" && error.message.includes("@beavory/graph"));
+      await assert.rejects(libsql.evals(), error => error.code === "InvalidConfiguration" && error.message.includes("@beavory/evals"));
       try {
         const record = await backend.records.append({namespace:'consumer',data:{ok:true}});
         assert.deepEqual((await backend.records.get('consumer',record.id)).data,{ok:true});
@@ -64,12 +66,12 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     `);
     await execute(process.execPath, ["main.mjs"], { cwd: host, windowsHide: true });
     await writeFile(join(host, "consumer.ts"), `
-      import {createLibsqlBackend,LibsqlStoragePlugin,type LibsqlStorageOptions} from '@beavory/libsql';
+      import {LibsqlStorage,type LibsqlStorageOptions} from '@beavory/libsql';
       import Database from 'libsql';
       const database=new Database(':memory:');
       const options:LibsqlStorageOptions={database};
-      const backend=await createLibsqlBackend(options);await backend.close();
-      new LibsqlStoragePlugin(options);database.close();
+      const backend=await new LibsqlStorage(options).state();await backend.close();
+      database.close();
     `);
     await writeFile(join(host, "tsconfig.json"), JSON.stringify({
       compilerOptions: { strict: true, noEmit: true, module: "NodeNext", target: "ES2023", types: [] },

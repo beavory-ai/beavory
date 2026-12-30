@@ -1,8 +1,18 @@
-import { Agent, Controller, type Records } from "@beavory/core";
+import { Agent, Controller, MemoryStorage, type Records } from "@beavory/core";
+import type { GraphStore } from "@beavory/graph";
 import { invalid, isDotSegment } from "./validation.js";
-import type { GraphRegistration, BeavoryOptions, ServerEvals } from "../types.js";
+import type { BeavoryOptions, ServerEvals, ServerGraph, ServerStorage } from "../types.js";
 
-const GRAPH_STORE_METHODS = ["create", "claim", "renew", "step", "finish", "get", "list", "steps", "agents", "delete", "close"] as const;
+/** What Controllers, graphs and evals choose their storage with, as in core. */
+const STORAGE = Symbol.for("beavory.storage");
+interface StorageChoice {
+  /** `given`: the developer named it, so whoever cannot use it must refuse it. */
+  use(storage: ServerStorage, given: boolean): void;
+  open(): Promise<unknown>;
+}
+const storageChoice = (owner: object) => (owner as { [STORAGE]?: StorageChoice })[STORAGE];
+/** The runs of a registered graph. */
+export const graphStore = (graph: ServerGraph) => (storageChoice(graph) as StorageChoice & { store: GraphStore }).store;
 /** `describe` for HTTP descriptors and `stream` for runs. */
 const GRAPH_METHODS = ["describe", "stream"] as const;
 
@@ -20,7 +30,7 @@ export class RuntimeRegistry {
   readonly controllers = new Map<string, Controller>();
   readonly agentControllers = new Map<string, string>();
   readonly records = new Map<string, Records>();
-  readonly graphs = new Map<string, GraphRegistration>();
+  readonly graphs = new Map<string, ServerGraph>();
   readonly evals: ServerEvals | undefined;
   private readonly independentAgents: readonly Agent[];
 
@@ -39,16 +49,15 @@ export class RuntimeRegistry {
         invalid("Duplicate or invalid Agent registration");
       this.agents.set(agent.id, agent);
     }
-    for (const registration of options.graphs ?? []) {
-      const { graph, store } = registration ?? {};
+    for (const graph of options.graphs ?? []) {
       if (!graph || typeof graph.id !== "string" || !graph.id.trim() || isDotSegment(graph.id) || GRAPH_METHODS.some(method => typeof (graph as unknown as Record<string, unknown>)[method] !== "function") ||
-        !store || GRAPH_STORE_METHODS.some(method => typeof store[method] !== "function") || this.graphs.has(graph.id))
+        !storageChoice(graph) || this.graphs.has(graph.id))
         invalid("Duplicate or invalid graph registration");
-      this.graphs.set(graph.id, { graph, store });
+      this.graphs.set(graph.id, graph);
     }
     const { evals } = options;
     if (evals !== undefined) {
-      if (!evals || !Array.isArray(evals.agents) || typeof evals.close !== "function" ||
+      if (!evals || !Array.isArray(evals.agents) || typeof evals.close !== "function" || !storageChoice(evals) ||
         Object.entries(EVAL_METHODS).some(([group, methods]) => methods.some(method => typeof (evals as any)[group]?.[method] !== "function")))
         invalid("Invalid evals registration");
       for (const agent of evals.agents)
@@ -56,6 +65,15 @@ export class RuntimeRegistry {
     }
     this.evals = evals;
     if (!this.agents.size && !this.graphs.size) invalid("Register at least one Agent, Controller or graph");
+    const { storage } = options;
+    if (storage !== undefined && (!storage || typeof storage !== "object")) invalid("Expected a storage object");
+    const shared = storage ?? new MemoryStorage();
+    for (const owner of [...controllers, ...this.graphs.values(), ...evals ? [evals] : []]) storageChoice(owner)!.use(shared, storage !== undefined);
+  }
+
+  /** Before the first request, so that a table name the application already took is known at the start. A Controller opens its own. */
+  async openStorage(): Promise<void> {
+    for (const owner of [...this.graphs.values(), ...this.evals ? [this.evals] : []]) await storageChoice(owner)!.open();
   }
 
   async dispose(): Promise<void> {

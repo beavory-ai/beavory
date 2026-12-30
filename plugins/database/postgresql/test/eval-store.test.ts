@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { aggregateUsage } from "@beavory/core";
 import type { CreateEvalExperiment, EvalStore, SaveEvalResult } from "@beavory/evals";
 import { evalStoreConformance } from "@beavory/evals/testing";
-import { createPostgresqlEvalStore } from "../src/evals.js";
+import { createPostgresqlEvalStore } from "../src/eval-store.js";
 import type { Pool } from "pg";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 

@@ -1,7 +1,7 @@
 import Database from "libsql";
 import { stream as streamHooks, message as messageHooks } from "@beavory/core";
 import { z } from "zod";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { existsSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { MockModel } from "@beavory/core/testing";
@@ -10,7 +10,7 @@ import { appendFileSync } from "node:fs";
 const filename = process.argv[2]!, participant = process.argv[3]!;
 const database = new Database(filename);
 database.exec("PRAGMA busy_timeout=5000");
-const backend = await createLibsqlBackend({ database });
+const backend = await new LibsqlStorage({ database }).state();
 if (participant.startsWith("crash-")) {
   // Same ids as the parent test's MockRuntime, so it recovers this execution.
   const agent = new Agent({ id: "test-agent", model: new MockModel([{ toolCalls: [{ name: "write", input: {} }] }]) });

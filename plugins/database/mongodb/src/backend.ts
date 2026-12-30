@@ -65,7 +65,6 @@ const validKind = (kind: RecordKind) => {
   if (!kinds.includes(kind))
     fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
 };
-export type { MongoDBStorageOptions } from "./database.js";
 
 export async function createMongoDBBackend(
   options: MongoDBStorageOptions,

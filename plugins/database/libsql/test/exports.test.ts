@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import * as storage from "../src/index.js";
 
 it("keeps the root entry independent of vector/RAG exports", () => {
-  expect(Object.keys(storage).sort()).toEqual(["LibsqlStoragePlugin", "createLibsqlBackend"]);
+  expect(Object.keys(storage).sort()).toEqual(["LibsqlStorage"]);
 });
 
 it("offers vector as a separate entry and RAG only as an optional peer", async () => {

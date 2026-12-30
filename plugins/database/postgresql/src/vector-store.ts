@@ -22,7 +22,10 @@ const PG_DEFAULT_EF_SEARCH = 40;
 export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   pool: Pool;
   embedding: EmbeddingModel;
+  /** As in PostgresqlStorage. */
   schema?: string;
+  /** As in PostgresqlStorage. */
+  namespace?: string;
   collection?: string;
   /** Parses each content's metadata on insert; the store saves and returns the schema's output. */
   metadataSchema?: z.ZodType<Metadata, MetadataInput>;
@@ -34,7 +37,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   readonly #collection: string;
   readonly #embedding: EmbeddingModel;
   readonly #model: Readonly<ModelRef>;
-  /** The data table's plain name, and its quoted one with the schema. */
+  /** The data table's plain name, and its quoted one with the schema and the prefix. */
   readonly #name: string;
   readonly #table: string;
   readonly #collections: string;
@@ -48,7 +51,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   constructor(options: PostgresqlVectorStoreOptions<Metadata, MetadataInput>) {
     try {
       object(options, "vector store options");
-      keys(options, ["pool", "embedding", "schema", "collection", "metadataSchema"]);
+      keys(options, ["pool", "embedding", "schema", "namespace", "collection", "metadataSchema"]);
       requireSchema(options.metadataSchema, "metadataSchema");
       this.#db = openDatabase(options);
       nonempty(options.collection === undefined ? "default" : options.collection, "collection");

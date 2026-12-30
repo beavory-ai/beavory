@@ -11,9 +11,7 @@
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./vector": { "types": "./dist/vector.d.ts", "import": "./dist/vector.js" },
-    "./graph": { "types": "./dist/graph.d.ts", "import": "./dist/graph.js" },
-    "./evals": { "types": "./dist/evals.d.ts", "import": "./dist/evals.js" }
+    "./vector": { "types": "./dist/vector.d.ts", "import": "./dist/vector.js" }
   },
   "peerDependencies": { "@beavory/core": "workspace:^", "mongodb": "^6.21.0", "@beavory/rag": "workspace:^", "@beavory/graph": "workspace:^", "@beavory/evals": "workspace:^", "zod": "^4.6.7" },
   "peerDependenciesMeta": { "mongodb": { "optional": true }, "@beavory/rag": { "optional": true }, "@beavory/graph": { "optional": true }, "@beavory/evals": { "optional": true } },

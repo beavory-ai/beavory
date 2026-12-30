@@ -3,7 +3,9 @@ import { Agent, Controller, defineRecord, createTool, AssistantMessage, MessageC
 import { MockModel } from "@beavory/core/testing";
 import { BeavoryClient, BeavoryClientError, type StateEvent, type StateStream } from "@beavory/client";
 import { z } from "zod";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@beavory/graph";
+import { END, Graph, append, defineNodeInterruption, last as lastValue } from "@beavory/graph";
+import { MemoryGraphStore } from "../../packages/graph/src/memory-store.js";
+import { stored } from "../../packages/graph/test/stored.js";
 import { Beavory } from "@beavory/server";
 import { start, startServer } from "../../packages/server/test/helpers.js";
 
@@ -427,7 +429,7 @@ test("a graph run is aborted from the client on the standalone host, and its nod
       reject(ctx.signal.reason);
     })))
     .edge("a", END).start("a");
-  const host = await new Beavory({ graphs: [{ graph, store }] }).listen(0, "127.0.0.1");
+  const host = await new Beavory({ graphs: [stored(graph, store)] }).listen(0, "127.0.0.1");
   server = host;
   const client = new BeavoryClient({ baseURL: host.url }).getGraph("waits");
   const events = await client.stream({});
@@ -455,7 +457,7 @@ test("a graph runs, suspends and resumes through run and stream with options, an
       return { log: `${ctx.context.tenant}:${state.approved}` };
     })
     .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
-  const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }] }); server = host.server;
+  const host = await start({ graphs: [graph] }); server = host.server;
   const review = new BeavoryClient({ baseURL: host.url }).getGraph("review");
 
   const waiting = await review.run({}, { runId: "order-1", context: { tenant: "acme" } });
@@ -505,7 +507,7 @@ test("a graph call's signal cancels the run even when it aborts before the serve
       }
     }
   };
-  const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }], server: { auth } }); server = host.server;
+  const host = await start({ graphs: [graph], server: { auth } }); server = host.server;
   // Records the abort route's answers, so the test waits for the refusal the client retries past, and for the abort's
   // acceptance, which can arrive after the call resolved, instead of sleeping.
   const aborts: number[] = [];

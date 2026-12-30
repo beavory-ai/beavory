@@ -23,17 +23,20 @@ const KIND_NAME: Record<string, string> = {
   r: "table", p: "partitioned table", f: "foreign table", v: "view", m: "materialized view",
   i: "index", I: "partitioned index", S: "sequence", c: "composite type", type: "type",
 };
+/** PostgreSQL cuts a longer name without an error. */
+const MAX_NAME_BYTES = 63;
 const TABLE_KIND = "r";
 const INDEX_KIND = "i";
 
 interface Index { name: string; unique?: true; on?: string }
 
 interface Table {
+  /** Without the prefix of the database. */
   name: string;
   /** Each starts with the column's name and type: they decide whether an existing table is Beavory's. */
   columns: readonly string[];
   constraints?: readonly string[];
-  /** Named `<table>_<name>`. One without `on` is created later, but its name must be free from the start. */
+  /** Named `<prefix><table>_<name>`. One without `on` is created later, but its name must be free from the start. */
   indexes?: readonly Index[];
 }
 
@@ -46,7 +49,7 @@ export async function initializeSchema(db: Database): Promise<void> {
     if (!objects.size) return [async (client) => { await createTables(client, db, tables); await saveVersion(client); }];
     const { rows: [saved] } = await client.query(`SELECT version FROM ${metadata} WHERE id='postgresql'`);
     if (saved && saved.version !== SCHEMA_VERSION)
-      fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "schema_metadata" of the schema "${db.schema}"; if the table is not Beavory's, set the schema option`);
+      fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "${db.prefix}schema_metadata" of the schema "${db.schema}"; if the table is not Beavory's, set the namespace option or the schema option`);
     return [...(saved ? [] : [saveVersion]), ...missingIndexes(db, tables, objects)];
   });
 }
@@ -89,12 +92,12 @@ async function createTables(client: PoolClient, db: Database, tables: readonly T
 /** A step for each index an existing table lacks: locking several tables in one transaction deadlocks with commits. */
 function missingIndexes(db: Database, tables: readonly Table[], objects: Map<string, DatabaseObject>): Step[] {
   return tables.flatMap((table) => (table.indexes ?? [])
-    .filter(({ name, on }) => on && !objects.has(`${table.name}_${name}`))
+    .filter(({ name, on }) => on && !objects.has(`${db.prefix}${table.name}_${name}`))
     .map((index): Step => (client) => client.query(createIndex(db, table, index))));
 }
 
 const createIndex = (db: Database, { name }: Table, index: Index) =>
-  `CREATE ${index.unique ? "UNIQUE " : ""}INDEX "${name}_${index.name}" ON ${db.table(name)}${index.on}`;
+  `CREATE ${index.unique ? "UNIQUE " : ""}INDEX "${db.prefix}${name}_${index.name}" ON ${db.table(name)}${index.on}`;
 
 interface DatabaseObject { name: string; kind: string; indexed: string | null; columns: string[] | null }
 
@@ -103,7 +106,10 @@ interface DatabaseObject { name: string; kind: string; indexed: string | null; c
  * the type of its name. PostgreSQL moves an array type out of the way itself.
  */
 async function readObjects(client: PoolClient, db: Database, tables: readonly Table[]): Promise<Map<string, DatabaseObject>> {
-  const names = tables.map(({ name }) => name);
+  const names = tables.map(({ name }) => db.prefix + name);
+  const all = [...names, ...tables.flatMap(({ name, indexes = [] }) => indexes.map((index) => `${db.prefix}${name}_${index.name}`))];
+  const long = all.find((name) => name.length > MAX_NAME_BYTES);
+  if (long) fail(INVALID_CONFIGURATION, `The namespace is too long: PostgreSQL cuts names after ${MAX_NAME_BYTES} bytes, and "${long}" has ${long.length}`);
   const { rows } = await client.query(`SELECT c.relname::text AS name,c.relkind::text AS kind,
       (SELECT t.relname::text FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class t ON t.oid=i.indrelid WHERE i.indexrelid=c.oid) AS indexed,
       (SELECT array_agg(a.attname||' '||t.typname ORDER BY a.attnum) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid=a.atttypid
@@ -112,12 +118,12 @@ async function readObjects(client: PoolClient, db: Database, tables: readonly Ta
     UNION ALL SELECT t.typname::text,'type',NULL,NULL
     FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname=$1 AND t.typname=ANY($3::text[])
       AND t.typrelid=0 AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_type e WHERE e.oid=t.typelem AND e.typarray=t.oid)`,
-    [db.schema, [...names, ...tables.flatMap(({ name, indexes = [] }) => indexes.map((index) => `${name}_${index.name}`))], names]);
+    [db.schema, all, names]);
   return new Map((rows as DatabaseObject[]).map((row) => [row.name, row]));
 }
 
 function taken(db: Database, { kind, name }: DatabaseObject, reason = "that Beavory did not create"): never {
-  fail(INVALID_CONFIGURATION, `The PostgreSQL schema "${db.schema}" already has a ${KIND_NAME[kind] ?? "relation"} "${name}" ${reason}; set the schema option to give Beavory's tables a schema of their own`);
+  fail(INVALID_CONFIGURATION, `The PostgreSQL schema "${db.schema}" already has a ${KIND_NAME[kind] ?? "relation"} "${name}" ${reason}; set the namespace option to give Beavory's tables other names, or the schema option to give them a schema of their own`);
 }
 
 /**
@@ -125,17 +131,17 @@ function taken(db: Database, { kind, name }: DatabaseObject, reason = "that Beav
  * only when every one exists with its columns; a single table that looks right can be the application's.
  */
 function assertNames(db: Database, objects: Map<string, DatabaseObject>, tables: readonly Table[]): void {
-  for (const { name, columns, indexes = [] } of tables) {
-    const object = objects.get(name);
+  for (const { name: plain, columns, indexes = [] } of tables) {
+    const name = db.prefix + plain, object = objects.get(name);
     if (object && !(object.kind === TABLE_KIND && object.columns?.join() === columns.map(catalogColumn).join())) taken(db, object);
     for (const index of indexes) {
       const existing = objects.get(`${name}_${index.name}`);
       if (existing && !(existing.kind === INDEX_KIND && existing.indexed === name)) taken(db, existing);
     }
   }
-  const present = tables.flatMap(({ name }) => objects.get(name) ?? []);
-  const missing = tables.find(({ name }) => !objects.has(name));
-  if (present[0] && missing) taken(db, present[0], `without "${missing.name}", which Beavory creates with it`);
+  const present = tables.flatMap(({ name }) => objects.get(db.prefix + name) ?? []);
+  const missing = tables.find(({ name }) => !objects.has(db.prefix + name));
+  if (present[0] && missing) taken(db, present[0], `without "${db.prefix}${missing.name}", which Beavory creates with it`);
 }
 
 /** A column's name and type as the catalog has them, without the schema of an extension's type. */
@@ -347,11 +353,11 @@ export async function initializeVectorSchema(db: Database, { collection, table }
     const data = dataTable({ collection, table, vectorSchema }), objects = await readObjects(client, db, [collectionsTable, data]);
     assertNames(db, objects, [collectionsTable]);
     assertNames(db, objects, [data]);
-    const collections = objects.get(VECTOR_COLLECTIONS), existing = objects.get(data.name);
+    const collections = objects.get(db.prefix + VECTOR_COLLECTIONS), existing = objects.get(db.prefix + data.name);
     const saved = collections && (await client.query(`SELECT model FROM ${db.table(VECTOR_COLLECTIONS)} WHERE name=$1`, [collection])).rows[0];
     // One step creates a collection's row and its table, so one without the other is not Beavory's.
-    if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Beavory adds with it`);
-    if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Beavory creates with it`);
+    if (existing && !saved) taken(db, existing, `without its row in "${db.prefix}${VECTOR_COLLECTIONS}", which Beavory adds with it`);
+    if (saved && !existing) taken(db, collections!, `with this collection but without "${db.prefix}${data.name}", which Beavory creates with it`);
     if (saved && canonicalJson(saved.model) !== canonicalJson(model)) fail(INVALID_CONFIGURATION, "Existing collection has a different embedding model");
     if (existing) return missingIndexes(db, [collectionsTable, data], objects);
     return [async (client) => {
@@ -367,12 +373,12 @@ export async function createVectorIndex(client: PoolClient, db: Database, vector
   const table = db.table(vectors.table), data = dataTable(vectors);
   assertNames(db, await readObjects(client, db, [data]), [data]);
   await client.query(`ALTER TABLE ${table} ALTER COLUMN embedding TYPE ${vectors.vectorSchema}.vector(${dimensions})`);
-  await client.query(`CREATE INDEX "${vectors.table}_${VECTOR_INDEX.COSINE}" ON ${table} USING hnsw (embedding ${vectors.vectorSchema}.vector_cosine_ops)`);
+  await client.query(`CREATE INDEX "${db.prefix}${vectors.table}_${VECTOR_INDEX.COSINE}" ON ${table} USING hnsw (embedding ${vectors.vectorSchema}.vector_cosine_ops)`);
 }
 
 /** The pg_search BM25 index for searchBM25, unless the collection has it. */
 export async function createTextIndex(client: PoolClient, db: Database, vectors: VectorCollection): Promise<void> {
-  const data = dataTable(vectors), name = `${vectors.table}_${VECTOR_INDEX.BM25}`, objects = await readObjects(client, db, [data]);
+  const data = dataTable(vectors), name = `${db.prefix}${vectors.table}_${VECTOR_INDEX.BM25}`, objects = await readObjects(client, db, [data]);
   assertNames(db, objects, [data]);
   if (!objects.has(name)) await client.query(`CREATE INDEX "${name}" ON ${db.table(vectors.table)}
         USING bm25 (sequence,search_text) WITH (key_field='sequence')`);

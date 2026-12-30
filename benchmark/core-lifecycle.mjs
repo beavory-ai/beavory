@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
-import { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend } from "@beavory/core";
+import { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, MemoryStorage } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 
 const HISTORY_MESSAGES = 100;
@@ -13,16 +13,17 @@ const PORT_METHODS = {
   sessions: ["get", "compareAndSet"], commits: ["commit"],
 };
 
-function createController(plugins = []) {
+function createController(plugins = [], storage) {
   return new Controller({
     id: crypto.randomUUID(),
     agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins,
+    storage,
   });
 }
 
 async function inspectHydration() {
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const counts = {};
   for (const [port, methods] of Object.entries(PORT_METHODS))
     for (const method of methods) {
@@ -30,7 +31,7 @@ async function inspectHydration() {
       const key = port + "." + method;
       backend[port][method] = async (...args) => { counts[key] = (counts[key] ?? 0) + 1; return call(...args); };
     }
-  const controller = createController([{ id: "memory-fixture", setup(context) { context.storage.register(backend); } }]);
+  const controller = createController([], { state: async () => backend });
   await controller.initialize();
   const messages = Array.from({ length: HISTORY_MESSAGES }, (_, index) => MessageCodec.encode(
     index % 2 === 0

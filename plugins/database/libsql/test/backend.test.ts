@@ -146,12 +146,14 @@ it("persists Session CAS, validates scope/Agent identity, and clears all deleted
   }
 });
 
-it("rejects calls after Controller disposal closes the backend and reopens over the same database", async () => {
+it("stays open when a Controller is disposed, rejects calls once closed and reopens over the same database", async () => {
   const database = createTestDatabase(":memory:");
   const backend = await createLibsqlBackend({ database });
   const h = await MockRuntime.create({ backend });
   const thread = await h.createThread();
   await h.dispose();
+  expect(await backend.threads.get(thread.id)).toMatchObject({ id: thread.id });
+  await backend.close();
   await expect(backend.threads.get(thread.id)).rejects.toMatchObject({ code: "Disposed" });
   const reopened = await createLibsqlBackend({ database });
   try {

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Db } from "mongodb";
 import { describe, expect, it } from "vitest";
-import { createMongoDBBackend } from "../src/index.js";
-import { createMongoDBEvalStore } from "../src/evals.js";
-import { createMongoDBGraphStore } from "../src/graph.js";
+import { createMongoDBBackend } from "../src/backend.js";
+import { createMongoDBEvalStore } from "../src/eval-store.js";
+import { createMongoDBGraphStore } from "../src/graph-store.js";
 import { MongoDBVectorStore } from "../src/vector.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 

@@ -48,7 +48,6 @@ const ERROR_CODE = {
 } as const;
 const BACKEND_CLOSED = "Backend closed";
 const UNRESOLVED_TOOL_CALLS = "UnresolvedToolCalls";
-export type { PostgresqlStorageOptions } from "./database.js";
 
 export async function createPostgresqlBackend(
   options: PostgresqlStorageOptions,

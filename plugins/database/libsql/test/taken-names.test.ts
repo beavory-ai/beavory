@@ -2,9 +2,9 @@ import type Database from "libsql";
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { createTestDatabase } from "./database-fixture.js";
-import { createLibsqlBackend } from "../src/index.js";
-import { createLibsqlEvalStore } from "../src/evals.js";
-import { createLibsqlGraphStore } from "../src/graph.js";
+import { createLibsqlBackend } from "../src/backend.js";
+import { createLibsqlEvalStore } from "../src/eval-store.js";
+import { createLibsqlGraphStore } from "../src/graph-store.js";
 import { LibsqlVectorStore } from "../src/vector.js";
 
 const embedding = {

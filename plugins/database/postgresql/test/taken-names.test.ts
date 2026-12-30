@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
-import { createPostgresqlBackend } from "../src/index.js";
-import { createPostgresqlEvalStore } from "../src/evals.js";
-import { createPostgresqlGraphStore } from "../src/graph.js";
+import { createPostgresqlBackend } from "../src/backend.js";
+import { createPostgresqlEvalStore } from "../src/eval-store.js";
+import { createPostgresqlGraphStore } from "../src/graph-store.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
 import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 

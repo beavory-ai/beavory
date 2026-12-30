@@ -1,7 +1,8 @@
 import { Agent, BeavoryError, Controller, createTool } from "@beavory/core";
 
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
-import { defineScorer, Evals, MemoryEvalStore, type EvalsOptions } from "@beavory/evals";
+import { defineScorer, Evals, type EvalsOptions } from "@beavory/evals";
+import { MemoryEvalStore } from "../../evals/src/memory-store.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Beavory, type ServerOptions } from "../src/index.js";
@@ -13,8 +14,8 @@ afterEach(async () => { await Promise.all(hosts.map((host) => host.shutdown()));
 const refund = () => createTool({ name: "refund", description: "Refund", inputSchema: z.object({ order: z.number() }), execute: (): string => { throw new Error("must not run"); } });
 const agentOf = (scripts: MockModelScript[], id = `served-${++ids}`) => new Agent({ id, model: new MockModel(scripts), tools: { refund: refund() } }) as unknown as Agent<any, any, any>;
 const hello = (count = 1) => Array.from({ length: count }, (): MockModelScript => ({ text: "Hello" }));
-async function serve({ agent = agentOf(hello(8)), controller, server, ...options }: Partial<EvalsOptions> & { agent?: Agent<any, any, any>; controller?: Controller<any>; server?: ServerOptions<any> } = {}) {
-  const store = options.store ?? new MemoryEvalStore(), evals = new Evals({ store, agents: [agent], ...options });
+async function serve({ agent = agentOf(hello(8)), controller, server, store: given, ...options }: Partial<EvalsOptions> & { store?: MemoryEvalStore; agent?: Agent<any, any, any>; controller?: Controller<any>; server?: ServerOptions<any> } = {}) {
+  const store = given ?? new MemoryEvalStore(), evals = new Evals({ storage: { evals: async () => store }, agents: [agent], ...options });
   const beavory = new Beavory({ ...(controller ? { controllers: [controller] } : { agents: [agent] }), evals, server });
   const host = await startServer(beavory);
   hosts.push(host);
@@ -37,7 +38,7 @@ const error = (code: string) => ({ error: expect.objectContaining({ code }) });
 describe("registration", () => {
   const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
   it("takes Evals whose agents this Beavory serves", () => {
-    const agent = agentOf([]), evals = new Evals({ store: new MemoryEvalStore(), agents: [agent] });
+    const agent = agentOf([]), evals = new Evals({ agents: [agent] });
     expect(() => new Beavory({ agents: [agent], evals })).not.toThrow();
     expect(() => new Beavory({ agents: [agentOf([])], evals })).toThrow(invalid);
     expect(() => new Beavory({ agents: [agent], evals: {} as never })).toThrow(invalid);

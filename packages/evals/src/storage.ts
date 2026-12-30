@@ -35,7 +35,7 @@ export class StorageChoice {
   /** Opened at its first call. */
   readonly store = new Proxy({} as EvalStore, {
     get: (_store, method) => async (...args: unknown[]) => {
-      const store = await this.#open();
+      const store = await this.open();
       return Reflect.apply(Reflect.get(store, method) as (...args: unknown[]) => unknown, store, args);
     },
   });
@@ -58,7 +58,7 @@ export class StorageChoice {
     this.#part = requireEvals(storage);
     this.#storage = storage;
   }
-  #open(): Promise<EvalStore> {
+  open(): Promise<EvalStore> {
     this.#used = true;
     if (!this.#part) this.#set(new MemoryStorage());
     return this.#opened ??= this.#part!.evals().catch((error) => { this.#opened = undefined; throw error; });

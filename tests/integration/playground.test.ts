@@ -11,7 +11,7 @@ import { chromium, type Browser, type Page } from "playwright-core";
 import { z } from "zod";
 import { Agent } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { defineNodeInterruption, END, Graph, last, MemoryGraphStore } from "@beavory/graph";
+import { defineNodeInterruption, END, Graph, last } from "@beavory/graph";
 import { Beavory } from "@beavory/server";
 
 const SERVER = resolve("tests/fixtures/apps/server/dist/main.js"), CLI = resolve("packages/cli/dist/bin.js");
@@ -265,7 +265,7 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
     .node("ask legal", async (_state, node) => { await writer.generate("Is it legal?", { signal: node.signal }); return node.suspend(legal); }).node("ask brand", (_state, node) => node.suspend(brand))
     .node("publish", ({ brand }) => { if (!brand) throw new Error("not allowed"); return {}; })
     .interruption(legal).interruption(brand).start(["ask legal", "ask brand"]).edge(["ask legal", "ask brand"], "publish").edge("publish", END);
-  const host = await new Beavory({ graphs: [{ graph, store: new MemoryGraphStore() }] }).listen(0);
+  const host = await new Beavory({ graphs: [graph] }).listen(0);
   cleanup.push(() => host.shutdown());
   const opened = await openPage(host.url);
   if (!opened) return context.skip("Chrome is not installed");

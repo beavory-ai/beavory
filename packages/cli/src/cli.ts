@@ -39,7 +39,7 @@ new asks about Controller, Session and storage before creating files.
 Answer the prompts or pipe answers on stdin; cancel/EOF creates nothing.
 
 Plugin options:
-  --type basic|tool|hook|provider|storage|capability (default: basic)
+  --type basic|tool|hook|provider|capability (default: basic)
   --event <event>  Required for hook, e.g. context.prepare or tool.before
 
 Names use lowercase kebab-case. Generated files go into src/agents, src/tools,

@@ -49,7 +49,7 @@ test("the server's evals body keys and result statuses are those of @beavory/eva
 
 test("the server serves every operation of Evals but both runs", () => {
   expectTypeOf<Evals>().toExtend<ServerEvals>();
-  expectTypeOf<keyof ServerEvals>().toEqualTypeOf<keyof Evals>();
+  expectTypeOf<keyof ServerEvals>().toEqualTypeOf<Extract<keyof Evals, string>>();
   expectTypeOf<keyof ServerEvals["datasets"]>().toEqualTypeOf<keyof Evals["datasets"]>();
   expectTypeOf<keyof ServerEvals["cases"]>().toEqualTypeOf<keyof Evals["cases"]>();
   expectTypeOf<keyof ServerEvals["experiments"]>().toEqualTypeOf<Exclude<keyof Evals["experiments"], "run">>();

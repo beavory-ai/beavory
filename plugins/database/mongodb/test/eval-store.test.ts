@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { aggregateUsage } from "@beavory/core";
 import type { EvalStore, SaveEvalResult } from "@beavory/evals";
 import { evalStoreConformance } from "@beavory/evals/testing";
-import { createMongoDBEvalStore } from "../src/evals.js";
+import { createMongoDBEvalStore } from "../src/eval-store.js";
 import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 const { newClient, newDatabase, newName } = testDatabase();

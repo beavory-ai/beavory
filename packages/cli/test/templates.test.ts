@@ -66,7 +66,7 @@ describe("scaffold templates", () => {
       expectedDependencies[`@beavory/${options.backend}`] = `^${metadata.backendVersions[options.backend]}`;
       const driver = options.backend === "postgresql" ? "pg" : options.backend;
       expectedDependencies[driver] = metadata.driverVersions[driver];
-      expect(files["src/main.ts"]).toContain("await storage.close()");
+      expect(files["src/main.ts"]).toContain("await close()");
     }
     expect(manifest.dependencies).toEqual(expectedDependencies);
     for (const [name, range] of Object.entries(manifest.dependencies as Record<string, string>))
@@ -181,7 +181,7 @@ describe("scaffold templates", () => {
 
   it.each([
     ["basic", "TODO: Register"], ["tool", "beavory.tools.register(this.tool)"],
-    ["provider", "beavory.models.register(this.provider)"], ["storage", "beavory.storage.register(this.backend)"],
+    ["provider", "beavory.models.register(this.provider)"],
     ["capability", "beavory.registry.register(this.kind, this.id, this.value)"],
   ])("creates the %s plugin with caller-owned registration values", (type, registration) => {
     const file = componentFile("plugin", "my-plugin", { type }, metadata);

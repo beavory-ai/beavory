@@ -7,7 +7,7 @@ import {
 } from "../protocol.js";
 import { readScope, scoped } from "../access.js";
 import { BeavoryServerError } from "../../errors.js";
-import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
+import { graphStore, type RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
 import { HttpCalls, type HttpCall } from "../../runtime/calls.js";
 import { registerCallAbort } from "./calls.js";
@@ -22,7 +22,7 @@ const RUN_STATUS = {
   RUNNING: "running", SUSPENDED: "suspended", COMPLETED: "completed", STOPPED: "stopped", FAILED: "failed", CANCELLED: "cancelled",
 } as const satisfies Record<string, GraphRunStatus>;
 /**
- * `GraphCallOptions` as JSON: the server passes its store and the request's signal; a resume or recover names its run in
+ * `GraphCallOptions` as JSON: the server passes the request's signal; a resume or recover names its run in
  * `resume.runId` or `recover.runId`. `parity.types.test.ts` checks both lists are complete.
  */
 export const GRAPH_CALL_OPTION_FIELDS = ["runId", "maxSteps", "scope", "context"] as const satisfies readonly (keyof GraphCallOptions)[];
@@ -119,8 +119,8 @@ interface Call { graphId: string; runId: string; call: HttpCall; start: (signal:
 
 export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegistry, runtime: GraphRuntime) {
   const calls = new HttpCalls();
-  const registration = (c: EndpointRequest) => required(runtimes().graphs.get(c.param(ROUTE_PARAM.GRAPH_ID)!));
-  const describe = (c: EndpointRequest, graph: ReturnType<typeof registration>["graph"]) => ({
+  const registered = (c: EndpointRequest) => required(runtimes().graphs.get(c.param(ROUTE_PARAM.GRAPH_ID)!));
+  const describe = (c: EndpointRequest, graph: ReturnType<typeof registered>) => ({
     ...graph.describe(), links: { runs: c.prefix + GRAPHS_PATH + "/" + encodeURIComponent(graph.id) + RUNS_SEGMENT },
   });
   const scopeOf = (c: EndpointRequest, requested: unknown) => {
@@ -141,10 +141,10 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const options = callOptions(value.options, target ? GRAPH_RESUME_OPTION_FIELDS : GRAPH_CALL_OPTION_FIELDS);
     options.scope = scoped(c.scope, options.scope);
     if (!target) options.runId = options.runId === undefined ? crypto.randomUUID() : runIdOf(options.runId);
-    const { graph, store } = registration(c);
+    const graph = registered(c);
     const input = resume ? { resume } : recover ? { recover } : value.input;
     const call = calls.start(graph.id, value.callId, options.scope, !!target);
-    return { graphId: graph.id, runId: target?.runId ?? options.runId, call, start: signal => graph.stream(input, { ...options, context: options.context as never, store, signal }) as AsyncIterable<GraphEvent> };
+    return { graphId: graph.id, runId: target?.runId ?? options.runId, call, start: signal => graph.stream(input, { ...options, context: options.context as never, signal }) as AsyncIterable<GraphEvent> };
   };
   /** Runs the call in the runtime; an abort that comes before `graph.started` waits for it. */
   const track = ({ graphId, runId, call, start }: Call, onEvent: (event: GraphEvent) => void) =>
@@ -215,25 +215,25 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     return { events, headers: idHeaders({ runId: call.runId }) };
   };
 
-  app.get(GRAPHS_PATH, c => { query(c, []); return json([...runtimes().graphs.values()].map(({ graph }) => describe(c, graph))); });
-  app.get(GRAPH_PATH, c => { query(c, []); return json(describe(c, registration(c).graph)); });
+  app.get(GRAPHS_PATH, c => { query(c, []); return json([...runtimes().graphs.values()].map(graph => describe(c, graph))); });
+  app.get(GRAPH_PATH, c => { query(c, []); return json(describe(c, registered(c))); });
   app.post(GRAPH_PATH + "/run", async c => complete(await callOf(c)));
   app.post(GRAPH_PATH + "/stream", async c => deliver(await callOf(c)));
   app.get(GRAPH_PATH + RUNS_SEGMENT, async c => {
     const options = query(c, [...SCOPED_PAGE_QUERY_FIELDS, "status"]);
     if (options.status !== undefined && !(RUN_STATUSES as readonly string[]).includes(options.status)) bad("Invalid status");
-    const { graph, store } = registration(c);
+    const graph = registered(c), store = graphStore(graph);
     const page = await store.list({ ...options, graphId: graph.id, scope: scoped(c.scope, options.scope) }) as { items: GraphRun[]; nextCursor: string | null };
     return json({ ...page, items: page.items.map(publicRun) });
   });
   app.get(RUN_PATH, async c => {
-    const { graph, store } = registration(c);
+    const graph = registered(c), store = graphStore(graph);
     return json(publicRun(required(await store.get(graph.id, c.param(ROUTE_PARAM.RUN_ID)!, { scope: readScope(c) }) as GraphRun | null)));
   });
   app.get(RUN_PATH + "/steps", async c => {
     const options = query(c, SCOPED_PAGE_QUERY_FIELDS);
     const scope = scoped(c.scope, options.scope);
-    const { graph, store } = registration(c);
+    const graph = registered(c), store = graphStore(graph);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     required(await store.get(graph.id, runId, { scope }));
     return json(await store.steps(graph.id, runId, { ...options, scope }));
@@ -241,7 +241,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   app.get(RUN_PATH + "/agents", async c => {
     const options = query(c, SCOPED_PAGE_QUERY_FIELDS);
     const scope = scoped(c.scope, options.scope);
-    const { graph, store } = registration(c);
+    const graph = registered(c), store = graphStore(graph);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     required(await store.get(graph.id, runId, { scope }));
     const page = await store.agents(graph.id, runId, { ...options, scope }) as { items: GraphAgentRecord[]; nextCursor: string | null };
@@ -251,7 +251,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const value = await body(c, ["reason", "scope"], false);
     if (value.reason !== undefined && typeof value.reason !== "string") bad(HTTP_ERROR_MESSAGE.REASON_MUST_BE_STRING);
     const scope = scopeOf(c, value.scope);
-    const { graph, store } = registration(c);
+    const graph = registered(c), store = graphStore(graph);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     const read = async () => required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
     // Only a run in this scope is stopped.
@@ -281,10 +281,10 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
       }
     }
   });
-  registerCallAbort(app, GRAPH_PATH, calls, c => registration(c).graph.id);
+  registerCallAbort(app, GRAPH_PATH, calls, c => registered(c).id);
   app.delete(RUN_PATH, async c => {
     const scope = readScope(c);
-    const { graph, store } = registration(c);
+    const graph = registered(c), store = graphStore(graph);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     // A run this server executes is stopped and stored first, and one that a resume claims meanwhile after it, so none of
     // its nodes outlives the delete. A run whose end cannot be stored is deleted all the same.

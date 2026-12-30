@@ -1,9 +1,7 @@
 import Database from "libsql";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createLibsqlBackend } from "@beavory/libsql";
-import { createLibsqlEvalStore } from "@beavory/libsql/evals";
-import { createLibsqlGraphStore } from "@beavory/libsql/graph";
+import { LibsqlStorage } from "@beavory/libsql";
 import { LibsqlVectorStore } from "@beavory/libsql/vector";
 
 const embedding = {
@@ -12,9 +10,9 @@ const embedding = {
   embedQuery: async () => [1, 0],
 };
 const open: Record<string, (database: Database.Database) => unknown> = {
-  state: (database) => createLibsqlBackend({ database }),
-  graph: (database) => createLibsqlGraphStore({ database }),
-  evals: (database) => createLibsqlEvalStore({ database }),
+  state: (database) => new LibsqlStorage({ database }).state(),
+  graph: (database) => new LibsqlStorage({ database }).graph(),
+  evals: (database) => new LibsqlStorage({ database }).evals(),
   vector: (database) => new LibsqlVectorStore({ database, embedding }),
 };
 const [kind, directory, count] = process.argv.slice(2) as [string, string, string];

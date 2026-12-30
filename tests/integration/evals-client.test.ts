@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Agent, Controller, createTool, HumanMessage, MessageCodec } from "@beavory/core";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { BeavoryClient } from "@beavory/client";
-import { defineScorer, Evals, MemoryEvalStore } from "@beavory/evals";
+import { defineScorer, Evals } from "@beavory/evals";
 import { Beavory } from "@beavory/server";
 import { z } from "zod";
 import { startServer } from "../../packages/server/test/helpers.js";
@@ -14,7 +14,7 @@ it("the client runs, answers and compares experiments as Evals does", async () =
   const run: MockModelScript[] = [{ toolCalls: [{ name: "refund", input: { order: 1 } }] }, { text: "Refunded" }];
   const refund = createTool({ name: "refund", description: "Refund", inputSchema: z.object({ order: z.number() }), execute: (): string => { throw new Error("must not run"); } });
   const agent = new Agent({ id: "evals-client", model: new MockModel([...run, ...run, ...run]), tools: { refund } });
-  const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent] });
+  const evals = new Evals({ agents: [agent] });
   host = await startServer(new Beavory({ agents: [agent], evals }));
   const { evals: remote } = new BeavoryClient({ baseURL: host.url });
   const json = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -55,7 +55,7 @@ it("the client runs, answers and compares experiments as Evals does", async () =
 it("the client rates a run and reads its scores as Evals does", async () => {
   const agent = new Agent({ id: "evals-monitor-client", model: new MockModel([{ text: "Hi" }]) });
   const controller = new Controller({ id: "evals-monitor-desk", agent });
-  const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent], scorers: [defineScorer({ id: "short", min: 0.5, score: ({ text }) => text.length < 10 })] });
+  const evals = new Evals({ agents: [agent], scorers: [defineScorer({ id: "short", min: 0.5, score: ({ text }) => text.length < 10 })] });
   host = await startServer(new Beavory({ controllers: [controller], evals }));
   const { evals: remote } = new BeavoryClient({ baseURL: host.url }), agentId = agent.id;
   const { streamId } = await agent.generate("Hello");

@@ -27,19 +27,32 @@ function requireGraph(storage: GraphStorage | MemoryStorage): GraphStorage {
 /** A graph's storage: its own, else the one that was handed down, else none. */
 export class StorageChoice {
   #storage?: GraphStorage | MemoryStorage;
-  /** Opened at its first call; undefined while the graph stores nothing. */
-  store?: GraphStore;
+  #part?: GraphStorage;
+  #opened?: Promise<GraphStore>;
   readonly #own: boolean;
   #given = false;
-  #used = false;
+  readonly #lazy = new Proxy({} as GraphStore, {
+    get: (_store, method) => async (...args: unknown[]) => {
+      const store = await this.open();
+      return Reflect.apply(Reflect.get(store, method) as (...args: unknown[]) => unknown, store, args);
+    },
+  });
   constructor(own: GraphStorage | MemoryStorage | undefined) {
     this.#own = own !== undefined;
     if (this.#own) this.#set(own!);
   }
+  /** Opened at its first call; undefined while the graph stores nothing. */
+  get store(): GraphStore | undefined {
+    return this.#part && this.#lazy;
+  }
+  /** Its runs end with the process. */
+  get memory(): boolean {
+    return this.#storage instanceof MemoryStorage;
+  }
   /** `given`: the developer named it, so it must not be dropped in silence. */
   use(storage: GraphStorage | MemoryStorage, given: boolean): void {
     if (this.#own || storage === this.#storage) return;
-    if (this.#used || this.#given) {
+    if (this.#opened || this.#given) {
       if (!given) return;
       fail(INVALID_CONFIGURATION, this.#given ? "The graph already uses the storage of another Beavory"
         : "The graph already stored runs in the memory of another Beavory; give the graph `storage` itself");
@@ -48,22 +61,15 @@ export class StorageChoice {
     this.#given = given;
   }
   #set(storage: GraphStorage | MemoryStorage): void {
-    const part = requireGraph(storage);
-    let opened: Promise<GraphStore> | undefined;
-    const open = async () => {
-      const store = await part.graph();
+    this.#part = requireGraph(storage);
+    this.#storage = storage;
+  }
+  open(): Promise<GraphStore> {
+    return this.#opened ??= (async () => {
+      const store = await this.#part!.graph();
       // It would fail only at its first heartbeat, minutes into the run.
       if (typeof store?.renew !== "function") fail(INVALID_CONFIGURATION, "The graph() part of a storage must be a GraphStore with renew");
       return store;
-    };
-    this.#storage = storage;
-    this.store = new Proxy({} as GraphStore, {
-      get: (_store, method) => async (...args: unknown[]) => {
-        this.#used = true;
-        opened ??= open().catch((error) => { opened = undefined; throw error; });
-        const store = await opened;
-        return Reflect.apply(Reflect.get(store, method) as (...args: unknown[]) => unknown, store, args);
-      },
-    });
+    })().catch((error) => { this.#opened = undefined; throw error; });
   }
 }

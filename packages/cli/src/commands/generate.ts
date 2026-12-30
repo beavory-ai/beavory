@@ -23,7 +23,7 @@ export async function runGenerate(kind: string, name: string | undefined, option
     print([
       `Created ${file.path}.`,
       "Install @beavory/graph: npm install @beavory/graph",
-      `Then register it in src/index.ts with a store: new Beavory({ agents: [...], graphs: [{ graph: ${variableName}Graph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @beavory/graph; use a database graph store to keep runs)`,
+      `Then register it in src/index.ts: new Beavory({ agents: [...], graphs: [${variableName}Graph] }) (give Beavory a database storage to keep its runs)`,
     ].join("\n"));
     return;
   }

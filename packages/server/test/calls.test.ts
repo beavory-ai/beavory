@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 import { Agent, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { END, Graph, MemoryGraphStore, last } from "@beavory/graph";
+import { END, Graph, last } from "@beavory/graph";
 import { HttpCalls } from "../src/runtime/calls.js";
 import { start } from "./helpers.js";
 
@@ -16,7 +16,7 @@ async function waiting() {
   const wait = createTool({ name: "wait", description: "Wait", inputSchema: z.object({}), execute: (_input, { signal }) => { running.agent.resolve(); return untilAborted(signal); } });
   const agent = new Agent({ id: "a", model: new MockModel([{ toolCalls: [{ name: "wait", input: {} }] }]), tools: { wait } });
   const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } }).node("n", (_state, ctx) => { running.graph.resolve(); return untilAborted(ctx.signal); }).edge("n", END).start("n");
-  host = await start({ agents: [agent], graphs: [{ graph, store: new MemoryGraphStore() }] });
+  host = await start({ agents: [agent], graphs: [graph] });
   const post = async (path: string, body: object) => {
     const response = await fetch(host!.url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: response.status, data: response.status === 204 ? null : await response.json() as any };

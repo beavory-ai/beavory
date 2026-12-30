@@ -9,7 +9,8 @@ import { Evals, type EvalStore, type SaveEvalResult } from "@beavory/evals";
 import { evalStoreConformance } from "@beavory/evals/testing";
 import { z } from "zod";
 import { removeSqliteTestDirectory as rm } from "../../../../tests/helpers/sqlite-cleanup.js";
-import { createLibsqlEvalStore } from "../src/evals.js";
+import { createLibsqlEvalStore } from "../src/eval-store.js";
+import { LibsqlStorage } from "../src/index.js";
 import { createTestDatabase } from "./database-fixture.js";
 
 evalStoreConformance("libsql eval store", () => createLibsqlEvalStore({ database: createTestDatabase(":memory:") }));
@@ -36,13 +37,13 @@ it("answers and continues a waiting experiment after a restart, without paying f
   const refund = createTool({ name: "refund", description: "Refund", inputSchema: z.object({ order: z.number() }), execute: (): string => { throw new Error("must not run"); } });
   const model = new MockModel([{ toolCalls: [{ name: "refund", input: { order: 1 } }] }, { text: "Refunded" }]);
   const agent = new Agent({ id: "restarted", model, tools: { refund } });
-  const first = createTestDatabase(filename), before = new Evals({ store: await createLibsqlEvalStore({ database: first }), agents: [agent] });
+  const first = createTestDatabase(filename), before = new Evals({ storage: new LibsqlStorage({ database: first }), agents: [agent] });
   await before.datasets.create({ id: "d", agentId: agent.id });
   await before.cases.create({ datasetId: "d", input: "Refund 1" });
   const { id } = await before.experiments.run({ datasetId: "d" });
   await before.close();
   first.close();
-  const evals = new Evals({ store: await createLibsqlEvalStore({ database: createTestDatabase(filename) }), agents: [agent] });
+  const evals = new Evals({ storage: new LibsqlStorage({ database: createTestDatabase(filename) }), agents: [agent] });
   const [waiting] = (await evals.experiments.results(id)).items;
   expect(waiting).toMatchObject({ status: "waiting" });
   await evals.experiments.answer(id, { resultId: waiting!.id, answers: [{ tool: "refund", arguments: { order: 1 }, output: "done" }] });

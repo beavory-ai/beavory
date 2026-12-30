@@ -12,7 +12,7 @@ const coreImport = corePath ? pathToFileURL(resolve(corePath)).href : "@beavory/
 if (corePath) registerHooks({ resolve(specifier, context, next) {
   return next(specifier === "@beavory/core" ? coreImport : specifier, context);
 } });
-const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend, createTool, stateChanged, text } =
+const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, MemoryStorage, createTool, stateChanged, text } =
   await import(coreImport);
 const postgresUrl = process.env.BEAVORY_BENCH_POSTGRES_URL;
 const postgres = postgresUrl ? { ...await import("pg"), ...await import("@beavory/postgresql") } : undefined;
@@ -71,8 +71,8 @@ async function run(configuration) {
   const pool = postgres ? new postgres.Pool({ connectionString: postgresUrl, connectionTimeoutMillis: CONNECTION_TIMEOUT_MS }) : undefined;
   const schema = pool ? POSTGRES_SCHEMA_PREFIX + crypto.randomUUID().replaceAll("-", "") : undefined;
   const backend = pool
-    ? await postgres.createPostgresqlBackend({ pool, schema }).catch(async error => { await pool.end(); throw error; })
-    : createMemoryBackend();
+    ? await new postgres.PostgresqlStorage({ pool, schema }).state().catch(async error => { await pool.end(); throw error; })
+    : await new MemoryStorage().state();
   if (schema) retainedSchemas.push(schema);
   const commit = backend.commits.commit.bind(backend.commits);
   backend.commits.commit = async (batch, lease) => { commits++; return commit(batch, lease); };
@@ -95,8 +95,8 @@ async function run(configuration) {
   });
   const controller = new Controller({
     id: "benchmark-controller", agent,
+    storage: { state: async () => backend },
     plugins: [
-      { id: "storage", setup(context) { context.storage.register(backend); } },
       ...Array.from({ length: configuration.plugins }, (_, index) => ({
         id: "observer-" + index,
         setup(context) { context.hook(text.delta, () => { hookCalls++; }); },

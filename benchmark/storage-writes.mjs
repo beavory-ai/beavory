@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
 import { Agent, Controller, stream } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import Database from "libsql";
 import { ANSWER, INPUT, INSTRUCTIONS, addTool, fixedModel, median } from "./fixed-model.mjs";
 
@@ -66,14 +66,14 @@ async function run({ name, tools, commits }, journal) {
   try {
     for (const pragma of JOURNALS[journal]) native.exec(pragma);
     const { counts, database } = counted(native);
-    backend = await createLibsqlBackend({ database });
+    backend = await new LibsqlStorage({ database }).state();
     const commit = backend.commits.commit.bind(backend.commits);
     backend.commits.commit = async (batch, lease) => { stored++; return commit(batch, lease); };
     const agent = new Agent({
       id: "benchmark-" + name + "-" + journal, model: fixedModel({ tool: tools > 0 }), instructions: INSTRUCTIONS,
       ...(tools ? { tools: { add: addTool(() => { toolRuns++; }) } } : {}),
     });
-    controller = new Controller({ id: "benchmark", agent, plugins: [{ id: "storage", setup(context) { context.storage.register(backend); } }] });
+    controller = new Controller({ id: "benchmark", agent, storage: { state: async () => backend } });
     await controller.initialize();
     const session = await controller.createSession();
     await session.thread.create();

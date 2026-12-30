@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import {
   HumanMessage,
   MessageCodec,
-  createMemoryBackend,
+  MemoryStorage,
   randomIds,
 } from "@beavory/core";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
@@ -18,7 +18,7 @@ for (const name of ["memory", "sqlite"]) {
   it(`${name} pages history without full snapshots and keeps scalar scope types`, async () => {
     const backend =
       name === "memory"
-        ? createMemoryBackend()
+        ? await new MemoryStorage().state()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
     try {
       const service = new ThreadService(backend),
@@ -56,7 +56,7 @@ for (const name of ["memory", "sqlite"]) {
   it(`${name} orders equal timestamps by UTF-8 ID and binds history cursors`, async () => {
     const backend =
       name === "memory"
-        ? createMemoryBackend()
+        ? await new MemoryStorage().state()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
     try {
       const ids = ["中", "é", "z", "_", "A", "a", "😀", "!"],
@@ -119,7 +119,7 @@ for (const name of ["memory", "sqlite"])
   it(`${name} does not read another thread records through a foreign checkpoint`, async () => {
     const backend =
       name === "memory"
-        ? createMemoryBackend()
+        ? await new MemoryStorage().state()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
     const h = await MockRuntime.create({
       backend,

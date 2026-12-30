@@ -7,7 +7,7 @@ import { appendFileSync } from "node:fs";
 import { z } from "zod";
 import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, createTool, defineInterruption, ToolDecision, tool, turn } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
 
 const database = process.env.BEAVORY_FIXTURE_DB ? new Database(process.env.BEAVORY_FIXTURE_DB) : undefined;
@@ -23,9 +23,9 @@ const approval = defineInterruption({
 });
 const notes = defineRecord({ namespace: "notes", schema: z.object({ saved: z.boolean() }) });
 const controller = new Controller({
-  id: "fixture", agent: new Agent({ id: "assistant", model }), records: [notes],
+  id: "fixture", agent: new Agent({ id: "assistant", model }), records: [notes], storage: database && new LibsqlStorage({ database }),
   plugins: process.env.BEAVORY_FIXTURE_FAIL ? [{ id: "failure", setup() { throw new Error("fixture initialization failure"); } }] :
-    [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.BEAVORY_FIXTURE_SUSPEND ? [{
+    process.env.BEAVORY_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@beavory/core").PluginContext) {
         context.interruptions.register(approval);
         context.tools.register(createTool({
@@ -36,7 +36,7 @@ const controller = new Controller({
         if (process.env.BEAVORY_FIXTURE_SUSPEND === "tool") context.hook(tool.before, (_event, execution) => execution.suspend(approval));
         else context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval); });
       },
-    }] : [])],
+    }] : [],
 });
 const beavory = new Beavory({ controllers: [controller] });
 const port = Number(process.env.BEAVORY_FIXTURE_PORT ?? 0);

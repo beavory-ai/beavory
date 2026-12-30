@@ -94,4 +94,5 @@ it("merges the experiments of several datasets, the newest first, and says when 
   const ids = async (count: number) => { const { items, more } = await listExperiments(client, ["a", "b"], count); return [items.map(({ id }) => id), more]; };
   expect(await ids(5)).toEqual([["a2026-12-30", "b2026-12-29", "a2026-12-28"], false]);
   expect(await ids(2)).toEqual([["a2026-12-30", "b2026-12-29"], true]);
+  expect(await listExperiments(client, ["a"], 1)).toMatchObject({ items: [{ createdAt: "2026-12-30" }], more: true });
 });

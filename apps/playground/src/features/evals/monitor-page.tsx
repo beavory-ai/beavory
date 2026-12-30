@@ -11,7 +11,7 @@ import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
 import { time, tokens } from "@/lib/format";
 import { readSome } from "@/lib/read-all";
-import type { Route } from "@/lib/route";
+import type { MonitorFilter, Route } from "@/lib/route";
 import { lastDays, scoreRows, type ScoreRow } from "@/lib/scores";
 
 const EVERY_MS = 60_000, PER_PAGE = 50;
@@ -20,19 +20,17 @@ const ALL = "all", FEEDBACK = "feedback", FAILED = "failed", PASSED = "passed", 
 const nameOf = (scorer: string | null): string => scorer ?? "Users' feedback";
 const decimal = (score: number | null): string => score === null ? "–" : score.toFixed(2);
 
+interface Props { client: BeavoryClient; agents: readonly AgentInfo[]; filter: MonitorFilter | undefined; locked: boolean; show: (route: Route) => void }
+
 /** How the agents did with real users. */
-export function MonitorPage({ client, agents, locked, show }: { client: BeavoryClient; agents: readonly AgentInfo[]; locked: boolean; show: (route: Route) => void }) {
-  const stored = agents.filter(({ links }) => links.sessions !== undefined), [chosen, setChosen] = useState<string | null>(null), agentId = chosen ?? stored[0]?.id;
-  return (
-    <WithEvals client={client}>
-      {scorers => agentId === undefined ? <div className="p-4 text-sm"><NotStored agents={agents} /></div> : <Monitor key={agentId} client={client} agentId={agentId} scorers={scorers} locked={locked} show={show}
-        choice={<Choice label="Agent" value={agentId} onChange={setChosen} options={stored.map(({ id }) => [id, id])} />} />}
-    </WithEvals>
-  );
+export function MonitorPage(props: Props) {
+  const { client, agents, filter } = props, stored = agents.filter(({ links }) => links.sessions !== undefined).map(({ id }) => id), agentId = filter?.agent ?? stored[0];
+  return <WithEvals client={client}>{scorers => agentId === undefined ? <div className="p-4 text-sm"><NotStored agents={agents} /></div> : <Monitor {...props} agentId={agentId} agentIds={stored} scorers={scorers} />}</WithEvals>;
 }
 
-function Monitor({ client, agentId, scorers, locked, show, choice }: { client: BeavoryClient; agentId: string; scorers: Scorers; locked: boolean; show: (route: Route) => void; choice: React.ReactNode }) {
-  const { monitor } = client.evals, [period, setPeriod] = useState<string>("7"), [scorer, setScorer] = useState<string>(ALL), [passed, setPassed] = useState<string>(ALL), [limit, setLimit] = useState(PER_PAGE), [picked, setPicked] = useState<EvalRunScoreData | null>(null);
+function Monitor({ client, agentId, agentIds, filter = {}, scorers, locked, show }: Props & { agentId: string; agentIds: readonly string[]; scorers: Scorers }) {
+  const { monitor } = client.evals, period = filter.period && filter.period in PERIODS ? filter.period : "7", scorer = filter.scorer ?? ALL, passed = filter.result ?? ALL;
+  const [limit, setLimit] = useState(PER_PAGE), [picked, setPicked] = useState<EvalRunScoreData | null>(null);
   const { value: rows, problem } = usePolled(useCallback(async () => {
     const days = lastDays(Number(period));
     return scoreRows(await monitor.summary({ agentId, since: days[0]! + "T00:00:00.000Z" }), days);
@@ -40,12 +38,15 @@ function Monitor({ client, agentId, scorers, locked, show, choice }: { client: B
   const { value: latest, problem: latestProblem } = usePolled(useCallback(() => readSome(options => monitor.scores({
     agentId, ...options, ...(scorer === ALL ? {} : { scorer: scorer === FEEDBACK ? null : scorer.slice(BY.length) }), ...(passed === ALL ? {} : { passed: passed === PASSED }),
   }), limit), [monitor, agentId, scorer, passed, limit]), EVERY_MS);
-  const filter = (set: (value: string) => void) => (value: string) => { set(value); setLimit(PER_PAGE); setPicked(null); };
+  /** In the address, so that Back finds it again. */
+  const choose = (key: keyof MonitorFilter) => (value: string) => { setLimit(PER_PAGE); setPicked(null); show({ page: "monitor", filter: { ...filter, [key]: value } }); };
+  // One that the code no longer has may still have scores.
+  const names = [...new Set([...scorers.map(({ id }) => id), ...(rows ?? []).flatMap(({ scorer }) => scorer ?? []), ...(scorer.startsWith(BY) ? [scorer.slice(BY.length)] : [])])];
   return (
-    <Split title="Score" width="w-[26rem]" locked={locked} onClose={() => setPicked(null)} details={picked && <ScoreDetails score={picked} onOpen={() => show({ page: "agents", agentId, threadId: picked.threadId })} />}>
-      <div className="flex flex-wrap items-center gap-2">{choice}<Choice label="Period" value={period} onChange={setPeriod} options={Object.entries(PERIODS)} /></div>
+    <Split title="Score" width="w-[26rem]" locked={locked} onClose={() => setPicked(null)} details={picked?.agentId === agentId && <ScoreDetails score={picked} onOpen={() => show({ page: "agents", agentId, threadId: picked.threadId })} />}>
+      <div className="flex flex-wrap items-center gap-2"><Choice label="Agent" value={agentId} onChange={choose("agent")} options={agentIds.map(id => [id, id])} /><Choice label="Period" value={period} onChange={choose("period")} options={Object.entries(PERIODS)} /></div>
       <Problem>{problem || latestProblem}</Problem>
-      {rows?.length === 0 && <Empty>No scores in this time. Real runs are scored when your code calls <code>evals.monitor.run({"{ agentId, scorers }"})</code>, for example with a timer. Feedback comes from your own page, or from Traces.</Empty>}
+      {rows?.length === 0 && <Empty>No scores in this time. Real runs are scored when your code calls <code>evals.monitor.run({"{ agentId, scorers }"})</code>, for example with a timer, for an agent that is in <code>new Evals({"{ agents }"})</code>. Feedback comes from your own page, or from Traces.</Empty>}
       {rows && rows.length > 0 && (
         <Section title="Scores by day">
           <div className="min-w-0 rounded-lg border">
@@ -70,8 +71,8 @@ function Monitor({ client, agentId, scorers, locked, show, choice }: { client: B
       )}
       <Section title="Latest scores">
         <div className="flex flex-wrap gap-2">
-          <Choice label="Scorer" value={scorer} onChange={filter(setScorer)} options={[[ALL, "All scorers"], ...scorers.map(({ id }) => [BY + id, id] as const), [FEEDBACK, nameOf(null)]]} />
-          <Choice label="Result" value={passed} onChange={filter(setPassed)} options={[[ALL, "Any result"], [FAILED, "Failed"], [PASSED, "Passed"]]} />
+          <Choice label="Scorer" value={scorer} onChange={choose("scorer")} options={[[ALL, "All scorers"], ...names.map(id => [BY + id, id] as const), [FEEDBACK, nameOf(null)]]} />
+          <Choice label="Result" value={passed} onChange={choose("result")} options={[[ALL, "Any result"], [FAILED, "Failed"], [PASSED, "Passed"]]} />
         </div>
         {latest?.items.length === 0 && <Empty>No scores.</Empty>}
         {latest && latest.items.length > 0 && (

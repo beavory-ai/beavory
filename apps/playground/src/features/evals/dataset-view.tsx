@@ -4,7 +4,7 @@ import { ChevronLeftIcon, FlaskConicalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CaseForm, CasesTable } from "@/features/evals/cases";
 import { ScorerList } from "@/features/evals/datasets-page";
-import { Empty, Field, PanelForm, Problem, Remove, Unsaved, useAction, useLeave, useUnsaved, type Scorers } from "@/features/evals/parts";
+import { Empty, Field, PanelForm, Problem, Remove, useAction, useLeave, useUnsaved, type Scorers } from "@/features/evals/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
 import { readAll } from "@/lib/read-all";
@@ -18,7 +18,7 @@ const TITLES = { [NEW_CASE]: "New case", [SETTINGS]: "Dataset", [CASE]: "Case" }
 
 /** The cases of one dataset. */
 export function DatasetView({ client, datasetId, scorers, locked, show }: { client: BeavoryClient; datasetId: string; scorers: Scorers; locked: boolean; show: (route: Route) => void }) {
-  const { unsaved, leave, asking } = useLeave(), [panel, setPanel] = useState<{ kind: typeof NEW_CASE | typeof SETTINGS } | { kind: typeof CASE; id: string } | null>(null);
+  const leave = useLeave(), [panel, setPanel] = useState<{ kind: typeof NEW_CASE | typeof SETTINGS } | { kind: typeof CASE; id: string } | null>(null);
   const { value: dataset, problem, refresh } = usePolled(useCallback(() => client.evals.datasets.get(datasetId), [client, datasetId]), CASES_EVERY_MS);
   const { value: cases, problem: casesProblem, refresh: refreshCases } = usePolled(useCallback(() => readAll(options => client.evals.cases.list({ datasetId, ...options })), [client, datasetId]), CASES_EVERY_MS);
   const all = () => show({ page: "datasets", datasetId: null }), close = () => setPanel(null);
@@ -31,14 +31,13 @@ export function DatasetView({ client, datasetId, scorers, locked, show }: { clie
         : picked ? <CaseForm key={picked.id} client={client} datasetId={datasetId} evalCase={picked} onSaved={refreshCases} onDone={close} />
           : <div className="p-4"><Empty>This case was deleted.</Empty></div>;
   return (
-    <Unsaved value={unsaved}><div className="flex min-h-0 flex-1 flex-col">
-      {asking}
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-sm">
         <Button variant="ghost" size="sm" onClick={() => leave(all)}><ChevronLeftIcon />All datasets</Button>
         <span className="min-w-0 truncate font-medium">{datasetId}</span><span className="truncate text-muted-foreground">{dataset.agentId}{cases && `, ${cases.length} ${cases.length === 1 ? "case" : "cases"}`}</span>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="ghost" size="sm" aria-pressed={panel?.kind === SETTINGS} onClick={() => toggle(SETTINGS)}>Dataset settings</Button>
-          <Button variant="outline" size="sm" onClick={() => leave(() => show({ page: "experiments", datasetId, experimentId: null, baselineId: null }))}><FlaskConicalIcon />Show experiments</Button>
+          <Button variant="outline" size="sm" onClick={() => leave(() => show({ page: "experiments", datasetId, agentId: null, experimentId: null, baselineId: null }))}><FlaskConicalIcon />Show experiments</Button>
           <Button size="sm" aria-pressed={panel?.kind === NEW_CASE} onClick={() => toggle(NEW_CASE)}><PlusIcon />New case</Button>
         </div>
       </div>
@@ -46,7 +45,7 @@ export function DatasetView({ client, datasetId, scorers, locked, show }: { clie
       <Split title={panel ? TITLES[panel.kind] : ""} width={PANEL_WIDTH} locked={locked} onClose={() => leave(close)} details={details}>
         {cases && <CasesTable cases={cases} picked={panel?.kind === CASE ? panel.id : null} onPick={id => leave(() => setPanel(id === picked?.id ? null : { kind: CASE, id }))} />}
       </Split>
-    </div></Unsaved>
+    </div>
   );
 }
 

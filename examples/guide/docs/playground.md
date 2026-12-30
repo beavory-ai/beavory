@@ -110,7 +110,7 @@ With [evals](evals/index.md) on your server, an agent's run also shows its score
 
 ## Test an agent on a dataset
 
-With [evals](evals/index.md) on your server, the menu has a group **Evals** with four pages. Without them the group is not shown.
+The group **Evals** in the menu has four pages. They are empty until your server has [evals](evals/index.md).
 
 | Page | What it has |
 | --- | --- |
@@ -131,21 +131,26 @@ An experiment asks the model for real, but does not run your tools, except those
 
 ## See the scores of real users
 
-**Monitor** shows the average score of each day, from your scorers and from users' [feedback](evals/monitor.md#take-feedback), and the latest scores with their reasons. Click one to open its chat. Your code decides when real runs are scored, with [`evals.monitor.run()`](evals/monitor.md#score-real-runs); the playground never starts it, because a judge costs money.
+**Monitor** shows the average score of each day, from your scorers and from users' [feedback](evals/monitor.md#take-feedback), and the latest scores with their reasons. Click one for its details, and **Open the chat** for the whole conversation. Your code decides when real runs are scored, with [`evals.monitor.run()`](evals/monitor.md#score-real-runs); the playground never starts it, because a judge costs money.
 
-## Approve for the whole server
+## See everything in Alerts
 
-When a run waits for a person, an alert at the top of every page says so. **Review** opens all that waits, from every agent and graph, with the tool, its arguments and what your code passed. Answer there, or open the run. The longest waiting come first, up to 50 runs of each agent and graph at a time. The alert leaves out the chat or graph run you are looking at, which asks by itself.
+**Alerts** in the menu gathers what needs you and what happened on the whole server, and shows how many there are to look at. A **!** means that something could not be read:
+
+- **Approvals and questions** of every agent and graph, the longest waiting first, up to 50 runs of each at a time. Answer there, or open the run and answer in its place.
+- **Cut off** runs that started in the last 7 days and whose server stopped. Click **Continue** to go on with one.
+- **Experiments that need you**, from the last 7 days: a case waits for an answer, or the server stopped.
+- **Last 24 hours**: runs that failed, experiments that ended and answers that users disliked. They no longer count once you close Alerts, in this browser. A failed run that started more than 7 days ago is only in Traces.
 
 Approving runs the tool for real. Two people can look at the same approval: the first answer counts, the second person reads that it is answered, and the tool runs once. A graph that asks several questions at once goes on when all are answered.
 
-With [`server.auth`](server/auth.md), people see and answer only the runs of their own scope. Agents without a Controller store no runs, so the alert, the Dashboard and Traces leave them out.
+With [`server.auth`](server/auth.md), people see and answer only the runs of their own scope. Agents without a Controller store no runs, so Alerts, the Dashboard and Traces leave them out.
 
 ## What is stored
 
 The playground stores nothing itself. Chats and runs are Threads and records in your server's own [storage](storage.md), and `MemoryStorage` loses them when the server stops. The list shows every chat the server lets you read, including those your application created. The server does not tell which agent wrote a chat, so a chat you open continues with the agent selected in the configuration.
 
-To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given to an agent from the alert or the Traces page. They stay in your database like those of your application.
+To talk to your server, the page creates Sessions: one for its lists, one for each chat a browser tab opens, and one for each answer or **Continue** given to an agent from Alerts or the Traces page. They stay in your database like those of your application.
 
 Deleting a chat hides it from the lists; the data stays in your database.
 

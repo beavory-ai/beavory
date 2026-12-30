@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { BeavoryClient, EvalExperimentData } from "@beavory/client";
 import { Trash2Icon } from "lucide-react";
 import {
@@ -34,18 +34,23 @@ export function WithEvals({ client, children }: { client: BeavoryClient; childre
   return children(value.scorers);
 }
 
-/** Whether the open form has something that would be lost with it. */
-export const Unsaved = createContext<{ current: boolean }>({ current: false });
+/** Asks before the changes of the open form are dropped; the whole page has one. */
+export const Leaving = createContext<{ unsaved: { current: boolean }; leave: (go: () => void) => void }>({ unsaved: { current: false }, leave: go => go() });
+export const useLeave = () => useContext(Leaving).leave;
 export function useUnsaved(changed: boolean) {
-  const unsaved = useContext(Unsaved);
+  const { unsaved } = useContext(Leaving);
   useEffect(() => { unsaved.current = changed; return () => { unsaved.current = false; }; }, [unsaved, changed]);
 }
-
-/** `leave` asks before it drops the changes of a form below `Unsaved`; `asking` is the question. */
-export function useLeave() {
+/** The question lies above all pages, so it is still there when the form is not. */
+export function LeaveGuard({ children }: { children: React.ReactNode }) {
   const unsaved = useRef(false), [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
-  const leave = (go: () => void) => { if (unsaved.current) setLeaving({ go }); else go(); };
-  return { unsaved, leave, asking: leaving && <Confirm title="Leave without saving?" text="Your changes in this form are lost." action="Leave" onConfirm={async () => leaving.go()} onClose={() => setLeaving(null)} /> };
+  const value = useMemo(() => ({ unsaved, leave: (go: () => void) => { if (unsaved.current) setLeaving({ go }); else go(); } }), []);
+  return (
+    <Leaving value={value}>
+      {children}
+      {leaving && <Confirm title="Leave without saving?" text="Your changes in this form are lost." action="Leave" onConfirm={async () => leaving.go()} onClose={() => setLeaving(null)} />}
+    </Leaving>
+  );
 }
 
 /** The body of a right column, with its buttons always in sight. */

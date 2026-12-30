@@ -1,5 +1,6 @@
 import type { BeavoryClient, GraphRunData, ListedStreamData, Page } from "@beavory/client";
 import { keyOf } from "./graph-run";
+import type { Route } from "./route";
 import { CUT_OFF, graphStatusOf, readNewest, statusOf } from "./runs";
 
 export const ALL = "", WAITING = "suspended";
@@ -21,6 +22,9 @@ export async function listRuns(client: BeavoryClient, kind: Kind, ids: readonly 
   return { rows: rows.slice(0, limit), more: rows.length > limit || lists.some(list => list.more) };
 }
 
+export const runRoute = ({ owner, run }: Row): Route => "runId" in run ? { page: "graphs", graphId: owner, runId: run.runId } : { page: "agents", agentId: owner, threadId: run.threadId };
+/** When a run that is over ended. A graph run is not written after that. */
+export const endOf = ({ run }: Row): string => "runId" in run ? run.updatedAt : run.endedAt ?? run.startedAt;
 export const newestFirst = (rows: readonly Row[]): Row[] => rows.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt));
 /** What storage calls a status: whether a run that is open there runs or was cut off depends on who holds it. */
 const storedStatuses = (status: Status, ...open: string[]): (string | undefined)[] => status === ALL ? [undefined] : status === CUT_OFF || status === "running" ? ["running", ...open] : [status];

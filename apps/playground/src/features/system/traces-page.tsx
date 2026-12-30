@@ -7,21 +7,20 @@ import { readRuns } from "@/features/inspector/run-panel";
 import { RunScores } from "@/features/evals/run-scores";
 import { OwnRuns } from "@/features/graphs/own-runs";
 import { TraceView } from "@/features/inspector/trace-view";
+import { Continue, continueRun } from "@/features/system/continue";
 import { NotStored } from "@/features/system/not-stored";
 import { RunTable } from "@/features/system/run-table";
 import { Split } from "@/features/system/split";
 import { useRunTexts } from "@/hooks/use-run-texts";
 import { usePolled } from "@/hooks/use-polled";
-import { errorOf, type ChatStore } from "@/lib/chat-store";
+import type { ChatStore } from "@/lib/chat-store";
 import { storedProgress } from "@/lib/graph-progress";
-import { startGraph } from "@/lib/graph-run";
 import { readAll } from "@/lib/read-all";
 import { ALL, listRuns, STATUSES, WAITING, type Kind, type Row, type Status } from "@/lib/run-list";
 import { CUT_OFF, PERIODS, RUNS_PER_PAGE, sinceOf, type Period } from "@/lib/runs";
 import type { Route, TraceFilter } from "@/lib/route";
 import { agentTrace, graphTrace } from "@/lib/trace-tree";
 
-const GRAPH_RUN_CONFLICT = "GraphRunConflict";
 
 interface Props { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; locked: boolean; filter: TraceFilter | undefined; show: (route: Route) => void }
 
@@ -44,10 +43,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
   return (
     <Split title="Trace" locked={locked} onClose={() => setPicked(null)} details={!row ? null : (
       <div key={row.key} className="flex h-full min-h-0 flex-col">
-        {listed?.status === CUT_OFF && <Continue onContinue={async () => {
-          await ("runId" in row.run ? startGraph(client, row.run, { recover: { runId: row.run.runId } }) : store.recover(agent!, row.run));
-          await refresh();
-        }} />}
+        {listed?.status === CUT_OFF && <div role="region" aria-label="Cut off" className="border-b bg-muted/50 p-3 text-sm"><Continue onContinue={async () => { await continueRun(client, store, agents, row); await refresh(); }} /></div>}
         {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} show={show} />}
       </div>
     )}>
@@ -65,21 +61,6 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
       )}
       {runs?.more && <Button variant="outline" size="sm" className="self-center" onClick={() => setLimit(limit + RUNS_PER_PAGE)}>Show more</Button>}
     </Split>
-  );
-}
-
-function Continue({ onContinue }: { onContinue: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
-  const run = async () => {
-    setBusy(true); setProblem("");
-    try { await onContinue(); } catch (error) { const { code, message } = errorOf(error); setProblem(code === GRAPH_RUN_CONFLICT ? "Someone else continued this run, or it ended." : message); } finally { setBusy(false); }
-  };
-  return (
-    <div role="region" aria-label="Cut off" className="flex flex-col gap-2 border-b bg-muted/50 p-3 text-sm">
-      <p>The server stopped during this run. Finished steps do not run again. A tool that was cut off runs again only if it can recover.</p>
-      {problem && <p role="alert" className="text-destructive">{problem}</p>}
-      <Button size="sm" className="self-start" disabled={busy} onClick={() => void run()}>Continue</Button>
-    </div>
   );
 }
 

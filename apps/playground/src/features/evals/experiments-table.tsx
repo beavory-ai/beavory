@@ -15,8 +15,8 @@ export function experimentStatus(experiment: EvalExperimentData): string {
 export const promptName = (experiment: EvalExperimentData, agent: AgentInfo | undefined): string => agent && samePrompt(experiment.instructions, agent.instructions) ? "the agent's" : "another";
 
 /** Two of them can be compared when they asked the same questions, so when they have the same dataset. */
-export function ExperimentsTable({ client, agents, experiments, withDataset, onOpen }: { client: BeavoryClient; agents: readonly AgentInfo[]; experiments: readonly EvalExperimentData[]; withDataset: boolean; onOpen: (experiment: EvalExperimentData, baseline?: EvalExperimentData) => void }) {
-  const [chosen, setChosen] = useState<readonly string[]>([]), averages = useAverages(client, experiments), scorers = [...new Set(experiments.flatMap(({ scorers }) => scorers.map(({ id }) => id)))].sort();
+export function ExperimentsTable({ client, agents, experiments, withDataset, chosen, onChoose, onOpen }: { client: BeavoryClient; agents: readonly AgentInfo[]; experiments: readonly EvalExperimentData[]; withDataset: boolean; chosen: readonly string[]; onChoose: (ids: string[]) => void; onOpen: (experiment: EvalExperimentData, baseline?: EvalExperimentData) => void }) {
+  const averages = useAverages(client, experiments), scorers = [...new Set(experiments.flatMap(({ scorers }) => scorers.map(({ id }) => id)))].sort();
   // One that is no longer in the list cannot be compared.
   const picked = experiments.filter(({ id }) => chosen.includes(id)), [first] = picked;
   const compare = () => {
@@ -37,7 +37,7 @@ export function ExperimentsTable({ client, agents, experiments, withDataset, onO
               const { id, datasetId, agentId, createdAt, model, summary } = experiment, on = picked.includes(experiment), other = first !== undefined && (picked.length === 2 || first.datasetId !== datasetId);
               return (
                 <TableRow key={id} className="cursor-pointer" onClick={() => onOpen(experiment)}>
-                  <TableCell onClick={event => event.stopPropagation()}><Checkbox aria-label={`Compare the experiment of ${datasetId}, ${time(createdAt)}`} checked={on} disabled={!on && other} onCheckedChange={next => setChosen(next ? [...picked.map(({ id }) => id), id] : chosen.filter(other => other !== id))} /></TableCell>
+                  <TableCell onClick={event => event.stopPropagation()}><Checkbox aria-label={`Compare the experiment of ${datasetId}, ${time(createdAt)}`} checked={on} disabled={!on && other} onCheckedChange={next => onChoose(next ? [...picked.map(({ id }) => id), id] : chosen.filter(other => other !== id))} /></TableCell>
                   <TableCell><button type="button" className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{time(createdAt)}</button></TableCell>
                   {withDataset && <TableCell className="max-w-48 truncate">{datasetId}</TableCell>}
                   <TableCell className="max-w-40 truncate text-muted-foreground">{agentId}</TableCell>

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { AgentInfo, BeavoryClient, EvalDatasetData } from "@beavory/client";
 import { ChevronLeftIcon, PlayIcon } from "lucide-react";
 import { Choice } from "@/components/choice";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CompareView } from "@/features/evals/compare-view";
 import { ExperimentView } from "@/features/evals/experiment-view";
 import { ExperimentsTable } from "@/features/evals/experiments-table";
-import { Empty, Problem, Unsaved, useLeave, WithEvals } from "@/features/evals/parts";
+import { Empty, Problem, useLeave, WithEvals } from "@/features/evals/parts";
 import { RunForm } from "@/features/evals/run-form";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
@@ -40,39 +40,41 @@ export function ExperimentsPage(props: Props) {
 }
 
 function ExperimentList({ client, store, agents, route, locked, show }: Props) {
-  const { datasetId } = route, [agentId, setAgent] = useState(ALL), [limit, setLimit] = useState(PER_PAGE), [running, setRunning] = useState(false), { unsaved, leave, asking } = useLeave();
+  const { datasetId, agentId } = route, [limit, setLimit] = useState(PER_PAGE), [running, setRunning] = useState(false), [chosen, setChosen] = useState<readonly string[]>([]), leave = useLeave();
   const { value: datasets, problem: datasetsProblem } = usePolled(useCallback(() => readAll(options => client.evals.datasets.list(options)), [client]), DATASETS_EVERY_MS);
-  const shown = datasets?.filter(dataset => agentId === ALL || dataset.agentId === agentId), asked = datasetId !== null ? JSON.stringify([datasetId]) : shown && JSON.stringify(shown.map(({ id }) => id));
-  const { value: page, problem } = usePolled(useCallback(async () => asked === undefined ? null : listExperiments(client, JSON.parse(asked) as string[], limit), [client, asked, limit]), datasetId === null ? ALL_EVERY_MS : ONE_EVERY_MS);
-  const choose = (datasetId: string | null) => { setLimit(PER_PAGE); show({ ...route, datasetId }); };
-  const chooseAgent = (next: string) => { setAgent(next); if (next !== ALL && datasets?.find(({ id }) => id === datasetId)?.agentId !== next) choose(null); };
+  const shown = datasets?.filter(dataset => agentId === null || dataset.agentId === agentId), asked = datasetId !== null ? JSON.stringify([datasetId]) : shown && JSON.stringify(shown.map(({ id }) => id));
+  const { value, problem } = usePolled(useCallback(async () => asked === undefined ? null : listExperiments(client, JSON.parse(asked) as string[], limit), [client, asked, limit]), datasetId === null ? ALL_EVERY_MS : ONE_EVERY_MS);
+  // The list before stays while more of it is read, or a dataset is added; not when another one is asked for.
+  const filter = JSON.stringify([datasetId, agentId]), last = useRef({ filter, page: value });
+  if (value || last.current.filter !== filter) last.current = { filter, page: value };
+  const { page } = last.current, gone = datasetId !== null && datasets?.every(({ id }) => id !== datasetId);
+  const choose = (filter: { datasetId: string | null; agentId: string | null }) => leave(() => { setLimit(PER_PAGE); setChosen([]); show({ ...route, ...filter }); });
+  /** The filters go on only if the new experiment is in their list. */
+  const start = (dataset: EvalDatasetData, experimentId: string) => show({ ...route, datasetId: datasetId === null ? null : dataset.id, agentId: agentId === dataset.agentId ? agentId : null, experimentId });
   const agentIds = [...new Set(datasets?.map(({ agentId }) => agentId))].sort();
   return (
-    <Unsaved value={unsaved}>
-      {asking}
-      <Split title="Run experiment" width={PANEL_WIDTH} locked={locked} onClose={() => leave(() => setRunning(false))}
-        details={running && datasets ? <RunPanel client={client} store={store} agents={agents} datasets={datasets} first={datasetId ?? shown?.[0]?.id} leave={leave} onStart={id => show({ ...route, experimentId: id })} /> : null}>
-        <div className="flex flex-wrap items-center gap-2">
-          <Choice label="Dataset" value={datasetId ?? ALL} onChange={id => leave(() => choose(id === ALL ? null : id))} options={[[ALL, "All datasets"], ...(shown ?? []).map(({ id }) => [id, id] as const)]} />
-          <Choice label="Agent" value={agentId} onChange={id => leave(() => chooseAgent(id))} options={[[ALL, "All agents"], ...agentIds.map(id => [id, id] as const)]} />
-          <Button size="sm" className="ml-auto" aria-pressed={running} disabled={!datasets?.length} onClick={() => leave(() => setRunning(!running))}><PlayIcon />Run experiment</Button>
-        </div>
-        <Problem>{problem || datasetsProblem}</Problem>
-        {datasets?.length === 0 ? <Empty>An experiment asks an agent every question of a dataset and scores the answers. <Button variant="link" className="h-auto p-0" onClick={() => show({ page: "datasets", datasetId: null })}>Create a dataset</Button> first.</Empty>
-          : page?.items.length === 0 && <Empty>No experiments yet. Run experiment asks the agent every question of a dataset and scores the answers.</Empty>}
-        {page && page.items.length > 0 && <ExperimentsTable client={client} agents={agents} experiments={page.items} withDataset={datasetId === null} onOpen={({ id }, baseline) => leave(() => show({ ...route, experimentId: id, baselineId: baseline?.id ?? null }))} />}
-        {page?.more && <Button variant="outline" size="sm" className="self-center" onClick={() => setLimit(limit + PER_PAGE)}>Show more</Button>}
-      </Split>
-    </Unsaved>
+    <Split title="Run experiment" width={PANEL_WIDTH} locked={locked} onClose={() => leave(() => setRunning(false))}
+      details={running && datasets ? <RunPanel key={filter} client={client} store={store} agents={agents} datasets={datasets} first={gone ? undefined : datasetId ?? shown?.[0]?.id} onStart={start} /> : null}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Choice label="Dataset" value={datasetId ?? ALL} onChange={id => choose({ datasetId: id === ALL ? null : id, agentId })} options={[[ALL, "All datasets"], ...(shown ?? []).map(({ id }) => [id, id] as const), ...(gone ? [[datasetId, datasetId] as const] : [])]} />
+        <Choice label="Agent" value={agentId ?? ALL} onChange={id => choose({ agentId: id === ALL ? null : id, datasetId: id === ALL || datasets?.find(dataset => dataset.id === datasetId)?.agentId === id ? datasetId : null })} options={[[ALL, "All agents"], ...agentIds.map(id => [id, id] as const)]} />
+        <Button size="sm" className="ml-auto" aria-pressed={running} disabled={!datasets?.length} onClick={() => leave(() => setRunning(!running))}><PlayIcon />Run experiment</Button>
+      </div>
+      <Problem>{problem || datasetsProblem}</Problem>
+      {datasets?.length === 0 ? <Empty>An experiment asks an agent every question of a dataset and scores the answers. <Button variant="link" className="h-auto p-0" onClick={() => show({ page: "datasets", datasetId: null })}>Create a dataset</Button> first.</Empty>
+        : page?.items.length === 0 && <Empty>{gone ? `There is no dataset ${datasetId}. It may have been deleted.` : "No experiments yet. Run experiment asks the agent every question of a dataset and scores the answers."}</Empty>}
+      {page && page.items.length > 0 && <ExperimentsTable client={client} agents={agents} experiments={page.items} withDataset={datasetId === null} chosen={chosen} onChoose={setChosen} onOpen={({ id }, baseline) => leave(() => show({ ...route, experimentId: id, baselineId: baseline?.id ?? null }))} />}
+      {page?.more && <Button variant="outline" size="sm" className="self-center" onClick={() => setLimit(limit + PER_PAGE)}>Show more</Button>}
+    </Split>
   );
 }
 
-function RunPanel({ client, store, agents, datasets, first, leave, onStart }: { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; datasets: readonly EvalDatasetData[]; first: string | undefined; leave: (go: () => void) => void; onStart: (experimentId: string) => void }) {
-  const [datasetId, setDataset] = useState(first ?? datasets[0]!.id), dataset = datasets.find(({ id }) => id === datasetId);
+function RunPanel({ client, store, agents, datasets, first, onStart }: { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; datasets: readonly EvalDatasetData[]; first: string | undefined; onStart: (dataset: EvalDatasetData, experimentId: string) => void }) {
+  const [datasetId, setDataset] = useState(first ?? datasets[0]!.id), dataset = datasets.find(({ id }) => id === datasetId), leave = useLeave();
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-col gap-1.5 px-4 pt-4 text-sm"><label htmlFor="run-dataset" className="font-medium">Dataset</label><Choice id="run-dataset" className="w-full" value={datasetId} onChange={id => leave(() => setDataset(id))} options={datasets.map(({ id, agentId }) => [id, `${id} (${agentId})`] as const)} /></div>
-      <div className="min-h-0 flex-1">{dataset ? <RunForm key={datasetId} client={client} store={store} agent={agents.find(({ id }) => id === dataset.agentId)} datasetId={datasetId} onStart={onStart} /> : <div className="p-4"><Empty>This dataset was deleted.</Empty></div>}</div>
+      <div className="min-h-0 flex-1">{dataset ? <RunForm key={datasetId} client={client} store={store} agent={agents.find(({ id }) => id === dataset.agentId)} datasetId={datasetId} onStart={id => onStart(dataset, id)} /> : <div className="p-4"><Empty>This dataset was deleted.</Empty></div>}</div>
     </div>
   );
 }

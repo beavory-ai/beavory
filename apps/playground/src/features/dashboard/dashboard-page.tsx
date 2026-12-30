@@ -8,7 +8,7 @@ import { RunTable } from "@/features/system/run-table";
 import { usePolled } from "@/hooks/use-polled";
 import { duration, tokens } from "@/lib/format";
 import type { Route } from "@/lib/route";
-import { ALL, listRuns, newestFirst, type Kind, type Row } from "@/lib/run-list";
+import { ALL, listRuns, newestFirst, runRoute, type Kind } from "@/lib/run-list";
 import { bucketsOf, bucketStarts, isFailed, SPANS, totalsOf, type Span } from "@/lib/statistics";
 
 /** It reads every run of the period, so less often than a list. */
@@ -30,7 +30,6 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
     return { sources, agents: totalsOf(ofAgents.rows), all: totalsOf(rows), buckets: bucketsOf(rows, starts), failures: rows.filter(isFailed).slice(0, MAX_FAILURES), cut: ofAgents.more || ofGraphs.more };
   }, [client, agents, span]), POLL_MS);
   const open = (kind: Kind, id: string) => show(kind === "agents" ? { page: "agents", agentId: id, threadId: null } : { page: "graphs", graphId: id, runId: null });
-  const openRun = ({ owner, run }: Row) => show("runId" in run ? { page: "graphs", graphId: owner, runId: run.runId } : { page: "agents", agentId: owner, threadId: run.threadId });
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 text-sm">
       <div className="flex flex-wrap items-center gap-3">
@@ -69,7 +68,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
           <p className="text-xs text-muted-foreground">The time of a graph includes waiting for a person. The server does not store the tokens of a graph.</p>
           <NotStored agents={agents} />
         </Section>
-        {value.failures.length > 0 && <Section title="Latest failures"><RunTable rows={value.failures} onPick={openRun} /></Section>}
+        {value.failures.length > 0 && <Section title="Latest failures"><RunTable rows={value.failures} onPick={row => show(runRoute(row))} /></Section>}
       </>}
     </div>
   );

@@ -1,26 +1,25 @@
-import { useEffect, useRef, useState } from "react";
-import { ActivityIcon, BotIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, ScaleIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
-import { Bar } from "@/components/bar";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIcon, BellIcon, BotIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, ScaleIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { AlertsContext, Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AgentsPage, type Open } from "@/features/agents/agents-page";
 import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
 import { DatasetsPage } from "@/features/evals/datasets-page";
 import { ExperimentsPage } from "@/features/evals/experiments-page";
+import { LeaveGuard, Leaving, useLeave } from "@/features/evals/parts";
 import { MonitorPage } from "@/features/evals/monitor-page";
 import { ScorersPage } from "@/features/evals/scorers-page";
 import { GraphsPage } from "@/features/graphs/graphs-page";
 import type { Settings } from "@/features/inspector/agent-panel";
 import { PluginsPage } from "@/features/plugins/plugins-page";
 import { SettingsPage } from "@/features/settings/settings-page";
-import { ApprovalAlert } from "@/features/system/approval-alert";
+import { Alerts, type AlertCount } from "@/features/system/alerts";
 import { TracesPage } from "@/features/system/traces-page";
 import { ToolsPage } from "@/features/tools/tool-table";
-import { useScorers } from "@/hooks/use-scorers";
 import { useStore } from "@/hooks/use-store";
-import type { BeavoryClient } from "@beavory/client";
 import type { Chat, ChatStore } from "@/lib/chat-store";
 import type { Connection } from "@/lib/connection";
 import { parseRoute, routePath, type PageId, type Route } from "@/lib/route";
@@ -33,7 +32,7 @@ const PAGES = [
   ["Graphs", WorkflowIcon, { page: "graphs", graphId: null, runId: null }],
   ["Traces", ActivityIcon, { page: "traces" }],
   ["Datasets", DatabaseIcon, { page: "datasets", datasetId: null }],
-  ["Experiments", FlaskConicalIcon, { page: "experiments", datasetId: null, experimentId: null, baselineId: null }],
+  ["Experiments", FlaskConicalIcon, { page: "experiments", datasetId: null, agentId: null, experimentId: null, baselineId: null }],
   ["Scorers", ScaleIcon, { page: "scorers" }],
   ["Monitor", GaugeIcon, { page: "monitor" }],
   ["Tools", WrenchIcon, { page: "tools" }],
@@ -45,10 +44,17 @@ const MENU: readonly (readonly [name: string, pages: readonly PageId[]])[] = [["
 const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
 const address = () => parseRoute(location.pathname + location.search);
 
-export function App({ connection, store }: { connection: Connection; store: ChatStore }) {
+export const App = (props: { connection: Connection; store: ChatStore }) => <LeaveGuard><Playground {...props} /></LeaveGuard>;
+
+function Playground({ connection, store }: { connection: Connection; store: ChatStore }) {
   const state = useStore(connection), { client } = connection;
   const [route, setRoute] = useState(address);
   const [open, setOpen] = useState<Open | null>(null), [settings, setSettings] = useState<Readonly<Record<string, Settings>>>({});
+  const [waiting, setWaiting] = useState<AlertCount>({ count: 0, more: false, failed: false }), [alertsOpen, setAlertsOpen] = useState(false);
+  const { unsaved, leave } = useContext(Leaving), alerts = useMemo(() => {
+    const { count, more, failed } = waiting, text = count ? count + (more ? "+" : "") : failed ? "!" : "";
+    return { text, label: count ? `Alerts, ${text} to look at` : failed ? "Alerts, not all could be read" : "Alerts", open: () => setAlertsOpen(true) };
+  }, [waiting]);
   const connected = useRef(false);
   if (state.status === "ready") connected.current = true;
   const agents = "agents" in state ? state.agents : [], ready = connected.current && "agents" in state;
@@ -72,7 +78,13 @@ export function App({ connection, store }: { connection: Connection; store: Chat
     enter(to, chat);
   };
   useEffect(() => {
-    const back = () => enter(resolve(address()));
+    const back = () => {
+      const to = resolve(address());
+      if (!unsaved.current) return enter(to);
+      // The browser has left already: back to the form, which asks first.
+      history.pushState(null, "", routePath(route));
+      leave(() => show(to));
+    };
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   });
@@ -87,12 +99,13 @@ export function App({ connection, store }: { connection: Connection; store: Chat
       {locked && <ConnectionScreen connection={connection} state={state} />}
       {/* Still there while the user signs in again, with what they were writing. */}
       <div className="h-full" hidden={locked}>
-        <TooltipProvider>
+        <AlertsContext value={alerts}><TooltipProvider>
           <SidebarProvider style={MENU_WIDTH} className="h-full min-h-0">
-            <Menu client={client} page={page} locked={locked} signedIn={connection.signedIn} show={show} />
+            <Menu page={page} locked={locked} signedIn={connection.signedIn} show={show} />
             <div className="flex min-w-0 flex-1 flex-col">
               {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
-              <ApprovalAlert client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
+              <p role="status" className="sr-only">{alerts.text && alerts.label}</p>
+              <Alerts client={client} store={store} agents={agents} locked={locked} open={alertsOpen} onOpen={setAlertsOpen} onCount={setWaiting} show={show} />
               {(page !== "agents" || !openAgent) && (
                 <main className="flex min-h-0 flex-1 flex-col">
                   <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />
@@ -102,7 +115,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                         : page === "datasets" ? <DatasetsPage client={client} agents={agents} datasetId={route.datasetId} locked={locked} show={show} />
                           : page === "experiments" ? <ExperimentsPage client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
                             : page === "scorers" ? <ScorersPage client={client} show={show} />
-                              : page === "monitor" ? <MonitorPage client={client} agents={agents} locked={locked} show={show} />
+                              : page === "monitor" ? <MonitorPage client={client} agents={agents} filter={route.filter} locked={locked} show={show} />
                                 : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
                                   : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
                                     : page === "settings" ? <SettingsPage connection={connection} />
@@ -113,28 +126,34 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                 settings={settings[openAgent.id] ?? OWN_SETTINGS} onSettings={values => setSettings(now => ({ ...now, [openAgent.id]: { ...(now[openAgent.id] ?? OWN_SETTINGS), ...values } }))} />}
             </div>
           </SidebarProvider>
-        </TooltipProvider>
+        </TooltipProvider></AlertsContext>
       </div>
     </>
   );
 }
 
 /** The pages of the playground. */
-function Menu({ client, page, locked, signedIn, show }: { client: BeavoryClient; page: PageId; locked: boolean; signedIn: boolean; show: (route: Route) => void }) {
-  const { setOpenMobile } = useSidebar(), { value: evals } = useScorers(client);
-  /** Pages that cannot do anything on this server are left out. */
-  const groups = MENU.filter(([name]) => name !== "Evals" || evals?.scorers);
+function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean; signedIn: boolean; show: (route: Route) => void }) {
+  const { setOpenMobile } = useSidebar(), alerts = useContext(AlertsContext), leave = useLeave();
   useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
   const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
     <SidebarMenuItem key={title}>
-      <SidebarMenuButton tooltip={title} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); show(route); }}><Icon /><span>{title}</span></SidebarMenuButton>
+      <SidebarMenuButton tooltip={title} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
     </SidebarMenuItem>
   );
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader><div className="flex h-7 items-center gap-2 overflow-hidden px-1 text-sm font-medium"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
       <SidebarContent>
-        {groups.map(([name, ids]) => (
+        <SidebarGroup className="pb-0">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton tooltip="Alerts" aria-label={alerts.label} onClick={() => { setOpenMobile(false); alerts.open(); }}><BellIcon /><span>Alerts</span></SidebarMenuButton>
+              {alerts.text && <SidebarMenuBadge aria-hidden className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground">{alerts.text}</SidebarMenuBadge>}
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarGroup>
+        {MENU.map(([name, ids]) => (
           <SidebarGroup key={ids[0]} role={name ? "group" : undefined} aria-label={name || undefined}>
             {name && <SidebarGroupLabel>{name}</SidebarGroupLabel>}
             <SidebarMenu>{PAGES.filter(([, , { page }]) => ids.includes(page)).map(item)}</SidebarMenu>

@@ -22,7 +22,7 @@ const LEASE_TIMEOUT_MS = 45_000;
 const PHONE = { width: 375, height: 740 }, DESKTOP = { width: 1440, height: 900 };
 
 const cleanup: (() => unknown)[] = [];
-afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); });
+afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); }, START_TIMEOUT_MS);
 
 /** Resolves with the first address the process prints. */
 function start(entry: string, args: readonly string[], env: Record<string, string> = {}): Promise<{ url: string; child: ChildProcess }> {
@@ -201,7 +201,7 @@ test("chooses the model and the effort in the message box, and says when a provi
   await box.getByRole("button", { name: "Effort: default" }).waitFor();
 }, TEST_TIMEOUT_MS);
 
-test("the approval alert of another page runs the tool once and tells a second person that it is answered", async context => {
+test("an approval in Alerts runs the tool once and tells a second person that it is answered", async context => {
   const folder = await directory(), effect = join(folder, "effect");
   const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: effect, BEAVORY_FIXTURE_SUSPEND: "tool" });
   const opened = await openPage(server.url);
@@ -210,12 +210,10 @@ test("the approval alert of another page runs the tool once and tells a second p
   await send(page, "Do the work");
   await page.getByRole("button", { name: "Approve" }).waitFor();
   const other = await page.context().browser()!.newPage({ viewport: DESKTOP });
-  // The chat itself asks, so there is no alert above it.
-  expect(await page.getByRole("button", { name: "Review" }).count()).toBe(0);
+  // The chat asks in its place too.
   await other.goto(new URL("/tools", page.url()).href);
-  await other.getByText("1 approval is waiting for you").waitFor();
-  await other.getByRole("button", { name: "Review" }).click();
-  const approval = other.getByRole("dialog", { name: "Waiting for you" });
+  await other.getByRole("button", { name: "Alerts, 1 to look at" }).click();
+  const approval = other.getByRole("dialog", { name: "Alerts" });
   await approval.getByText("This runs the tool for real.").waitFor();
   expect(existsSync(effect)).toBe(false);
   // This second person does not learn by itself that the run went on.
@@ -223,9 +221,10 @@ test("the approval alert of another page runs the tool once and tells a second p
   // The first one that fails tells that no earlier question is still on its way.
   await other.waitForEvent("requestfailed");
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
-  await page.getByRole("button", { name: "Review" }).click();
-  await page.getByRole("dialog", { name: "Waiting for you" }).getByRole("button", { name: "Approve" }).click();
+  await page.getByRole("button", { name: "Alerts, 1 to look at" }).click();
+  await page.getByRole("dialog", { name: "Alerts" }).getByRole("button", { name: "Approve" }).click();
   await page.getByText("Nothing waits for you.").waitFor();
+  await page.getByRole("button", { name: "Alerts", exact: true, includeHidden: true }).waitFor({ state: "attached" });
   await approval.getByRole("button", { name: "Approve" }).click();
   await approval.getByText("Someone already answered this.").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
@@ -255,7 +254,11 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   await stop(server.child);
   await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
   await page.getByRole("cell", { name: "cut off" }).waitFor({ timeout: LEASE_TIMEOUT_MS });
-  await trace.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /^Alerts/ }).click();
+  const alerts = page.getByRole("dialog", { name: "Alerts" });
+  await alerts.getByRole("region", { name: "Cut off" }).getByRole("button", { name: "Continue" }).click();
+  await alerts.getByText("Nothing waits for you.").waitFor();
+  await page.keyboard.press("Escape");
   await page.getByRole("cell", { name: "cancelled" }).waitFor();
   await trace.getByText("may or may not have done its work").waitFor();
   expect(await readFile(effect, "utf8")).toBe("effect\n");
@@ -402,6 +405,10 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("combobox", { name: "Dataset" }).getByText("orders").waitFor();
   await menu("Run experiment");
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "needs an answer" }).waitFor();
+  await page.getByRole("button", { name: /^Alerts/ }).click();
+  await page.getByRole("region", { name: "Experiments that need you" }).getByText("1 result needs an answer").waitFor();
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "needs an answer" }).click();
   await page.getByRole("textbox", { name: "Its result" }).fill("42");
   await menu("Save and continue");
@@ -426,9 +433,23 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("row", { name: /^worse Where is order 7\?.*on its way.*No idea/ }).waitFor();
   const address = new URL(page.url());
   expect(address.pathname + address.search).toMatch(/^\/experiments\/[^/]+\?baseline=./);
-  await page.reload();
+  // Back finds the ticks' list with its filter, which is in the address.
+  await menu("Experiments");
+  await page.getByRole("combobox", { name: "Agent" }).click();
+  await page.getByRole("option", { name: "support" }).click();
+  await page.getByRole("row", { name: /another/ }).click();
+  await page.getByText("Looks for thanks").or(page.getByRole("button", { name: "failed", exact: true })).first().waitFor();
+  await page.goBack();
+  await page.getByRole("combobox", { name: "Agent" }).getByText("support").waitFor();
+
+  await page.goto(address.href);
   await page.getByRole("button", { name: "worse" }).click();
   await page.getByText("Looks for thanks").first().waitFor();
+  // Both ended, which Alerts tells once.
+  await menu("Alerts, 2 to look at");
+  await page.getByRole("dialog", { name: "Alerts" }).getByRole("button", { name: /The experiment on orders ended\s*, new\s*0 of 1 passed/ }).click();
+  await page.getByRole("button", { name: "failed", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Alerts", exact: true }).waitFor();
 
   // Someone adds a saved answer while the form of the case is open: saving the form keeps it.
   await menu("Datasets");
@@ -439,8 +460,10 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await evals.cases.update(answered!.id, { toolResults, approvals });
   await page.getByRole("button", { name: "Take off" }).first().click();
   // It asks before it throws the form away.
-  await menu("New case");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  for (const leave of [() => menu("New case"), () => menu("Scorers"), () => page.goBack()]) {
+    await leave();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  }
   await menu("Save");
   await vi.waitFor(async () => expect(await evals.cases.get(answered!.id)).toMatchObject({ expected: { includes: ["on its way"], excludes: ["lost"] }, toolResults: toolResults.slice(1) }), { timeout: 10_000 });
 
@@ -455,6 +478,10 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("row", { name: /polite passed\s*1\.00 Looks for thanks/ }).click();
   await menu("Open the chat");
   await page.getByText("It is on its way").waitFor();
+  await page.goBack();
+  await page.getByRole("combobox", { name: "Scorer" }).getByText("polite").waitFor();
+  await page.goto(new URL("/monitor?scorer=by+gone", page.url()).href);
+  await page.getByRole("combobox", { name: "Scorer" }).getByText("gone", { exact: true }).waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -466,10 +493,11 @@ test("says how to add evals to a server without them, and shows no scores in its
   const { page } = opened;
   await send(page, "Hi");
   await page.getByText("Hello").waitFor();
-  // Nothing in the menu that this server cannot do; an address from elsewhere says why.
-  expect(await page.getByRole("group", { name: "Evals" }).count()).toBe(0);
-  await page.goto(new URL("/datasets", page.url()).href);
-  await page.getByText("This server has no evals.").waitFor();
+  for (const name of ["Datasets", "Experiments", "Scorers", "Monitor"]) {
+    await page.getByRole("group", { name: "Evals" }).getByRole("button", { name }).click();
+    await page.getByRole("heading", { name }).waitFor();
+    await page.getByText("This server has no evals.").waitFor();
+  }
   await page.getByRole("button", { name: "Traces", exact: true }).click();
   await page.getByRole("row", { name: /Hi/ }).click();
   await page.getByRole("button", { name: "Open the chat" }).waitFor();
@@ -480,9 +508,13 @@ test("a long experiment shows all its results, each question gets its own answer
   const CASES = 25, find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string() }), execute: () => null });
   const call = (order: string) => ({ toolCalls: [{ name: "find_order", input: { order } }] });
   const model = new MockModel([{ text: "Hello" }, ...Array.from({ length: CASES }, (_, index) => ({ text: `Answer ${index}` })), call("7"), call("8"), { text: "Both are lost" }]);
-  const agent = new Agent({ id: "long", model, tools: { find_order: find } }), storage = new MemoryStorage();
-  const evals = new Evals({ agents: [agent], storage }), beavory = new Beavory({ controllers: [new Controller({ id: "long", agent })], evals }), host = await beavory.listen(0);
+  const agent = new Agent({ id: "long", model, tools: { find_order: find } }), quick = new Agent({ id: "quick", model: new MockModel(Array.from({ length: 21 }, () => ({ text: "Hi" }))) }), storage = new MemoryStorage();
+  const evals = new Evals({ agents: [agent, quick], storage }), beavory = new Beavory({ controllers: [new Controller({ id: "long", agent })], agents: [quick], evals }), host = await beavory.listen(0);
   cleanup.push(() => host.shutdown());
+  // More experiments than one page of the list has.
+  await evals.datasets.create({ id: "words", agentId: "quick" });
+  await evals.cases.create({ datasetId: "words", input: "Hi" });
+  for (let index = 0; index < 21; index++) await evals.experiments.run({ datasetId: "words" });
   const { id: datasetId } = await evals.datasets.create({ id: "many", agentId: "long" }), { id: other } = await evals.datasets.create({ id: "two", agentId: "long" });
   for (let index = 0; index < CASES; index++) await evals.cases.create({ datasetId, input: `Question ${index}` });
   await evals.cases.create({ datasetId: other, input: "Where are my orders?" });
@@ -519,10 +551,17 @@ test("a long experiment shows all its results, each question gets its own answer
   await page.getByRole("row", { name: /Question 3/ }).waitFor();
 
   await menu("Experiments");
+  await page.getByRole("combobox", { name: "Dataset" }).click();
+  await page.getByRole("option", { name: "words" }).click();
+  await page.getByRole("checkbox", { name: /of words/ }).first().click();
+  await menu("Show more");
+  await vi.waitFor(async () => expect(await page.getByRole("checkbox").count()).toBe(21), { timeout: 10_000 });
+  expect(await page.getByRole("checkbox", { checked: true }).count()).toBe(1);
   await menu("Run experiment");
   await page.getByRole("complementary", { name: "Run experiment" }).getByRole("combobox", { name: "Dataset" }).click();
   await page.getByRole("option", { name: "two (long)" }).click();
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
+  await page.waitForURL(/\/experiments\/[^/?]+\?dataset=two$/);
   await page.getByRole("button", { name: "needs an answer" }).click();
   await page.getByRole("textbox", { name: "Its result" }).fill("Order 7 was lost");
   await menu("Save and continue");

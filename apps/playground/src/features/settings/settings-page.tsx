@@ -15,7 +15,7 @@ export function SettingsPage({ connection }: { connection: Connection }) {
   const [theme, setTheme] = useState(savedTheme), { status } = useStore(connection);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="flex w-full flex-col divide-y px-4 text-sm">
+      <div className="mx-auto flex w-full max-w-3xl flex-col divide-y px-4 text-sm">
         <Group title="Appearance">
           <Row title="Theme" help="How the playground looks in this browser."><Choice label="Theme" className="w-36" value={theme} options={THEMES} onChange={value => { chooseTheme(value as Theme); setTheme(value as Theme); }} /></Row>
         </Group>
@@ -36,7 +36,7 @@ export function SettingsPage({ connection }: { connection: Connection }) {
 }
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section aria-label={title} className="grid gap-x-8 gap-y-2 py-6 md:grid-cols-[14rem_1fr]"><h3 className="pt-3 font-medium">{title}</h3><div className="divide-y">{children}</div></section>;
+  return <section aria-label={title} className="grid gap-x-8 gap-y-2 py-6 md:grid-cols-[9rem_1fr]"><h3 className="pt-3 font-medium">{title}</h3><div className="divide-y">{children}</div></section>;
 }
 function Row({ title, help, children }: { title: string; help: string; children: React.ReactNode }) {
   return (

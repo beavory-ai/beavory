@@ -77,11 +77,11 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 ## Run a graph
 
-The **Graphs** page draws a [graph](graph/index.md) from top to bottom. A dashed line is a way that your code decides on, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
+The **Graphs** page draws a [graph](graph/index.md) from top to bottom. At a diamond your code decides which of the dashed lines the run takes, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
 
-Fill in the input on the left and click **Run**. It stays there for the next run; on a narrow screen **New run** opens it. The run happens on the drawing: each node shows whether it is running, done, waiting for a person or failed, and how often it ran. When a node calls an agent with [`ctx.signal`](graph/state-and-nodes.md#agents-in-a-graph), the agent appears inside the node, with its tokens, its time, and its model and tool calls one after the other while they happen.
+Fill in the input below the drawing and click **Run**. It stays there for the next run. The run happens on the drawing: each node shows whether it is running, done, waiting for a person or failed, and how often it ran. When a node calls an agent with [`ctx.signal`](graph/state-and-nodes.md#agents-in-a-graph), the agent appears inside the node, with its tokens, its time, and its model and tool calls one after the other while they happen.
 
-Click a node to open it on the right: the state it was given and the update it returned. An agent opens with its input and output, and a call with all of it, such as what the model saw. **Input and state** has those of the whole run. A node that waits for a person asks in the drawing, with **Approve** and **Reject** or a form. When several nodes wait, the graph goes on after the last answer.
+**Steps** on the right is the run to read from top to bottom: its input, then each node in the order it ran, with its agents, their model and tool calls, and the update it returned. Click a call to open all of it, such as what the model saw. **Trace** has the same run as a tree, with the state that each node was given. A click in the drawing goes to that step in either one. A node that waits for a person asks in the drawing, with **Approve** and **Reject** or a form. When several nodes wait, the graph goes on after the last answer.
 
 Choose an earlier run at the top to see it on the same drawing. **Stop** cancels a run. **Continue** goes on with one that failed or was cut off, from its last finished step. When a run fails while you watch, the page marks the node if only one was at work. The server does not store which node failed, so an older run shows only that it failed.
 

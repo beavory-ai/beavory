@@ -25,8 +25,8 @@ export function TraceView({ root, picked, onPick, thread, action }: Props) {
   const item = findItem(root, ({ id }) => id === picked) ?? root;
   return (
     <div className="@container h-full min-h-0 min-w-0">
-      <div className="flex h-full min-h-0 flex-col @2xl:flex-row">
-        <nav aria-label="Steps" className="max-h-2/5 shrink-0 overflow-y-auto border-b p-2 @2xl:max-h-none @2xl:w-72 @2xl:border-r @2xl:border-b-0"><Branch item={item} root={root} branch={root} onPick={onPick} /></nav>
+      <div className="flex h-full min-h-0 flex-col @xl:flex-row">
+        <nav aria-label="Steps" className="max-h-2/5 shrink-0 overflow-y-auto border-b p-2 @xl:max-h-none @xl:w-64 @xl:border-r @xl:border-b-0 @4xl:w-72"><Branch item={item} root={root} branch={root} onPick={onPick} /></nav>
         <section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><StepDetails key={item.id} item={item} agentId={root.name} thread={thread}>{action?.(item)}</StepDetails></section>
       </div>
     </div>
@@ -43,7 +43,8 @@ function Branch({ branch, item, root, onPick }: { branch: TraceItem; item: Trace
           <span className="flex w-full items-center gap-2">
             <KindIcon kind={source.kind} />
             <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-            {used !== null && branch !== root && <span className="text-muted-foreground tabular-nums">{tokens(used)}</span>}
+            {/* Names come first in a narrow column; the step itself has its tokens. */}
+            {used !== null && branch !== root && <span className="text-muted-foreground tabular-nums @xl:hidden @4xl:inline">{tokens(used)}</span>}
             {durationMs !== null && <span className="text-muted-foreground tabular-nums">{duration(durationMs)}</span>}
             {status && <StatusIcon status={status} label />}
           </span>

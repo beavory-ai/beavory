@@ -137,7 +137,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
               onEdited={copy => show(at(copy.get().threadId), copy)}
               onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
           </Lane>
-          {beside && <Lane title="Configuration" side="right" open={detailsOpen} onOpen={openLane} className={chatOpen ? "w-96 shrink-0 xl:w-md" : "flex-1"}>{detailsOpen && details}</Lane>}
+          {beside && <Lane title="Configuration" side="right" open={detailsOpen} onOpen={openLane} className={!chatOpen ? "flex-1" : tab === "trace" ? "w-[30rem] shrink-0 xl:w-[38rem]" : "w-96 shrink-0 xl:w-md"}>{detailsOpen && details}</Lane>}
         </div>
       </main>
       {/* Sheets lie above everything, the sign-in too. */}

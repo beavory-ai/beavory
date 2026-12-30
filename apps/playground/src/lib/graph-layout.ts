@@ -1,11 +1,14 @@
 import type { GraphInfo } from "@beavory/client";
 
-export interface GraphPoint { id: string; kind: "start" | "end" | "join" | "node"; name: string; x: number; y: number }
+/** `route`: where the code chooses between the ways that leave it. */
+export interface GraphPoint { id: string; kind: "start" | "end" | "join" | "route" | "node"; name: string; x: number; y: number }
 /** `maybe`: a route in the code decides whether the run goes this way. `back`: it leads to a node that ran before. */
 export interface GraphLine { id: string; from: string; to: string; maybe: boolean; back: boolean }
 export interface GraphDrawing { points: GraphPoint[]; lines: GraphLine[] }
 
-export const NODE_WIDTH = 288, NODE_HEIGHT = 44, DOT_SIZE = 28;
+export const NODE_WIDTH = 288, NODE_HEIGHT = 44;
+/** Of the points that are not nodes. */
+export const sizeOf = (kind: GraphPoint["kind"]): number => kind === "join" ? 28 : kind === "route" ? 40 : 48;
 const ACROSS = NODE_WIDTH + 40, GAP = 44;
 const START = "__start__", END = "__end__";
 const NODE_LINE = /^ {2}(\S+)\["/, JOIN_LINE = /^ {2}(\S+)\(\( \)\)$/, EDGE_LINE = /^ {2}(\S+) (-->|-\.->) (\S+)$/;
@@ -25,10 +28,14 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
   }
   // Text this page cannot read must not hide a node.
   for (const name of nodes.slice(names.size)) names.set("node " + name, name);
-  const ids = [START, ...names.keys(), ...joins, END], known = new Set(ids);
-  const drawn = lines.filter(({ from, to }) => known.has(from) && known.has(to)), columns = columnsOf(ids, drawn);
-  const kindOf = (id: string) => id === START ? "start" : id === END ? "end" : joins.has(id) ? "join" : "node";
-  const heightOf = (id: string) => kindOf(id) === "node" ? heights[id] ?? NODE_HEIGHT : DOT_SIZE;
+  const own = [START, ...names.keys(), ...joins, END], known = new Set(own), found = lines.filter(({ from, to }) => known.has(from) && known.has(to));
+  const routes = new Map([...new Set(found.filter(({ maybe }) => maybe).map(({ from }) => from))].map(from => [from, "route " + from])), routeIds = new Set(routes.values());
+  const ids = [...own, ...routeIds], drawn = [
+    ...found.map(line => line.maybe ? { ...line, from: routes.get(line.from)! } : line),
+    ...[...routes].map(([from, to]): GraphLine => ({ id: to, from, to, maybe: false, back: false })),
+  ], columns = columnsOf(ids, drawn);
+  const kindOf = (id: string) => id === START ? "start" : id === END ? "end" : joins.has(id) ? "join" : routeIds.has(id) ? "route" : "node";
+  const heightOf = (id: string) => kindOf(id) === "node" ? heights[id] ?? NODE_HEIGHT : sizeOf(kindOf(id));
   const placed = new Map<string, number>(), points: GraphPoint[] = [];
   let top = 0;
   for (let column = 0; column <= Math.max(...columns.values()); column++) {
@@ -37,9 +44,9 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
     const here = ids.filter(id => columns.get(id) === column).map(id => ({ id, row: beside(id) })).sort((a, b) => a.row - b.row);
     const tallest = Math.max(0, ...here.map(({ id }) => heightOf(id)));
     here.forEach(({ id }, index) => {
-      const row = index - (here.length - 1) / 2, kind = kindOf(id), width = kind === "node" ? NODE_WIDTH : DOT_SIZE;
+      const row = index - (here.length - 1) / 2, kind = kindOf(id), width = kind === "node" ? NODE_WIDTH : sizeOf(kind);
       placed.set(id, row);
-      points.push({ id, kind, name: names.get(id) ?? "", x: row * ACROSS - width / 2, y: kind === "node" ? top : top + (tallest - DOT_SIZE) / 2 });
+      points.push({ id, kind, name: names.get(id) ?? "", x: row * ACROSS - width / 2, y: kind === "node" ? top : top + (tallest - sizeOf(kind)) / 2 });
     });
     top += tallest + GAP;
   }

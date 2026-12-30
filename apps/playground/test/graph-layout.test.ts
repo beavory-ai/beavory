@@ -12,7 +12,13 @@ it("draws what the server says of a graph: names of any kind, joins, routes and 
   const { points, lines } = drawGraph(graph.describe()), at = (name: string) => points.find(point => point.name === name)!;
   expect(points.filter(({ kind }) => kind === "node").map(({ name }) => name).sort()).toEqual(['ask "legal"', "brand", "check", "publish", "write"]);
   expect(points.filter(({ kind }) => kind === "join")).toHaveLength(1);
-  expect(lines).toHaveLength(9);
+  expect(lines).toHaveLength(10);
+  // The ways that code chooses between leave from one point after the node.
+  const route = points.find(({ kind }) => kind === "route")!;
+  expect(points.filter(({ kind }) => kind === "route")).toHaveLength(1);
+  expect(lines.filter(({ to }) => to === route.id)).toMatchObject([{ from: at("check").id, maybe: false }]);
+  expect(lines.filter(({ maybe }) => maybe).every(({ from }) => from === route.id)).toBe(true);
+  expect(route.y).toBeGreaterThan(at("check").y);
   expect(lines.filter(({ maybe }) => maybe).map(({ to }) => to)).toEqual([at("write").id, "__end__"]);
   expect(lines.filter(({ back }) => back).map(({ to }) => to)).toEqual([at("write").id]);
   // Top to bottom, although a line leads back.

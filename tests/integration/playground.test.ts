@@ -346,7 +346,8 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await expect.poll(async () => Math.round((await publish.boundingBox())!.y - before.y)).toBeGreaterThan(40);
   expect((await legalNode.boundingBox())!.y).toBeCloseTo(still.y, 0);
   expect(await publish.getAttribute("aria-pressed")).toBe("false");
-  await drag(before.x, before.y - 150);
+  const corner = (await page.getByRole("region", { name: "Drawing" }).boundingBox())!;
+  await drag(corner.x + 20, corner.y + 20);
   await expect.poll(async () => Math.round((await legalNode.boundingBox())!.y - still.y)).toBeGreaterThan(40);
   await page.getByRole("button", { name: "Run", exact: true }).click();
   // Each node asks its own question, in the drawing.
@@ -357,22 +358,25 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("button", { name: "publish, failed" }).waitFor();
   await page.getByRole("button", { name: "ask brand, done" }).waitFor();
   expect(new URL(page.url()).pathname).toMatch(/^\/graphs\/article\/runs\/./);
-  // The input stays for the next run, and a click opens a step on the other side of the drawing.
-  const details = page.getByRole("complementary", { name: "Details" }), title = page.getByRole("region", { name: "New run" }).getByRole("textbox", { name: "title" });
-  expect([await title.inputValue(), await details.count()]).toEqual(["Mice", 0]);
+  // The input stays below the graph for the next run, and beside them the run is there to read, without a click.
+  const details = page.getByRole("complementary", { name: "Run" }), step = (name: string) => details.getByRole("listitem", { name }), title = page.getByRole("form", { name: "Input" }).getByRole("textbox", { name: "title" });
+  expect(await title.inputValue()).toBe("Mice");
+  await step("ask legal").getByText("Update").waitFor();
+  await step("publish").getByText("GraphNodeFailed").waitFor();
   // The agent works inside its node.
   await page.getByRole("button", { name: "test, succeeded" }).click();
-  await details.waitFor();
-  expect(await title.isVisible()).toBe(true);
   await page.getByRole("region", { name: "What the model saw" }).getByText("Be exact.").waitFor();
+  await details.getByRole("tab", { name: "Trace" }).click();
+  expect(await details.getByRole("navigation", { name: "Steps" }).locator("[aria-current]").textContent()).toContain("test");
   await page.reload();
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();
-  await page.getByRole("region", { name: "Output" }).getByText("Update").waitFor();
+  await step("ask legal").getByText("Update").waitFor();
   await details.getByRole("button", { name: "Close" }).click();
   await page.setViewportSize(PHONE);
-  await page.getByRole("button", { name: "New run" }).click();
-  await page.getByRole("dialog", { name: "New run" }).getByRole("textbox", { name: "title" }).waitFor();
+  await title.waitFor();
+  await page.getByRole("button", { name: "Run details" }).click();
+  await page.getByRole("dialog", { name: "Run" }).getByRole("listitem", { name: "ask legal" }).waitFor();
   await page.keyboard.press("Escape");
   await page.setViewportSize(DESKTOP);
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();

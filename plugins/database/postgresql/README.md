@@ -95,7 +95,7 @@ stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Evaluations
 
-`@beavory/postgresql/evals` exports `createPostgresqlEvalStore({ pool, schema? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments` and `eval_results` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Only one process at a time can write to an experiment, and one can continue what another left. See [Test agents with evals](../../../packages/evals/README.md#stores).
+`@beavory/postgresql/evals` exports `createPostgresqlEvalStore({ pool, schema? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments` and `eval_results` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Only one process at a time can write to an experiment, and one can continue what another left. See [Test agents with evals](../../../examples/guide/docs/evals/index.md#keep-the-results).
 
 ## Independent vector storage
 

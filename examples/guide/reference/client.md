@@ -809,6 +809,20 @@ const answers = data.interrupts.map(interrupt => ({ interrupt, value: { ok: true
 const done = await review.run({ resume: { runId, answers } });
 ```
 
+## EvalsClient
+
+`client.evals`: the operations of [`Evals`](evals.md) with the same names and inputs. Each takes `{ scope?, signal? }` with its options. An unknown id rejects with 404.
+
+| Group | Methods |
+| --- | --- |
+| `datasets` | `create`, `get`, `list`, `update`, `delete` |
+| `cases` | `create`, `createFromRun`, `get`, `list`, `update`, `delete` |
+| `experiments` | `start`, `get`, `list`, `results`, `answer`, `continue`, `cancel`, `compare`, `delete` |
+
+There is no `run`: start the experiment and read it until its `status` is no longer `running`. `signal` only closes the request; `cancel` stops the experiment. `delete` resolves without a value. See [what differs over HTTP](../docs/evals/server-and-client.md#use-them-from-the-client).
+
+Routes: [Evals](http-api.md#evals).
+
 ## Streams
 
 ```ts
@@ -887,6 +901,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |
+| Evals | `EvalDatasetData`, `EvalCaseData`, `EvalExperimentData`, `EvalResultData`, `EvalComparisonData`, `EvalExperimentStatus`, `EvalResultStatus`, `CreateEvalDataset`, `EvalDatasetChanges`, `CreateEvalCase`, `EvalCaseChanges`, `EvalAnswer`, `StartExperimentOptions`, `ContinueExperimentOptions`, `EvalDatasetsOptions`, `EvalDatasetPageOptions`, `EvalResultsOptions` |
 | Helpers | `Page<T>`, `Serialized<T>`, `CallOutput<S>`, `Register` |
 | JSON shapes | `Scope`, `JsonValue`, `JsonObject`, `ErrorInfo`, `ModelRef` |
 

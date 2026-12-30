@@ -201,6 +201,10 @@ console.log(done.status); // "completed"
 
 A graph needs no Controller or Session. Runs can be saved in a graph store after every step, so a paused run can be resumed later, from your code, over HTTP or with `beavory graph resume`. See [Graphs](graph/index.md).
 
+### Evals
+
+A new prompt can fix one answer and break ten others. `@beavory/evals` runs your real Agent on saved questions, gives its tools saved results so that nothing is sent or paid again, scores the answers and compares them with the time before. See [Evals](evals/index.md).
+
 ### Server and client
 
 `@beavory/server` serves what you register over HTTP, with JSON routes, server-sent events (SSE) for streaming and an OpenAPI document:

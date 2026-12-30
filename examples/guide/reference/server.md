@@ -71,6 +71,7 @@ new Beavory(options: BeavoryOptions)
 | `agents` | `readonly Agent[]` | `[]` | Agents served without sessions. Their session, thread and record routes answer 404 `SessionsNotSupported`. |
 | `controllers` | `readonly Controller[]` | `[]` | Controllers whose Agents get session, thread and record routes. The Agent is served under its own ID; the Controller ID never appears in a URL. |
 | `graphs` | `readonly GraphRegistration[]` | `[]` | Graphs and their stores. See [Graph registration types](#graph-registration-types). |
+| `evals` | `ServerEvals` | none | An `Evals` of `@beavory/evals`, whose Agents must be registered here too. Serves the [evals routes](http-api.md#evals). See [Serve evals](../docs/evals/server-and-client.md#serve-evals). |
 | `server` | `ServerOptions<User>` | `{}` | Hosting options, below. |
 
 You must register at least one Agent, Controller or graph. An Agent ID must be unique across `agents` and the Agents of `controllers`, and Controller and graph IDs must be unique. IDs `.` and `..` are rejected. Unknown fields, a list that is not an array, a duplicate or invalid entry, and invalid `server` options throw `BeavoryServerError` with code `InvalidConfiguration`.
@@ -163,7 +164,7 @@ It resolves to a `SelfHost`:
 shutdown(): Promise<void>
 ```
 
-Disposes the runtime. It cancels running graph runs and waits until each is stored as cancelled, ends state streams, disposes every registered Controller and calls `shutdown()` on every independent Agent. Repeated calls share one promise. If disposal fails, it rejects with an `AggregateError`. Shut down hosts and adapters first. Graph stores and database clients stay yours: close them after this resolves.
+Disposes the runtime. It stops running experiments, which can continue later, cancels running graph runs and waits until each is stored as cancelled, ends state streams, disposes every registered Controller and calls `shutdown()` on every independent Agent. Repeated calls share one promise. If disposal fails, it rejects with an `AggregateError`. Shut down hosts and adapters first. Graph stores, eval stores and database clients stay yours: close them after this resolves.
 
 Session handles and their live state are held in the process that serves them. With several processes or replicas, route every request for one Session, including `/state/stream`, to the same process (sticky routing by Session ID). Processes share only what is persisted in storage.
 
@@ -345,6 +346,7 @@ try {
 | `InvalidConfiguration` | `Beavory`, adapter constructors and `listen()` with invalid options | 400 |
 | `AgentNotFound`, `ControllerNotFound`, `GraphNotFound` | `getAgent()`, `getController()`, `getGraph()` | 404 |
 | `SessionsNotSupported` | Session, thread and record routes for an Agent without a Controller | 404 |
+| `EvalDatasetNotFound`, `EvalCaseNotFound`, `EvalExperimentNotFound` | The evals routes that read or delete | 404 |
 | `GraphRunConflict` | The graph run abort route, for a run this server is not executing | 409 |
 | `AlreadyListening` | A second `listen()` | — |
 | `Disposed` | `listen()`, `init()` and requests after shutdown | 503 |

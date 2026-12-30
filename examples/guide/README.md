@@ -18,6 +18,7 @@ Build
 - [Controller](docs/controller.md)
 - **Sessions**: [Sessions overview](docs/sessions/index.md), [Messages and history](docs/sessions/messages.md), [Streaming](docs/sessions/streaming.md), [Structured output](docs/sessions/structured-output.md), [Signals](docs/sessions/signals.md), [Threads and forks](docs/sessions/threads.md), [Suspend and resume](docs/sessions/suspend-and-resume.md), [Errors and recovery](docs/sessions/errors-and-retries.md)
 - [Storage](docs/storage.md)
+- **Evals**: [Evals overview](docs/evals/index.md), [Datasets and cases](docs/evals/datasets.md), [Scoring](docs/evals/scoring.md), [Compare and CI](docs/evals/compare.md), [Server and client](docs/evals/server-and-client.md)
 
 Workflows
 
@@ -51,7 +52,7 @@ Provider pages show the package README on the website.
 ## Reference
 
 - Core API: [Agent](reference/agent.md), [Controller](reference/controller.md), [Session](reference/session.md), [Thread](reference/thread.md), [createTool](reference/create-tool.md), [Messages](reference/messages.md), [Plugin](reference/plugin.md), [Storage](reference/storage.md), [Model provider](reference/model-provider.md), [Testing](reference/testing.md)
-- Workflows: [Graph](reference/graph.md), [RAG](reference/rag.md), [TypeSafe](reference/typesafe.md)
+- Workflows: [Graph](reference/graph.md), [RAG](reference/rag.md), [TypeSafe](reference/typesafe.md), [Evals](reference/evals.md)
 - [Server](reference/server.md), [Client](reference/client.md)
 - [Events and hooks](reference/events-and-hooks.md)
 - [Decisions](reference/decisions.md)

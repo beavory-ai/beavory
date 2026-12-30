@@ -5,7 +5,7 @@
   "pages": [
     "---Core API---", "agent", "controller", "session", "thread", "create-tool", "messages", "plugin", "storage", "model-provider", "testing",
     "---Runtime---", "events-and-hooks", "decisions", "errors",
-    "---Workflows---", "graph", "rag", "typesafe",
+    "---Workflows---", "graph", "rag", "typesafe", "evals",
     "---Server---", "server", "client", "http-api",
     "---Integrations---", "openai", "databases", "auth-providers",
     "---Plugins---", "sandbox", "code-mode", "workspace", "logger", "opentelemetry",

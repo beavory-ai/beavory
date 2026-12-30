@@ -1,6 +1,6 @@
 ---
 title: Databases
-description: The storage plugins, backends, graph stores and vector stores for libSQL, PostgreSQL and MongoDB.
+description: The storage plugins, backends, graph stores, eval stores and vector stores for libSQL, PostgreSQL and MongoDB.
 ---
 
 # Databases
@@ -12,9 +12,10 @@ description: The storage plugins, backends, graph stores and vector stores for l
 | Storage plugin | `LibsqlStoragePlugin` | `PostgresqlStoragePlugin` | `MongoDBStoragePlugin` |
 | Storage backend | `createLibsqlBackend()` | `createPostgresqlBackend()` | `createMongoDBBackend()` |
 | Graph store | `createLibsqlGraphStore()` | `createPostgresqlGraphStore()` | `createMongoDBGraphStore()` |
+| Eval store | `createLibsqlEvalStore()` | `createPostgresqlEvalStore()` | `createMongoDBEvalStore()` |
 | Vector store | `LibsqlVectorStore` | `PostgresqlVectorStore` | `MongoDBVectorStore` |
 
-Graph stores are imported from the package's `/graph` entry and vector stores from `/vector`.
+Graph stores are imported from the package's `/graph` entry, eval stores from `/evals` and vector stores from `/vector`.
 
 ## Usage example
 
@@ -111,6 +112,34 @@ createPostgresqlGraphStore(options: PostgresqlStorageOptions): Promise<GraphStor
 import { createMongoDBGraphStore } from "@beavory/mongodb/graph";
 
 createMongoDBGraphStore(options: MongoDBStorageOptions): Promise<GraphStore>
+```
+
+## Eval stores
+
+An [`EvalStore`](evals.md#evalstore) for datasets and experiments. `close()` leaves your connection open.
+
+### createLibsqlEvalStore()
+
+```ts
+import { createLibsqlEvalStore } from "@beavory/libsql/evals";
+
+createLibsqlEvalStore(options: LibsqlStorageOptions): Promise<EvalStore>
+```
+
+### createPostgresqlEvalStore()
+
+```ts
+import { createPostgresqlEvalStore } from "@beavory/postgresql/evals";
+
+createPostgresqlEvalStore(options: PostgresqlStorageOptions): Promise<EvalStore>
+```
+
+### createMongoDBEvalStore()
+
+```ts
+import { createMongoDBEvalStore } from "@beavory/mongodb/evals";
+
+createMongoDBEvalStore(options: MongoDBStorageOptions): Promise<EvalStore>
 ```
 
 ## Vector stores

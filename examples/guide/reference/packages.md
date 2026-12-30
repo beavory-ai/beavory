@@ -23,6 +23,7 @@ Install only what your application uses. Core stays minimal; everything else is 
 | `@beavory/openai` | OpenAI Responses, Chat Completions and embedding models. | `.` |
 | `@beavory/rag` | Document reading and structure-aware chunking. See [Retrieve with RAG](../docs/rag/index.md) and the [RAG reference](rag.md). | `.` |
 | `@beavory/graph` | Graph workflows: typed state, conditional and parallel steps, node-level suspend and resume, and stored runs. See [Build workflows with graphs](../docs/graph/index.md). | `.`, `./testing` (store conformance suite) |
+| `@beavory/evals` | Evaluations: datasets, experiments that run the real Agent with saved tool results, scoring and comparing. See [Evals](../docs/evals/index.md) and the [Evals reference](evals.md). | `.`, `./testing` (store conformance suite) |
 | `@beavory/typesafe` | Typed inference with retries, cancellation and optional record persistence. See [Make decisions with TypeSafe](../docs/typesafe/index.md) and the [TypeSafe reference](typesafe.md). | `.` |
 | `@beavory/workspace` | Local file and shell tools. See [Give an agent workspace tools](../plugins/workspace-tools/index.md). | `.` |
 | `@beavory/code-mode` | Code Mode: the model writes one script that calls many tools, and finds them with `codemode.search` and `codemode.describe`. See [Code Mode](../plugins/code-mode/index.md). | `.` |
@@ -41,11 +42,11 @@ Pass your own connection to a backend. See [Persist conversations](../integratio
 
 | Package | Backend | Entries |
 | --- | --- | --- |
-| `@beavory/libsql` | libSQL | `.`, `./vector`, `./graph` |
-| `@beavory/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
-| `@beavory/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
+| `@beavory/libsql` | libSQL | `.`, `./vector`, `./graph`, `./evals` |
+| `@beavory/postgresql` | PostgreSQL | `.`, `./vector`, `./graph`, `./evals` |
+| `@beavory/mongodb` | MongoDB | `.`, `./vector`, `./graph`, `./evals` |
 
-The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@beavory/graph`; see [Store runs](../docs/graph/storage.md#use-a-graph-store).
+The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@beavory/graph`; see [Store runs](../docs/graph/storage.md#use-a-graph-store). The `./evals` entry adds a store for `@beavory/evals`; see [Keep the results](../docs/evals/index.md#keep-the-results).
 
 ## Authentication
 

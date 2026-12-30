@@ -7,6 +7,8 @@ Find out whether a change of the prompt, the model or a tool made your agent bet
 - **Scoring.** Compare with what you expect, ask a judge model, or write your own function.
 - **Comparing.** See which cases got worse, and whether the difference is more than chance.
 
+The [Evals guide](../../examples/guide/docs/evals/index.md) explains each step with examples; the [reference](../../examples/guide/reference/evals.md) lists every type and method.
+
 ## Install
 
 Requires Node.js >=24.22.1:

@@ -162,10 +162,40 @@ Registered with `new Beavory({ graphs: [{ graph, store }] })`. Checkpoints stay 
 
 The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `stopped`, `failed` or `cancelled`), `reason` (as an Agent outcome's: the cancel reason, `GraphStepLimit` when stopped, the error's code when failed, else `null`), `state`, `interrupts`, `error` (a failed run's, as a safe error without its message; `null` otherwise), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `reason`, `error`, `createdAt`, `updatedAt` and `leaseExpiresAt`. `beavory-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
 
+## Evals
+
+Registered with `new Beavory({ agents, evals })`. Routes start with `/api/evals`; without `evals` they answer 404. Reads and deletes take `scope` in the query, writes in the body.
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| GET | `/datasets` | 200 | Page, newest first. Query `agentId`, `scope`, `limit`, `cursor`. |
+| POST | `/datasets` | 201 | Body `{ id?, agentId, description?, scorers?, scope? }`. |
+| GET | `/datasets/:datasetId` | 200 | |
+| PATCH | `/datasets/:datasetId` | 200 | Body `{ description?, scorers?, scope? }`. |
+| DELETE | `/datasets/:datasetId` | 204 | Deletes its cases too. 409 `EvalConflict` while it has experiments. |
+| GET | `/datasets/:datasetId/cases` | 200 | Page, oldest first, at most 20 cases. |
+| POST | `/datasets/:datasetId/cases` | 201 | Body `{ id?, input, context?, toolResults?, approvals?, expected?, metadata?, scope? }`. |
+| POST | `/datasets/:datasetId/cases/from-run` | 201 | Body `{ streamId, scope? }`. |
+| GET | `/datasets/:datasetId/experiments` | 200 | Page, newest first. |
+| POST | `/datasets/:datasetId/experiments` | 201 | Body `{ model?, modelOptions?, repeat?, concurrency?, scope? }`. Starts an experiment and answers at once with it `running`. |
+| GET | `/cases/:caseId` | 200 | |
+| PATCH | `/cases/:caseId` | 200 | Body: the fields to change, `scope?`. |
+| DELETE | `/cases/:caseId` | 204 | |
+| GET | `/experiments/:experimentId` | 200 | Read it until its `status` is no longer `running`. |
+| DELETE | `/experiments/:experimentId` | 204 | Deletes its results too. |
+| GET | `/experiments/:experimentId/results` | 200 | Page, oldest first, at most 20 results. Query `status`. |
+| GET | `/experiments/:experimentId/compare` | 200 | Query `baselineId`: the experiment to compare with. |
+| POST | `/experiments/:experimentId/answer` | 200 | Body `{ resultId, answers, model?, concurrency?, scope? }`. Answers with the running experiment. |
+| POST | `/experiments/:experimentId/continue` | 200 | Body `{ model?, concurrency?, scope? }`. Answers with the running experiment. |
+| POST | `/experiments/:experimentId/cancel` | 200 | Body `{ scope? }`. Answers with the cancelled experiment. |
+
+The fields are those of the [Evals reference](evals.md). `realTools` is not one of them: no request can make a tool run for real. Errors of scorers, stores and real tools have a generic message.
+
 ## Conventions
 
 - Pages are `{ items, nextCursor }`. `limit` is 1 to 200. `scope` is a JSON-encoded object in the query string.
 - Unknown query parameters and unknown body fields are rejected with 400.
+- A JSON body nested more than 200 levels deep is refused with 400.
 - Request bodies are limited to 16 MiB (413 `PayloadTooLarge`). The standalone host uses `fastifyOptions.bodyLimit` instead when set, and the Fastify adapter uses the app's own `bodyLimit`.
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).

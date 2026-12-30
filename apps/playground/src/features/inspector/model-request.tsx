@@ -3,7 +3,7 @@ import type { ModelAttemptData, ThreadClient } from "@beavory/client";
 import { ChevronRightIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Code, Json } from "@/features/chat/code";
+import { Json, PlainText } from "@/features/chat/code";
 import { Media } from "@/features/chat/media";
 import { errorOf } from "@/lib/chat-store";
 import { json } from "@/lib/format";
@@ -48,7 +48,7 @@ function Request({ view: { instructions, messages, tools, options, output, chang
         <p className="text-muted-foreground">{changedBy.map((id, index) => <span key={id}>{index > 0 && ", "}<code className="font-mono text-xs text-foreground">{id}</code></span>)} may have changed this before it was sent, which is not stored.</p>
       )}
       <Part title="Instructions" count={instructions.length}>
-        {instructions.map(({ from, id, content }) => <Code key={from + id} title={`${from === "agent" ? "Agent" : "This chat"}: ${id}`} value={content} />)}
+        {instructions.map(({ from, id, content }) => <PlainText key={from + id} title={`${from === "agent" ? "Agent" : "This chat"}: ${id}`} value={content} />)}
       </Part>
       <Part title="Messages" count={messages.length}>
         <ol className="divide-y rounded-lg border">{messages.map(message => <li key={message.id}><Message message={message} /></li>)}</ol>
@@ -99,8 +99,8 @@ export function preview(part: ContentPart): string {
 /** All of it, as it was stored. */
 export function Content({ part }: { part: ContentPart }) {
   switch (part.type) {
-    case "text": return <Code title="Text" value={part.text} />;
-    case "reasoning": return <Code title="Reasoning" value={part.text} />;
+    case "text": return <PlainText title="Text" value={part.text} />;
+    case "reasoning": return <PlainText title="Reasoning" value={part.text} />;
     case "tool-call": return <Json title={`Calls ${part.toolName}`} value={part.arguments} />;
     case "data": return <Json title="Data" value={part.data} />;
     default: return <Media {...part} />;

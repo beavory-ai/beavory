@@ -12,18 +12,18 @@ import { dataOf } from "@/lib/pretty";
 const MAX_SHOWN_CHARS = 100_000;
 const MAX_HIGHLIGHTED_CHARS = 20_000;
 
-export const Code = memo(function Code({ value, language, title, choice, pretty }: { value: string; language?: string; title?: string; choice?: React.ReactNode; pretty?: React.ReactNode }) {
+export const Code = memo(function Code({ value, language, title, bare = false }: { value: string; language?: string; title?: string; /** Without its head, below another one. */ bare?: boolean }) {
   const [all, setAll] = useState(false);
   const cut = !all && value.length > MAX_SHOWN_CHARS;
   const shown = cut ? value.slice(0, MAX_SHOWN_CHARS) : value;
   return (
     <CodeBlock size="sm" className="min-w-0 max-w-full bg-card">
-      <CodeBlockHeader>
+      {!bare && <CodeBlockHeader>
         <CodeBlockTitle>{title ?? language ?? "text"}</CodeBlockTitle>
-        <CodeBlockActions>{choice}<CodeBlockCopyButton value={value} /></CodeBlockActions>
-      </CodeBlockHeader>
+        <CodeBlockActions><CodeBlockCopyButton value={value} /></CodeBlockActions>
+      </CodeBlockHeader>}
       <CodeBlockContent wrap className="max-h-80 overflow-auto" aria-label={title ?? "Code"}>
-        {pretty ? pretty : language && shown.length <= MAX_HIGHLIGHTED_CHARS ? <Highlighted value={shown} language={language} /> : shown}
+        {language && shown.length <= MAX_HIGHLIGHTED_CHARS ? <Highlighted value={shown} language={language} /> : shown}
       </CodeBlockContent>
       {cut && <Button variant="link" size="sm" onClick={() => setAll(true)}>Show all</Button>}
     </CodeBlock>
@@ -33,6 +33,21 @@ export const Code = memo(function Code({ value, language, title, choice, pretty 
 function Highlighted({ value, language }: { value: string; language: string }) {
   return useHighlightedCode(value, language).map((line, index) => <CodeBlockLine key={index}>{line}</CodeBlockLine>);
 }
+
+/** Something to read, as wide and as long as it is. Only code and JSON have a frame. */
+function Titled({ title, value, choice, children }: { title: string; value: string; choice?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="flex min-w-0 flex-col gap-1.5 text-sm">
+      <div className="flex min-h-6 items-center gap-1"><span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</span>{choice}<CodeBlockCopyButton value={value} /></div>
+      {children}
+    </div>
+  );
+}
+
+/** A text as it is, not code. */
+export const PlainText = memo(function PlainText({ title, value }: { title: string; value: string }) {
+  return value.length > MAX_SHOWN_CHARS ? <Code title={title} value={value} /> : <Titled title={title} value={value}><Pretty value={value} /></Titled>;
+});
 
 const VIEWS = ["Pretty", "JSON"] as const;
 /** Data to read, or as the JSON it is. A schema starts as JSON: its names and values are not somebody's data. */
@@ -47,6 +62,7 @@ export function Json({ value, title, schema = false }: { value: unknown; title: 
       {VIEWS.map(name => <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className="rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">{name}</button>)}
     </div>
   );
-  const pretty = useMemo(() => <div className="font-sans"><Pretty value={data} /></div>, [data]);
-  return <Code value={plain && data !== value ? json(data) : text} language={plain && data === value ? undefined : "json"} title={title} choice={choice} pretty={choice && view === "Pretty" ? pretty : undefined} />;
+  const pretty = useMemo(() => <Pretty value={data} />, [data]), code = plain && data !== value ? json(data) : text;
+  if (plain && data === value) return <PlainText title={title} value={text} />;
+  return <Titled title={title} value={code} choice={choice}>{choice && view === "Pretty" ? pretty : <Code bare title={title} value={code} language="json" />}</Titled>;
 }

@@ -2,7 +2,7 @@ import { ChevronsUpDownIcon } from "lucide-react";
 import type { AgentInfo, BeavoryClient, JsonObject, ModelInfo } from "@beavory/client";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Code } from "@/features/chat/code";
+import { PlainText } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { PluginBadges } from "@/features/plugins/plugins-page";
 import { ToolBadges } from "@/features/tools/tool-table";
@@ -40,7 +40,7 @@ export function AgentPanel({ client, store, agents, agent, onAgent, settings, on
       {form && <Section title="Context"><JsonFormFields form={form} values={settings.context} onChange={context => onSettings({ context })} jsonLabel="Context as JSON" /></Section>}
       <Section title="Instructions">
         {instructions.length === 0 && <p className="text-muted-foreground">None</p>}
-        {instructions.map(section => <Code key={section.id} title={section.id} value={section.content} />)}
+        {instructions.map(section => <PlainText key={section.id} title={section.id} value={section.content} />)}
       </Section>
       <Section title="Tools">
         <ToolBadges client={client} store={store} agent={agent} />

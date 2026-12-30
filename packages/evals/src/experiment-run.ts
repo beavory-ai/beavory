@@ -1,6 +1,6 @@
 import { aggregateUsage, BeavoryError, errorInfo, type Agent, type ErrorInfo, type ModelSelection } from "@beavory/core";
 import { BeavoryEvalError } from "./errors.js";
-import { caseNotFound, EVAL_LEASE_MS, resultId } from "./store-state.js";
+import { caseNotFound, EVAL_LEASE_MS, resultId, UNFINISHED } from "./store-state.js";
 import type { EvalExperimentOutcome, EvalStore, SaveEvalResult } from "./store.js";
 import { EVAL_EXPERIMENT_STATUS, EVAL_RESULT_STATUS, type EvalExperiment, type EvalProgress, type EvalReplay, type EvalResult } from "./types.js";
 import { runCase } from "./run-case.js";
@@ -83,7 +83,7 @@ export class ExperimentRun {
     }
   }
 
-  /** What has no result or a waiting one, case by case. */
+  /** What has no result, a waiting or a broken one, case by case. */
   async #work(): Promise<Iterable<{ caseId: string; repetition: number; waiting: boolean }>> {
     const { id, caseIds, repeat, summary } = this.#experiment, stored = new Map<string, EvalResult["status"]>();
     if (summary.passed + summary.failed + summary.errors + summary.waiting)
@@ -93,7 +93,7 @@ export class ExperimentRun {
       for (const caseId of caseIds)
         for (let repetition = 0; repetition < repeat; repetition++) {
           const status = stored.get(resultId(id, caseId, repetition));
-          if (status === undefined || status === EVAL_RESULT_STATUS.WAITING) yield { caseId, repetition, waiting: status !== undefined };
+          if (UNFINISHED.includes(status)) yield { caseId, repetition, waiting: status === EVAL_RESULT_STATUS.WAITING };
         }
     })();
   }

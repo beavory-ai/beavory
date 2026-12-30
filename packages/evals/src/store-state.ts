@@ -17,9 +17,11 @@ export const EVAL_LEASE_MS = 300_000;
 const MAX_INITIAL_VERSION = 2 ** 30;
 /** A longer result loses its messages, the arguments and outputs of its tools, and all of its replay but the usage; MongoDB takes 16 MB per document. */
 export const MAX_RESULT_CHARS = 4_000_000;
+/** Results that `continue` runs again. */
+export const UNFINISHED: readonly (EvalResult["status"] | undefined)[] = [undefined, EVAL_RESULT_STATUS.WAITING, EVAL_RESULT_STATUS.ERROR];
 /** Every running case and every result holds the case's content. */
 const MAX_CASE_CHARS = 1_000_000;
-/** The statuses a claim takes: a crashed or failed experiment continues, a waiting one was answered or is cancelled. */
+/** The statuses a claim takes: a crashed or failed experiment continues, a waiting one was answered or is cancelled. A completed one only with errors. */
 const CLAIMABLE: readonly EvalExperimentStatus[] = [EVAL_EXPERIMENT_STATUS.RUNNING, EVAL_EXPERIMENT_STATUS.WAITING, EVAL_EXPERIMENT_STATUS.FAILED];
 const INVALID_DATA = "InvalidData";
 const COUNT = { passed: "passed", failed: "failed", error: "errors", waiting: "waiting" } as const;
@@ -65,7 +67,7 @@ export function claimExperiment<T extends EvalProgress>(experiment: T, version: 
   if (experiment.status === EVAL_EXPERIMENT_STATUS.RUNNING && Date.parse(experiment.leaseExpiresAt!) > Date.parse(systemClock.now()))
     evalError(EVAL_ERROR_CODE.CONFLICT, `Experiment ${experiment.id} is running in another process, or was until ${experiment.leaseExpiresAt} at the latest`,
       { status: experiment.status, version: experiment.version, leaseExpiresAt: experiment.leaseExpiresAt });
-  expectExperiment(experiment, version, CLAIMABLE);
+  expectExperiment(experiment, version, experiment.summary.errors ? [...CLAIMABLE, EVAL_EXPERIMENT_STATUS.COMPLETED] : CLAIMABLE);
   return next({ ...experiment, status: EVAL_EXPERIMENT_STATUS.RUNNING, error: null, endedAt: null });
 }
 
@@ -74,10 +76,10 @@ export function renewExperiment<T extends EvalProgress>(experiment: T, version: 
   return next(experiment);
 }
 
-/** `previous`: the stored result with the id of `resultId`, which must be waiting. */
+/** `previous`: the stored result with the id of `resultId`, which must be waiting or broken. */
 export function saveResult<T extends EvalProgress>(experiment: T, version: number, value: SaveEvalResult, replay: EvalReplay | null, previous: EvalResult | null) {
   expectExperiment(experiment, version);
-  if (previous && previous.status !== EVAL_RESULT_STATUS.WAITING)
+  if (previous && !UNFINISHED.includes(previous.status))
     evalError(EVAL_ERROR_CODE.CONFLICT, `Result ${previous.id} is ${previous.status}`, { status: previous.status });
   let result: EvalResult = {
     ...value, id: resultId(experiment.id, value.caseId, value.repetition), experimentId: experiment.id, scope: experiment.scope,
@@ -90,7 +92,8 @@ export function saveResult<T extends EvalProgress>(experiment: T, version: numbe
   }
   result = storable(result);
   let summary = experiment.summary;
-  if (previous) summary = count(summary, previous, -1);
+  // A waiting result carries its usage on; what a broken one cost stays in the sum.
+  if (previous) summary = { ...count(summary, previous, -1), ...(previous.status === EVAL_RESULT_STATUS.ERROR ? { usage: summary.usage, judgeUsage: summary.judgeUsage } : {}) };
   return { experiment: next({ ...experiment, summary: count(summary, result, 1) }), result, replay: kept && storable(kept) };
 }
 

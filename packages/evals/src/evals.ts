@@ -80,7 +80,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     results(id: string, query?: Paged<EvalResultsQuery>): Promise<Page<EvalResult>>;
     /** Keeps what a waiting result asked for on its case and continues; resolves with the running experiment. */
     answer(id: string, answer: { resultId: string; answers: readonly EvalAnswer[] }, options?: ContinueExperimentOptions): Promise<EvalExperiment>;
-    /** Runs what has no result or a waiting one; resolves with the running experiment. */
+    /** Runs what has no result, a waiting or a broken one; resolves with the running experiment. */
     continue(id: string, options?: ContinueExperimentOptions): Promise<EvalExperiment>;
     /** Finished results stay. `EvalConflict` while another process runs it. */
     cancel(id: string, query?: StateQuery): Promise<EvalExperiment>;
@@ -227,6 +227,8 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       // It failed before the cancel reached it.
       experiment = await read();
     }
+    // A claim would take one with errors.
+    if (experiment.status === "completed") evalError(EVAL_ERROR_CODE.CONFLICT, `Experiment ${id} is completed`, { status: experiment.status });
     const claimed = await this.#store.claimExperiment(id, experiment.version, query);
     return { ...claimed, ...await this.#store.finishExperiment(id, claimed.version, { status: "cancelled" }) };
   }

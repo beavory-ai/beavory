@@ -172,6 +172,23 @@ it("stores a failure of its own, which continue takes up at once", async () => {
   expect((await ended(evals, failed!.id, "completed")).summary.passed).toBe(2);
 });
 
+it("continue runs only the results that broke again and keeps what they cost", async () => {
+  const { evals, model } = await setup([{ text: "Hi" }, { error: new Error("busy") }, { text: "Hi" }, { text: "Hi again" }], { cases: 3 });
+  const first = await evals.experiments.run({ datasetId: "d", concurrency: 1 });
+  expect(first).toMatchObject({ status: "completed", summary: { passed: 2, errors: 1 } });
+  const before = (await evals.experiments.results(first.id)).items;
+  // It ended: only `continue` takes it up again.
+  await expect(evals.experiments.cancel(first.id)).rejects.toEqual(code("EvalConflict"));
+  expect(await evals.experiments.get(first.id)).toEqual(first);
+  expect(await evals.experiments.continue(first.id)).toMatchObject({ status: "running", endedAt: null });
+  const done = await ended(evals, first.id, "completed");
+  expect(done.summary).toMatchObject({ passed: 3, errors: 0, usage: { metrics: { inputTokens: { totalAttempts: 4 } } } });
+  expect(model.calls).toHaveLength(4);
+  const after = (await evals.experiments.results(first.id)).items;
+  expect(after.filter(({ text }) => text !== "Hi again")).toEqual(before.filter(({ status }) => status === "passed"));
+  await expect(evals.experiments.continue(first.id)).rejects.toEqual(code("EvalConflict"));
+});
+
 it("cancels and keeps finished results", async () => {
   const { evals } = await setup([{ text: "Hi" }, { gate: new Promise(() => { }) }], { cases: 2 });
   const { id } = await evals.experiments.start({ datasetId: "d", concurrency: 1 });

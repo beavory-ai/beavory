@@ -41,7 +41,7 @@ export class EvalsClient {
     /** Keeps what a waiting result asked for on its case and continues; resolves with the running experiment. */
     answer: (id: string, answer: { resultId: string; answers: readonly EvalAnswer[] }, options?: ContinueExperimentOptions): Promise<EvalExperimentData> =>
       this.write(HTTP_METHOD.POST, [...EXPERIMENTS, id, RESOURCE.ANSWER], answer, options),
-    /** Runs what has no result or a waiting one; resolves with the running experiment. */
+    /** Runs what has no result, a waiting or a broken one; resolves with the running experiment. */
     continue: (id: string, options?: ContinueExperimentOptions): Promise<EvalExperimentData> => this.write(HTTP_METHOD.POST, [...EXPERIMENTS, id, RESOURCE.CONTINUE], {}, options),
     /** Finished results stay; 409 `EvalConflict` while another process runs it. */
     cancel: (id: string, options?: ScopedRequestOptions): Promise<EvalExperimentData> => this.write(HTTP_METHOD.POST, [...EXPERIMENTS, id, RESOURCE.CANCEL], {}, options),

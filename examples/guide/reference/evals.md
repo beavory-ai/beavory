@@ -102,7 +102,7 @@ An approval without `tool` answers a plugin's own question, and fits an equal `p
 | `list({ datasetId, scope?, limit?, cursor? })` | A page, newest first |
 | `results(id, { status?, scope?, limit?, cursor? })` | A page of `EvalResult`, oldest first; 50 by default, at most 200, as every list |
 | `answer(id, { resultId, answers }, options?)` | The running experiment. Keeps the answers, saved tool results and approvals, on the case and continues. `EvalConflict` while the experiment runs |
-| `continue(id, options?)` | The running experiment. Runs what has no result or a waiting one. Takes a `waiting` or `failed` experiment, or a `running` one whose process stopped and whose lease ended |
+| `continue(id, options?)` | The running experiment. Runs what has no result, a `waiting` one or an `error`. Takes a `waiting` or `failed` experiment, a `completed` one with errors, or a `running` one whose process stopped and whose lease ended |
 | `cancel(id, query?)` | The cancelled experiment. Finished results stay; it cannot continue |
 | `compare(baselineId, id, query?)` | An [`EvalComparison`](#evalcomparison) |
 | `delete(id, query?)` | `true`, or `false` for an unknown id. Deletes its results too |
@@ -129,7 +129,7 @@ An approval without `tool` answers a plugin's own question, and fits an equal `p
 | `status` | `running`, `waiting`, `completed`, `cancelled` or `failed` (`EVAL_EXPERIMENT_STATUS`) |
 | `model`, `modelOptions`, `instructions`, `tools`, `realTools`, `scorers`, `agentDigest` | What was tested. `agentDigest` changes with the instructions and tool definitions |
 | `repeat`, `caseIds` | The dataset's cases when it started |
-| `summary` | `{ total, passed, failed, errors, waiting, unchecked, usage, judgeUsage }` |
+| `summary` | `{ total, passed, failed, errors, waiting, unchecked, usage, judgeUsage }`. The usage includes broken results that ran again |
 | `error` | Why it failed, otherwise `null` |
 | `version`, `leaseExpiresAt` | For the store. A process holds a running experiment for 5 minutes after its last write (`EVAL_LEASE_MS`) |
 | `createdAt`, `updatedAt`, `endedAt` | |

@@ -96,7 +96,7 @@ Each result ends with one of four statuses:
 | `passed` | Everything in `expected` holds, and no scorer failed it | Nothing |
 | `failed` | An expectation does not hold, or a scorer failed it | Read `checks` and `scores` |
 | `waiting` | The agent called a tool in a way the case has no result for | [Answer it](#when-a-result-is-missing) |
-| `error` | The agent or a scorer broke, for example because the model provider was busy | Read `error`, then start a new experiment |
+| `error` | The agent or a scorer broke, for example because the model provider was busy | Read `error`, then [run it again](#when-a-result-broke) |
 
 ```ts
 const { items } = await evals.experiments.results(experiment.id, { status: "failed" });
@@ -141,6 +141,18 @@ if (evalCase) {
 }
 await evals.experiments.continue(experiment.id);
 ```
+
+## When a result broke
+
+A busy model provider can break 3 results of 200. Run only those again:
+
+```ts
+await evals.experiments.continue(experiment.id);
+```
+
+The other 197 stay as they are and cost nothing. `summary.usage` keeps the tokens of the broken tries, because you paid for them. An error in your own code comes back until you fix it. If the fix changes the agent's instructions or tool definitions, start a new experiment.
+
+`answer()` also continues the experiment, so it runs broken results again too.
 
 ## Tools that run for real
 

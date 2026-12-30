@@ -202,6 +202,22 @@ export function evalStoreConformance(name: string, factory: () => Promise<EvalSt
       expect(await store.getExperiment(done.id)).toEqual({ ...running, ...done });
     }));
 
+    it("claims a completed experiment with errors, whose results may be replaced", withStore(async (store) => {
+      const { id, version } = await started(store);
+      const broken = await store.saveResult(id, version, result("c1", "error", { usage: usage(10), error: ERROR }), null);
+      await store.saveResult(id, version + 1, result("c2", "passed", { usage: usage(10) }), null);
+      const { version: ended } = await store.finishExperiment(id, version + 2, { status: "completed" });
+      const claimed = await store.claimExperiment(id, ended);
+      expect(claimed).toMatchObject({ status: "running", endedAt: null });
+      const { experiment: retried, result: replaced } = await store.saveResult(id, claimed.version, result("c1", "passed", { usage: usage(5) }), null);
+      // What the broken one cost stays in the sum.
+      expect(retried.summary).toMatchObject({ passed: 2, errors: 0, usage: { metrics: { inputTokens: { knownTotal: 25, totalAttempts: 3 } } } });
+      expect(replaced).toMatchObject({ id: broken.result.id, status: "passed", createdAt: broken.result.createdAt });
+      expect((await store.listResults({ experimentId: id })).items).toHaveLength(2);
+      const done = await store.finishExperiment(id, retried.version, { status: "completed" });
+      await expect(store.claimExperiment(id, done.version)).rejects.toEqual(code("EvalConflict"));
+    }));
+
     it("lets one of two claims, and of a claim and a renew, win", withFakeDate(async (store) => {
       for (const rival of ["claimExperiment", "renewExperiment"] as const) {
         const { id, version } = await started(store);

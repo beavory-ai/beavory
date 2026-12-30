@@ -50,10 +50,10 @@ export interface EvalStore {
   createExperiment(experiment: CreateEvalExperiment): Promise<EvalExperiment>;
   getExperiment(id: string, query?: StateQuery): Promise<EvalExperiment | null>;
   listExperiments(query: EvalExperimentsQuery): Promise<Page<EvalExperiment>>;
-  /** Takes a `waiting` or `failed` experiment, or a `running` one whose lease expired, for a new process. */
+  /** Takes a `waiting` or `failed` experiment, a `completed` one with errors, or a `running` one whose lease expired, for a new process. */
   claimExperiment(id: string, version: number, query?: StateQuery): Promise<EvalExperiment>;
   renewExperiment(id: string, version: number): Promise<EvalProgress>;
-  /** Stores a result, replacing the waiting one of its case and repetition, with the experiment's summary. `replay` is kept only while it waits. */
+  /** Stores a result, replacing the waiting or broken one of its case and repetition, with the experiment's summary. `replay` is kept only while it waits. */
   saveResult(id: string, version: number, result: SaveEvalResult, replay: EvalReplay | null): Promise<{ experiment: EvalProgress; result: EvalResult }>;
   finishExperiment(id: string, version: number, outcome: EvalExperimentOutcome): Promise<EvalProgress>;
   /** Deletes its results too. */

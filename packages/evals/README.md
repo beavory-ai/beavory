@@ -100,7 +100,7 @@ await evals.experiments.answer(experiment.id, {
 });
 ```
 
-`answer` resolves with the running experiment, and rejects with `EvalConflict` while it runs. `experiments.continue(id)` does the same after you changed cases yourself, or after a crash: it runs only what has no result or a waiting one. A crashed experiment can be taken over once its lease of 5 minutes ended. Both refuse with `EvalChanged` when the agent's instructions or tools, its scorers or `realTools` changed: start a new experiment then. An adapter that the agent cannot find again by its name must be passed again as `model`.
+`answer` resolves with the running experiment, and rejects with `EvalConflict` while it runs. `experiments.continue(id)` does the same after you changed cases yourself, or after a crash: it runs only what has no result, a waiting or a broken one. So when the model provider was busy for 3 of 200 cases, `continue` pays for those 3. A crashed experiment can be taken over once its lease of 5 minutes ended. Both refuse with `EvalChanged` when the agent's instructions or tools, its scorers or `realTools` changed: start a new experiment then. An adapter that the agent cannot find again by its name must be passed again as `model`.
 
 ## Tools that run for real
 

@@ -42,19 +42,20 @@ export async function hydrateCheckpoint(
   versions: Collection<Row>,
   row: Row,
   session: ClientSession,
+  messages = true,
 ): Promise<Checkpoint> {
   const cp = decode<Checkpoint>(row)!;
   return immutable({
     ...cp,
     state: {
       ...cp.state,
-      messages: await readVersions<MessageData>(
+      messages: messages ? await readVersions<MessageData>(
         versions,
         MESSAGES,
         cp.threadId,
         cp.revision,
         session,
-      ),
+      ) : [],
     },
   });
 }

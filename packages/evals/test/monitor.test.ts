@@ -1,6 +1,7 @@
 import { Agent, BeavoryError, Controller, createTool, defineInterruption, tool as toolHooks, type Plugin, type Tool } from "@beavory/core";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { CodeModePlugin } from "@beavory/code-mode";
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { defineScorer, Evals, judge, MemoryEvalStore, type EvalsOptions, type Scorer, type ScorerInput } from "../src/index.js";
@@ -310,12 +311,12 @@ it("finds a run that another server stores a little late", async () => {
 it("gives up the oldest of too many runs that never end", async () => {
   const { agent, run, store } = await setup([]), at = Date.parse(PAST) - HOUR;
   const { id, version } = (await store.claimMonitor({ agentId: agent.id, scope: {}, since: PAST }))!;
-  await store.finishMonitor(id, version, { scannedTo: PAST, recent: [], pending: Array.from({ length: 1002 }, (_, n) => ({ id: `r${n}`, at: new Date(at + n).toISOString(), tries: 0, scorers: null, waitsFor: "end" as const })) });
-  vi.spyOn(trialAgent(agent), "run").mockResolvedValue({ status: "suspended" } as never);
-  expect(await run()).toEqual({ scored: 0, errors: 2, remaining: 0 });
+  await store.finishMonitor(id, version, { scannedTo: PAST, recent: [], pending: Array.from({ length: 1003 }, (_, n) => ({ id: `r${n}`, at: new Date(at + n).toISOString(), tries: 0, scorers: null, waitsFor: n === 1002 ? "recovery" as const : "end" as const })) });
+  vi.spyOn(trialAgent(agent), "run").mockImplementation(async (id) => ({ status: id === "r1002" ? "failed" : "suspended" }) as never);
+  expect(await run()).toEqual({ scored: 0, errors: 3, remaining: 0 });
   const { pending } = (await store.claimMonitor({ agentId: agent.id, scope: {}, since: PAST }))!;
   expect(pending).toHaveLength(1000);
-  expect(pending.some(({ id }) => id === "r0" || id === "r1")).toBe(false);
+  expect(pending.some(({ id }) => id === "r0" || id === "r1" || id === "r1002")).toBe(false);
 });
 
 it("gives the lease up when another pass took it", async () => {
@@ -383,7 +384,7 @@ it("stores nothing about a run whose Thread was deleted while it was scored", as
   expect(await scores()).toEqual([]);
 });
 
-it("reads as much for a long conversation as for a short one", async () => {
+it("reads a conversation once per run, whatever came after it", async () => {
   const reads = async (count: number) => {
     const { controller, run } = await setup(hello(count)), session = await controller.createSession();
     await session.thread.create();
@@ -391,13 +392,61 @@ it("reads as much for a long conversation as for a short one", async () => {
       await session.followUp("Hi");
       await vi.waitFor(() => expect(session.isIdle()).toBe(true));
     }
-    const { backend } = controller, { checkpoints } = backend, get = vi.fn((id: string) => checkpoints.get(id));
+    const { backend } = controller, { checkpoints } = backend, get = vi.fn((...args: Parameters<typeof checkpoints.get>) => checkpoints.get(...args));
     vi.spyOn(controller, "backend", "get").mockReturnValue({ ...backend, checkpoints: { ...checkpoints, get, page: () => { throw new Error("listed"); } } });
     expect(await run()).toMatchObject({ scored: count });
+    expect(get.mock.calls.filter(([, options]) => options?.messages !== false)).toHaveLength(count);
     return get.mock.calls.length / count;
   };
   const short = await reads(10);
   expect(await reads(40)).toBeLessThanOrEqual(short + 0.5);
+});
+
+it("counts right when a full pass scored nothing for good", async () => {
+  let down = true;
+  const flaky = defineScorer({ id: "flaky", score: () => { if (down) throw new Error("down"); return 1; } });
+  const { agent, run, store } = await setup(hello(1300), { scorers: [flaky] });
+  for (let i = 0; i < 1300; i++) await agent.generate("Hi");
+  const finished = vi.spyOn(store, "finishMonitor"), full = { scorers: ["flaky"], limit: 1000 };
+  expect(await run(full)).toEqual({ scored: 0, errors: 1000, remaining: 1300 });
+  const { remaining } = await run(full);
+  expect(remaining).toBeGreaterThanOrEqual(1000);
+  expect(remaining).toBeLessThanOrEqual(1300);
+  for (const [, , { pending }] of finished.mock.calls) expect(pending.length).toBeLessThanOrEqual(1000);
+  down = false;
+  expect(await run(full)).toEqual({ scored: 1000, errors: 0, remaining: 300 });
+  expect(await run(full)).toEqual({ scored: 300, errors: 0, remaining: 0 });
+}, 60_000);
+
+it("looks at no run twice in one pass", async () => {
+  const asked: string[] = [], skips = defineScorer({ id: "skips", score: ({ input }) => { asked.push(JSON.stringify(input)); return null; } });
+  const { agent, run, store } = await setup(hello(8), { scorers: [skips] }), runs: string[] = [];
+  for (let i = 0; i < 8; i++) runs.push((await agent.generate(`Case ${i}`)).streamId);
+  const { id, version } = (await store.claimMonitor({ agentId: agent.id, scope: {}, since: PAST }))!, at = new Date().toISOString();
+  // Six wait and most of them have left the sample since, so the pass gets through them and lists again.
+  await store.finishMonitor(id, version, { scannedTo: PAST, recent: [], pending: runs.slice(0, 6).map((run) => ({ id: run, at, tries: 0, scorers: null, waitsFor: null })) });
+  const kept = runs.filter((run) => createHash("sha256").update(run).digest().readUInt32BE() < 0.4 * 2 ** 32);
+  const pass = await run({ scorers: ["skips"], limit: 5, sample: 0.4 });
+  expect(new Set(asked).size).toBe(asked.length);
+  expect(pass).toEqual({ scored: Math.min(5, kept.length), errors: 0, remaining: Math.max(0, kept.length - 5) });
+});
+
+it("keeps the scores beside one that the store refuses", async () => {
+  const store = new MemoryEvalStore(), save = store.saveRunScores.bind(store);
+  const { agent, run, scores } = await setup(hello(2), { scorers: [defineScorer({ id: "odd", score: () => 1 })], store });
+  let refuseAll = false;
+  vi.spyOn(store, "saveRunScores").mockImplementation(async (rows) => {
+    if (rows.some(({ scorer, score }) => scorer === "odd" && (refuseAll || score !== null))) throw new BeavoryError("InvalidData", "Refused");
+    return save(rows);
+  });
+  await agent.generate("Hi");
+  expect(await run({ scorers: ["polite", "odd"] })).toEqual({ scored: 0, errors: 1, remaining: 0 });
+  expect(await scores({ scorer: "polite" })).toMatchObject([{ score: 1, error: null }]);
+  expect(await scores({ scorer: "odd" })).toMatchObject([{ score: null, error: { code: "InvalidData" } }]);
+  refuseAll = true;
+  await agent.generate("Again");
+  expect(await run({ scorers: ["polite", "odd"] })).toEqual({ scored: 0, errors: 1, remaining: 0 });
+  expect(await scores({ scorer: "polite" })).toHaveLength(2);
 });
 
 it("goes past a score that no store can keep", async () => {

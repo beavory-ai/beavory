@@ -52,9 +52,9 @@ export interface RunMonitorOptions {
 export interface EvalMonitorPass {
   /** Runs whose scorers all answered. */
   scored: number;
-  /** Runs with a scorer that broke, which three passes try, and runs given up because too many wait to end. */
+  /** Runs with a scorer that broke, which three passes try, or a score the store refused, and runs given up because too many wait to end or to be recovered. */
   errors: number;
-  /** Runs left for the next pass, or more when the pass had no room to look for new ones; null when another pass is at work and this one did nothing. */
+  /** Runs left for the next pass, or more when the pass had no room to look for new ones. Runs that wait for over an hour count once a pass, which looks at 100 of them, finds that they ended; null when another pass is at work and this one did nothing. */
   remaining: number | null;
 }
 export interface CreateFeedback {
@@ -118,7 +118,7 @@ export class MonitorPass {
     try {
       // A backlog is walked again only when it is needed.
       for (let listed = false; !listed;) {
-        listed = this.#ready().length <= this.#options.limit;
+        listed = this.#ready().length <= Math.min(this.#options.limit, MAX_PENDING - 1);
         if (listed) await this.#list();
         await this.#work();
         if (this.#ready().length) break;
@@ -156,7 +156,7 @@ export class MonitorPass {
 
   /** Adds the runs that started since the last pass. */
   async #list(): Promise<void> {
-    const { scannedTo, recent, scope } = this.#monitor, known = new Set([...recent.map(({ id }) => id), ...this.#pending.keys()]);
+    const { scannedTo, scope } = this.#monitor, known = new Set([...this.#handled.map(({ id }) => id), ...this.#pending.keys()]);
     const settled = new Date(Date.now() - OVERLAP_MS).toISOString(), room = MAX_PENDING - this.#ready().length;
     let found: Pending[] = [];
     // Newest first, so the oldest are kept.
@@ -220,14 +220,28 @@ export class MonitorPass {
     this.#signal.throwIfAborted();
     // Who deletes a conversation deletes its scores right after.
     if (rows.length && !await this.#trial.run(run.id, scope)) return this.#done(run);
-    if (rows.length) await store.saveRunScores(rows).catch((error) => {
-      if (!BeavoryError.isInstance(error) || error.code !== INVALID_DATA) throw error;
-      return store.saveRunScores(rows.map((row) => ({ ...row, score: null, passed: null, reason: null, error: storableError(errorInfo(error)) })));
-    });
-    if (!broken.length) this.#scored++;
+    const refused = rows.length > 0 && await this.#save(rows);
+    if (!broken.length && !refused) this.#scored++;
     else this.#errors++;
     if (broken.length && run.tries + 1 < MAX_TRIES) this.#pending.set(run.id, { ...run, tries: run.tries + 1, scorers: broken });
     else this.#done(run);
+  }
+
+  /** Whether the store refused a score. Its error is stored instead, or nothing when that is refused too; the other scores stay. */
+  async #save(rows: EvalRunScore[]): Promise<boolean> {
+    const refusal = (one: EvalRunScore[]) => this.#options.store.saveRunScores(one).then(() => null, (error) => {
+      if (!BeavoryError.isInstance(error) || error.code !== INVALID_DATA) throw error;
+      return error;
+    });
+    if (!await refusal(rows)) return false;
+    let refused = false;
+    for (const row of rows) {
+      const error = await refusal([row]);
+      if (!error) continue;
+      refused = true;
+      await refusal([{ ...row, score: null, passed: null, reason: null, error: storableError(errorInfo(error)) }]);
+    }
+    return refused;
   }
 
   async #score(scorer: Scorer, input: ScorerInput) {
@@ -251,7 +265,7 @@ export class MonitorPass {
     const waiting = [...this.#pending.values()].filter(({ waitsFor }) => waitsFor).sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
     for (const run of waiting.slice(0, Math.max(0, waiting.length - MAX_PENDING))) {
       this.#done(run);
-      if (run.waitsFor === "end") this.#errors++;
+      this.#errors++;
     }
     const pending = [...this.#pending.values()], recent = this.#handled.filter(({ at }) => at >= this.#scannedTo);
     await this.#write((version) => this.#options.store.finishMonitor(this.#monitor.id, version, { scannedTo: this.#scannedTo, recent, pending }));

@@ -43,7 +43,7 @@ export interface TrialRun {
 /** How far each Thread was read back, by its head; shared by the reads of one job, so that runs of one Thread do not each walk it. */
 export type TrialWalks = Map<string, TrialWalk>;
 interface TrialWalk {
-  next: Checkpoint | null;
+  next: Pick<Checkpoint, "execution" | "parentCheckpointId"> | null;
   contexts: Map<string, JsonObject | null>;
   step?: Promise<void>;
 }
@@ -118,11 +118,11 @@ export async function readTrialRun({ executions, threads, checkpoints }: Storage
 
 /**
  * The context is only in the checkpoints made while the execution ran. Walks back from the Thread's head, so the reads
- * follow what happened since the execution, not the length of the Thread.
+ * follow what happened since the execution, and none of them reads the conversation.
  */
 async function contextOf(checkpoints: StorageBackend["checkpoints"], head: Checkpoint, streamId: string, walks: TrialWalks): Promise<JsonObject | null> {
   let walk = walks.get(head.id);
-  if (!walk) walks.set(head.id, walk = { next: head, contexts: new Map() });
+  if (!walk) walks.set(head.id, walk = { next: { execution: head.execution, parentCheckpointId: head.parentCheckpointId }, contexts: new Map() });
   // Reads at the same time share each step.
   while (!walk.contexts.has(streamId) && walk.next) await (walk.step ??= stepBack(checkpoints, walk));
   return walk.contexts.get(streamId) ?? null;
@@ -131,7 +131,7 @@ async function stepBack(checkpoints: StorageBackend["checkpoints"], walk: TrialW
   const { execution, parentCheckpointId } = walk.next!;
   try {
     if (execution && !walk.contexts.has(execution.streamId)) walk.contexts.set(execution.streamId, execution.context);
-    walk.next = parentCheckpointId === null ? null : await checkpoints.get(parentCheckpointId);
+    walk.next = parentCheckpointId === null ? null : await checkpoints.get(parentCheckpointId, { messages: false });
   } finally { walk.step = undefined; }
 }
 

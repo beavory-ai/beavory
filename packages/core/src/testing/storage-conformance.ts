@@ -1031,7 +1031,9 @@ export function storageConformance(
         const winner = results.findIndex((result) => result.status === "fulfilled");
         expect((await backend.checkpoints.history("t1", {})).items)
           .toEqual([...history.slice(0, winner + 1), ...candidates[winner]!.messages.append]);
-        expect((await backend.checkpoints.get("cp-t1"))!.state.messages).toEqual(history);
+        const whole = (await backend.checkpoints.get("cp-t1"))!;
+        expect(whole.state.messages).toEqual(history);
+        expect(await backend.checkpoints.get("cp-t1", { messages: false })).toEqual({ ...whole, state: { ...whole.state, messages: [] } });
         expect((await backend.executions.listRecords("streams", "t1")).map((stream) => stream.id).sort(compareOrdinal))
           .toEqual([candidates[winner]!.records[0]!.id, "s1"]);
         expect(await backend.checkpoints.get(candidates[1 - winner]!.checkpoint.id)).toBeNull();

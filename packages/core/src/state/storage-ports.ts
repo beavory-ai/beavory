@@ -80,7 +80,8 @@ export interface CheckpointStore {
     options: HistoryOptions,
     query?: StateQuery,
   ): Promise<HistoryDataPage>;
-  get(id: string): Promise<Checkpoint | null>;
+  /** With `messages: false` the checkpoint comes with an empty `state.messages`, without reading them. */
+  get(id: string, options?: { messages?: boolean }): Promise<Checkpoint | null>;
   list(threadId: string): Promise<readonly Checkpoint[]>;
 }
 export interface CommitPort {

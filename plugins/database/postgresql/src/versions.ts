@@ -95,18 +95,19 @@ export async function hydrate(
   db: Database,
   client: PoolClient,
   cp: Checkpoint,
+  messages = true,
 ): Promise<Checkpoint> {
   return immutable({
     ...cp,
     state: {
       ...cp.state,
-      messages: await readVersions<MessageData>(
+      messages: messages ? await readVersions<MessageData>(
         db,
         client,
         MESSAGES,
         cp.threadId,
         cp.revision,
-      ),
+      ) : [],
     },
   });
 }

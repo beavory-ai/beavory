@@ -308,9 +308,10 @@ export function createMemoryBackend(
             : null,
         };
       },
-      get: async (id) => {
+      get: async (id, options) => {
         guard();
-        return snapshots.get(id) ?? null;
+        const cp = snapshots.get(id) ?? null;
+        return cp && options?.messages === false ? immutable({ ...cp, state: { ...cp.state, messages: [] } }) : cp;
       },
       list: async (id) => {
         guard();

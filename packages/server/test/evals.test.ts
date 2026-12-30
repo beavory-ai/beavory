@@ -55,6 +55,7 @@ describe("routes", () => {
     const { call, evals } = await serve({ scorers: [defineScorer({ id: "short", min: 0.5, score: () => 1 })] });
     expect(await call("/scorers")).toEqual({ status: 200, data: [{ id: "short", min: 0.5, judge: null }] });
     expect((await call("/scorers")).data).toEqual(await evals.scorers.list());
+    expect((await call("/scorers?limit=1")).status).toBe(400);
   });
 
   it("creates, reads, changes and deletes datasets", async () => {

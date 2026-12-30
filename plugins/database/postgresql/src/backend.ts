@@ -291,10 +291,10 @@ export async function createPostgresqlBackend(
         ),
     },
     checkpoints: {
-      get: (id) =>
+      get: (id, options) =>
         storageTransaction(db, async (client) => {
           const cp = await checkpoint(client, id);
-          return cp ? hydrate(db, client, cp) : null;
+          return cp ? hydrate(db, client, cp, options?.messages) : null;
         }),
       list: (threadId) =>
         storageTransaction(db, async (client) => {

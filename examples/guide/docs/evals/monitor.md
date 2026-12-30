@@ -61,7 +61,7 @@ A cron job that runs a script with the same database works too. Such a script st
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `sample` | 1 | The share of the runs to score. `0.1` scores about one in ten |
-| `limit` | 100 | How many runs one pass scores at most, up to 1000. `remaining` says that at least so many are left for the next pass; 0 means none |
+| `limit` | 100 | How many runs one pass scores at most, up to 1000. `remaining` says that at least so many are left for the next pass; 0 means none, apart from runs that have been waiting for over an hour, of which a pass checks 100 |
 | `concurrency` | 4 | How many runs are scored at a time, up to 100 |
 | `scope` | none | Scores only runs that match it, such as those of one customer. Each scope goes on from its own position |
 | `signal` | none | Stops the pass |

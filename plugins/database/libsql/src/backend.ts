@@ -208,10 +208,10 @@ export async function createLibsqlBackend(
       page: async (threadId, options) => checkpointPage(db, threadId, options),
       history: async (threadId, options, query) =>
         transaction(db, () => historyPage(db, threadId, options, query), "read"),
-      get: async (id) =>
+      get: async (id, options) =>
         transaction(db, () => {
           const row = checkpointRow(id);
-          return row ? hydrateCheckpoint(db, row.body) : null;
+          return row ? hydrateCheckpoint(db, row.body, options?.messages) : null;
         }, "read"),
       list: async (threadId) =>
         transaction(db, () => (

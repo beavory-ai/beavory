@@ -96,18 +96,18 @@ export function readVersions<T>(
   ).map((row) => immutable(JSON.parse(row.body)) as T);
 }
 
-export function hydrateCheckpoint(db: Database, body: string): Checkpoint {
+export function hydrateCheckpoint(db: Database, body: string, messages = true): Checkpoint {
   const cp = JSON.parse(body) as Checkpoint;
   return immutable({
     ...cp,
     state: {
       ...cp.state,
-      messages: readVersions<MessageData>(
+      messages: messages ? readVersions<MessageData>(
         db,
         "messages",
         cp.threadId,
         cp.revision,
-      ),
+      ) : [],
     },
   });
 }

@@ -3,7 +3,7 @@ import type {
 } from "@beavory/evals";
 import type { Scope } from "@beavory/core";
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
-import { bad, body, required, safeError, validateFields, wireModel, HTTP_ERROR_MESSAGE, HTTP_STATUS, PAGE_QUERY_FIELDS, ROUTE_PARAM } from "../protocol.js";
+import { bad, body, required, safeError, validateFields, wireModel, HTTP_ERROR_MESSAGE, HTTP_STATUS, PAGE_QUERY_FIELDS, query, ROUTE_PARAM } from "../protocol.js";
 import { readQuery, readScope, scoped } from "../access.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 
@@ -88,7 +88,10 @@ export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegist
   });
   app.delete(CASE_PATH, async c => remove(evals().cases.delete(caseId(c), { scope: readScope(c) })));
 
-  app.get(EVALS_PATH + "/scorers", async () => json(await evals().scorers.list()));
+  app.get(EVALS_PATH + "/scorers", async c => {
+    query(c, []);
+    return json(await evals().scorers.list());
+  });
 
   app.get(EXPERIMENTS_PATH, async c => {
     const { items, nextCursor } = await evals().experiments.list({ ...page(c), datasetId: datasetId(c) });

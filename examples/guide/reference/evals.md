@@ -194,8 +194,8 @@ Scores the runs that a Controller stored. See [Monitor and feedback](../docs/eva
 | Field | Description |
 | --- | --- |
 | `scored` | Runs whose scorers all answered |
-| `errors` | Runs with a scorer that broke, and runs given up because more than 1000 were waiting to end or to be recovered |
-| `remaining` | Runs left for the next pass: at least so many, and 0 only when none is. `null` when another pass holds the monitor and this one did nothing |
+| `errors` | Runs with a scorer that broke or a score the store refused, and runs given up because more than 1000 were waiting to end or to be recovered |
+| `remaining` | Runs left for the next pass: at least so many, and 0 only when none is, apart from runs that have been waiting for over an hour and were not among the 100 this pass checked. `null` when another pass holds the monitor and this one did nothing |
 
 Only `completed` and `stopped` runs are scored, and a `failed` one that is recovered within a day of its start. Of the runs that wait for more than an hour, a pass looks at 100. A scorer that broke, or gave no answer in 5 minutes, is tried in three passes, then its error is stored as the score. So is a reason of more than 100,000 characters. The pass holds the monitor for 5 minutes after its last write (`EVAL_LEASE_MS`) and renews it while it works; a pass that lost it rejects with `EvalConflict`.
 

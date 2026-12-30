@@ -261,10 +261,10 @@ export async function createMongoDBBackend(
       },
     },
     checkpoints: {
-      get: (id) =>
+      get: (id, options) =>
         storageTransaction(db, async (session) => {
           const row = await cpRow(id, session);
-          return row ? hydrateCheckpoint(versions, row, session) : null;
+          return row ? hydrateCheckpoint(versions, row, session, options?.messages) : null;
         }),
       list: (threadId) =>
         storageTransaction(db, async (session) => {

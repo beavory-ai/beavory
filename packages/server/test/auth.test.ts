@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import { afterEach, expect, test, vi, expectTypeOf } from "vitest";
 import fastify from "fastify";
 import { Agent, Controller } from "@beavory/core";
@@ -162,6 +163,14 @@ test("authorize sees one spelling of a path, however the caller wrote it", async
     seen.length = 0;
     expect((await fetch(web.url + "/api/agents/%61%20b%2fc?x=1")).status).toBeGreaterThanOrEqual(200);
     expect(seen).toEqual(["/api/agents/a%20b%2Fc?x=1"]);
+    // Fastify matches these, and no URL can name such an id, so the policy is not asked about another path.
+    seen.length = 0;
+    const { port } = new URL(base);
+    for (const path of ["/api/agents/..", "/api/agents/%2e%2e", "/api/agents/./tools"]) {
+      const status = await new Promise((resolve, reject) => { get({ host: "127.0.0.1", port, path: "/beavory" + path }, (answer) => { answer.resume(); resolve(answer.statusCode); }).on("error", reject); });
+      expect(status, path).toBe(400);
+    }
+    expect(seen).toEqual([]);
   } finally {
     await app.close();
     await web.shutdown();

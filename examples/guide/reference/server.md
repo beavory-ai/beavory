@@ -346,7 +346,6 @@ try {
 | `InvalidConfiguration` | `Beavory`, adapter constructors and `listen()` with invalid options | 400 |
 | `AgentNotFound`, `ControllerNotFound`, `GraphNotFound` | `getAgent()`, `getController()`, `getGraph()` | 404 |
 | `SessionsNotSupported` | Session, thread and record routes for an Agent without a Controller | 404 |
-| `EvalDatasetNotFound`, `EvalCaseNotFound`, `EvalExperimentNotFound` | The evals routes that read or delete | 404 |
 | `GraphRunConflict` | The graph run abort route, for a run this server is not executing | 409 |
 | `AlreadyListening` | A second `listen()` | — |
 | `Disposed` | `listen()`, `init()` and requests after shutdown | 503 |

@@ -42,7 +42,7 @@ new Evals(options: EvalsOptions)
 | `store` | [`EvalStore`](#evalstore) | required | Where everything is kept. |
 | `agents` | `readonly Agent[]` | required | The Agents that datasets may test, at least one, each id once. Also readable as `evals.agents`. |
 | `scorers` | `readonly Scorer[]` | `[]` | Scorers that datasets may name, each id once. |
-| `realTools` | `{ [agentId]: readonly string[] }` | `{}` | Tools that run for real, by name or by Code Mode path. An unknown Agent throws here; an unknown tool rejects when an experiment starts. |
+| `realTools` | `{ [agentId]: readonly string[] }` | `{}` | Tools that always run for real, by name or by Code Mode path; results saved for them are not used. An unknown Agent throws here; an unknown tool rejects when an experiment starts. |
 
 Invalid options throw `InvalidConfiguration`.
 
@@ -73,7 +73,7 @@ Every method that takes an id also takes `{ scope }` last. A record that does no
 | Method | Resolves with |
 | --- | --- |
 | `create({ id?, datasetId, input, … }, query?)` | The `EvalCase` |
-| `createFromRun({ datasetId, streamId }, query?)` | A case from a stored run of the dataset's Agent, with an empty `expected` |
+| `createFromRun({ datasetId, streamId }, query?)` | A case from a stored run of the dataset's Agent, with an empty `expected`. `EvalConflict` when the run has not ended, core's `StreamNotFound` when it is unknown |
 | `get(id, query?)` | The case or `null` |
 | `list({ datasetId, scope?, limit?, cursor? })` | A page, oldest first |
 | `update(id, changes, query?)` | The changed case |
@@ -100,10 +100,10 @@ An approval without `tool` answers a plugin's own question, and fits an equal `p
 | `start(options)` | The running experiment, at once |
 | `get(id, query?)` | The experiment or `null` |
 | `list({ datasetId, scope?, limit?, cursor? })` | A page, newest first |
-| `results(id, { status?, scope?, limit?, cursor? })` | A page of `EvalResult`, oldest first |
-| `answer(id, { resultId, answers }, options?)` | The running experiment. Keeps the answers, saved tool results and approvals, on the case and continues |
-| `continue(id, options?)` | The running experiment. Runs what has no result or a waiting one |
-| `cancel(id, query?)` | The cancelled experiment. Finished results stay |
+| `results(id, { status?, scope?, limit?, cursor? })` | A page of `EvalResult`, oldest first; 50 by default, at most 200, as every list |
+| `answer(id, { resultId, answers }, options?)` | The running experiment. Keeps the answers, saved tool results and approvals, on the case and continues. `EvalConflict` while the experiment runs |
+| `continue(id, options?)` | The running experiment. Runs what has no result or a waiting one. Takes a `waiting` or `failed` experiment, or a `running` one whose process stopped and whose lease ended |
+| `cancel(id, query?)` | The cancelled experiment. Finished results stay; it cannot continue |
 | `compare(baselineId, id, query?)` | An [`EvalComparison`](#evalcomparison) |
 | `delete(id, query?)` | `true`, or `false` for an unknown id. Deletes its results too |
 
@@ -156,8 +156,8 @@ Both experiments must be of one dataset, otherwise `compare` rejects with `Inval
 
 | Field | Description |
 | --- | --- |
-| `criteria` | `{ criterion, baseline, experiment, verdict }[]`: averages over the compared cases, `"passed"` first, then by scorer id. `verdict` is `better`, `worse`, `unclear` or `null` |
-| `cases` | `{ caseId, toolResultsDiffer, criteria }[]`; each criterion has an `EvalSpread` per side: `{ average, lowest, highest, count }` |
+| `criteria` | `{ criterion, baseline, experiment, verdict }[]`: averages over the compared cases, `"passed"` first, then by scorer id. `verdict` is `better`, `worse`, `unclear`, or `null` when the scorer's `min` or judge changed and, for `"passed"`, when a scorer was added or removed |
+| `cases` | `{ caseId, toolResultsDiffer, criteria }[]`; each criterion has an `EvalSpread` per side: `{ average, lowest, highest, count }`. `toolResultsDiffer`: an equal call has another saved result; such a case is still compared |
 | `worse` | Cases that pass less often than before, whatever the verdict |
 | `changed`, `added`, `removed`, `unfinished` | Cases that were not compared, or only in part |
 | `results`, `usage`, `durationMs` | Totals of the compared cases, per side |
@@ -260,7 +260,7 @@ Evals errors are `BeavoryEvalError`, a `BeavoryError` with a `code` from `EVAL_E
 | Code | When |
 | --- | --- |
 | `EvalDatasetNotFound`, `EvalCaseNotFound`, `EvalExperimentNotFound`, `EvalResultNotFound` | The id is unknown in this scope |
-| `EvalConflict` | Another process holds the experiment, it is in the wrong state, an id is taken, or a dataset still has experiments |
+| `EvalConflict` | Another process holds the experiment, it is in the wrong state, a run has not ended, an id is taken, or a dataset still has experiments |
 | `EvalChanged` | The Agent, its scorers or `realTools` changed since the experiment started. Start a new one |
 
 Bad options reject with core's `InvalidConfiguration` and bad data with `InvalidData`, both before any model call.

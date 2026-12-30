@@ -37,21 +37,21 @@ Ask a model the same question twice and you get two answers. So 95% against 85% 
 | --- | --- |
 | `better`, `worse` | Chance alone would give such a difference in at most 5 of 100 comparisons |
 | `unclear` | It could be chance. Add cases, or raise `repeat` |
-| `null` | The two cannot be compared, because the scorer's `min`, or the judge's model or criteria changed |
+| `null` | The two cannot be compared, because the scorer's `min`, or the judge's model or criteria changed. For `passed`, also when a scorer was added or removed |
 
 With fewer than six cases that differ, the verdict is always `unclear`: there is too little to tell. Look at `worse` then, and read those cases.
 
-A comparison looks at each case against itself. Cases it cannot match are listed, not hidden:
+A comparison looks at each case against itself. Cases it cannot match, or only in part, are listed, not hidden:
 
 | Field | Cases that |
 | --- | --- |
 | `changed` | have another input, context or `expected` than before |
 | `added`, `removed` | only one side has |
-| `unfinished` | wait, broke or are missing on one side |
+| `unfinished` | wait, broke or are missing on one side. They are compared by their other results, if both sides have any |
 
 The code of your own scorer cannot be compared. Give it another `id` when you change it.
 
-`usage` and `durationMs` show what the change costs in tokens and time.
+`usage` and `durationMs` show what the change costs in tokens and time. They are totals: divide them by `results` when the two sides ran a different number.
 
 ## Run evals in CI
 
@@ -86,6 +86,8 @@ it("handles refunds", async () => {
   const { items } = await evals.experiments.results(experiment.id);
   const bad = items.filter(({ status }) => status !== "passed");
   expect(bad.map(({ caseId, status, text, checks, waitingFor, error }) => ({ caseId, status, text, checks, waitingFor, error }))).toEqual([]);
+  // results() gives one page; the summary counts them all.
+  expect(experiment.summary.passed).toBe(experiment.summary.total);
 }, 120_000);
 ```
 

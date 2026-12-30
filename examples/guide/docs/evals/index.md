@@ -104,6 +104,8 @@ for (const { caseId, text, checks, scores } of items)
   console.log(caseId, text, checks.filter((check) => !check.passed), scores);
 ```
 
+Lists come in pages: `results()` gives 50 at a time, or up to 200 with `limit`. When `nextCursor` is not `null`, pass it as `cursor` to get the next page.
+
 A case with nothing to check passes when the agent reached its end. `summary.unchecked` counts those, so that a full score of empty cases does not fool you.
 
 ## When a result is missing
@@ -124,9 +126,21 @@ if (result) {
 }
 ```
 
-Your answer is kept on the case, so the next experiment does not ask again. The result goes on from where it stopped: model answers it already has are not paid for a second time, as long as the agent sends the same request.
+Your answer is kept on the case, so the next experiment does not ask again. The result goes on from where it stopped: the agent's model answers are not paid for a second time, as long as it sends the same request. Model calls of a plugin or a judge are.
 
-`answer()` resolves with the running experiment. After you changed several cases yourself, `experiments.continue(id)` goes on with everything that waits.
+`answer()` resolves with the running experiment. While it runs, another `answer()` rejects with `EvalConflict`, so wait until its `status` is no longer `running`.
+
+To answer many results at once, change the cases and go on with everything that waits. `cases.update()` replaces the whole list, so include the results that are there:
+
+```ts
+const evalCase = await evals.cases.get(caseId);
+if (evalCase) {
+  await evals.cases.update(caseId, {
+    toolResults: [...evalCase.toolResults, { tool: "refund_order", anyArguments: true, output: { ok: true } }],
+  });
+}
+await evals.experiments.continue(experiment.id);
+```
 
 ## Tools that run for real
 
@@ -140,9 +154,9 @@ const evals = new Evals({
 });
 ```
 
-A saved result still wins over the real tool. Never name a tool that writes, sends or pays: a result that was in progress when the process crashed runs again, and its real tools with it.
+A tool named here always runs: results saved for it on a case are not used. Never name a tool that writes, sends or pays: a result that was in progress when the process crashed runs again, and its real tools with it.
 
-Hooks and plugins always run. A hook that writes to your database does so in an experiment too.
+Hooks and plugins always run. A hook that writes to your database does so in an experiment too. The experiment itself writes no thread, run or checkpoint into the agent's storage.
 
 ## Options
 
@@ -166,11 +180,15 @@ Hooks and plugins always run. A hook that writes to your database does so in an 
 | `scope` | none | Finds only a dataset that matches it |
 | `signal` | none | Cancels the experiment |
 
-`run()` resolves when nothing is left to do, or when all that is left waits for you. `start()` resolves at once; read the experiment with `experiments.get(id)`, and stop it with `experiments.cancel(id)`.
+`run()` resolves when nothing is left to do, or when all that is left waits for you. `start()` resolves at once; read the experiment with `experiments.get(id)`, and stop it with `experiments.cancel(id)`. A cancelled experiment keeps its finished results and cannot continue.
 
 ## Keep the results
 
 `MemoryEvalStore` forgets everything when the process ends. To compare today with last week, use a database, on a connection of your own:
+
+```npm
+npm install @beavory/libsql libsql@0.5.29
+```
 
 ```ts
 import { createLibsqlEvalStore } from "@beavory/libsql/evals";

@@ -14,11 +14,12 @@ await evals.datasets.create({
   id: "refunds",
   agentId: "support",
   description: "Refunds, with and without a reason",
-  scorers: ["polite"],
 });
 ```
 
-`scorers` names the [scorers](scoring.md) that rate each result. `id` is generated when you leave it out. With a `scope`, such as `{ tenantId: "acme" }`, the agent runs in that scope, and only calls with a matching scope find the dataset.
+`id` is generated when you leave it out. `scorers: ["polite"]` names the [scorers](scoring.md) that rate each result; each must be in `new Evals({ scorers })`, otherwise the experiment does not start.
+
+With a `scope`, such as `{ tenantId: "acme" }`, the agent runs in that scope, and a call that gives another `scope` does not find the dataset. A call without `scope` finds every dataset.
 
 ## Write a case
 
@@ -50,7 +51,7 @@ await evals.cases.create({
 
 ## Save tool results
 
-A saved result fits a call of the same tool with the same arguments. Their order does not matter.
+A saved result fits a call of the same tool with the same arguments, in any order. An entry with equal arguments is used before one with `anyArguments`.
 
 | You want | Write |
 | --- | --- |
@@ -70,18 +71,20 @@ await evals.cases.create({
 });
 ```
 
-`arguments` are compared as the model wrote them. A default that your `inputSchema` fills in is not part of them. A tool that a [Code Mode](../../plugins/code-mode/index.md) script calls has its path there as name, such as `shop.refund`.
+`arguments` are compared as the model wrote them, after any `tool.prepare` hook. A default that your `inputSchema` fills in is not part of them. A tool that a [Code Mode](../../plugins/code-mode/index.md) script calls has its path there as name, such as `shop.refund`.
+
+Two limits: only data and text can be saved, not an image. And a tool's `outputSchema` parses a saved output again, so a schema that changes its value changes it twice.
 
 ## Save approvals
 
-A tool that [asks for approval](../agents/suspend-and-resume.md) asks in an experiment too. Save the answer:
+When a plugin [asks a person before a tool runs](../../plugins/plugins-and-hooks/suspend-and-resume.md#ask-a-person-before-a-tool-runs), or Code Mode's `requireApproval` does, it asks in an experiment too. Save the answer:
 
 ```ts
 await evals.cases.create({
   datasetId: "refunds",
   input: "Refund the 900 dollars of order 1044.",
   approvals: [{
-    interruption: "refund:approve",
+    interruption: "tool-approval:confirm",
     tool: "refund_order",
     arguments: { orderId: 1044, amount: 900 },
     value: { approved: true },
@@ -90,7 +93,9 @@ await evals.cases.create({
 });
 ```
 
-`interruption` is the id of the tool's interruption. An approval fits only equal arguments: a yes for order 1044 never approves order 1045. Without a saved answer the result waits, and `waitingFor` holds what to answer.
+`interruption` is the id of the question. Run the case once without an answer, and `waitingFor` shows it with the arguments to answer. An approval fits only equal arguments: a yes for order 1044 never approves order 1045.
+
+A tool that asks by itself with [`context.suspend()`](../agents/suspend-and-resume.md) does not run in an experiment, so it does not ask. Save its final result in `toolResults`.
 
 ## What you can expect
 
@@ -100,7 +105,7 @@ Each entry is one check, and all of them must hold:
 | --- | --- |
 | `includes` | The answer has each of these texts, in any case |
 | `excludes` | The answer has none of them |
-| `calls` | Each of these tools was called. `arguments` lists only the ones that must be equal, so `{ orderId: 1042 }` accepts any `amount` |
+| `calls` | Each of these tools was called and not denied. `arguments` lists only the ones that must be equal, so `{ orderId: 1042 }` accepts any `amount`. The same entry twice needs two calls |
 | `callsInOrder: true` | `calls` happened in this order. Other calls may lie between them |
 | `notCalls` | The agent did not try to call these tools |
 | `answer` | Nothing by itself. It is a model answer that a [judge](scoring.md#ask-a-judge-model) or your own scorer receives |
@@ -116,7 +121,7 @@ const evalCase = await evals.cases.createFromRun({ datasetId: "refunds", streamI
 await evals.cases.update(evalCase.id, { expected: { notCalls: ["refund_order"] } });
 ```
 
-`streamId` is on every result, such as `(await session.generate("…")).streamId`. The case gets the question, the conversation before it, the tool results and the approvals.
+`streamId` is on every result, such as `(await session.generate("…")).streamId`. The run must have ended. The case gets the question, the conversation before it, the tool results and the approvals.
 
 - `expected` stays empty, because the run may have been wrong. Say what it should have done.
 - The case holds what your customer wrote and what your tools returned. Remove what a dataset must not keep.

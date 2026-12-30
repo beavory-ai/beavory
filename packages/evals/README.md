@@ -100,7 +100,7 @@ await evals.experiments.answer(experiment.id, {
 });
 ```
 
-`answer` resolves with the running experiment. `experiments.continue(id)` does the same after you changed cases yourself, or after a crash: it runs only what has no result or a waiting one. A crashed experiment can be taken over once its lease of 5 minutes ended. Both refuse with `EvalChanged` when the agent's instructions or tools, its scorers or `realTools` changed: start a new experiment then. An adapter that the agent cannot find again by its name must be passed again as `model`.
+`answer` resolves with the running experiment, and rejects with `EvalConflict` while it runs. `experiments.continue(id)` does the same after you changed cases yourself, or after a crash: it runs only what has no result or a waiting one. A crashed experiment can be taken over once its lease of 5 minutes ended. Both refuse with `EvalChanged` when the agent's instructions or tools, its scorers or `realTools` changed: start a new experiment then. An adapter that the agent cannot find again by its name must be passed again as `model`.
 
 ## Tools that run for real
 
@@ -108,7 +108,7 @@ await evals.experiments.answer(experiment.id, {
 new Evals({ store, agents: [support], realTools: { support: ["search_docs"] } });
 ```
 
-Keep `realTools` to tools that only read. A result that was in progress when the process crashed runs again, and its real tools with it.
+A tool named here always runs, and results saved for it are not used. Keep `realTools` to tools that only read. A result that was in progress when the process crashed runs again, and its real tools with it.
 
 Only tools and the agent's own model calls are answered or recorded. Hooks and plugins run as always: a hook that writes to your database does so in an experiment too. An experiment writes no thread, run or checkpoint into the agent's storage.
 

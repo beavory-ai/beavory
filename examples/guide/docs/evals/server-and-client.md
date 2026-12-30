@@ -19,6 +19,7 @@ import { support } from "./agent.ts";
 const evals = new Evals({ store: new MemoryEvalStore(), agents: [support] });
 
 export const beavory = new Beavory({ agents: [support], evals });
+await beavory.listen();
 ```
 
 An agent of a [Controller](../controller.md) works the same: `new Evals({ agents: [controller.agent], … })` beside `new Beavory({ controllers: [controller], evals })`.
@@ -48,7 +49,7 @@ A few things differ from calling `Evals` directly:
 | --- | --- |
 | `experiments.run()` waits for the end | There is no `run()`. It would hold a request open for minutes, so `start()` and read, as above |
 | `signal` cancels the experiment | `signal` only closes the request. Use `experiments.cancel(id)` |
-| `get()` gives `null` for an unknown id | It rejects with 404 |
+| For an unknown id, `get()` gives `null`, `delete()` gives `false` and `results()` an empty page | They reject with 404 |
 | Errors have their text | Errors of scorers, stores and real tools arrive without it. Your store keeps it |
 | Pages have up to 200 items | `cases.list()` and `experiments.results()` give at most 20 at a time |
 
@@ -56,6 +57,6 @@ Scorers and `realTools` exist only in your code: no caller can make a tool run f
 
 ## When the server stops
 
-`beavory.shutdown()` stops running experiments. They end as `failed` with the code `Disposed`, and their finished results stay. After the restart, `experiments.continue(id)` runs the rest, if the agent did not change meanwhile.
+`beavory.shutdown()` stops running experiments. They end as `failed` with the code `Disposed`, and their finished results stay. With a [database store](index.md#keep-the-results), `experiments.continue(id)` runs the rest after the restart, if the agent, its scorers and `realTools` did not change.
 
 For every route, see the [HTTP API](../../reference/http-api.md#evals).

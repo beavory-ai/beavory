@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import type { BeavoryClient, EvalExperimentData } from "@beavory/client";
 import { Trash2Icon } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -6,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useScorers } from "@/hooks/use-scorers";
 import { errorOf } from "@/lib/chat-store";
 
 /** Runs what a button does, and keeps its error for the place it was pressed. */
@@ -23,11 +25,27 @@ export const Empty = ({ children }: { children: React.ReactNode }) => <p classNa
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <section aria-label={title} className="flex min-w-0 flex-col gap-2"><h4 className="font-medium">{title}</h4>{children}</section>;
 }
+export type Scorers = readonly EvalExperimentData["scorers"][number][];
+/** What a page of evals shows on a server that has none. */
+export function WithEvals({ client, children }: { client: BeavoryClient; children: (scorers: Scorers) => React.ReactNode }) {
+  const { value, problem } = useScorers(client);
+  if (!value) return problem ? <div className="p-4"><Problem>{problem}</Problem></div> : null;
+  if (!value.scorers) return <div className="p-4"><Empty>This server has no evals. Create them with <code>new Evals({"{ agents, scorers }"})</code> from <code>@beavory/evals</code>, give them to <code>new Beavory({"{ evals }"})</code>, then restart the server.</Empty></div>;
+  return children(value.scorers);
+}
+
 /** Whether the open form has something that would be lost with it. */
 export const Unsaved = createContext<{ current: boolean }>({ current: false });
 export function useUnsaved(changed: boolean) {
   const unsaved = useContext(Unsaved);
   useEffect(() => { unsaved.current = changed; return () => { unsaved.current = false; }; }, [unsaved, changed]);
+}
+
+/** `leave` asks before it drops the changes of a form below `Unsaved`; `asking` is the question. */
+export function useLeave() {
+  const unsaved = useRef(false), [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  const leave = (go: () => void) => { if (unsaved.current) setLeaving({ go }); else go(); };
+  return { unsaved, leave, asking: leaving && <Confirm title="Leave without saving?" text="Your changes in this form are lost." action="Leave" onConfirm={async () => leaving.go()} onClose={() => setLeaving(null)} /> };
 }
 
 /** The body of a right column, with its buttons always in sight. */

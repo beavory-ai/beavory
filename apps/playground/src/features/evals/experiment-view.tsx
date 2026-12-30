@@ -8,8 +8,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Json } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { Markdown } from "@/features/chat/markdown";
-import { experimentStatus, promptName } from "@/features/datasets/experiments-tab";
-import { Empty, Field, Problem, Remove, Section, useAction } from "@/features/datasets/parts";
+import { experimentStatus, promptName } from "@/features/evals/experiments-table";
+import { Empty, Field, Problem, Remove, Section, useAction } from "@/features/evals/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
 import { answersOf, caseText, promptOf, stateOf, type GivenAnswer } from "@/lib/datasets";
@@ -25,7 +25,7 @@ const PROMPT = "prompt";
 type Status = EvalResultData["status"] | typeof ALL;
 
 /** Every answer of one experiment. */
-export function ExperimentView({ client, agent, experimentId, locked, onAnswered, onDeleted }: { client: BeavoryClient; agent: AgentInfo | undefined; experimentId: string; locked: boolean; onAnswered: () => Promise<void>; onDeleted: () => void }) {
+export function ExperimentView({ client, agents, experimentId, locked, onDataset, onDeleted }: { client: BeavoryClient; agents: readonly AgentInfo[]; experimentId: string; locked: boolean; onDataset: (id: string) => void; onDeleted: () => void }) {
   const [status, setStatus] = useState<Status>(ALL), [limit, setLimit] = useState(PER_PAGE), [picked, setPicked] = useState<string | null>(null);
   const { value: experiment, problem, refresh } = usePolled(useCallback(() => client.evals.experiments.get(experimentId), [client, experimentId]));
   const { page, problem: resultsProblem } = useResults(client, experimentId, experiment?.version, status, limit);
@@ -37,14 +37,16 @@ export function ExperimentView({ client, agent, experimentId, locked, onAnswered
   return (
     <Split title={picked === PROMPT ? "Prompt" : "Result"} locked={locked} width="w-[50%]" onClose={() => setPicked(null)} details={
       picked === PROMPT ? <div className="h-full overflow-y-auto p-4 text-sm"><Markdown text={promptOf(experiment.instructions)} /></div>
-        : picked === null ? null : result ? <ResultDetails key={result.id} result={result} numbered={experiment.repeat > 1} onAnswer={async answers => { await evals.experiments.answer(experimentId, { resultId: result.id, answers }); await Promise.all([refresh(), onAnswered()]); }} busy={busy || running} /> : <div className="p-4"><Empty>This result is not in the list any more.</Empty></div>
+        : picked === null ? null : result ? <ResultDetails key={result.id} result={result} numbered={experiment.repeat > 1} onAnswer={async answers => { await evals.experiments.answer(experimentId, { resultId: result.id, answers }); await refresh(); }} busy={busy || running} /> : <div className="p-4"><Empty>This result is not in the list any more.</Empty></div>
     }>
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 text-xs">
         <Fact label="Status"><span role="status" className="flex items-center gap-1"><StatusIcon status={state} />{experimentStatus(experiment)}</span></Fact>
+        <Fact label="Dataset"><Button variant="link" size="xs" className="h-auto p-0" onClick={() => onDataset(experiment.datasetId)}>{experiment.datasetId}</Button></Fact>
+        <Fact label="Agent">{experiment.agentId}</Fact>
         <Fact label="Passed">{summary.passed}/{summary.total}</Fact>
         <Fact label="Started">{time(experiment.createdAt)}</Fact>
         <Fact label="Model">{experiment.model.modelId}</Fact>
-        <Fact label="Prompt"><Button variant="link" size="xs" className="h-auto p-0" onClick={() => setPicked(PROMPT)}>{promptName(experiment, agent)}</Button></Fact>
+        <Fact label="Prompt"><Button variant="link" size="xs" className="h-auto p-0" onClick={() => setPicked(PROMPT)}>{promptName(experiment, agents.find(({ id }) => id === experiment.agentId))}</Button></Fact>
         {experiment.repeat > 1 && <Fact label="Repetitions">{experiment.repeat}</Fact>}
         <Fact label="Tokens">{tokens(tokensOf(summary.usage)) || "–"}</Fact>
         {scorers.some(({ judge }) => judge) && <Fact label="Tokens of judges">{tokens(tokensOf(summary.judgeUsage)) || "–"}</Fact>}

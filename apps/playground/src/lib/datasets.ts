@@ -1,4 +1,5 @@
-import type { AgentInfo, EvalAnswer, EvalCaseData, EvalComparisonData, EvalExperimentData, EvalResultData, JsonValue, ModelInfo, StartExperimentOptions } from "@beavory/client";
+import type { AgentInfo, BeavoryClient, EvalAnswer, EvalCaseData, EvalComparisonData, EvalExperimentData, EvalResultData, JsonValue, ModelInfo, StartExperimentOptions } from "@beavory/client";
+import { readSome } from "./read-all";
 
 type Instructions = AgentInfo["instructions"];
 type Expected = EvalCaseData["expected"];
@@ -17,6 +18,14 @@ export function caseText(input: EvalCaseData["input"]): string {
 
 /** A crashed server leaves its experiment running; it can go on once that server's hold on it has ended. */
 export const stateOf = ({ status, leaseExpiresAt }: Pick<EvalExperimentData, "status" | "leaseExpiresAt">, now = Date.now()): string => status === "running" && leaseExpiresAt !== null && Date.parse(leaseExpiresAt) <= now ? "cut off" : status;
+
+/** The newest experiments of these datasets. */
+// shortcut: asks once for each dataset, until the server can list the experiments of all
+export async function listExperiments(client: BeavoryClient, datasetIds: readonly string[], count: number): Promise<{ items: EvalExperimentData[]; more: boolean }> {
+  const lists = await Promise.all(datasetIds.map(datasetId => readSome(options => client.evals.experiments.list({ datasetId, ...options }), count)));
+  const items = lists.flatMap(({ items }) => items).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { items: items.slice(0, count), more: items.length > count || lists.some(({ nextCursor }) => nextCursor !== null) };
+}
 
 export const averagesOf = ({ criteria }: EvalComparisonData): Record<string, number> => Object.fromEntries(criteria.map(({ criterion, experiment }) => [criterion, experiment]));
 

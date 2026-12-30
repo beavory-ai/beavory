@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIcon, BotIcon, DatabaseIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, ScaleIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
 import { Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
-import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AgentsPage, type Open } from "@/features/agents/agents-page";
 import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
-import { DatasetsPage } from "@/features/datasets/datasets-page";
+import { DatasetsPage } from "@/features/evals/datasets-page";
+import { ExperimentsPage } from "@/features/evals/experiments-page";
+import { MonitorPage } from "@/features/evals/monitor-page";
+import { ScorersPage } from "@/features/evals/scorers-page";
 import { GraphsPage } from "@/features/graphs/graphs-page";
 import type { Settings } from "@/features/inspector/agent-panel";
 import { PluginsPage } from "@/features/plugins/plugins-page";
@@ -15,7 +18,9 @@ import { SettingsPage } from "@/features/settings/settings-page";
 import { ApprovalAlert } from "@/features/system/approval-alert";
 import { TracesPage } from "@/features/system/traces-page";
 import { ToolsPage } from "@/features/tools/tool-table";
+import { useScorers } from "@/hooks/use-scorers";
 import { useStore } from "@/hooks/use-store";
+import type { BeavoryClient } from "@beavory/client";
 import type { Chat, ChatStore } from "@/lib/chat-store";
 import type { Connection } from "@/lib/connection";
 import { parseRoute, routePath, type PageId, type Route } from "@/lib/route";
@@ -27,11 +32,16 @@ const PAGES = [
   ["Agents", BotIcon, { page: "agents", agentId: null, threadId: null }],
   ["Graphs", WorkflowIcon, { page: "graphs", graphId: null, runId: null }],
   ["Traces", ActivityIcon, { page: "traces" }],
-  ["Datasets", DatabaseIcon, { page: "datasets", datasetId: null, view: "cases", experimentId: null, baselineId: null }],
+  ["Datasets", DatabaseIcon, { page: "datasets", datasetId: null }],
+  ["Experiments", FlaskConicalIcon, { page: "experiments", datasetId: null, experimentId: null, baselineId: null }],
+  ["Scorers", ScaleIcon, { page: "scorers" }],
+  ["Monitor", GaugeIcon, { page: "monitor" }],
   ["Tools", WrenchIcon, { page: "tools" }],
   ["Plugins", PlugIcon, { page: "plugins" }],
   ["Settings", SettingsIcon, { page: "settings" }],
 ] as const satisfies readonly (readonly [string, unknown, Route])[];
+/** The groups of the menu, by name; Settings lie at its foot. */
+const MENU: readonly (readonly [name: string, pages: readonly PageId[]])[] = [["", ["dashboard", "agents", "graphs", "traces"]], ["Evals", ["datasets", "experiments", "scorers", "monitor"]], ["", ["tools", "plugins"]]];
 const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
 const address = () => parseRoute(location.pathname + location.search);
 
@@ -79,7 +89,7 @@ export function App({ connection, store }: { connection: Connection; store: Chat
       <div className="h-full" hidden={locked}>
         <TooltipProvider>
           <SidebarProvider style={MENU_WIDTH} className="h-full min-h-0">
-            <Menu page={page} locked={locked} signedIn={connection.signedIn} show={show} />
+            <Menu client={client} page={page} locked={locked} signedIn={connection.signedIn} show={show} />
             <div className="flex min-w-0 flex-1 flex-col">
               {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
               <ApprovalAlert client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
@@ -89,11 +99,14 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                   {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
                     : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} locked={locked} show={show} />
                       : page === "traces" ? <TracesPage key={routePath(route)} client={client} store={store} agents={agents} locked={locked} filter={route.filter} show={show} />
-                        : page === "datasets" ? <DatasetsPage client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
-                          : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
-                            : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
-                              : page === "settings" ? <SettingsPage connection={connection} />
-                                : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
+                        : page === "datasets" ? <DatasetsPage client={client} agents={agents} datasetId={route.datasetId} locked={locked} show={show} />
+                          : page === "experiments" ? <ExperimentsPage client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
+                            : page === "scorers" ? <ScorersPage client={client} show={show} />
+                              : page === "monitor" ? <MonitorPage client={client} agents={agents} locked={locked} show={show} />
+                                : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
+                                  : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
+                                    : page === "settings" ? <SettingsPage connection={connection} />
+                                      : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
                 </main>
               )}
               {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={page === "agents"} show={show}
@@ -107,8 +120,10 @@ export function App({ connection, store }: { connection: Connection; store: Chat
 }
 
 /** The pages of the playground. */
-function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean; signedIn: boolean; show: (route: Route) => void }) {
-  const { setOpenMobile } = useSidebar();
+function Menu({ client, page, locked, signedIn, show }: { client: BeavoryClient; page: PageId; locked: boolean; signedIn: boolean; show: (route: Route) => void }) {
+  const { setOpenMobile } = useSidebar(), { value: evals } = useScorers(client);
+  /** Pages that cannot do anything on this server are left out. */
+  const groups = MENU.filter(([name]) => name !== "Evals" || evals?.scorers);
   useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
   const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
     <SidebarMenuItem key={title}>
@@ -119,11 +134,12 @@ function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean;
     <Sidebar collapsible="icon">
       <SidebarHeader><div className="flex h-7 items-center gap-2 overflow-hidden px-1 text-sm font-medium"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            {PAGES.filter(([, , { page }]) => page !== "settings").map(item)}
-          </SidebarMenu>
-        </SidebarGroup>
+        {groups.map(([name, ids]) => (
+          <SidebarGroup key={ids[0]} role={name ? "group" : undefined} aria-label={name || undefined}>
+            {name && <SidebarGroupLabel>{name}</SidebarGroupLabel>}
+            <SidebarMenu>{PAGES.filter(([, , { page }]) => ids.includes(page)).map(item)}</SidebarMenu>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

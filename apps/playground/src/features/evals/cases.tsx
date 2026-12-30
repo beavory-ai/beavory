@@ -4,7 +4,7 @@ import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Json } from "@/features/chat/code";
-import { Empty, Field, PanelForm, Problem, Remove, Section, useAction, useUnsaved } from "@/features/datasets/parts";
+import { Empty, Field, PanelForm, Problem, Remove, Section, useAction, useUnsaved } from "@/features/evals/parts";
 import { caseText, expectedForm, parseJson, readExpected, withoutEach, type ExpectedForm } from "@/lib/datasets";
 import { time } from "@/lib/format";
 

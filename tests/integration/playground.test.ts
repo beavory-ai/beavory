@@ -397,6 +397,9 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await menu("Save");
   await page.getByText("1 on the text").waitFor();
 
+  // A dataset only has data: the experiments are a page of their own, here with this dataset chosen.
+  await menu("Show experiments");
+  await page.getByRole("combobox", { name: "Dataset" }).getByText("orders").waitFor();
   await menu("Run experiment");
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "needs an answer" }).click();
@@ -408,26 +411,28 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   const { items: [answered] } = await evals.cases.list({ datasetId: "orders" });
   expect(answered).toMatchObject({ toolResults: [{ tool: "find_order", arguments: { order: "7" }, output: "42" }] });
 
+  await menu("Experiments of orders");
   await menu("Run experiment");
   await page.getByRole("textbox", { name: "Prompt" }).fill("Be short.");
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "failed", exact: true }).click();
   await page.getByText("Looks for thanks").waitFor();
   await menu("Experiments");
-  await page.getByRole("row", { name: /another.*0\/1.*0\.00/ }).waitFor();
+  await page.getByRole("combobox", { name: "Dataset" }).getByText("All datasets").waitFor();
+  await page.getByRole("row", { name: /orders support another.*0\/1.*0\.00/ }).waitFor();
   await page.getByRole("row", { name: /the agent's.*1\/1.*1\.00/ }).waitFor();
   for (const box of await page.getByRole("checkbox").all()) await box.click();
   await menu("Compare");
   await page.getByRole("row", { name: /^worse Where is order 7\?.*on its way.*No idea/ }).waitFor();
   const address = new URL(page.url());
-  expect(address.pathname + address.search).toMatch(/^\/datasets\/orders\/experiments\/[^/]+\?baseline=./);
+  expect(address.pathname + address.search).toMatch(/^\/experiments\/[^/]+\?baseline=./);
   await page.reload();
   await page.getByRole("button", { name: "worse" }).click();
   await page.getByText("Looks for thanks").first().waitFor();
 
   // Someone adds a saved answer while the form of the case is open: saving the form keeps it.
-  await menu("Experiments");
-  await page.getByRole("tab", { name: /^Cases/ }).click();
+  await menu("Datasets");
+  await page.getByRole("row", { name: /orders/ }).click();
   await page.getByRole("button", { name: "Where is order 7?" }).click();
   await page.getByRole("textbox", { name: "The answer does not say" }).fill("lost");
   const approvals = answered!.approvals, toolResults = [...answered!.toolResults, { tool: "find_order", arguments: { order: "8" }, output: "8" }];
@@ -438,6 +443,18 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await menu("Save");
   await vi.waitFor(async () => expect(await evals.cases.get(answered!.id)).toMatchObject({ expected: { includes: ["on its way"], excludes: ["lost"] }, toolResults: toolResults.slice(1) }), { timeout: 10_000 });
+
+  await menu("Scorers");
+  await page.getByRole("row", { name: "polite Code 0.5" }).getByRole("button", { name: "orders" }).waitFor();
+  expect(await evals.monitor.run({ agentId: "support", scorers: ["polite"], since: "2020-01-01" })).toMatchObject({ scored: 1 });
+  await menu("Monitor");
+  await page.getByRole("row", { name: /^polite 1\.00 0 1 0/ }).waitFor();
+  await page.getByRole("row", { name: /^Users' feedback 1\.00 0 1 0/ }).waitFor();
+  await page.getByRole("combobox", { name: "Scorer" }).click();
+  await page.getByRole("option", { name: "polite" }).click();
+  await page.getByRole("row", { name: /polite passed\s*1\.00 Looks for thanks/ }).click();
+  await menu("Open the chat");
+  await page.getByText("It is on its way").waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -449,7 +466,9 @@ test("says how to add evals to a server without them, and shows no scores in its
   const { page } = opened;
   await send(page, "Hi");
   await page.getByText("Hello").waitFor();
-  await page.getByRole("button", { name: "Datasets", exact: true }).click();
+  // Nothing in the menu that this server cannot do; an address from elsewhere says why.
+  expect(await page.getByRole("group", { name: "Evals" }).count()).toBe(0);
+  await page.goto(new URL("/datasets", page.url()).href);
   await page.getByText("This server has no evals.").waitFor();
   await page.getByRole("button", { name: "Traces", exact: true }).click();
   await page.getByRole("row", { name: /Hi/ }).click();
@@ -486,21 +505,23 @@ test("a long experiment shows all its results, each question gets its own answer
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   expect((await evals.monitor.scores({ agentId: "long", streamId })).items[0]).toMatchObject({ score: 0.4, reason: "It named the wrong order" });
 
-  await menu("Datasets");
-  await page.getByRole("row", { name: /many/ }).click();
+  await menu("Experiments");
   await menu("Run experiment");
+  await page.getByRole("complementary", { name: "Run experiment" }).getByRole("combobox", { name: "Dataset" }).click();
+  await page.getByRole("option", { name: "many (long)" }).click();
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("status").getByText("completed").waitFor();
   await vi.waitFor(async () => expect(await page.getByRole("row", { name: /Question \d/ }).count()).toBe(CASES), { timeout: 10_000 });
   // An open panel does not hide the experiment that is clicked.
   await menu("Experiments");
   await menu("Run experiment");
-  await page.getByRole("row", { name: /25/ }).click();
+  await page.getByRole("row", { name: /many long/ }).click();
   await page.getByRole("row", { name: /Question 3/ }).waitFor();
 
-  await menu("Datasets");
-  await page.getByRole("row", { name: /two/ }).click();
+  await menu("Experiments");
   await menu("Run experiment");
+  await page.getByRole("complementary", { name: "Run experiment" }).getByRole("combobox", { name: "Dataset" }).click();
+  await page.getByRole("option", { name: "two (long)" }).click();
   await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
   await page.getByRole("button", { name: "needs an answer" }).click();
   await page.getByRole("textbox", { name: "Its result" }).fill("Order 7 was lost");

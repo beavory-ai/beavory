@@ -110,17 +110,28 @@ With [evals](evals/index.md) on your server, an agent's run also shows its score
 
 ## Test an agent on a dataset
 
-The **Datasets** page needs [evals](evals/index.md) on your server. A [dataset](evals/datasets.md) is a list of questions for one agent, and an experiment asks all of them and scores the answers.
+With [evals](evals/index.md) on your server, the menu has a group **Evals** with four pages. Without them the group is not shown.
 
-1. Click **New dataset**, choose the agent and tick the scorers. The scorers are those in your code.
+| Page | What it has |
+| --- | --- |
+| **Datasets** | The data: questions for one agent, and what a good answer has |
+| **Experiments** | Every time an agent was asked a [dataset](evals/datasets.md), with its answers and scores |
+| **Scorers** | What your code scores answers with, and the datasets that use it |
+| **Monitor** | The scores of real runs, and what users thought of them |
+
+1. In **Datasets**, click **New dataset**, choose the agent and tick the scorers.
 2. Add cases with **New case**, or with **Add to dataset** in Traces. A case holds the question and what you expect: words the answer says or does not say, tools it calls or does not call, or a model answer for a judge.
-3. Click **Run experiment**. Change the model or the prompt to try another one: the change is only for this experiment, and your agent keeps its own.
+3. In **Experiments**, click **Run experiment** and choose the dataset. Change the model or the prompt to try another one: the change is only for this experiment, and your agent keeps its own.
 4. Click an experiment to see each answer with its checks, scores and reasons.
-5. Tick two experiments and click **Compare**. The older one is the baseline, and the cases that got worse come first.
+5. Tick two experiments of the same dataset and click **Compare**. The older one is the baseline, and the cases that got worse come first.
 
 An experiment asks the model for real, but does not run your tools, except those you list in [`realTools`](evals/index.md#tools-that-run-for-real). When a case calls a tool without a saved result, it **needs an answer**: click it, enter what the tool gives, and click **Save and continue**. The answer is saved on the case, so the next experiment does not ask again. An approval is answered the same way.
 
 **Continue** runs what broke, is missing or still waits, and keeps the finished answers. An experiment whose server crashed shows as **cut off** once that server no longer holds it, up to 5 minutes later, and goes on the same way.
+
+## See the scores of real users
+
+**Monitor** shows the average score of each day, from your scorers and from users' [feedback](evals/monitor.md#take-feedback), and the latest scores with their reasons. Click one to open its chat. Your code decides when real runs are scored, with [`evals.monitor.run()`](evals/monitor.md#score-real-runs); the playground never starts it, because a judge costs money.
 
 ## Approve for the whole server
 

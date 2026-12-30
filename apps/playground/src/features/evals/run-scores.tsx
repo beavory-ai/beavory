@@ -4,8 +4,7 @@ import { DatabaseIcon, ThumbsDownIcon, ThumbsUpIcon } from "lucide-react";
 import { StatusIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { datasetRoute } from "@/features/datasets/datasets-page";
-import { Confirm, Problem, useAction } from "@/features/datasets/parts";
+import { Confirm, Problem, useAction } from "@/features/evals/parts";
 import { usePolled } from "@/hooks/use-polled";
 import { useScorers } from "@/hooks/use-scorers";
 import { readAll } from "@/lib/read-all";
@@ -36,10 +35,10 @@ function Scores({ client, agentId, streamId, show }: Props) {
         <DropdownMenuTrigger render={<Button variant="outline" size="xs" disabled={busy}><DatabaseIcon />Add to dataset</Button>} />
         <DropdownMenuContent align="start">
           {datasets?.map(({ id }) => <DropdownMenuItem key={id} onClick={() => void act(async () => setAdded(await evals.cases.createFromRun({ datasetId: id, streamId })))}>{id}</DropdownMenuItem>)}
-          <DropdownMenuItem onClick={() => show(datasetRoute(null))}>{datasets?.length === 0 ? "This agent has no dataset. Create one" : "All datasets"}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => show({ page: "datasets", datasetId: null })}>{datasets?.length === 0 ? "This agent has no dataset. Create one" : "All datasets"}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {added && <Button variant="link" size="xs" className="px-0" onClick={() => show(datasetRoute(added.datasetId))}>Added to {added.datasetId}</Button>}
+      {added && <Button variant="link" size="xs" className="px-0" onClick={() => show({ page: "datasets", datasetId: added.datasetId })}>Added to {added.datasetId}</Button>}
       <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         {shown?.map(({ id, scorer, score, passed, reason, error }) => (
           <Button key={id} variant="ghost" size="xs" className="px-1 font-normal" aria-expanded={id === open} disabled={!error && !reason} onClick={() => setOpen(id === open ? null : id)}>{(error || passed !== null) && <StatusIcon status={error ? "error" : passed ? "passed" : "failed"} label />}{scorer ?? "feedback"} <span className="tabular-nums">{score?.toFixed(2)}</span></Button>

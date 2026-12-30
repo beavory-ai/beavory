@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { EvalComparisonData, EvalResultData } from "@beavory/client";
-import { answersOf, averagesOf, caseText, compareRows, expectedForm, readExpected, promptOf, samePrompt, startOptions, stateOf, withoutEach } from "../src/lib/datasets";
+import { answersOf, averagesOf, caseText, compareRows, expectedForm, listExperiments, readExpected, promptOf, samePrompt, startOptions, stateOf, withoutEach } from "../src/lib/datasets";
 import { readSome } from "../src/lib/read-all";
 
 const spread = (average: number) => ({ average, lowest: average, highest: average, count: 1 });
@@ -87,4 +87,11 @@ it("reads on when a server gives smaller pages than it was asked for", async () 
   expect(await readSome(list, 30)).toEqual({ items: all.slice(0, 30), nextCursor: "30" });
   expect(await readSome(list, 250)).toEqual({ items: all, nextCursor: null });
   expect(Math.max(...limits)).toBeLessThanOrEqual(100);
+});
+it("merges the experiments of several datasets, the newest first, and says when there are more", async () => {
+  const stored: Record<string, string[]> = { a: ["2026-12-30", "2026-12-28"], b: ["2026-12-29"] };
+  const client = { evals: { experiments: { list: async ({ datasetId, limit }: { datasetId: string; limit: number }) => ({ items: stored[datasetId]!.slice(0, limit).map(createdAt => ({ id: datasetId + createdAt, createdAt })), nextCursor: stored[datasetId]!.length > limit ? "more" : null }) } } } as never;
+  const ids = async (count: number) => { const { items, more } = await listExperiments(client, ["a", "b"], count); return [items.map(({ id }) => id), more]; };
+  expect(await ids(5)).toEqual([["a2026-12-30", "b2026-12-29", "a2026-12-28"], false]);
+  expect(await ids(2)).toEqual([["a2026-12-30", "b2026-12-29"], true]);
 });

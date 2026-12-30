@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
 import type { BeavoryClient, EvalComparisonData, EvalResultData } from "@beavory/client";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Empty, Problem } from "@/features/datasets/parts";
-import { ResultDetails } from "@/features/datasets/experiment-view";
+import { Empty, Problem } from "@/features/evals/parts";
+import { ResultDetails } from "@/features/evals/experiment-view";
 import { usePolled } from "@/hooks/use-polled";
 import { caseText, compareRows, PASSED, type Change } from "@/lib/datasets";
 import { duration, time } from "@/lib/format";
@@ -34,7 +34,7 @@ export function CompareView({ client, baselineId, experimentId }: { client: Beav
       <Problem>{problem}</Problem>
       <div className="min-w-0 self-start rounded-lg border">
         <Table className="w-auto">
-          <TableHeader className="bg-muted/50"><TableRow><TableHead>Average</TableHead><TableHead className="text-right">Baseline, {time(before.createdAt)}</TableHead><TableHead className="text-right">Newer, {time(after.createdAt)}</TableHead><TableHead>Verdict</TableHead></TableRow></TableHeader>
+          <TableHeader className="bg-muted/50"><TableRow><TableHead>{after.datasetId}</TableHead><TableHead className="text-right">Baseline, {time(before.createdAt)}</TableHead><TableHead className="text-right">Newer, {time(after.createdAt)}</TableHead><TableHead>Verdict</TableHead></TableRow></TableHeader>
           <TableBody>
             {criteria.map(({ criterion, baseline, experiment, verdict }) => (
               <TableRow key={criterion}>

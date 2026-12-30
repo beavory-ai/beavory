@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { AgentInfo, BeavoryClient, EvalExperimentData } from "@beavory/client";
+import type { AgentInfo, BeavoryClient } from "@beavory/client";
 import { PlusIcon } from "lucide-react";
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
@@ -7,29 +7,22 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DatasetView } from "@/features/datasets/dataset-view";
-import { Empty, Field, PanelForm, Problem, useAction } from "@/features/datasets/parts";
+import { DatasetView } from "@/features/evals/dataset-view";
+import { Empty, Field, PanelForm, Problem, useAction, WithEvals, type Scorers } from "@/features/evals/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
-import { useScorers } from "@/hooks/use-scorers";
-import type { ChatStore } from "@/lib/chat-store";
 import { time } from "@/lib/format";
 import { readAll } from "@/lib/read-all";
 import type { Route } from "@/lib/route";
 
-export type Scorers = readonly EvalExperimentData["scorers"][number][];
-export type DatasetsRoute = Extract<Route, { page: "datasets" }>;
-interface Props { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; route: DatasetsRoute; locked: boolean; show: (route: Route) => void }
+interface Props { client: BeavoryClient; agents: readonly AgentInfo[]; datasetId: string | null; locked: boolean; show: (route: Route) => void }
 
 const PANEL_WIDTH = "w-[26rem]";
-export const datasetRoute = (datasetId: string | null, view: DatasetsRoute["view"] = "cases", experimentId: string | null = null, baselineId: string | null = null): DatasetsRoute => ({ page: "datasets", datasetId, view, experimentId, baselineId });
 
-/** Questions with what a good answer has, and how the agent did on them each time. */
+/** Questions with what a good answer has. */
 export function DatasetsPage(props: Props) {
-  const { value, problem } = useScorers(props.client);
-  if (!value) return problem ? <div className="p-4"><Problem>{problem}</Problem></div> : null;
-  if (!value.scorers) return <div className="p-4"><Empty>This server has no evals. Create them with <code>new Evals({"{ agents, scorers }"})</code> from <code>@beavory/evals</code>, give them to <code>new Beavory({"{ evals }"})</code>, then restart the server.</Empty></div>;
-  return props.route.datasetId === null ? <DatasetList {...props} scorers={value.scorers} /> : <DatasetView key={props.route.datasetId} {...props} datasetId={props.route.datasetId} scorers={value.scorers} />;
+  const { datasetId } = props;
+  return <WithEvals client={props.client}>{scorers => datasetId === null ? <DatasetList {...props} scorers={scorers} /> : <DatasetView key={datasetId} {...props} datasetId={datasetId} scorers={scorers} />}</WithEvals>;
 }
 
 function DatasetList({ client, agents, scorers, locked, show }: Props & { scorers: Scorers }) {
@@ -37,9 +30,9 @@ function DatasetList({ client, agents, scorers, locked, show }: Props & { scorer
   const { value: datasets, problem } = usePolled(useCallback(() => readAll(options => client.evals.datasets.list(options)), [client]));
   return (
     <Split title="New dataset" width={PANEL_WIDTH} locked={locked} onClose={() => setAdding(false)}
-      details={adding ? <NewDataset agents={agents} scorers={scorers} onCreate={async values => { const { id } = await client.evals.datasets.create(values); show(datasetRoute(id)); }} /> : null}>
+      details={adding ? <NewDataset agents={agents} scorers={scorers} onCreate={async values => { const { id } = await client.evals.datasets.create(values); show({ page: "datasets", datasetId: id }); }} /> : null}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-muted-foreground">A dataset is a list of questions for one agent. An experiment asks all of them and scores the answers.</p>
+        <p className="text-muted-foreground">A dataset is a list of questions for one agent, each with what a good answer has.</p>
         <Button size="sm" aria-pressed={adding} onClick={() => setAdding(!adding)}><PlusIcon />New dataset</Button>
       </div>
       <Problem>{problem}</Problem>
@@ -50,7 +43,7 @@ function DatasetList({ client, agents, scorers, locked, show }: Props & { scorer
             <TableHeader className="bg-muted/50"><TableRow><TableHead>Name</TableHead><TableHead>Agent</TableHead><TableHead>Scorers</TableHead><TableHead>Description</TableHead><TableHead>Changed</TableHead></TableRow></TableHeader>
             <TableBody>
               {datasets.map(({ id, agentId, scorers, description, updatedAt }) => (
-                <TableRow key={id} className="cursor-pointer" onClick={() => show(datasetRoute(id))}>
+                <TableRow key={id} className="cursor-pointer" onClick={() => show({ page: "datasets", datasetId: id })}>
                   <TableCell><button type="button" className="max-w-64 truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{id}</button></TableCell>
                   <TableCell>{agentId}</TableCell>
                   <TableCell className="max-w-64 truncate text-muted-foreground">{scorers.join(", ") || "–"}</TableCell>

@@ -4,7 +4,7 @@ import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readRuns } from "@/features/inspector/run-panel";
-import { RunScores } from "@/features/datasets/run-scores";
+import { RunScores } from "@/features/evals/run-scores";
 import { OwnRuns } from "@/features/graphs/own-runs";
 import { TraceView } from "@/features/inspector/trace-view";
 import { NotStored } from "@/features/system/not-stored";

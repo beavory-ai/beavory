@@ -132,7 +132,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
                 {beside && <Column id="chats" size={200} min={140}>{chatList}</Column>}
                 {beside && <Divider label="Width of the chats" />}
                 <Column id="messages" min={beside ? 300 : 0}>
-                  <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
+                  <ChatScreen key={key} client={connection.client} active={active} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
                     onEdited={copy => show(at(copy.get().threadId), copy)}
                     onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
                 </Column>

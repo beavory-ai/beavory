@@ -103,6 +103,20 @@ test("approve after the server crashed and restarted, without reloading: the too
   expect(await readFile(effect, "utf8")).toBe("effect\n");
   await page.reload();
   await page.getByText("server fixture answer").waitFor();
+  // The work is one closed line above the answer; what the user wrote is on the right.
+  const answer = page.getByRole("region", { name: "Agent", exact: true }), work = answer.getByRole("button", { name: /^work/ });
+  expect(await work.count()).toBe(0);
+  await answer.getByRole("button", { name: "Used 1 tool" }).click();
+  await work.click();
+  await answer.getByText("Input", { exact: true }).waitFor();
+  const chat = (await page.getByRole("region", { name: "User", exact: true }).boundingBox())!, bubble = (await page.getByRole("region", { name: "User", exact: true }).getByText("Do the work").boundingBox())!;
+  expect(bubble.x).toBeGreaterThan(chat.x + chat.width / 2);
+  // Running it again leaves this chat as it is.
+  const first = page.url();
+  await answer.getByRole("button", { name: "Run again" }).click();
+  await expect.poll(() => page.url()).not.toBe(first);
+  await page.getByRole("region", { name: "User", exact: true }).getByText("Do the work").waitFor();
+  await page.getByRole("button", { name: "Approve" }).or(answer).first().waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -510,6 +524,12 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   const { page, errors } = opened, menu = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await send(page, "Where is order 7?");
   await page.getByText("It is on its way").waitFor();
+  // What people think of an answer is told under it, and is the same feedback as in the trace.
+  const answers = page.getByRole("region", { name: "Agent", exact: true });
+  await answers.getByRole("button", { name: "Bad answer" }).click();
+  await answers.locator("[aria-label='Bad answer'][aria-pressed=true]").waitFor();
+  await answers.getByRole("button", { name: "Copy", exact: true }).waitFor();
+  await answers.getByRole("time").waitFor();
   await menu("Datasets");
   await menu("New dataset");
   const form = page.getByRole("form", { name: "New dataset" });
@@ -519,8 +539,13 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByText("No cases yet").waitFor();
   await menu("Traces");
   await page.getByRole("row", { name: /Where is order 7/ }).click();
+  await page.locator("[aria-label='Bad answer'][aria-pressed=true]").waitFor();
   await page.getByRole("button", { name: "Good answer" }).click();
   await page.locator("[aria-label='Good answer'][aria-pressed=true]").waitFor();
+  await menu("Agents");
+  await answers.locator("[aria-label='Good answer'][aria-pressed=true]").waitFor();
+  await menu("Traces");
+  await page.getByRole("row", { name: /Where is order 7/ }).click();
   await menu("Add to dataset");
   await page.getByRole("menuitem", { name: "orders" }).click();
   await menu("Added to orders");

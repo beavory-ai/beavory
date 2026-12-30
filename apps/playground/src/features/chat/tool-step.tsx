@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { CheckIcon, CircleDashedIcon, HandIcon, LoaderIcon, XIcon } from "lucide-react";
+import { CheckIcon, CircleDashedIcon, HandIcon, LoaderIcon, TerminalIcon, WrenchIcon, XIcon } from "lucide-react";
 import { Terminal } from "@/components/ai-elements/terminal";
 import { Tool, ToolContent, ToolHeader } from "@/components/ai-elements/tool";
 import { Json } from "@/features/chat/code";
@@ -26,8 +26,8 @@ const STATUS: Readonly<Record<ToolPart["status"], { label: string; icon: React.R
 export function ToolStep({ tool }: { tool: ToolPart }) {
   const { label, icon } = STATUS[tool.status], terminal = terminalOf(tool);
   return (
-    <Tool key={terminal ? "terminal" : "tool"} data-tool={tool.name} defaultOpen={terminal !== null}>
-      <ToolHeader name={tool.name} status={label} icon={icon} />
+    <Tool data-tool={tool.name}>
+      <ToolHeader name={tool.name} kind={terminal ? <TerminalIcon /> : <WrenchIcon />} status={label} icon={icon} />
       <ToolContent>
         {terminal ? <Terminal {...terminal} isStreaming={tool.status === "running"} /> : <>
           <Json title="Input" value={tool.arguments ?? {}} />

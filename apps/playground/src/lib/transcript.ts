@@ -43,3 +43,24 @@ export function transcript({ messages, tools }: Pick<State, "messages" | "tools"
   }
   return entries;
 }
+
+const isStep = (part: AnswerPart) => part.type === "tool" || part.type === "reasoning";
+
+/** The last thing the agent said, and the work around it: thoughts, tools and what it said between them. */
+export function splitAnswer(parts: readonly AnswerPart[]): { steps: AnswerPart[]; answer: AnswerPart[] } {
+  const shown = parts.filter(part => !("text" in part) || part.text);
+  const end = shown.findLastIndex(part => !isStep(part)) + 1, start = shown.slice(0, end).findLastIndex(isStep) + 1;
+  return { steps: [...shown.slice(0, start), ...shown.slice(end)], answer: shown.slice(start, end) };
+}
+
+/** `active`: the agent is at these steps now. */
+export function stepsTitle(steps: readonly AnswerPart[], active: boolean): string {
+  const tools = steps.filter(step => step.type === "tool"), having = (...states: ToolPart["status"][]) => tools.filter(tool => states.includes(tool.status));
+  const count = (number: number) => `${number} tool${number === 1 ? "" : "s"}`;
+  const asked = having("suspended"), running = having("running", "resuming");
+  if (asked.length) return `${asked.length === 1 ? asked[0]!.name : count(asked.length)} ${asked.length === 1 ? "needs" : "need"} an answer`;
+  if (active) return running.length ? `Running ${running.length === 1 ? running[0]!.name : count(running.length)}` : steps.at(-1)?.type === "reasoning" ? "Thinking" : "Working";
+  const done = [steps.some(step => step.type === "reasoning") && "thought", tools.length > 0 && `used ${count(tools.length)}`].filter(Boolean).join(" and ");
+  const bad = (["failed", "denied", "interrupted"] as const).flatMap(status => having(status).length ? [`${having(status).length} ${status === "interrupted" ? "cut off" : status}`] : []);
+  return [done.charAt(0).toUpperCase() + done.slice(1), ...bad].join(", ");
+}

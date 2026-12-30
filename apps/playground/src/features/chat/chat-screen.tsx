@@ -1,5 +1,6 @@
-import { Fragment, useMemo, useState } from "react";
-import type { AgentInfo, State } from "@beavory/client";
+import { Fragment, useEffect, useMemo, useState, type MouseEvent } from "react";
+import type { AgentInfo, BeavoryClient, State, StreamData } from "@beavory/client";
+import { BookmarkIcon } from "lucide-react";
 import { Hero } from "@/components/hero";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
@@ -11,14 +12,27 @@ import { Composer } from "@/features/chat/composer";
 import { ModelPicker } from "@/features/chat/model-picker";
 import type { Settings } from "@/features/inspector/agent-panel";
 import { AnswerMessage, UserMessage } from "@/features/chat/message";
+import { RunFeedback } from "@/features/evals/feedback";
+import { useScorers } from "@/hooks/use-scorers";
 import { useStore } from "@/hooks/use-store";
-import { errorOf, isRunning, userMessage, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
+import { errorOf, isRunning, userMessage, type Chat, type ChatStore, type MessageData, type SendOptions } from "@/lib/chat-store";
+import { time } from "@/lib/format";
+import { readAll } from "@/lib/read-all";
 import { whyClosed } from "@/lib/runs";
 import { transcript } from "@/lib/transcript";
 
 const UNSAFE_FORK = "UnsafeForkPoint";
 
+/** Opening a step is reading, not following: without this the list goes to its end as it grows, and what was clicked is gone. */
+function stayHere({ target }: MouseEvent) {
+  // The scroller stops following when the user scrolls, and offers no other way to say so.
+  if (target instanceof Element && target.closest("[data-slot=collapsible-trigger]")) target.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+}
+
 interface Props {
+  client: BeavoryClient;
+  /** Whether it is the page to see. Coming back reads the feedback again, which another page can change. */
+  active: boolean;
   agent: AgentInfo;
   chat: Chat;
   store: ChatStore;
@@ -32,11 +46,20 @@ interface Props {
   onShowRun: (messageIds: readonly string[]) => void;
 }
 
-export function ChatScreen({ agent, chat, store, options, settings, onSettings, onEdited, onSent, onShowRun }: Props) {
+export function ChatScreen({ client, active, agent, chat, store, options, settings, onSettings, onEdited, onSent, onShowRun }: Props) {
   const { state, connection, detached, error, threadId } = useStore(chat);
   const [editProblem, setEditProblem] = useState("");
   const stored = agent.links.sessions !== undefined;
   const entries = useMemo(() => state ? transcript(state) : [], [state]);
+  const running = isRunning(state), opened = state !== null, count = entries.length;
+  const [runs, setRuns] = useState<readonly StreamData[]>([]), hasEvals = !!useScorers(client).value?.scorers;
+  useEffect(() => {
+    if (!stored || !threadId || !opened || running) return;
+    let current = true;
+    // Without them the answers miss their time and thumbs only.
+    readAll(options => chat.session!.thread.get(threadId).listStreams(options)).then(read => { if (current) setRuns(read); }, () => { });
+    return () => { current = false; };
+  }, [chat, stored, threadId, opened, running, count]);
   const copy = async (make: () => Promise<Chat>) => {
     setEditProblem("");
     try { onEdited(await make()); }
@@ -61,27 +84,29 @@ export function ChatScreen({ agent, chat, store, options, settings, onSettings, 
       <p role="alert">This chat is not on the server any more.<br /><span className="text-muted-foreground">{error.message}</span></p>
     </div>
   );
-  const running = isRunning(state);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <MessageScrollerProvider autoScroll>
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport>
-            <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-4" aria-busy={running}>
+            <MessageScrollerContent className="mx-auto w-full max-w-3xl gap-6 px-4 py-4" aria-busy={running} onClickCapture={stayHere}>
               {!state && (threadId ? <Spinner className="mx-auto" aria-label="Opening the chat" /> : <Welcome agent={agent} stored={stored} />)}
-              {entries.map(entry => (
-                <Fragment key={entry.id}>
+              {entries.map((entry, index) => {
+                const asked = entries[index - 1], run = entry.kind === "answer" ? runs.find(({ outputMessageIds }) => outputMessageIds.some(id => entry.messageIds.includes(id))) : undefined;
+                return <Fragment key={entry.id}>
                   <MessageScrollerItem messageId={entry.id} scrollAnchor={entry.kind === "user"}>
                     {entry.kind === "user"
                       ? <UserMessage entry={entry} onEdit={stored && entry.parts.every(part => part.type === "text") ? text => edit(entry.id, text) : undefined} />
-                      : <AnswerMessage entry={entry} running={running && entry === entries.at(-1)} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined} />}
+                      : <AnswerMessage entry={entry} running={running && entry === entries.at(-1)} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined}
+                        onAgain={stored && asked?.kind === "user" ? () => copy(() => store.editAndSend(agent, chat, asked.id, { ...userMessage("", []), content: asked.parts } as MessageData, options())).catch(() => { }) : undefined}
+                        run={run && <>{hasEvals && active && <RunFeedback client={client} agentId={agent.id} streamId={run.id} />}<time dateTime={run.startedAt} className="ml-1">{time(run.startedAt)}</time></>} />}
                   </MessageScrollerItem>
                   {stored && entry.kind === "answer" && entry !== entries.at(-1) && (
                     <Checkpoint label="Checkpoint" action="Restore" hint="Continue from here in a copy. This chat stays as it is."
                       onAction={() => copy(() => store.restore(agent, chat, entry.messageIds.at(-1)!)).catch(() => { })} />
                   )}
-                </Fragment>
-              ))}
+                </Fragment>;
+              })}
               {state && <Outcome state={state} waiting={running && !detached && entries.at(-1)?.kind === "user"} />}
               {stored && (detached || state?.status === "failed" || state?.status === "interrupted") && (
                 <Checkpoint label={state?.status === "failed" ? "Stopped at the last finished step" : "This run may have been cut off"} action="Continue"
@@ -112,7 +137,7 @@ function Checkpoint({ label, action, hint, onAction }: { label: string; action: 
   return (
     <Marker variant="separator">
       <MarkerContent className="inline-flex items-center gap-2 text-xs">
-        {label}
+        <BookmarkIcon className="size-3.5" />{label}
         <Tooltip>
           <TooltipTrigger render={<Button size="xs" variant="outline" disabled={busy} onClick={() => { setBusy(true); void onAction().finally(() => setBusy(false)); }}>{action}</Button>} />
           <TooltipContent>{hint}</TooltipContent>

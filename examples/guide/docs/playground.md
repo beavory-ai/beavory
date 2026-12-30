@@ -55,15 +55,16 @@ The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index
 
 ## Run an agent
 
-- **Answers** appear while the model writes them, with its reasoning and each tool call. Click a tool to see its input and output.
+- **Answers** appear while the model writes them. One line above each answer says what the agent did for it, such as "Thought and used 2 tools". Click it to read the reasoning and the steps, and a tool in it to see its input and output.
 - **Model** and **Effort**, beside the send button, apply to the next messages. **Default** leaves the effort to the agent. A model can refuse a level, and the run then fails with its message. An agent without Sessions always uses its own model.
 - **Files**: attach them with the plus button, or paste them.
 - **While the agent works**, a new message waits in the queue and is sent when the agent is free. **Stop** cancels the run.
 - **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.
+- **Under each answer** are buttons to copy it, to run the same message again in a copy of the chat, and to see its trace. With [evals](evals/index.md) on your server, two thumbs save [feedback](evals/monitor.md#take-feedback) for the run.
 - **Restore**, after each earlier answer, is a checkpoint: it continues from that point in a copy of the chat, and the original stays.
 - **Continue** appears when a run failed or was cut off, for example because the server crashed. The run goes on from its last saved step, and finished tools do not run again. After a crash this works once the lost process no longer owns the run, up to 30 seconds later. A run cut off during a model call needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover).
 - **Chats** keeps the earlier chats. Rename or delete them there.
-- **Commands**: a tool that runs a command, such as `exec_command`, shows it in a terminal.
+- **Commands**: open a tool that ran a command, such as `exec_command`, to see it in a terminal.
 
 Tools run for real: an agent that sends email in your application sends it from here too.
 

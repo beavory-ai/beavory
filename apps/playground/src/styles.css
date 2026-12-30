@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/geist-mono";
 @import "./shadcn.css";
 @import "./typeset.css";
 
@@ -17,7 +19,8 @@
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--foreground);
   --color-sidebar-accent: var(--accent);
@@ -60,10 +63,10 @@
 /* Text and surfaces are grey. Colour says how something ended or what kind of step it is. */
 :root {
   color-scheme: light dark;
-  --radius: 0.5rem;
-  --background: light-dark(#FFFFFF, #0F0F11);
-  --foreground: light-dark(#18181B, #F4F4F5);
-  --card: light-dark(#FFFFFF, #18181B);
+  --radius: 0.375rem;
+  --background: light-dark(#FFFFFF, #0D0D0E);
+  --foreground: light-dark(#202024, #E8E8EA);
+  --card: light-dark(#F7F7F8, #171719);
   --card-foreground: light-dark(#18181B, #F4F4F5);
   --popover: light-dark(#FFFFFF, #18181B);
   --popover-foreground: light-dark(#18181B, #F4F4F5);
@@ -71,9 +74,9 @@
   --primary-foreground: light-dark(#FAFAFA, #18181B);
   --secondary: light-dark(#F4F4F5, #27272A);
   --secondary-foreground: light-dark(#18181B, #F4F4F5);
-  --muted: light-dark(#F4F4F5, #27272A);
+  --muted: light-dark(#F1F1F3, #222225);
   --muted-foreground: light-dark(#63636B, #A1A1AA);
-  --accent: light-dark(#F4F4F5, #27272A);
+  --accent: light-dark(#ECECEF, #222225);
   --accent-foreground: light-dark(#18181B, #F4F4F5);
   --destructive: light-dark(#B42335, #FF8A96);
   --success: light-dark(#15803D, #4ADE80);
@@ -82,10 +85,10 @@
   --kind-model: light-dark(#C2410C, #FB923C);
   --kind-tool: light-dark(#2563EB, #60A5FA);
   --kind-node: light-dark(#0F766E, #2DD4BF);
-  --border: light-dark(#E4E4E7, #2A2A2E);
-  --input: light-dark(#D4D4D8, #3F3F46);
+  --border: light-dark(#E6E6EA, #26262A);
+  --input: light-dark(#D9D9DE, #333338);
   --ring: light-dark(#71717A, #8E8E96);
-  --sidebar: light-dark(#FAFAFA, #141416);
+  --sidebar: light-dark(#F9F9FA, #0D0D0E);
 }
 
 [data-theme="light"] {
@@ -110,6 +113,18 @@
   }
   body {
     @apply bg-background font-sans text-foreground;
+    font-feature-settings: "cv11", "ss03";
+  }
+}
+
+/* A table from one edge of its page to the other, in line with the rest of it: the page has a padding of 4. */
+@utility bleed {
+  @apply -mx-4 min-w-0 shrink-0 border-y;
+  & :is(th, td):first-child {
+    @apply pl-4;
+  }
+  & :is(th, td):last-child {
+    @apply pr-4;
   }
 }
 

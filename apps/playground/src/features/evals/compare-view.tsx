@@ -32,9 +32,9 @@ export function CompareView({ client, baselineId, experimentId }: { client: Beav
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-sm">
       <Problem>{problem}</Problem>
-      <div className="min-w-0 self-start rounded-lg border">
-        <Table className="w-auto">
-          <TableHeader className="bg-muted/50"><TableRow><TableHead>{after.datasetId}</TableHead><TableHead className="text-right">Baseline, {time(before.createdAt)}</TableHead><TableHead className="text-right">Newer, {time(after.createdAt)}</TableHead><TableHead>Verdict</TableHead></TableRow></TableHeader>
+      <div className="bleed">
+        <Table>
+          <TableHeader><TableRow><TableHead>{after.datasetId}</TableHead><TableHead className="text-right">Baseline, {time(before.createdAt)}</TableHead><TableHead className="text-right">Newer, {time(after.createdAt)}</TableHead><TableHead>Verdict</TableHead></TableRow></TableHeader>
           <TableBody>
             {criteria.map(({ criterion, baseline, experiment, verdict }) => (
               <TableRow key={criterion}>
@@ -49,9 +49,9 @@ export function CompareView({ client, baselineId, experimentId }: { client: Beav
       </div>
       {rows.length === 0 && <Empty>These experiments have no cases in common.</Empty>}
       {rows.length > 0 && (
-        <div className="min-w-0 rounded-lg border">
+        <div className="bleed">
           <Table className="min-w-3xl table-fixed">
-            <TableHeader className="bg-muted/50"><TableRow><TableHead className="w-36">Change</TableHead><TableHead className="w-1/4">Question</TableHead><TableHead>Baseline</TableHead><TableHead>Newer</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="w-36">Change</TableHead><TableHead className="w-1/4">Question</TableHead><TableHead>Baseline</TableHead><TableHead>Newer</TableHead></TableRow></TableHeader>
             <TableBody>
               {rows.map(({ caseId, change, toolResultsDiffer, criteria }) => {
                 const left = old.get(caseId) ?? [], right = now.get(caseId) ?? [], asked = [...right, ...left].find(result => result.case)?.case, expanded = open === caseId;

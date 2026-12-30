@@ -114,7 +114,7 @@ function Checkpoint({ label, action, hint, onAction }: { label: string; action: 
       <MarkerContent className="inline-flex items-center gap-2 text-xs">
         {label}
         <Tooltip>
-          <TooltipTrigger render={<Button size="xs" variant="outline" className="rounded-full" disabled={busy} onClick={() => { setBusy(true); void onAction().finally(() => setBusy(false)); }}>{action}</Button>} />
+          <TooltipTrigger render={<Button size="xs" variant="outline" disabled={busy} onClick={() => { setBusy(true); void onAction().finally(() => setBusy(false)); }}>{action}</Button>} />
           <TooltipContent>{hint}</TooltipContent>
         </Tooltip>
       </MarkerContent>

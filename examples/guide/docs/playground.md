@@ -39,9 +39,9 @@ Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
 ## Configuration
 
-The **Agents** page has two areas. **Chat** has the run, with the list of chats and **New chat** beside it. **Configuration** has the agent and, below it, the trace of the run. The panel icon at the top of each folds it to a strip or opens it again. Fold the chat to give the whole page to the configuration. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
+The **Agents** page has two areas. **Chat** has the run, with the list of chats and **New chat** beside it. **Configuration** has two tabs: **Agent** and **Trace**, the trace of the run. The panel icon at the top of each folds it to a strip or opens it again. Fold the chat to give the whole page to the configuration. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
 
-The configuration holds what the next run uses:
+The tab **Agent** holds what the next run uses:
 
 - **Agent**: choose another one here.
 - **Context**: the fields of the agent's `contextSchema`.

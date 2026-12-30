@@ -22,7 +22,7 @@ export function PluginsPage({ client, store, agents }: Omit<Source, "agent"> & {
           <h3 className="font-medium">{agent.id}</h3>
           <Plugins client={client} store={store} agent={agent}>{(plugins, open, at) => (
             <>
-              <div className="min-w-0 rounded-md border">
+              <div className="bleed">
                 <Table className="min-w-2xl table-fixed">
                   <TableHeader><TableRow><TableHead className="w-1/4">Plugin</TableHead><TableHead className="w-20">Version</TableHead><TableHead>Tools</TableHead><TableHead>Hooks</TableHead></TableRow></TableHeader>
                   <TableBody>

@@ -173,9 +173,9 @@ function Inbox({ needed, latest, more, loaded, problem, locked, picked, refused,
     ) : null}>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
       {entries.length > 0 && (
-        <div className="@container min-w-0 shrink-0 rounded-lg border">
+        <div className="@container bleed">
           <Table className="@[40rem]:table-fixed">
-            <TableHeader className="bg-muted/50"><TableRow><TableHead className="w-44">What</TableHead><TableHead className="@[40rem]:w-1/4">From</TableHead><TableHead className="@max-[40rem]:hidden">Details</TableHead><TableHead className="w-44 @max-md:hidden">Since</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="w-44">What</TableHead><TableHead className="@[40rem]:w-1/4">From</TableHead><TableHead className="@max-[40rem]:hidden">Details</TableHead><TableHead className="w-44 @max-md:hidden">Since</TableHead></TableRow></TableHeader>
             {(needed.length > 0 || loaded && !problem) && <Rows title="Needs you" empty="Nothing waits for you." entries={needed} picked={entry?.key} onPick={onPick} />}
             {latest.length > 0 && <Rows title="Last 24 hours" entries={latest} picked={entry?.key} onPick={onPick} />}
           </Table>

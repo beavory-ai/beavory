@@ -37,7 +37,7 @@ export function ToolsPage({ client, store, agents }: { client: BeavoryClient; st
 export function ToolTable(source: Source) {
   return (
     <Tools {...source}>{(tools, open, added) => (
-      <div className="min-w-0 rounded-md border">
+      <div className="bleed">
         <Table className="min-w-3xl table-fixed">
           <TableHeader>
             <TableRow><TableHead className="w-1/5">Tool</TableHead><TableHead>Description</TableHead><TableHead className="w-[28%]">Input</TableHead><TableHead className="w-[28%]">Output</TableHead></TableRow>

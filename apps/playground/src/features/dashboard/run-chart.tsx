@@ -12,7 +12,7 @@ export function RunChart({ buckets, span }: { buckets: readonly Bucket[]; span: 
   const top = axisTop(Math.max(...buckets.map(({ runs }) => runs))), { unit } = SPANS[span], format = FORMATS[unit], every = Math.ceil(buckets.length / MAX_LABELS);
   const height = (count: number) => ({ height: count / top * 100 + "%" });
   return (
-    <figure aria-label="Runs over time" className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+    <figure aria-label="Runs over time" className="flex min-w-0 flex-col gap-3">
       <figcaption className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="mr-auto font-medium">Runs per {unit}</span>
         <Key className="bg-muted-foreground">Did not fail</Key><Key className="bg-destructive">Failed or cut off</Key>

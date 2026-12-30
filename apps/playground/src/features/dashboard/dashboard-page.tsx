@@ -38,7 +38,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
       </div>
       {problem && <p role="alert" className="text-destructive">{problem}</p>}
       {value && <>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <dl className="-mx-4 grid shrink-0 grid-cols-2 gap-px border-y bg-border lg:grid-cols-4">
           <Tile label="Runs">{tokens(value.all.runs)}</Tile>
           <Tile label="Failed or cut off" note={value.all.runs > 0 ? share.format(value.all.failed / value.all.runs) : undefined}>{tokens(value.all.failed)}</Tile>
           <Tile label="Median time of an agent run">{duration(value.agents.medianMs) || "–"}</Tile>
@@ -47,7 +47,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
         <RunChart buckets={value.buckets} span={span} />
         <Section title="Agents and graphs">
           {value.sources.length === 0 ? <p className="text-muted-foreground">Nothing on this server stores its runs.</p> : (
-            <div className="min-w-0 rounded-lg border">
+            <div className="bleed">
               <Table>
                 <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Kind</TableHead><TableHead className="text-right">Runs</TableHead><TableHead className="text-right">Failed</TableHead><TableHead className="text-right">Median time</TableHead><TableHead className="text-right">Tokens</TableHead></TableRow></TableHeader>
                 <TableBody>
@@ -78,5 +78,5 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return <section aria-label={title} className="flex min-w-0 flex-col gap-2"><h3 className="font-medium">{title}</h3>{children}</section>;
 }
 function Tile({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
-  return <div className="flex flex-col gap-1 rounded-lg border p-4"><dt className="text-muted-foreground">{label}</dt><dd className="flex items-baseline gap-2"><span className="text-2xl font-semibold">{children}</span>{note && <span className="text-muted-foreground">{note}</span>}</dd></div>;
+  return <div className="flex flex-col gap-2 bg-background px-4 py-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="flex items-baseline gap-2"><span className="text-2xl font-medium tracking-tight tabular-nums">{children}</span>{note && <span className="text-muted-foreground">{note}</span>}</dd></div>;
 }

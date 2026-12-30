@@ -8,9 +8,9 @@ import type { RunTexts } from "@/lib/run-texts";
 export function RunTable({ rows, picked, onPick, texts }: { rows: readonly Row[]; picked?: string; onPick: (row: Row) => void; texts?: ReadonlyMap<string, RunTexts> }) {
   const withTokens = rows.some(({ run }) => !("runId" in run));
   return (
-    <div className="min-w-0 rounded-lg border">
+    <div className="bleed">
       <Table>
-        <TableHeader className="bg-muted/50"><TableRow>
+        <TableHeader><TableRow>
           <TableHead>Status</TableHead><TableHead>Name</TableHead>{texts && <><TableHead>Input</TableHead><TableHead>Output</TableHead></>}
           <TableHead>Started</TableHead><TableHead className="text-right">Time</TableHead>{withTokens && <TableHead className="text-right">Tokens</TableHead>}
         </TableRow></TableHeader>

@@ -49,9 +49,9 @@ function Monitor({ client, agentId, agentIds, filter = {}, scorers, locked, show
       {rows?.length === 0 && <Empty>No scores in this time. Real runs are scored when your code calls <code>evals.monitor.run({"{ agentId, scorers }"})</code>, for example with a timer, for an agent that is in <code>new Evals({"{ agents }"})</code>. Feedback comes from your own page, or from Traces.</Empty>}
       {rows && rows.length > 0 && (
         <Section title="Scores by day">
-          <div className="min-w-0 rounded-lg border">
+          <div className="bleed">
             <Table>
-              <TableHeader className="bg-muted/50"><TableRow><TableHead>Scorer</TableHead><TableHead className="text-right">Average</TableHead><TableHead className="text-right">Failed</TableHead><TableHead className="text-right">Scores</TableHead><TableHead className="text-right">Broken</TableHead><TableHead>Average of each day, from 0 to 1</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Scorer</TableHead><TableHead className="text-right">Average</TableHead><TableHead className="text-right">Failed</TableHead><TableHead className="text-right">Scores</TableHead><TableHead className="text-right">Broken</TableHead><TableHead>Average of each day, from 0 to 1</TableHead></TableRow></TableHeader>
               <TableBody>
                 {rows.map(row => (
                   <TableRow key={row.scorer ?? ""}>
@@ -76,9 +76,9 @@ function Monitor({ client, agentId, agentIds, filter = {}, scorers, locked, show
         </div>
         {latest?.items.length === 0 && <Empty>No scores.</Empty>}
         {latest && latest.items.length > 0 && (
-          <div className="min-w-0 rounded-lg border">
+          <div className="bleed">
             <Table>
-              <TableHeader className="bg-muted/50"><TableRow><TableHead>Run started</TableHead><TableHead>Scorer</TableHead><TableHead className="text-right">Score</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Run started</TableHead><TableHead>Scorer</TableHead><TableHead className="text-right">Score</TableHead><TableHead>Reason</TableHead></TableRow></TableHeader>
               <TableBody>
                 {latest.items.map(score => (
                   <TableRow key={score.id} data-state={score.id === picked?.id ? "selected" : undefined} className="cursor-pointer" onClick={() => setPicked(score.id === picked?.id ? null : score)}>

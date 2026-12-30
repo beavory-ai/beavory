@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRightIcon, PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
+import { PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
 import { Bar } from "@/components/bar";
 import { Lane } from "@/components/lane";
 import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
@@ -19,6 +20,7 @@ import { routePath, type Route } from "@/lib/route";
 
 /** From here there is room for all lanes; below, the chats and the configuration take turns. */
 const ROOMY = "(min-width: 80rem)";
+type DetailsTab = "agent" | "trace";
 export interface Open { agentId: string; chat: Chat; key: number }
 
 interface Props {
@@ -37,7 +39,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   const [chats, setChats] = useState<readonly ThreadData[]>([]), [problem, setProblem] = useState("");
   const beside = useMedia(DETAILS_BESIDE), roomy = useMedia(ROOMY);
   const [chatsOpen, setChatsOpen] = useState(roomy), [chatOpen, setChatOpen] = useState(true), [detailsOpen, setDetailsOpen] = useState(false);
-  const [panes, setPanes] = useState({ agent: true, trace: true }), [sheet, setSheet] = useState<"chats" | "details" | null>(null);
+  const [tab, setTab] = useState<DetailsTab>("agent"), [sheet, setSheet] = useState<"chats" | "details" | null>(null);
   const chatsShown = chatsOpen && (roomy || !detailsOpen);
   const openChats = (open: boolean) => { setChatsOpen(open); if (open && !roomy) setDetailsOpen(false); };
   // One of the two areas is always open.
@@ -74,7 +76,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   };
   // One that lost its place, on a wider window or under another page, does not come back by itself.
   useEffect(() => { if (beside || !active) setSheet(null); }, [beside, active]);
-  const openDetails = (panes: { agent: boolean; trace: boolean }) => { setPanes(panes); if (beside) setDetailsOpen(true); else setSheet("details"); };
+  const openDetails = (tab: DetailsTab) => { setTab(tab); if (beside) setDetailsOpen(true); else setSheet("details"); };
   // The list and a message under way outlive a render, so both call the latest version of what they were given.
   const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, remove: async (_id: string) => { } });
   latest.current = {
@@ -96,7 +98,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
         ...(context === undefined ? {} : { context: context as SendOptions["context"] }),
       };
     } catch (error) {
-      openDetails({ agent: true, trace: false });
+      openDetails("agent");
       throw error;
     }
   };
@@ -109,15 +111,14 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
       <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto"><ChatList agentId={agent.id} chats={chats} current={threadId} {...actions} /></nav>
     </div>
   );
-  /** Beside each other when they have the page for themselves. */
-  const across = beside && !chatOpen;
   const details = (
-    <div className={"flex min-h-0 flex-1 " + (across ? "" : "flex-col")}>
-      <Pane title="Agent" open={panes.agent} onOpen={agent => setPanes({ ...panes, agent })} fixed={across} className={across ? "w-96 shrink-0 border-r" : "min-h-0 flex-1"}>
-        <div className="h-full overflow-y-auto p-3"><AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
-      </Pane>
-      <Pane title="Trace" open={panes.trace} onOpen={trace => setPanes({ ...panes, trace })} fixed={across} className="min-h-0 min-w-0 flex-1"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></Pane>
-    </div>
+    <Tabs value={tab} onValueChange={value => setTab(value as DetailsTab)} className="h-full min-h-0 flex-1 gap-0">
+      <div className="flex h-11 shrink-0 items-center border-b px-3"><TabsList><TabsTrigger value="agent" className="px-3">Agent</TabsTrigger><TabsTrigger value="trace" className="px-3">Trace</TabsTrigger></TabsList></div>
+      <TabsContent value="agent" className="min-h-0 overflow-y-auto p-3">
+        <div className="max-w-2xl"><AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
+      </TabsContent>
+      <TabsContent value="trace" className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
+    </Tabs>
   );
   return (
     <>
@@ -134,7 +135,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
           <Lane title="Chat" heading={title} bare={!beside} open={!beside || chatOpen} onOpen={openChat} className="flex-1">
             <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
               onEdited={copy => show(at(copy.get().threadId), copy)}
-              onShowRun={ids => { setShown(ids); openDetails({ agent: false, trace: true }); }} />
+              onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
           </Lane>
           {beside && <Lane title="Configuration" side="right" open={detailsOpen} onOpen={openLane} className={chatOpen ? "w-96 shrink-0 xl:w-md" : "flex-1"}>{detailsOpen && details}</Lane>}
         </div>
@@ -145,20 +146,5 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
         <Side side="right" title="Configuration" open={sheet === "details" && !locked && active} onOpen={open => setSheet(open ? "details" : null)}><div className="flex h-full min-h-0 flex-col pt-10">{details}</div></Side>
       </>}
     </>
-  );
-}
-
-/** One of the two parts of a lane, below each other; `fixed` when there is no need to fold it. */
-function Pane({ title, open, onOpen, fixed, className, children }: { title: string; open: boolean; onOpen: (open: boolean) => void; fixed: boolean; className: string; children: React.ReactNode }) {
-  const shown = open || fixed;
-  return (
-    <section aria-label={title} className={"flex flex-col " + (shown ? className : "shrink-0")}>
-      {fixed ? <h4 className="flex h-9 shrink-0 items-center border-b bg-muted/50 px-3 text-sm font-medium">{title}</h4> : (
-        <button type="button" aria-expanded={open} onClick={() => onOpen(!open)} className="flex h-9 shrink-0 items-center gap-1.5 border-b bg-muted/50 px-3 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset">
-          <ChevronRightIcon className={"size-4 text-muted-foreground transition-transform motion-reduce:transition-none " + (open ? "rotate-90" : "")} />{title}
-        </button>
-      )}
-      <div hidden={!shown} className="min-h-0 flex-1">{children}</div>
-    </section>
   );
 }

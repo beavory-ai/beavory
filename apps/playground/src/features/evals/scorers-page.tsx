@@ -21,9 +21,9 @@ function ScorerTable({ client, scorers, show }: { client: BeavoryClient; scorers
       <p className="text-muted-foreground">A scorer gives an answer a score from 0 to 1. One without a number to pass from decides by yes or no, or only informs. Change them in your code, and choose them in each dataset.</p>
       <Problem>{problem}</Problem>
       {scorers.length === 0 ? <Empty>The server's code defines none. Add them with <code>new Evals({"{ scorers }"})</code>. The checks of each case count without them.</Empty> : (
-        <div className="min-w-0 rounded-lg border">
+        <div className="bleed">
           <Table>
-            <TableHeader className="bg-muted/50"><TableRow><TableHead>Name</TableHead><TableHead>Scored by</TableHead><TableHead>Passes from</TableHead><TableHead>What it looks for</TableHead><TableHead>Used by</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Scored by</TableHead><TableHead>Passes from</TableHead><TableHead>What it looks for</TableHead><TableHead>Used by</TableHead></TableRow></TableHeader>
             <TableBody>
               {scorers.map(({ id, min, judge }) => (
                 <TableRow key={id}>

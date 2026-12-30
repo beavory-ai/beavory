@@ -61,9 +61,9 @@ export function ExperimentView({ client, agents, experimentId, locked, onDataset
       <Choice label="Result" className="self-start" value={status} onChange={value => { setStatus(value as Status); setLimit(PER_PAGE); setPicked(null); }} options={[[ALL, "All results"], ...STATUSES.map(value => [value, resultName(value)] as const)]} />
       {results?.length === 0 && <Empty>{running ? "The first answers are on their way." : "No results."}</Empty>}
       {results && results.length > 0 && (
-        <div className="min-w-0 rounded-lg border">
+        <div className="bleed">
           <Table>
-            <TableHeader className="bg-muted/50"><TableRow><TableHead>Result</TableHead><TableHead>Question</TableHead><TableHead>Answer</TableHead>{scorers.map(({ id }) => <TableHead key={id} className="text-right">{id}</TableHead>)}<TableHead className="text-right">Time</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Result</TableHead><TableHead>Question</TableHead><TableHead>Answer</TableHead>{scorers.map(({ id }) => <TableHead key={id} className="text-right">{id}</TableHead>)}<TableHead className="text-right">Time</TableHead></TableRow></TableHeader>
             <TableBody>
               {results.map(result => (
                 <TableRow key={result.id} data-state={result.id === picked ? "selected" : undefined} className="cursor-pointer" onClick={() => setPicked(result.id === picked ? null : result.id)}>

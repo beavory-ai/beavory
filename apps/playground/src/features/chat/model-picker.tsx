@@ -59,5 +59,5 @@ export function ModelPicker({ store, agent, settings, onSettings, attempt }: Pro
 }
 
 function Pill({ label, children, ...props }: { label: string } & React.ComponentProps<typeof Button>) {
-  return <Button type="button" variant="outline" size="sm" className="min-w-0 max-w-56 rounded-full font-normal text-foreground" aria-label={label} {...props}><span className="truncate">{children}</span><ChevronDownIcon className="text-muted-foreground" /></Button>;
+  return <Button type="button" variant="outline" size="sm" className="min-w-0 max-w-56 font-normal text-foreground" aria-label={label} {...props}><span className="truncate">{children}</span><ChevronDownIcon className="text-muted-foreground" /></Button>;
 }

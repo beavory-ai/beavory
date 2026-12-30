@@ -15,7 +15,7 @@ export function SettingsPage({ connection }: { connection: Connection }) {
   const [theme, setTheme] = useState(savedTheme), { status } = useStore(connection);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8 text-sm">
+      <div className="flex w-full flex-col divide-y px-4 text-sm">
         <Group title="Appearance">
           <Row title="Theme" help="How the playground looks in this browser."><Choice label="Theme" className="w-36" value={theme} options={THEMES} onChange={value => { chooseTheme(value as Theme); setTheme(value as Theme); }} /></Row>
         </Group>
@@ -36,11 +36,11 @@ export function SettingsPage({ connection }: { connection: Connection }) {
 }
 
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section aria-label={title} className="flex flex-col gap-3"><h3 className="font-medium">{title}</h3><div className="divide-y rounded-lg border">{children}</div></section>;
+  return <section aria-label={title} className="grid gap-x-8 gap-y-2 py-6 md:grid-cols-[14rem_1fr]"><h3 className="pt-3 font-medium">{title}</h3><div className="divide-y">{children}</div></section>;
 }
 function Row({ title, help, children }: { title: string; help: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
+    <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
       <div className="min-w-0"><p>{title}</p><p className="text-muted-foreground">{help}</p></div>
       <div className="min-w-0 text-muted-foreground wrap-anywhere">{children}</div>
     </div>

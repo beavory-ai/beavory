@@ -17,9 +17,9 @@ function checksText({ includes = [], excludes = [], calls = [], notCalls = [], a
 export function CasesTable({ cases, picked, onPick }: { cases: readonly EvalCaseData[]; picked: string | null; onPick: (id: string) => void }) {
   if (!cases.length) return <Empty>No cases yet. Write one with New case, or open a run in Traces and choose Add to dataset.</Empty>;
   return (
-    <div className="min-w-0 rounded-lg border">
+    <div className="bleed">
       <Table>
-        <TableHeader className="bg-muted/50"><TableRow><TableHead>Question</TableHead><TableHead>Checks</TableHead><TableHead className="text-right">Saved answers</TableHead><TableHead>Changed</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>Question</TableHead><TableHead>Checks</TableHead><TableHead className="text-right">Saved answers</TableHead><TableHead>Changed</TableHead></TableRow></TableHeader>
         <TableBody>
           {cases.map(({ id, input, expected, toolResults, approvals, updatedAt }) => (
             <TableRow key={id} data-state={id === picked ? "selected" : undefined} className="cursor-pointer" onClick={() => onPick(id)}>

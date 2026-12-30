@@ -138,13 +138,13 @@ function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean;
   useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
   const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
     <SidebarMenuItem key={title}>
-      <SidebarMenuButton tooltip={title} aria-label={route.page === "alerts" ? alerts.label : undefined} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
+      <SidebarMenuButton tooltip={title} className="text-muted-foreground data-active:text-foreground" aria-label={route.page === "alerts" ? alerts.label : undefined} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
       {route.page === "alerts" && alerts.text && <SidebarMenuBadge aria-hidden className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">{alerts.text}</SidebarMenuBadge>}
     </SidebarMenuItem>
   );
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader><div className="flex h-7 items-center gap-2 overflow-hidden px-1 text-sm font-medium"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
+      <SidebarHeader><div className="flex h-8 items-center gap-2 overflow-hidden px-1 text-base font-semibold tracking-tight"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
       <SidebarContent>
         {MENU.map(([name, ids]) => (
           <SidebarGroup key={ids[0]} role={name ? "group" : undefined} aria-label={name || undefined}>

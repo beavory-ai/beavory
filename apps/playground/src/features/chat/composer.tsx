@@ -74,13 +74,13 @@ export function Composer({ running, onSend, onStop, controls, children }: Props)
           }} />
         <PromptInputFooter>
           <PromptInputTools>
-            <PromptInputButton variant="outline" className="rounded-full" aria-label="Attach files" onClick={() => picker.current?.click()}><PlusIcon /></PromptInputButton>
+            <PromptInputButton variant="outline" aria-label="Attach files" onClick={() => picker.current?.click()}><PlusIcon /></PromptInputButton>
             <input ref={picker} type="file" multiple hidden onChange={event => { void attach([...event.target.files ?? []]); event.target.value = ""; }} />
           </PromptInputTools>
           <PromptInputTools>
             {controls(attempt)}
-            {running && <PromptInputButton variant="outline" className="rounded-full" aria-label="Stop" onClick={() => void attempt(onStop)}><SquareIcon className="fill-current" /></PromptInputButton>}
-            <PromptInputButton type="submit" variant="default" className="rounded-full" aria-label="Send" disabled={empty || busy}><ArrowUpIcon /></PromptInputButton>
+            {running && <PromptInputButton variant="outline" aria-label="Stop" onClick={() => void attempt(onStop)}><SquareIcon className="fill-current" /></PromptInputButton>}
+            <PromptInputButton type="submit" variant="default" aria-label="Send" disabled={empty || busy}><ArrowUpIcon /></PromptInputButton>
           </PromptInputTools>
         </PromptInputFooter>
       </PromptInput>

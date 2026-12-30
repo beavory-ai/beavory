@@ -38,9 +38,9 @@ function DatasetList({ client, agents, scorers, locked, show }: Props & { scorer
       <Problem>{problem}</Problem>
       {datasets?.length === 0 && <Empty>No datasets yet. Create one here, or add a run to one from Traces.</Empty>}
       {datasets && datasets.length > 0 && (
-        <div className="min-w-0 rounded-lg border">
+        <div className="bleed">
           <Table>
-            <TableHeader className="bg-muted/50"><TableRow><TableHead>Name</TableHead><TableHead>Agent</TableHead><TableHead>Scorers</TableHead><TableHead>Description</TableHead><TableHead>Changed</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Agent</TableHead><TableHead>Scorers</TableHead><TableHead>Description</TableHead><TableHead>Changed</TableHead></TableRow></TableHeader>
             <TableBody>
               {datasets.map(({ id, agentId, scorers, description, updatedAt }) => (
                 <TableRow key={id} className="cursor-pointer" onClick={() => show({ page: "datasets", datasetId: id })}>

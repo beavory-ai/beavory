@@ -140,7 +140,8 @@ test("works on a phone's width and by keyboard", async context => {
   }
   expect(reached).toEqual(expect.arrayContaining(["Chats", "Configuration", "Approve", "Reject", "Message"]));
   await page.getByRole("button", { name: "Configuration", exact: true }).press("Enter");
-  await page.getByRole("dialog", { name: "Configuration" }).getByRole("region", { name: "Trace" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
+  await page.getByRole("dialog", { name: "Configuration" }).getByRole("tab", { name: "Trace" }).click();
+  await page.getByRole("dialog", { name: "Configuration" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Configuration" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
@@ -176,7 +177,8 @@ test("the chat and the configuration fold, and one of them is always open", asyn
   await composer(page).fill("half a message");
   await lane("Configuration").click();
   await page.getByRole("button", { name: "Agent: assistant" }).waitFor();
-  await page.getByRole("region", { name: "Trace" }).waitFor();
+  await page.getByRole("tab", { name: "Trace" }).click();
+  await page.getByText("Run the agent to see each turn").or(page.getByText("Runs of this agent are not stored")).waitFor();
   await lane("Chat").click();
   expect([await composer(page).isVisible(), await lane("Chats").isVisible()]).toEqual([false, false]);
   // Folding the last open one opens the other, with what was written in it.
@@ -531,6 +533,9 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("row", { name: "polite Code 0.5" }).getByRole("button", { name: "orders" }).waitFor();
   expect(await evals.monitor.run({ agentId: "support", scorers: ["polite"], since: "2020-01-01" })).toMatchObject({ scored: 1 });
   await menu("Monitor");
+  // Nothing is picked yet, so the scores have the whole page.
+  await page.getByRole("heading", { name: "Latest scores" }).waitFor();
+  expect(await page.getByRole("main").getByRole("complementary").count()).toBe(0);
   await page.getByRole("row", { name: /^polite 1\.00 0 1 0/ }).waitFor();
   await page.getByRole("row", { name: /^Users' feedback 1\.00 0 1 0/ }).waitFor();
   await page.getByRole("combobox", { name: "Scorer" }).click();

@@ -26,9 +26,9 @@ export function ExperimentsTable({ client, agents, experiments, withDataset, cho
   return (
     <>
       <div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={picked.length !== 2} onClick={compare}>Compare</Button><p className="text-xs text-muted-foreground">{picked.length === 2 ? "The older one is the baseline." : first ? `Tick another one of ${first.datasetId}.` : "Tick two of the same dataset to compare them."}</p></div>
-      <div className="min-w-0 rounded-lg border">
+      <div className="bleed">
         <Table>
-          <TableHeader className="bg-muted/50"><TableRow>
+          <TableHeader><TableRow>
             <TableHead className="w-8"><span className="sr-only">Compare</span></TableHead><TableHead>Started</TableHead>{withDataset && <TableHead>Dataset</TableHead>}<TableHead>Agent</TableHead><TableHead>Prompt</TableHead><TableHead>Model</TableHead><TableHead className="text-right">Passed</TableHead>
             {scorers.map(id => <TableHead key={id} className="text-right">{id}</TableHead>)}<TableHead>Status</TableHead>
           </TableRow></TableHeader>

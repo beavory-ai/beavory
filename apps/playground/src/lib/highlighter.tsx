@@ -14,7 +14,6 @@ const languages = {
   html: () => import("shiki/langs/html.mjs"),
   javascript: () => import("shiki/langs/javascript.mjs"),
   json: () => import("shiki/langs/json.mjs"),
-  jsx: () => import("shiki/langs/jsx.mjs"),
   markdown: () => import("shiki/langs/markdown.mjs"),
   python: () => import("shiki/langs/python.mjs"),
   sql: () => import("shiki/langs/sql.mjs"),
@@ -25,6 +24,8 @@ const languages = {
 
 const aliases: Record<string, keyof typeof languages> = {
   js: "javascript",
+  // Reads it too, and is one grammar less to download with the CLI.
+  jsx: "tsx",
   md: "markdown",
   py: "python",
   sh: "bash",

@@ -5,7 +5,7 @@ import { ModelSelector } from "@/components/ai-elements/model-selector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Empty, Field, PanelForm, Problem, useAction, useUnsaved } from "@/features/evals/parts";
+import { Field, Note, PanelForm, Problem, useAction, useUnsaved } from "@/features/evals/parts";
 import { usePolled } from "@/hooks/use-polled";
 import type { ChatStore } from "@/lib/chat-store";
 import { promptOf, startOptions } from "@/lib/datasets";
@@ -27,12 +27,12 @@ export function RunForm({ client, store, agent, datasetId, onStart }: { client: 
     store.models(agent).then(list => { if (current) setModels(list); }, () => { });
     return () => { current = false; };
   }, [store, agent, stored]);
-  if (!agent) return <div className="p-4"><Empty>This server no longer has the agent of this dataset.</Empty></div>;
+  if (!agent) return <div className="p-4"><Note>This server no longer has the agent of this dataset.</Note></div>;
   const own = `${agent.model.providerId}/${agent.model.modelId}`, total = (cases ?? 0) * (Number(repeat) || 0);
   return (
     <PanelForm label="Run experiment" onSubmit={() => void act(async () => { const { id } = await client.evals.experiments.start({ datasetId, ...startOptions({ prompt, model, repeat }, agent.instructions) }); onStart(id); })}
       footer={<><p className="mr-auto text-xs text-muted-foreground">{total ? `Asks the model for ${total} ${total === 1 ? "answer" : "answers"}.` : ""} Tools do not run, except those the server's code lists in <code>realTools</code>.</p><Button type="submit" size="sm" disabled={busy || cases === 0}><PlayIcon />Run</Button></>}>
-      {cases === 0 && <Empty>This dataset has no cases yet.</Empty>}
+      {cases === 0 && <Note>This dataset has no cases yet.</Note>}
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Model</span>
         {models.length > 1 ? <ModelSelector models={models} selected={model?.id ?? own} onSelect={id => setModel(id === own ? null : models.find(one => one.id === id)!)}

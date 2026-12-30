@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ThreadClient } from "@beavory/client";
+import { ActivityIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { TraceView } from "@/features/inspector/trace-view";
 import { usePicked } from "@/hooks/use-store";
@@ -34,9 +36,9 @@ export function RunPanel({ chat, stored, shown }: { chat: Chat; stored: boolean;
     return () => { current = false; };
   }, [chat, threadId, moment]);
   useEffect(() => setPicked(null), [shown, streamId]);
-  if (!stored) return <p className="p-3 text-sm text-muted-foreground">Runs of this agent are not stored. Register it through a Controller to keep them.</p>;
+  if (!stored) return <EmptyState icon={ActivityIcon} title="Runs of this agent are not stored">Register it through a Controller to keep them.</EmptyState>;
   if (problem) return <p role="alert" className="p-3 text-sm text-destructive">{problem}</p>;
-  if (!runs?.length) return <p className="p-3 text-sm text-muted-foreground">{running ? "Running" : "Run the agent to see each turn, model call and tool call here, with its time and tokens."}</p>;
+  if (!runs?.length) return <EmptyState icon={ActivityIcon} title={running ? "Running" : "No runs yet"}>{!running && "Each turn, model call and tool call shows here, with its time and tokens."}</EmptyState>;
   const run = runs.find(({ stream }) => stream.id === picked) ?? runs.find(({ stream }) => stream.outputMessageIds.some(id => shown.includes(id))) ?? runs[0]!;
   return (
     <div className="flex h-full min-h-0 flex-col">

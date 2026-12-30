@@ -4,13 +4,13 @@ import { ChevronLeftIcon, FlaskConicalIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CaseForm, CasesTable } from "@/features/evals/cases";
 import { ScorerList } from "@/features/evals/datasets-page";
-import { Empty, Field, PanelForm, Problem, Remove, useAction, useLeave, useUnsaved, type Scorers } from "@/features/evals/parts";
+import { Field, Note, PanelForm, Problem, Remove, type Scorers, useAction, useLeave, useUnsaved } from "@/features/evals/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
 import { readAll } from "@/lib/read-all";
 import type { Route } from "@/lib/route";
 
-const PANEL_WIDTH = "w-[28rem] xl:w-[34rem]";
+const PANEL_SIZE = 480;
 /** People change cases, not the page: they are read again after a change, and now and then for the changes of others. */
 const CASES_EVERY_MS = 60_000;
 const NEW_CASE = "new case", SETTINGS = "settings", CASE = "case";
@@ -29,7 +29,7 @@ export function DatasetView({ client, datasetId, scorers, locked, show }: { clie
     : panel.kind === SETTINGS ? <DatasetForm client={client} dataset={dataset} scorers={scorers} onSaved={refresh} onDeleted={all} />
       : panel.kind === NEW_CASE ? <CaseForm key={NEW_CASE} client={client} datasetId={datasetId} onSaved={refreshCases} onDone={close} />
         : picked ? <CaseForm key={picked.id} client={client} datasetId={datasetId} evalCase={picked} onSaved={refreshCases} onDone={close} />
-          : <div className="p-4"><Empty>This case was deleted.</Empty></div>;
+          : <div className="p-4"><Note>This case was deleted.</Note></div>;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-sm">
@@ -42,7 +42,7 @@ export function DatasetView({ client, datasetId, scorers, locked, show }: { clie
         </div>
       </div>
       {(problem || casesProblem) && <div className="border-b px-4 py-2"><Problem>{problem || casesProblem}</Problem></div>}
-      <Split title={panel ? TITLES[panel.kind] : ""} width={PANEL_WIDTH} locked={locked} onClose={() => leave(close)} details={details}>
+      <Split title={panel ? TITLES[panel.kind] : ""} id="dataset" size={PANEL_SIZE} locked={locked} onClose={() => leave(close)} details={details}>
         {cases && <CasesTable cases={cases} picked={panel?.kind === CASE ? panel.id : null} onPick={id => leave(() => setPanel(id === picked?.id ? null : { kind: CASE, id }))} />}
       </Split>
     </div>

@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type { AgentInfo, BeavoryClient } from "@beavory/client";
-import { PlusIcon } from "lucide-react";
+import { DatabaseIcon, PlusIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -8,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DatasetView } from "@/features/evals/dataset-view";
-import { Empty, Field, PanelForm, Problem, useAction, WithEvals, type Scorers } from "@/features/evals/parts";
+import { Field, Note, PanelForm, Problem, type Scorers, WithEvals, useAction } from "@/features/evals/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
 import { time } from "@/lib/format";
@@ -17,7 +18,7 @@ import type { Route } from "@/lib/route";
 
 interface Props { client: BeavoryClient; agents: readonly AgentInfo[]; datasetId: string | null; locked: boolean; show: (route: Route) => void }
 
-const PANEL_WIDTH = "w-[26rem]";
+const PANEL_SIZE = 416;
 
 /** Questions with what a good answer has. */
 export function DatasetsPage(props: Props) {
@@ -29,14 +30,14 @@ function DatasetList({ client, agents, scorers, locked, show }: Props & { scorer
   const [adding, setAdding] = useState(false);
   const { value: datasets, problem } = usePolled(useCallback(() => readAll(options => client.evals.datasets.list(options)), [client]));
   return (
-    <Split title="New dataset" width={PANEL_WIDTH} locked={locked} onClose={() => setAdding(false)}
+    <Split title="New dataset" id="datasets" size={PANEL_SIZE} locked={locked} onClose={() => setAdding(false)}
       details={adding ? <NewDataset agents={agents} scorers={scorers} onCreate={async values => { const { id } = await client.evals.datasets.create(values); show({ page: "datasets", datasetId: id }); }} /> : null}>
       <div className="flex items-center justify-between gap-2">
         <p className="text-muted-foreground">A dataset is a list of questions for one agent, each with what a good answer has.</p>
         <Button size="sm" aria-pressed={adding} onClick={() => setAdding(!adding)}><PlusIcon />New dataset</Button>
       </div>
       <Problem>{problem}</Problem>
-      {datasets?.length === 0 && <Empty>No datasets yet. Create one here, or add a run to one from Traces.</Empty>}
+      {datasets?.length === 0 && <EmptyState icon={DatabaseIcon} title="No datasets yet">Create one here, or add a run to one from Traces.</EmptyState>}
       {datasets && datasets.length > 0 && (
         <div className="bleed">
           <Table>
@@ -81,7 +82,7 @@ export function ScorerList({ scorers, chosen, onChange }: { scorers: Scorers; ch
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1.5 text-sm font-medium">Scorers</legend>
-      {!scorers.length && !gone.length && <Empty>The server's code defines none. The checks of each case still count.</Empty>}
+      {!scorers.length && !gone.length && <Note>The server's code defines none. The checks of each case still count.</Note>}
       {[...scorers, ...gone.map(id => ({ id, min: null, judge: null }))].map(({ id, min, judge }) => (
         <label key={id} className="flex items-start gap-2">
           <Checkbox className="mt-0.5" checked={chosen.includes(id)} onCheckedChange={on => onChange(on ? [...chosen, id] : chosen.filter(other => other !== id))} />

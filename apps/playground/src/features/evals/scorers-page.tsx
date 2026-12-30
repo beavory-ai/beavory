@@ -1,8 +1,10 @@
 import { useCallback } from "react";
 import type { BeavoryClient } from "@beavory/client";
+import { ScaleIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Empty, Problem, WithEvals, type Scorers } from "@/features/evals/parts";
+import { Note, Problem, type Scorers, WithEvals } from "@/features/evals/parts";
 import { usePolled } from "@/hooks/use-polled";
 import { readAll } from "@/lib/read-all";
 import type { Route } from "@/lib/route";
@@ -20,7 +22,7 @@ function ScorerTable({ client, scorers, show }: { client: BeavoryClient; scorers
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
       <p className="text-muted-foreground">A scorer gives an answer a score from 0 to 1. One without a number to pass from decides by yes or no, or only informs. Change them in your code, and choose them in each dataset.</p>
       <Problem>{problem}</Problem>
-      {scorers.length === 0 ? <Empty>The server's code defines none. Add them with <code>new Evals({"{ scorers }"})</code>. The checks of each case count without them.</Empty> : (
+      {scorers.length === 0 ? <EmptyState icon={ScaleIcon} title="No scorers yet">Add them with <code>new Evals({"{ scorers }"})</code>. The checks of each case count without them.</EmptyState> : (
         <div className="bleed">
           <Table>
             <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Scored by</TableHead><TableHead>Passes from</TableHead><TableHead>What it looks for</TableHead><TableHead>Used by</TableHead></TableRow></TableHeader>

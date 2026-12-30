@@ -1,5 +1,7 @@
 import { useState } from "react";
 import type { AgentInfo, BeavoryClient } from "@beavory/client";
+import { PlugIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -16,7 +18,7 @@ export function PluginsPage({ client, store, agents }: Omit<Source, "agent"> & {
   return (
     <div className="flex w-full flex-col gap-6 p-4 text-sm">
       <p className="text-muted-foreground">What each plugin adds to an agent, as it was in the agent's newest run. Add or remove plugins in your code, then restart the server.</p>
-      {agents.length === 0 && <p className="text-muted-foreground">This server has no agents.</p>}
+      {agents.length === 0 && <EmptyState icon={PlugIcon} title="This server has no agents" />}
       {agents.map(agent => (
         <section key={agent.id} aria-label={agent.id} className="flex min-w-0 flex-col gap-2">
           <h3 className="font-medium">{agent.id}</h3>

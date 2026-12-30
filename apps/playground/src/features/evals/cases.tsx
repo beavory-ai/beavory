@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import type { BeavoryClient, EvalCaseData, JsonObject } from "@beavory/client";
-import { XIcon } from "lucide-react";
+import { DatabaseIcon, XIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Json } from "@/features/chat/code";
-import { Empty, Field, PanelForm, Problem, Remove, Section, useAction, useUnsaved } from "@/features/evals/parts";
+import { Field, Note, PanelForm, Problem, Remove, Section, useAction, useUnsaved } from "@/features/evals/parts";
 import { caseText, expectedForm, parseJson, readExpected, withoutEach, type ExpectedForm } from "@/lib/datasets";
 import { time } from "@/lib/format";
 
@@ -15,7 +16,7 @@ function checksText({ includes = [], excludes = [], calls = [], notCalls = [], a
 }
 
 export function CasesTable({ cases, picked, onPick }: { cases: readonly EvalCaseData[]; picked: string | null; onPick: (id: string) => void }) {
-  if (!cases.length) return <Empty>No cases yet. Write one with New case, or open a run in Traces and choose Add to dataset.</Empty>;
+  if (!cases.length) return <EmptyState icon={DatabaseIcon} title="No cases yet">Write one with New case, or open a run in Traces and choose Add to dataset.</EmptyState>;
   return (
     <div className="bleed">
       <Table>

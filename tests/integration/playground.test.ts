@@ -167,32 +167,36 @@ test("another page of the menu keeps the draft", async context => {
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
-test("the chat and the configuration fold, and one of them is always open", async context => {
+test("the columns are as wide as they are dragged, also after a reload and with the keyboard", async context => {
   const server = await start(SERVER, []);
   const opened = await openPage(server.url);
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened;
-  const lane = (name: string) => page.getByRole("button", { name, exact: true }), isOpen = async (name: string) => await lane(name).getAttribute("aria-expanded") === "true";
+  const configuration = page.getByRole("region", { name: "Configuration" }), line = page.getByRole("separator", { name: "Width of the configuration" });
+  const width = async () => (await configuration.boundingBox())!.width;
   await page.getByRole("heading", { name: "What should assistant do?" }).waitFor();
   await page.getByRole("region", { name: "Chat", exact: true }).getByRole("navigation", { name: "Chats" }).waitFor();
-  expect([await isOpen("Chats"), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([true, true, false]);
-  await composer(page).fill("half a message");
-  await lane("Configuration").click();
   await page.getByRole("button", { name: "Agent: assistant" }).waitFor();
-  await page.getByRole("tab", { name: "Trace" }).click();
-  await page.getByText("Run the agent to see each turn").or(page.getByText("Runs of this agent are not stored")).waitFor();
-  await lane("Chat").click();
-  expect([await composer(page).isVisible(), await lane("Chats").isVisible()]).toEqual([false, false]);
-  // Folding the last open one opens the other, with what was written in it.
-  await lane("Configuration").click();
+  await composer(page).fill("half a message");
+  const before = await width(), place = (await line.boundingBox())!;
+  await page.mouse.move(place.x, place.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(place.x + 150, place.y + 200, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round(before - await width())).toBeGreaterThan(120);
   expect(await composer(page).inputValue()).toBe("half a message");
-  expect([await composer(page).isVisible(), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([true, true, false]);
-  // Where there is no room for all, the chats and the configuration take turns.
-  await page.setViewportSize({ width: 1100, height: 800 });
-  await lane("Configuration").click();
-  expect([await isOpen("Chats"), await isOpen("Chat"), await isOpen("Configuration")]).toEqual([false, true, true]);
-  await lane("Chats").click();
-  expect([await isOpen("Chats"), await isOpen("Configuration")]).toEqual([true, false]);
+  const dragged = await width();
+  await page.reload();
+  await page.getByRole("button", { name: "Agent: assistant" }).waitFor();
+  await expect.poll(async () => Math.abs(await width() - dragged)).toBeLessThan(3);
+  await line.press("ArrowLeft");
+  await expect.poll(width).toBeGreaterThan(dragged + 5);
+  await page.getByRole("tab", { name: "Trace" }).click();
+  await page.getByText("No runs yet").or(page.getByText("Runs of this agent are not stored")).waitFor();
+  // All of them still have their room in the narrowest window that shows them beside each other.
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect.poll(async () => { const box = (await configuration.boundingBox())!; return Math.round(box.x + box.width); }).toBeLessThanOrEqual(1024);
+  expect(await width()).toBeGreaterThanOrEqual(319);
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -336,7 +340,7 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   const opened = await openPage(host.url);
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened;
-  await page.getByText("This server has no agents.").waitFor();
+  await page.getByText("This server has no agents").waitFor();
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await page.getByRole("row", { name: "article Graph 0 0" }).click();
   await page.getByRole("textbox", { name: "title" }).fill("Mice");
@@ -374,10 +378,6 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();
   await step("ask legal").getByText("Update").waitFor();
-  // Both sides fold; the drawing stays.
-  await details.getByRole("button", { name: "Run details" }).click();
-  await page.getByRole("button", { name: "Input", exact: true }).click();
-  expect([await step("ask legal").count(), await title.isVisible(), await page.getByRole("button", { name: "ask legal, done" }).isVisible()]).toEqual([0, false, true]);
   await page.setViewportSize(PHONE);
   await page.getByRole("button", { name: "Input", exact: true }).click();
   await page.getByRole("dialog", { name: "Input" }).getByRole("textbox", { name: "title" }).waitFor();
@@ -428,20 +428,18 @@ test("a click in the drawing goes to that step of a long run, as often as it is 
   await toTop();
   await call.click();
   await expect.poll(() => seen(given)).toBe(true);
-  // The place stays while the trace is looked at, or the details are folded.
+  // The place stays while the trace is looked at.
   await details.getByRole("tab", { name: "Trace" }).click();
   await details.getByRole("tabpanel", { name: "Trace" }).waitFor();
+  // The steps and one of them share the column as the reader likes.
+  const tree = details.getByRole("navigation", { name: "Steps" }), wide = (await tree.boundingBox())!.width;
+  await details.getByRole("separator", { name: "Size of the steps" }).press("ArrowRight");
+  await expect.poll(async () => (await tree.boundingBox())!.width).toBeGreaterThan(wide + 5);
   await details.getByRole("tab", { name: "Steps" }).click();
   expect(await seen(given)).toBe(true);
   await page.setViewportSize({ width: 1100, height: 800 });
-  const lane = (name: string) => page.getByRole("button", { name, exact: true });
-  // Where there is no room for all, the input and the details take turns.
-  expect([await lane("Input").getAttribute("aria-expanded"), await lane("Run details").getAttribute("aria-expanded")]).toEqual(["false", "true"]);
-  await lane("Input").click();
-  expect([await lane("Input").getAttribute("aria-expanded"), await lane("Run details").getAttribute("aria-expanded")]).toEqual(["true", "false"]);
   await page.getByRole("button", { name: "report, done" }).click();
   await expect.poll(() => seen(steps.getByRole("listitem", { name: "report" }))).toBe(true);
-  expect(await lane("Input").getAttribute("aria-expanded")).toBe("false");
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -473,7 +471,7 @@ test("the plugins page tells what a plugin added once the agent ran, and a chose
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened;
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
-  await page.getByText("Run this agent once to see its plugins.").waitFor();
+  await page.getByRole("main").getByText("Run this agent once to see its plugins.").waitFor();
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   await send(page, "Do the work");
   await page.getByRole("button", { name: "Approve" }).waitFor();
@@ -518,7 +516,7 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await form.getByRole("textbox", { name: "Name" }).fill("orders");
   await form.getByRole("checkbox", { name: /^polite/ }).click();
   await form.getByRole("button", { name: "Create" }).click();
-  await page.getByText("No cases yet.").waitFor();
+  await page.getByText("No cases yet").waitFor();
   await menu("Traces");
   await page.getByRole("row", { name: /Where is order 7/ }).click();
   await page.getByRole("button", { name: "Good answer" }).click();
@@ -635,7 +633,7 @@ test("says how to add evals to a server without them, and shows no scores in its
   for (const name of ["Datasets", "Experiments", "Scorers", "Monitor"]) {
     await page.getByRole("group", { name: "Evals" }).getByRole("button", { name }).click();
     await page.getByRole("heading", { name }).waitFor();
-    await page.getByText("This server has no evals.").waitFor();
+    await page.getByText("This server has no evals").waitFor();
   }
   await page.getByRole("button", { name: "Traces", exact: true }).click();
   await page.getByRole("row", { name: /Hi/ }).click();

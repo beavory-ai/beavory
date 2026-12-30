@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { AgentInfo, BeavoryClient, GraphRunData, ListedStreamData } from "@beavory/client";
+import { ActivityIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -41,7 +43,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
   // A new list starts at its first page.
   const choose = <T,>(set: (value: T) => void) => (value: T) => { set(value); setLimit(RUNS_PER_PAGE); setPicked(null); };
   return (
-    <Split title="Trace" locked={locked} onClose={() => setPicked(null)} details={!row ? null : (
+    <Split id="traces" title="Trace" locked={locked} onClose={() => setPicked(null)} details={!row ? null : (
       <div key={row.key} className="flex h-full min-h-0 flex-col">
         {listed?.status === CUT_OFF && <div role="region" aria-label="Cut off" className="border-b bg-muted/50 p-3 text-sm"><Continue onContinue={async () => { await continueRun(client, store, agents, row); await refresh(); }} /></div>}
         {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} show={show} />}
@@ -55,7 +57,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
       </div>
       {(problem || (kind === "graphs" && graphsProblem)) && <p role="alert" className="text-destructive">{problem || graphsProblem}</p>}
       {kind === "agents" && <NotStored agents={agents} />}
-      {owners && runs && runs.rows.length === 0 && <p className="text-muted-foreground">{kind === "graphs" && owners.length === 0 ? "This server has no graphs." : "No runs."}</p>}
+      {owners && runs && runs.rows.length === 0 && <EmptyState icon={ActivityIcon} title={kind === "graphs" && owners.length === 0 ? "This server has no graphs" : "No runs"} />}
       {runs && runs.rows.length > 0 && (
         <RunTable rows={runs.rows} picked={picked?.key} onPick={setPicked} texts={texts} />
       )}

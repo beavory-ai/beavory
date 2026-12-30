@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { BeavoryClient, EvalExperimentData } from "@beavory/client";
-import { Trash2Icon } from "lucide-react";
+import { FlaskConicalIcon, Trash2Icon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
@@ -21,7 +22,7 @@ export function useAction() {
 }
 
 export const Problem = ({ children }: { children: string }) => children && <p role="alert" className="text-sm wrap-anywhere text-destructive">{children}</p>;
-export const Empty = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
+export const Note = ({ children }: { children: React.ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
 export function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <section aria-label={title} className="flex min-w-0 flex-col gap-2"><h4 className="font-medium">{title}</h4>{children}</section>;
 }
@@ -30,7 +31,7 @@ export type Scorers = readonly EvalExperimentData["scorers"][number][];
 export function WithEvals({ client, children }: { client: BeavoryClient; children: (scorers: Scorers) => React.ReactNode }) {
   const { value, problem } = useScorers(client);
   if (!value) return problem ? <div className="p-4"><Problem>{problem}</Problem></div> : null;
-  if (!value.scorers) return <div className="p-4"><Empty>This server has no evals. Create them with <code>new Evals({"{ agents, scorers }"})</code> from <code>@beavory/evals</code>, give them to <code>new Beavory({"{ evals }"})</code>, then restart the server.</Empty></div>;
+  if (!value.scorers) return <EmptyState icon={FlaskConicalIcon} title="This server has no evals">Create them with <code>new Evals({"{ agents, scorers }"})</code> from <code>@beavory/evals</code>, give them to <code>new Beavory({"{ evals }"})</code>, then restart the server.</EmptyState>;
   return children(value.scorers);
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AgentInfo, BeavoryClient, EvalExperimentData, EvalResultData, JsonValue } from "@beavory/client";
-import { PlayIcon, SquareIcon } from "lucide-react";
+import { FlaskConicalIcon, PlayIcon, SquareIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { isBad, StatusIcon, statusName } from "@/components/marks";
 import { Button } from "@/components/ui/button";
@@ -9,7 +10,7 @@ import { Json } from "@/features/chat/code";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { Markdown } from "@/features/chat/markdown";
 import { experimentStatus, promptName } from "@/features/evals/experiments-table";
-import { Empty, Field, Problem, Remove, Section, useAction } from "@/features/evals/parts";
+import { Field, Note, Problem, Remove, Section, useAction } from "@/features/evals/parts";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
 import { answersOf, caseText, promptOf, stateOf, type GivenAnswer } from "@/lib/datasets";
@@ -35,9 +36,9 @@ export function ExperimentView({ client, agents, experimentId, locked, onDataset
   const change = (action: () => Promise<unknown>) => act(async () => { await action(); await refresh(); });
   const unfinished = summary.passed + summary.failed < summary.total;
   return (
-    <Split title={picked === PROMPT ? "Prompt" : "Result"} locked={locked} width="w-[50%]" onClose={() => setPicked(null)} details={
+    <Split title={picked === PROMPT ? "Prompt" : "Result"} id="experiment" locked={locked} size="50%" onClose={() => setPicked(null)} details={
       picked === PROMPT ? <div className="h-full overflow-y-auto p-4 text-sm"><Markdown text={promptOf(experiment.instructions)} /></div>
-        : picked === null ? null : result ? <ResultDetails key={result.id} result={result} numbered={experiment.repeat > 1} onAnswer={async answers => { await evals.experiments.answer(experimentId, { resultId: result.id, answers }); await refresh(); }} busy={busy || running} /> : <div className="p-4"><Empty>This result is not in the list any more.</Empty></div>
+        : picked === null ? null : result ? <ResultDetails key={result.id} result={result} numbered={experiment.repeat > 1} onAnswer={async answers => { await evals.experiments.answer(experimentId, { resultId: result.id, answers }); await refresh(); }} busy={busy || running} /> : <div className="p-4"><Note>This result is not in the list any more.</Note></div>
     }>
       <div className="flex flex-wrap items-start gap-x-6 gap-y-2 text-xs">
         <Fact label="Status"><span role="status" className="flex items-center gap-1"><StatusIcon status={state} />{experimentStatus(experiment)}</span></Fact>
@@ -59,7 +60,7 @@ export function ExperimentView({ client, agents, experimentId, locked, onDataset
       <Problem>{failure || problem || resultsProblem}</Problem>
       {experiment.error && <Problem>{`${experiment.error.code}: ${experiment.error.message}`}</Problem>}
       <Choice label="Result" className="self-start" value={status} onChange={value => { setStatus(value as Status); setLimit(PER_PAGE); setPicked(null); }} options={[[ALL, "All results"], ...STATUSES.map(value => [value, resultName(value)] as const)]} />
-      {results?.length === 0 && <Empty>{running ? "The first answers are on their way." : "No results."}</Empty>}
+      {results?.length === 0 && <EmptyState icon={FlaskConicalIcon} title={running ? "The first answers are on their way" : "No results"} />}
       {results && results.length > 0 && (
         <div className="bleed">
           <Table>
@@ -122,10 +123,10 @@ export function ResultDetails({ result, busy, numbered, onAnswer }: { result: Ev
       {tools.length > 0 && <Section title="Tool calls">{tools.map((call, index) => (
         <details key={index} className="rounded-md border px-3 py-2">
           <summary className="cursor-pointer"><StatusIcon status={call.status} label /> <code className="font-mono text-xs">{call.toolName}</code> <span className="text-xs text-muted-foreground">{call.real ? "ran for real" : call.status === "denied" ? "not allowed" : "saved result"}</span></summary>
-          <div className="mt-2 flex flex-col gap-2">{messages && <Json title="Arguments" value={call.arguments} />}{call.error === null ? messages ? <Json title="Result" value={call.output} /> : <Empty>Its arguments and result were too large to keep.</Empty> : <Problem>{call.error}</Problem>}</div>
+          <div className="mt-2 flex flex-col gap-2">{messages && <Json title="Arguments" value={call.arguments} />}{call.error === null ? messages ? <Json title="Result" value={call.output} /> : <Note>Its arguments and result were too large to keep.</Note> : <Problem>{call.error}</Problem>}</div>
         </details>
       ))}</Section>}
-      {messages ? <details><summary className="cursor-pointer font-medium">Messages</summary><div className="mt-2"><Json title="Messages" value={messages} /></div></details> : status !== "error" && <Empty>The messages were too large to keep.</Empty>}
+      {messages ? <details><summary className="cursor-pointer font-medium">Messages</summary><div className="mt-2"><Json title="Messages" value={messages} /></div></details> : status !== "error" && <Note>The messages were too large to keep.</Note>}
     </div>
   );
 }

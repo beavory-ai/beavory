@@ -1,14 +1,19 @@
 import { ChevronDownIcon } from "lucide-react";
+import { Column, Columns, Divider } from "@/components/columns";
 import { isBad, KIND_NAMES, KindIcon, StatusIcon, statusName } from "@/components/marks";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Json } from "@/features/chat/code";
 import { Markdown } from "@/features/chat/markdown";
 import { Content, ModelRequest, RecordedModelRequest, type ReadThread } from "@/features/inspector/model-request";
 import { useReveal } from "@/hooks/use-reveal";
+import { useWide } from "@/hooks/use-wide";
 import { duration, time, tokens } from "@/lib/format";
 import { timeSpan } from "@/lib/run-tree";
 import { whyClosed } from "@/lib/runs";
 import { findItem, type TraceItem } from "@/lib/trace-tree";
+
+/** From this many pixels the steps and one of them lie beside each other. */
+const BESIDE = 480, MIN_STEPS = 120, MIN_STEP = 200;
 
 interface Props {
   root: TraceItem;
@@ -26,12 +31,14 @@ interface Props {
 /** The steps of a run as a tree, and all of the one that was picked: beside it, or below where there is no room. */
 export function TraceView({ root, picked, onPick, turn = null, thread, action }: Props) {
   const item = findItem(root, ({ id }) => id === picked) ?? root;
+  const { place, wide } = useWide<HTMLDivElement>(BESIDE);
   return (
-    <div className="@container h-full min-h-0 min-w-0">
-      <div className="flex h-full min-h-0 flex-col @xl:flex-row">
-        <nav aria-label="Steps" className="max-h-2/5 shrink-0 overflow-y-auto border-b p-2 @xl:max-h-none @xl:w-64 @xl:border-r @xl:border-b-0 @4xl:w-72"><Branch item={item} root={root} branch={root} turn={turn} onPick={onPick} /></nav>
-        <section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><StepDetails key={item.id} item={item} agentId={root.name} thread={thread}>{action?.(item)}</StepDetails></section>
-      </div>
+    <div ref={place} className="flex h-full min-h-0 min-w-0 flex-col">
+      <Columns id="trace" shown={["trace-steps", "trace-step"]} stacked={!wide}>
+        <Column id="trace-steps" size="40%" min={MIN_STEPS}><nav aria-label="Steps" className="@container min-h-0 flex-1 overflow-y-auto p-2"><Branch item={item} root={root} branch={root} turn={turn} onPick={onPick} /></nav></Column>
+        <Divider label="Size of the steps" />
+        <Column id="trace-step" min={MIN_STEP}><section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><StepDetails key={item.id} item={item} agentId={root.name} thread={thread}>{action?.(item)}</StepDetails></section></Column>
+      </Columns>
     </div>
   );
 }
@@ -46,9 +53,9 @@ function Branch({ branch, item, root, turn, onPick }: { branch: TraceItem; item:
           <span className="flex w-full items-center gap-2">
             <KindIcon kind={source.kind} />
             <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-            {/* Names come first in a narrow column; the step itself has its tokens. */}
-            {used !== null && branch !== root && <span className="text-muted-foreground tabular-nums @xl:hidden @4xl:inline">{tokens(used)}</span>}
-            {durationMs !== null && <span className="text-muted-foreground tabular-nums">{duration(durationMs)}</span>}
+            {/* Names come first in a narrow column; the step itself has its tokens and time. */}
+            {used !== null && branch !== root && <span className="text-muted-foreground tabular-nums hidden @xs:inline">{tokens(used)}</span>}
+            {durationMs !== null && <span className="text-muted-foreground tabular-nums hidden @2xs:inline">{duration(durationMs)}</span>}
             {status && <StatusIcon status={status} label />}
           </span>
           {span && <span aria-hidden className="relative ml-7 h-0.5 rounded-full bg-border"><span className={"absolute inset-y-0 min-w-0.5 rounded-full " + (isBad(status) ? "bg-destructive" : "bg-muted-foreground")} style={{ left: span.left + "%", width: span.width + "%" }} /></span>}

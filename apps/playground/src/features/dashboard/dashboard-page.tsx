@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import type { AgentInfo, BeavoryClient } from "@beavory/client";
+import { ActivityIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RunChart } from "@/features/dashboard/run-chart";
@@ -46,7 +48,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
         </dl>
         <RunChart buckets={value.buckets} span={span} />
         <Section title="Agents and graphs">
-          {value.sources.length === 0 ? <p className="text-muted-foreground">Nothing on this server stores its runs.</p> : (
+          {value.sources.length === 0 ? <EmptyState icon={ActivityIcon} title="Nothing on this server stores its runs" /> : (
             <div className="bleed">
               <Table>
                 <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Kind</TableHead><TableHead className="text-right">Runs</TableHead><TableHead className="text-right">Failed</TableHead><TableHead className="text-right">Median time</TableHead><TableHead className="text-right">Tokens</TableHead></TableRow></TableHeader>

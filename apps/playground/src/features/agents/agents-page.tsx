@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HistoryIcon, PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
+import { PanelLeftIcon, PanelRightIcon, PlusIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
 import { Bar } from "@/components/bar";
+import { Column, Columns, Divider } from "@/components/columns";
 import { Lane } from "@/components/lane";
 import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
 import { ChatList, titleOf } from "@/features/threads/chat-list";
-import { DETAILS_BESIDE, ROOMY } from "@/features/system/split";
+import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePicked, useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
@@ -29,20 +30,14 @@ interface Props {
   settings: Settings; onSettings: (settings: Partial<Settings>) => void;
 }
 
-/** Runs one agent. Two areas lie beside each other: the chat, with the list of chats inside it, and the configuration with the trace. */
+/** Runs one agent. Two areas lie beside each other, each as wide as the user drags it: the chat, with the list of chats inside it, and the configuration with the trace. */
 export function AgentsPage({ connection, store, agents, agent, open: { chat, key }, active, show, settings, onSettings }: Props) {
   const state = useStore(connection);
   // Not the whole chat, which changes with every word.
   const threadId = usePicked(chat, view => view.threadId), running = usePicked(chat, view => isRunning(view.state));
   const [chats, setChats] = useState<readonly ThreadData[]>([]), [problem, setProblem] = useState("");
-  const beside = useMedia(DETAILS_BESIDE), roomy = useMedia(ROOMY);
-  const [chatsOpen, setChatsOpen] = useState(roomy), [chatOpen, setChatOpen] = useState(true), [detailsOpen, setDetailsOpen] = useState(false);
+  const beside = useMedia(DETAILS_BESIDE);
   const [tab, setTab] = useState<DetailsTab>("agent"), [sheet, setSheet] = useState<"chats" | "details" | null>(null);
-  const chatsShown = chatsOpen && (roomy || !detailsOpen);
-  const openChats = (open: boolean) => { setChatsOpen(open); if (open && !roomy) setDetailsOpen(false); };
-  // One of the two areas is always open.
-  const openChat = (open: boolean) => { setChatOpen(open); if (!open) setDetailsOpen(true); };
-  const openLane = (open: boolean) => { setDetailsOpen(open); if (!open) setChatOpen(true); };
   const [shown, setShown] = useState<readonly string[]>([]);
   const stored = agent.links.sessions !== undefined, online = state.status === "ready", locked = state.status === "unauthorized";
 
@@ -74,7 +69,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   };
   // One that lost its place, on a wider window or under another page, does not come back by itself.
   useEffect(() => { if (beside || !active) setSheet(null); }, [beside, active]);
-  const openDetails = (tab: DetailsTab) => { setTab(tab); if (beside) setDetailsOpen(true); else setSheet("details"); };
+  const openDetails = (tab: DetailsTab) => { setTab(tab); if (!beside) setSheet("details"); };
   // The list and a message under way outlive a render, so both call the latest version of what they were given.
   const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, remove: async (_id: string) => { } });
   latest.current = {
@@ -109,13 +104,16 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
       <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto"><ChatList agentId={agent.id} chats={chats} current={threadId} {...actions} /></nav>
     </div>
   );
+  /** Once it was looked at, the trace keeps its place; until then nothing is read for it. */
+  const traced = useRef(false);
+  if (tab === "trace") traced.current = true;
   const details = (
     <Tabs value={tab} onValueChange={value => setTab(value as DetailsTab)} className="h-full min-h-0 flex-1 gap-0">
       <div className="flex h-11 shrink-0 items-center border-b px-3"><TabsList><TabsTrigger value="agent" className="px-3">Agent</TabsTrigger><TabsTrigger value="trace" className="px-3">Trace</TabsTrigger></TabsList></div>
       <TabsContent value="agent" className="min-h-0 overflow-y-auto p-3">
         <div className="max-w-2xl"><AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
       </TabsContent>
-      <TabsContent value="trace" keepMounted className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
+      <TabsContent value="trace" keepMounted={traced.current} className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
     </Tabs>
   );
   return (
@@ -127,20 +125,23 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
             <Button variant="ghost" size="icon-sm" aria-label="Configuration" onClick={() => setSheet("details")}><PanelRightIcon /></Button>
           </>}
         </Bar>
-        <div className="flex min-h-0 flex-1 divide-x">
-          <Lane title="Chat" heading={title} bare={!beside} open={!beside || chatOpen} onOpen={openChat} className="flex-1" action={<>
-            <Button variant="ghost" size="xs" aria-expanded={chatsShown} onClick={() => openChats(!chatsShown)}><HistoryIcon />Chats</Button>
-            <Button variant="outline" size="xs" onClick={startNew}><PlusIcon />New chat</Button>
-          </>}>
-            <div className="flex min-h-0 flex-1">
-              {beside && chatsShown && <div className="flex w-60 shrink-0 flex-col border-r">{chatList}</div>}
-              <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
-                onEdited={copy => show(at(copy.get().threadId), copy)}
-                onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
-            </div>
-          </Lane>
-          {beside && <Lane title="Configuration" side="right" open={detailsOpen} onOpen={openLane} className={!chatOpen ? "flex-1" : tab === "trace" ? "w-[30rem] shrink-0 xl:w-[38rem]" : "w-96 shrink-0 xl:w-md"}>{detailsOpen && details}</Lane>}
-        </div>
+        <Columns id="agent" shown={beside ? ["chat", "configuration"] : ["chat"]}>
+          <Column id="chat" min={beside ? 460 : 0}>
+            <Lane title="Chat" heading={title} bare={!beside} action={<Button variant="outline" size="xs" onClick={startNew}><PlusIcon />New chat</Button>}>
+              <Columns id="chat" shown={beside ? ["chats", "messages"] : ["messages"]}>
+                {beside && <Column id="chats" size={200} min={140}>{chatList}</Column>}
+                {beside && <Divider label="Width of the chats" />}
+                <Column id="messages" min={beside ? 300 : 0}>
+                  <ChatScreen key={key} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
+                    onEdited={copy => show(at(copy.get().threadId), copy)}
+                    onShowRun={ids => { setShown(ids); openDetails("trace"); }} />
+                </Column>
+              </Columns>
+            </Lane>
+          </Column>
+          {beside && <Divider label="Width of the configuration" />}
+          {beside && <Column id="configuration" size="46%" min={320}><Lane title="Configuration">{details}</Lane></Column>}
+        </Columns>
       </main>
       {/* Sheets lie above everything, the sign-in too. */}
       {!beside && <>

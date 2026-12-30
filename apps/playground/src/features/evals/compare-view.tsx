@@ -1,7 +1,9 @@
 import { useCallback, useState } from "react";
 import type { BeavoryClient, EvalComparisonData, EvalResultData } from "@beavory/client";
+import { FlaskConicalIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Empty, Problem } from "@/features/evals/parts";
+import { Note, Problem } from "@/features/evals/parts";
 import { ResultDetails } from "@/features/evals/experiment-view";
 import { usePolled } from "@/hooks/use-polled";
 import { caseText, compareRows, PASSED, type Change } from "@/lib/datasets";
@@ -47,7 +49,7 @@ export function CompareView({ client, baselineId, experimentId }: { client: Beav
           </TableBody>
         </Table>
       </div>
-      {rows.length === 0 && <Empty>These experiments have no cases in common.</Empty>}
+      {rows.length === 0 && <EmptyState icon={FlaskConicalIcon} title="These experiments have no cases in common" />}
       {rows.length > 0 && (
         <div className="bleed">
           <Table className="min-w-3xl table-fixed">
@@ -69,7 +71,7 @@ export function CompareView({ client, baselineId, experimentId }: { client: Beav
                   </TableRow>,
                   expanded && (
                     <TableRow key={caseId + " details"} className="hover:bg-transparent"><TableCell colSpan={4} className="p-0 whitespace-normal">
-                      <div className="grid grid-cols-2 divide-x">{[left, right].map((results, index) => <div key={index} className="flex min-w-0 flex-col divide-y">{results.length ? results.map(result => <ResultDetails key={result.id} result={result} numbered={results.length > 1} busy />) : <div className="p-4"><Empty>No result.</Empty></div>}</div>)}</div>
+                      <div className="grid grid-cols-2 divide-x">{[left, right].map((results, index) => <div key={index} className="flex min-w-0 flex-col divide-y">{results.length ? results.map(result => <ResultDetails key={result.id} result={result} numbered={results.length > 1} busy />) : <div className="p-4"><Note>No result.</Note></div>}</div>)}</div>
                     </TableCell></TableRow>
                   ),
                 ];

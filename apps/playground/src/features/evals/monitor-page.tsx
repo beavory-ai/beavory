@@ -1,11 +1,13 @@
 import { useCallback, useState } from "react";
 import type { AgentInfo, BeavoryClient, EvalRunScoreData } from "@beavory/client";
+import { GaugeIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { StatusIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Empty, Problem, Section, WithEvals, type Scorers } from "@/features/evals/parts";
+import { Note, Problem, type Scorers, Section, WithEvals } from "@/features/evals/parts";
 import { NotStored } from "@/features/system/not-stored";
 import { Split } from "@/features/system/split";
 import { usePolled } from "@/hooks/use-polled";
@@ -14,7 +16,7 @@ import { readSome } from "@/lib/read-all";
 import type { MonitorFilter, Route } from "@/lib/route";
 import { lastDays, scoreRows, type ScoreRow } from "@/lib/scores";
 
-const EVERY_MS = 60_000, PER_PAGE = 50;
+const EVERY_MS = 60_000, PER_PAGE = 50, PANEL_SIZE = 416;
 const PERIODS = { "7": "Last 7 days", "30": "Last 30 days", "90": "Last 90 days" } as const;
 const ALL = "all", FEEDBACK = "feedback", FAILED = "failed", PASSED = "passed", BY = "by ";
 const nameOf = (scorer: string | null): string => scorer ?? "Users' feedback";
@@ -43,10 +45,10 @@ function Monitor({ client, agentId, agentIds, filter = {}, scorers, locked, show
   // One that the code no longer has may still have scores.
   const names = [...new Set([...scorers.map(({ id }) => id), ...(rows ?? []).flatMap(({ scorer }) => scorer ?? []), ...(scorer.startsWith(BY) ? [scorer.slice(BY.length)] : [])])];
   return (
-    <Split title="Score" width="w-[26rem]" locked={locked} onClose={() => setPicked(null)} details={picked?.agentId === agentId && <ScoreDetails score={picked} onOpen={() => show({ page: "agents", agentId, threadId: picked.threadId })} />}>
+    <Split title="Score" id="monitor" size={PANEL_SIZE} locked={locked} onClose={() => setPicked(null)} details={picked?.agentId === agentId && <ScoreDetails score={picked} onOpen={() => show({ page: "agents", agentId, threadId: picked.threadId })} />}>
       <div className="flex flex-wrap items-center gap-2"><Choice label="Agent" value={agentId} onChange={choose("agent")} options={agentIds.map(id => [id, id])} /><Choice label="Period" value={period} onChange={choose("period")} options={Object.entries(PERIODS)} /></div>
       <Problem>{problem || latestProblem}</Problem>
-      {rows?.length === 0 && <Empty>No scores in this time. Real runs are scored when your code calls <code>evals.monitor.run({"{ agentId, scorers }"})</code>, for example with a timer, for an agent that is in <code>new Evals({"{ agents }"})</code>. Feedback comes from your own page, or from Traces.</Empty>}
+      {rows?.length === 0 && <EmptyState icon={GaugeIcon} title="No scores in this time">Real runs are scored when your code calls <code>evals.monitor.run({"{ agentId, scorers }"})</code>, for example with a timer, for an agent that is in <code>new Evals({"{ agents }"})</code>. Feedback comes from your own page, or from Traces.</EmptyState>}
       {rows && rows.length > 0 && (
         <Section title="Scores by day">
           <div className="bleed">
@@ -74,7 +76,7 @@ function Monitor({ client, agentId, agentIds, filter = {}, scorers, locked, show
           <Choice label="Scorer" value={scorer} onChange={choose("scorer")} options={[[ALL, "All scorers"], ...names.map(id => [BY + id, id] as const), [FEEDBACK, nameOf(null)]]} />
           <Choice label="Result" value={passed} onChange={choose("result")} options={[[ALL, "Any result"], [FAILED, "Failed"], [PASSED, "Passed"]]} />
         </div>
-        {latest?.items.length === 0 && <Empty>No scores.</Empty>}
+        {latest?.items.length === 0 && <Note>No scores.</Note>}
         {latest && latest.items.length > 0 && (
           <div className="bleed">
             <Table>
@@ -122,7 +124,7 @@ function ScoreDetails({ score, onOpen }: { score: EvalRunScoreData; onOpen: () =
     <div className="flex h-full flex-col items-start gap-4 overflow-y-auto p-4 text-sm">
       <p className="flex items-center gap-1.5 font-medium"><Mark score={score} />{nameOf(score.scorer)} <span className="tabular-nums">{decimal(score.score)}</span></p>
       <p className="text-muted-foreground">Run of {time(score.ranAt)}</p>
-      {score.error ? <Problem>{`${score.error.code}: ${score.error.message}`}</Problem> : score.reason ? <p className="wrap-anywhere whitespace-pre-wrap">{score.reason}</p> : <Empty>No reason was given.</Empty>}
+      {score.error ? <Problem>{`${score.error.code}: ${score.error.message}`}</Problem> : score.reason ? <p className="wrap-anywhere whitespace-pre-wrap">{score.reason}</p> : <Note>No reason was given.</Note>}
       <Button variant="outline" size="sm" onClick={onOpen}>Open the chat</Button>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ActivityIcon, BellIcon, BotIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, ScaleIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { AlertsContext, Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -164,10 +165,6 @@ function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean;
 }
 
 function NoAgent({ id, first, show }: { id: string | null; first: string | undefined; show: (route: Route) => void }) {
-  return (
-    <div className="flex flex-col items-start gap-3 p-4 text-sm">
-      {first === undefined ? <p className="text-muted-foreground">This server has no agents. Register one with <code>agents</code> or <code>controllers</code>, then restart the server.</p>
-        : <><p className="wrap-anywhere text-muted-foreground">This server has no agent {id}.</p><Button size="sm" onClick={() => show({ page: "agents", agentId: first, threadId: null })}>Open {first}</Button></>}
-    </div>
-  );
+  return first === undefined ? <EmptyState icon={BotIcon} title="This server has no agents">Register one with <code>agents</code> or <code>controllers</code>, then restart the server.</EmptyState>
+    : <EmptyState icon={BotIcon} title={`This server has no agent ${id}`} action={<Button size="sm" onClick={() => show({ page: "agents", agentId: first, threadId: null })}>Open {first}</Button>} />;
 }

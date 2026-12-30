@@ -39,7 +39,7 @@ Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
 ## Configuration
 
-The **Agents** page has two areas. **Chat** has the run. **Chats** at its top shows or hides the list of chats inside it, and **New chat** starts another. **Configuration** has two tabs: **Agent** and **Trace**, the trace of the run. The panel icon at the top of each area folds it to a strip or opens it again. Fold the chat to give the whole page to the configuration. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
+The **Agents** page has two areas. **Chat** has the run, with the list of chats inside it, and **New chat** starts another. **Configuration** has two tabs: **Agent** and **Trace**, the trace of the run. Drag the line between two columns to make one wider, here and on the other pages; your browser keeps the sizes. The arrow keys move a line too. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
 
 The tab **Agent** holds what the next run uses:
 
@@ -79,7 +79,7 @@ With a [database](storage.md), a waiting approval survives a restart of the serv
 
 The **Graphs** page draws a [graph](graph/index.md) from top to bottom. At a diamond your code decides which of the dashed lines the run takes, and a small circle waits for all the nodes that lead to it. Drag a node to move it, or the background to move the whole drawing.
 
-Fill in **Input** on the left and click **Run**. It stays there for the next run, and **Run details** opens on the right; the panel icon folds either one. On a narrow screen two buttons at the top open them. The run happens on the drawing: each node shows whether it is running, done, waiting for a person or failed, and how often it ran. When a node calls an agent with [`ctx.signal`](graph/state-and-nodes.md#agents-in-a-graph), the agent appears inside the node, with its tokens, its time, and its model and tool calls one after the other while they happen.
+Fill in **Input** on the left and click **Run**. It stays there for the next run, and **Run details** on the right shows the run. On a narrow screen two buttons at the top open them. The run happens on the drawing: each node shows whether it is running, done, waiting for a person or failed, and how often it ran. When a node calls an agent with [`ctx.signal`](graph/state-and-nodes.md#agents-in-a-graph), the agent appears inside the node, with its tokens, its time, and its model and tool calls one after the other while they happen.
 
 **Steps** in the run details is the run to read from top to bottom: its input, then each node in the order it ran, with its agents, their model and tool calls, and the update it returned. Click a call to open all of it, such as what the model saw. **Trace** has the same run as a tree, with the state that each node was given. A click in the drawing goes to that step in either one. A node that waits for a person asks in the drawing, with **Approve** and **Reject** or a form. When several nodes wait, the graph goes on after the last answer.
 

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BeavoryClient, GraphInfo, GraphRunData, JsonObject } from "@beavory/client";
-import { PlayIcon, SquareIcon } from "lucide-react";
+import { ActivityIcon, PlayIcon, SquareIcon, WorkflowIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
+import { Column, Columns, Divider } from "@/components/columns";
 import { Lane } from "@/components/lane";
 import { StatusIcon } from "@/components/marks";
 import { Side } from "@/components/side";
@@ -13,7 +15,7 @@ import { GraphCanvas, type DrawnNode } from "@/features/graphs/graph-canvas";
 import { OwnRuns } from "@/features/graphs/own-runs";
 import { RunSteps } from "@/features/graphs/run-steps";
 import { TraceView } from "@/features/inspector/trace-view";
-import { DETAILS_BESIDE, ROOMY } from "@/features/system/split";
+import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePolled } from "@/hooks/use-polled";
 import { errorOf } from "@/lib/chat-store";
@@ -39,7 +41,7 @@ export function GraphsPage({ client, graphId, runId, locked, show }: Props) {
   const graph = graphs?.find(({ id }) => id === graphId) ?? (graphId === null ? graphs?.[0] : undefined);
   if (problem && !graphs) return <p role="alert" className="p-4 text-sm text-destructive">{problem}</p>;
   if (!graphs) return null;
-  if (!graph) return <p className="p-4 text-sm text-muted-foreground">{graphs.length ? `This server has no graph ${graphId}.` : "This server has no graphs. Register one with graphs, then restart the server."}</p>;
+  if (!graph) return graphs.length ? <EmptyState icon={WorkflowIcon} title={`This server has no graph ${graphId}`} /> : <EmptyState icon={WorkflowIcon} title="This server has no graphs">Register one with <code>graphs</code>, then restart the server.</EmptyState>;
   return <GraphView key={graph.id} client={client} graphs={graphs} graph={graph} runId={runId} locked={locked} show={show} />;
 }
 
@@ -47,9 +49,8 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
   const { id: graphId } = graph;
   /** With a count, so that a second click on a step goes to it again. */
   const [{ picked, turn }, setPick] = useState<{ picked: string | null; turn: number }>({ picked: null, turn: 0 }), setPicked = (picked: string | null) => setPick(({ turn }) => ({ picked, turn: turn + 1 }));
-  const beside = useMedia(DETAILS_BESIDE), roomy = useMedia(ROOMY), [view, setView] = useState<string>("steps"), [values, setValues] = useState<FormValues>({}), [context, setContext] = useState<FormValues>({});
-  const [inputOpen, setInputOpen] = useState(true), [runOpen, setRunOpen] = useState(runId !== null), [sheet, setSheet] = useState<"input" | "run" | null>(null), inputShown = inputOpen && (roomy || !runOpen);
-  const openInput = (open: boolean) => { setInputOpen(open); if (open && !roomy) setRunOpen(false); };
+  const beside = useMedia(DETAILS_BESIDE), [view, setView] = useState<string>("steps"), [values, setValues] = useState<FormValues>({}), [context, setContext] = useState<FormValues>({});
+  const [sheet, setSheet] = useState<"input" | "run" | null>(null);
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState("");
   /** The run this page started or continued, event by event, until storage has all of it. */
   const [live, setLive] = useState<{ runId: string; progress: GraphProgress } | null>(null);
@@ -62,7 +63,7 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
     return { run, progress: storedProgress(run, steps, agents, failedNodes.current.get(runId)) };
   }, [client, graphId, runId]));
   const following = live?.runId === runId ? live.progress : null, progress = following ?? stored?.progress ?? NO_RUN;
-  useEffect(() => { setPicked(null); setRunOpen(runId !== null); setSheet(null); setFailure(""); }, [runId]);
+  useEffect(() => { setPicked(null); setSheet(null); setFailure(""); }, [runId]);
   // One that lost its place on a wider window does not come back by itself.
   useEffect(() => { if (beside) setSheet(null); }, [beside]);
 
@@ -118,7 +119,7 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
   };
   const { error } = progress.run;
   /** `null`: the background, which is the whole run. */
-  const pick = (id: string | null) => { setPicked(id); if (id !== null) { if (beside) setRunOpen(true); else setSheet("run"); } };
+  const pick = (id: string | null) => { setPicked(id); if (id !== null && !beside) setSheet("run"); };
   const input = (
     <form aria-label="Input" className="flex min-h-0 flex-1 flex-col text-sm" onSubmit={event => { event.preventDefault(); void start(); }}>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
@@ -132,7 +133,7 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
   const views = runId !== null && <TabsList>{VIEWS.map(([value, name]) => <TabsTrigger key={value} value={value} className="px-3">{name}</TabsTrigger>)}</TabsList>;
   const details = (
     <>
-      {runId === null ? <p className="p-4 text-sm text-muted-foreground">Run the graph, or choose an earlier run above.</p> : !progress.status ? null
+      {runId === null ? <EmptyState icon={ActivityIcon} title="No run chosen">Run the graph, or choose an earlier run above.</EmptyState> : !progress.status ? null
         : <>
           {/* Both stay, with the place where the reader was. */}
           <TabsContent value="steps" keepMounted className="min-h-0"><RunSteps root={trace} picked={picked} turn={view === "steps" ? turn : null} show={show} /></TabsContent>
@@ -159,11 +160,13 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
       </div>
       {(failure || problem || error) && <p role="alert" className="border-b px-4 py-2 text-sm wrap-anywhere text-destructive">{failure || problem || <><code>{error!.code}</code> {error!.message}</>}</p>}
       {progress.status === "failed" && failedNodeOf(progress) === undefined && <p className="border-b px-4 py-2 text-sm text-muted-foreground">The server does not say which node failed. Its own log does.</p>}
-      <div className="flex min-h-0 flex-1 divide-x">
-        {beside && <Lane title="Input" open={inputShown} onOpen={openInput} className="w-72 shrink-0">{input}</Lane>}
-        <section aria-label="Drawing" className="min-h-0 min-w-0 flex-1"><GraphCanvas graph={graph} nodes={drawn} picked={picked} onPick={pick} /></section>
-        {beside && <Lane title="Run details" side="right" open={runOpen} onOpen={setRunOpen} action={views} className={"shrink-0 " + (view === "trace" ? "w-[28rem] xl:w-[38rem]" : "w-[28rem]")}>{details}</Lane>}
-      </div>
+      <Columns id="graph" shown={beside ? ["input", "drawing", "run"] : ["drawing"]}>
+        {beside && <Column id="input" size={256} min={200}><Lane title="Input">{input}</Lane></Column>}
+        {beside && <Divider label="Width of the input" />}
+        <Column id="drawing" min={240}><section aria-label="Drawing" className="min-h-0 flex-1"><GraphCanvas graph={graph} nodes={drawn} picked={picked} onPick={pick} /></section></Column>
+        {beside && <Divider label="Width of the run details" />}
+        {beside && <Column id="run" size="42%" min={320}><Lane title="Run details" action={views}>{details}</Lane></Column>}
+      </Columns>
       {!beside && <>
         <Side side="left" title="Input" open={sheet === "input" && !locked} onOpen={open => setSheet(open ? "input" : null)}>{input}</Side>
         <Side side="right" title="Run details" open={sheet === "run" && !locked} onOpen={open => setSheet(open ? "run" : null)}><div className="flex h-full min-h-0 flex-col gap-2 pt-3"><div className="px-3">{views}</div>{details}</div></Side>

@@ -162,7 +162,7 @@ function Inbox({ needed, latest, more, loaded, problem, locked, picked, refused,
   const entries = [...needed, ...latest], entry = entries.find(({ key }) => key === picked) ?? (refused?.key === picked ? refused : null);
   if (loaded && !problem && entries.length === 0 && !entry) return <Hero title="Nothing waits for you.">Approvals, runs that failed or were cut off, experiments and users' feedback show up here.</Hero>;
   return (
-    <Split title={entry ? `${entry.what}: ${entry.name}` : "Alert"} width="w-[44%]" locked={locked} onClose={() => onPick(null)} details={entry ? (
+    <Split title={entry ? `${entry.what}: ${entry.name}` : "Alert"} id="alerts" size="44%" locked={locked} onClose={() => onPick(null)} details={entry ? (
       <div key={entry.key} className="flex h-full flex-col gap-4 overflow-y-auto p-4 text-sm">
         <div className="flex items-center justify-between gap-2">
           <p className="text-muted-foreground">{time(entry.at)}</p>

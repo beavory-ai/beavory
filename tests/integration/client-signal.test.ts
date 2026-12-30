@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, createMemoryBackend, createTool } from "@beavory/core";
+import { Agent, Controller, MemoryStorage, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { BeavoryClient } from "@beavory/client";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last } from "@beavory/graph";
@@ -42,7 +42,7 @@ function network() {
 }
 
 async function agentSide() {
-  const gates: Partial<Record<Moment, Gate>> = {}, net = network(), backend = createMemoryBackend();
+  const gates: Partial<Record<Moment, Gate>> = {}, net = network(), backend = await new MemoryStorage().state();
   const pass = async (moment: Moment) => { const held = gates[moment]; delete gates[moment]; await held?.pass(); };
   const commit = backend.commits.commit.bind(backend.commits), read = backend.threads.get.bind(backend.threads);
   backend.commits.commit = async (batch, lease) => { if (batch.checkpoint.cause === "Suspended") await pass("asking"); return commit(batch, lease); };
@@ -53,7 +53,7 @@ async function agentSide() {
   });
   const model = new MockModel([{ toolCalls: [{ name: "ask", input: {} }] }, { text: "done" }]);
   const agent = new Agent({ id: "a", model, tools: { ask } });
-  const host = await start({ controllers: [new Controller({ id: "c", agent, plugins: [{ id: "storage", setup(beavory) { beavory.storage.register(backend); } }] })] });
+  const host = await start({ controllers: [new Controller({ id: "c", agent, storage: { state: async () => backend } })] });
   shutdown = () => host.server.shutdown();
   const client = new BeavoryClient({ baseURL: host.url, fetch: net.fetcher }).getAgent("a");
   const thread = async () => (await backend.threads.page({})).items[0]!;

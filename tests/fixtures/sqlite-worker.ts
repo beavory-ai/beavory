@@ -16,7 +16,6 @@ if (participant.startsWith("crash-")) {
   const agent = new Agent({ id: "test-agent", model: new MockModel([{ toolCalls: [{ name: "write", input: {} }] }]) });
   const controller = new Controller({
     id: "test-controller", agent, plugins: [
-      { id: "test-storage", setup(beavory) { beavory.storage.register(backend); } },
       { id: "tools", setup(beavory) { beavory.tools.register(createTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
       {
         id: "crash-observer", setup(beavory) {
@@ -24,7 +23,7 @@ if (participant.startsWith("crash-")) {
           beavory.hook(messageHooks.committed, event => { if (participant === "crash-model-result" && event.payload.message.role === "assistant") process.exit(0); });
         }
       }
-    ]
+    ], storage: { state: async () => backend }
   });
   await controller.initialize();
   for await (const _event of agent.stream("write"));

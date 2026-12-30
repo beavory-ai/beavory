@@ -69,7 +69,7 @@ async function setup(mode: Mode) {
       beavory.hook("stream.suspended", () => at("suspended hook"));
     },
   };
-  const controller = mode === "standalone Agent" ? undefined : new Controller({ id: randomUUID(), agent, plugins: [plugin, { id: "storage", setup(beavory) { beavory.storage.register(createMemoryBackend()); } }] });
+  const controller = mode === "standalone Agent" ? undefined : new Controller({ id: randomUUID(), agent, plugins: [plugin,], storage: { state: async () => createMemoryBackend() } });
   await controller?.initialize();
   const session = mode === "Session" ? await controller!.createSession() : undefined;
   let threadId = session && (await session.thread.create()).id, streamId = "";

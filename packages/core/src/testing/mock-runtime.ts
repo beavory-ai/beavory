@@ -57,12 +57,6 @@ export class MockRuntime {
       agent,
       plugins: [
         {
-          id: "test-storage",
-          setup(beavory) {
-            beavory.storage.register(backend);
-          },
-        },
-        {
           id: "mock",
           setup(beavory) {
             beavory.models.register({
@@ -73,6 +67,7 @@ export class MockRuntime {
         },
         ...(options.plugins ?? []),
       ],
+      storage: { state: async () => backend },
     });
     await controller.initialize();
     return new MockRuntime(agent, controller, provider, backend);

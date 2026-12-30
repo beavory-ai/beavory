@@ -8,6 +8,7 @@ import {
 } from "../../src/state/thread-operations.js";
 import { expect, it } from "vitest";
 import * as hooks from "../../src/index.js";
+import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { type Plugin, type AnyEvent } from "../../src/index.js";
 import { fixture } from "../test-fixture.js";
 
@@ -360,7 +361,7 @@ it("uses the fork options approved by policy even if the caller changes its orig
 it.each(["fork", "rename", "delete"] as const)(
   "does not emit thread %s success when storage fails",
   async (operation) => {
-    const backend = hooks.createMemoryBackend();
+    const backend = createMemoryBackend();
     let failWrite = false;
     const commit = backend.commits.commit.bind(backend.commits);
     backend.commits.commit = async (...args) => {
@@ -374,7 +375,6 @@ it.each(["fork", "rename", "delete"] as const)(
         {
           id: "storage",
           setup(beavory) {
-            beavory.storage.register(backend);
             beavory.hook(hooks.thread.forked, (event) => {
               seen.push(event.type);
             });
@@ -387,6 +387,7 @@ it.each(["fork", "rename", "delete"] as const)(
           },
         },
       ],
+      { state: async () => backend },
     );
     try {
       const thread = await createThread(controller);

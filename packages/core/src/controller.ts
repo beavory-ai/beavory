@@ -24,7 +24,7 @@ import { refOf, useModelSelection } from "./models/selection.js";
 import type { Model } from "./models/profile.js";
 import type { ModelAdapter, ModelProviderRegistration, ModelRef } from "./models/contract.js";
 import { ModelRegistry } from "./models/registry.js";
-import { createMemoryBackend } from "./state/memory-backend.js";
+import { STORAGE, StorageChoice, type AgentStorage } from "./state/storage.js";
 import { guardStorage } from "./state/storage-errors.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import { recordMap, registerRecord, type RecordDefinition } from "./state/records.js";
@@ -93,6 +93,7 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
       .catch(() => { });
   };
   /** @internal */ readonly hooks: PluginHost;
+  /** @internal Beavory hands its storage down here. */ readonly [STORAGE]: StorageChoice;
   /** @internal */ backend!: StorageBackend;
   /** @internal */ queries!: StateQueries;
   private phase:
@@ -106,7 +107,6 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
   private readonly initialPlugins: readonly Plugin[];
   private disposal?: Promise<void>;
   private readonly releaseId: () => void;
-  private defaultBackend = false;
   private readonly providers = new Map<ModelProviderRegistration, () => void>();
   readonly plugins = {
     attach: async (plugin: Plugin): Promise<void> => {
@@ -116,15 +116,6 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     },
     detach: async (id: string): Promise<void> => {
       this.requireReady();
-      if (
-        this.hooks
-          .registrations()
-          .some((r) => r.kind === "storage" && r.pluginId === id)
-      )
-        fail(
-          "InvalidTransition",
-          "Storage backend cannot be detached while ready",
-        );
       await this.hooks.detach(id);
       this.syncProviders();
     },
@@ -133,11 +124,14 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     id: string;
     agent: A;
     plugins?: readonly Plugin[];
+    /** Where Sessions, Threads and runs are kept; without it that of the `Beavory` it is registered in, else memory. */
+    storage?: AgentStorage;
     /** Record definitions every plugin and the server can use; plugins add theirs with `storage.records.define`. */
     records?: readonly RecordDefinition[];
   }) {
     this.id = requireId(options.id, "controller id");
     this.agent = options.agent;
+    this[STORAGE] = new StorageChoice(options.storage);
     const model = this.agent.getModel();
     const records = recordMap();
     for (const definition of options.records ?? []) registerRecord(records, definition);
@@ -213,17 +207,10 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     this.phase = "initializing";
     this.initialization = (async () => {
       try {
+        this.backend = guardStorage(await this[STORAGE].open());
         await this.hooks.initialize(this.initialPlugins);
-        const selected = this.hooks
-          .registrations()
-          .find((r) => r.kind === "storage");
-        this.backend =
-          (selected?.value as StorageBackend) ??
-          guardStorage(createMemoryBackend());
-        this.defaultBackend = !selected;
         this.queries = new StateQueries(this.backend);
         this.syncProviders();
-        this.hooks.sealStorage();
         this.phase = "ready";
         await this.hooks.dispatch(
           readyHooks,
@@ -235,7 +222,7 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
         this.phase = "failed";
         this.modelRegistry.dispose();
         await this.hooks.dispose();
-        if (this.defaultBackend) await this.backend?.close();
+        await this.backend?.close();
         throw error;
       }
     })();
@@ -438,7 +425,10 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
         try {
           this.modelRegistry.dispose();
           await this.hooks.dispose();
-          if (this.defaultBackend) await this.backend?.close();
+          // Not awaited when a cancel is left: one of its hooks waits for this disposal. It still stores its end.
+          const cancels = [...this.agent.canceling.values()].map(({ done }) => done);
+          const closed = Promise.allSettled(cancels).then(() => this.backend?.close());
+          if (!cancels.length) await closed;
         } finally {
           this.phase = "closed";
           this.liveSessions.clear();

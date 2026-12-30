@@ -1,19 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import {
-  Agent,
-  Controller,
-  HumanMessage,
-  AssistantMessage,
-  MessageCodec,
-  createMemoryBackend,
-  createTool,
-  defineInterruption,
-  input,
-  stream,
-  type PluginContext,
-  type StreamEvent,
-} from "../src/index.js";
+import { Agent, Controller, HumanMessage, AssistantMessage, MessageCodec, createTool, defineInterruption, input, stream, type PluginContext, type StreamEvent } from "../src/index.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { MockModel } from "../src/testing/mock-model.js";
 
 it("checks scoped idle Thread signals before starting a follow-up", async () => {
@@ -119,14 +107,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
   const controller = new Controller({
     id: "signal-resume-race",
     agent,
-    plugins: [
-      {
-        id: "storage",
-        setup(beavory) {
-          beavory.storage.register(backend);
-        },
-      },
-    ],
+    storage: { state: async () => backend },
   });
   await controller.initialize();
   let release!: () => void, reached!: () => void;
@@ -527,7 +508,6 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   });
   let asked = false;
   const plugins = [
-    { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } },
     {
       id: "pause", setup(beavory: PluginContext) {
         beavory.interruptions.register(pause);
@@ -538,16 +518,16 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
         });
       }
     },
-  ];
+  ], storage = { state: async () => backend };
   const gate = Promise.withResolvers<void>();
   const first = new MockModel([{ gate: gate.promise, text: "second" }, { text: "third" }]);
   const second = new MockModel([{ text: "done elsewhere" }]);
   const agent = new Agent({ id: "signal-stale", model: first });
   // Simulate another process: the same Agent ID is reserved once per process.
   (agent as unknown as { releaseId(): void }).releaseId();
-  const a = new Controller({ id: "signal-stale-a", agent, plugins });
+  const a = new Controller({ id: "signal-stale-a", agent, plugins, storage });
   // b resumes the approval interruption, which has no InterruptionMap entry: through the untyped Agent.
-  const b = new Controller({ id: "signal-stale-b", agent: new Agent({ id: "signal-stale", model: second }) as Agent, plugins });
+  const b = new Controller({ id: "signal-stale-b", agent: new Agent({ id: "signal-stale", model: second }) as Agent, plugins, storage });
   await a.initialize();
   await b.initialize();
   try {

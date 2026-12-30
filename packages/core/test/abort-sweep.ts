@@ -99,7 +99,6 @@ export class Cell {
     if (mode === "standalone") return;
     const plugin: Plugin = {
       id: "cell", setup: (beavory) => {
-        beavory.storage.register(this.backend);
         beavory.defer(() => { this.disposed = true; });
       },
     };
@@ -108,7 +107,7 @@ export class Cell {
         for (const name of HOOKS) beavory.hook(name as "stream.end", async () => { if (this.inHook && this.passed++ === this.stopAt) await this.inHook(); });
       },
     };
-    this.controller = new Controller({ id: randomUUID(), agent: this.agent, plugins: [plugin, ...(hooked ? [hooks] : [])] });
+    this.controller = new Controller({ id: randomUUID(), agent: this.agent, plugins: [plugin, ...(hooked ? [hooks] : [])], storage: { state: async () => this.backend } });
   }
   private gated(backend: StorageBackend): StorageBackend {
     for (const name of PORTS) {

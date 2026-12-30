@@ -1,9 +1,10 @@
-import { Agent, Controller, type Plugin } from "../src/index.js";
+import { Agent, Controller, type AgentStorage, type Plugin } from "../src/index.js";
 import { MockModel, type MockModelScript } from "@beavory/core/testing";
 export const fixtureRef = { providerId: "mock", modelId: "test" };
 export async function fixture(
   scripts: readonly MockModelScript[] = [{ text: "answer" }],
   plugins: readonly Plugin[] = [],
+  storage?: AgentStorage,
 ) {
   const provider = new MockModel(scripts);
   // Plugins in these tests register tools and interruptions without ToolMap or InterruptionMap entries,
@@ -24,6 +25,7 @@ export async function fixture(
       },
       ...plugins,
     ],
+    storage,
   });
   await controller.initialize();
   return { provider, agent, controller };

@@ -205,7 +205,7 @@ it("rejects at admission when the adapter does not support output", async () => 
   const controller = new Controller({
     id: "no-output-controller",
     agent,
-    plugins: [{ id: "storage", setup: (beavory) => beavory.storage.register(backend) }],
+    storage: { state: async () => backend },
   });
   await controller.initialize();
   try {
@@ -448,7 +448,7 @@ it("does not read an outputSchema given to the Agent", async () => {
   const controller = new Controller({
     id: "agent-output-controller",
     agent,
-    plugins: [{ id: "storage", setup: (beavory) => beavory.storage.register(createMemoryBackend()) }],
+    storage: { state: async () => createMemoryBackend() },
   });
   await controller.initialize();
   try {

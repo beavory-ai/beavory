@@ -88,7 +88,7 @@ export {
   type RecordsQuery,
   type RecordStore,
 } from "./state/records.js";
-export * from "./state/memory-backend.js";
+export { MemoryStorage, type AgentStorage } from "./state/storage.js";
 export {
   buildThreadInfo,
   canonicalJson,

@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import {
-  Agent, AssistantMessage, Controller, MessageCodec, createMemoryBackend, createTool, stateChanged, stream as streamEvents, tool as toolEvents,
-  type ContentPart, type Plugin, type StreamEvent,
-} from "../src/index.js";
+import { Agent, AssistantMessage, Controller, MessageCodec, createTool, stateChanged, stream as streamEvents, tool as toolEvents, type ContentPart, type Plugin, type StreamEvent } from "../src/index.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 
 const lookup = createTool({
@@ -146,8 +144,8 @@ describe("an outcome's text and tools", () => {
         reply(call("approve", "b", { amount: 5 })),
       ]),
     });
-    const storage: Plugin = { id: "storage", setup(beavory) { beavory.storage.register(backend); } };
-    const controller = new Controller({ id: "session", agent, plugins: [storage] });
+    const storage = { state: async () => backend };
+    const controller = new Controller({ id: "session", agent, storage });
     await controller.initialize();
     const session = await controller.createSession({ id: "s" });
     await session.thread.create();
@@ -164,7 +162,7 @@ describe("an outcome's text and tools", () => {
     const live = session.state.get().tools;
     expect(live).toMatchObject([{ toolCallId: "b", arguments: { amount: 5 }, status: "suspended" }]);
     await controller.dispose();
-    const reloaded = new Controller({ id: "session", agent: new Agent({ id: "session", tools, model: new MockModel([]) }), plugins: [storage] });
+    const reloaded = new Controller({ id: "session", agent: new Agent({ id: "session", tools, model: new MockModel([]) }), storage });
     await reloaded.initialize();
     expect((await reloaded.getSession("s"))!.state.get().tools).toEqual(live);
     await reloaded.dispose();

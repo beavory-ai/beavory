@@ -1,8 +1,12 @@
-import { errorInfo } from "../errors.js";
+import { errorInfo, fail } from "../errors.js";
 import type { StorageBackend } from "./storage-ports.js";
 
-/** Attribute driver failures at the host boundary, preserving original errors. */
+/**
+ * Attribute driver failures at the host boundary, preserving original errors. `close()` ends only this view: later calls
+ * reject `Disposed`, and the backend, which others may share, stays open.
+ */
 export function guardStorage(backend: StorageBackend): StorageBackend {
+  let closed = false;
   const failed = (error: unknown): never => {
     errorInfo(error, { source: "storage", backendId: backend.id });
     throw error;
@@ -16,6 +20,7 @@ export function guardStorage(backend: StorageBackend): StorageBackend {
         const value = Reflect.get(target, key);
         if (typeof value !== "function") return value;
         return async (...args: unknown[]) => {
+          if (closed) fail("Disposed", "Backend closed");
           try {
             return await Reflect.apply(value, target, args);
           } catch (error) {
@@ -34,6 +39,6 @@ export function guardStorage(backend: StorageBackend): StorageBackend {
     executions: port(backend.executions),
     ownership: port(backend.ownership),
     commits: port(backend.commits),
-    close: () => port(backend).close(),
+    close: async () => { closed = true; },
   };
 }

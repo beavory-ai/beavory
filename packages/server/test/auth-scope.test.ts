@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, createMemoryBackend, defineRecord, BeavoryError, type Plugin } from "@beavory/core";
+import { Agent, Controller, MemoryStorage, defineRecord, BeavoryError, type AgentStorage, type Plugin } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { start } from "./helpers.js";
@@ -14,10 +14,10 @@ async function request(user: string, path: string, method = "GET", body?: unknow
   const response = await fetch(host!.url + path, { method, headers: { "x-user": user, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, data: response.status === 204 ? undefined : await response.json() };
 }
-async function setup(plugins: readonly Plugin[] = []) {
+async function setup(plugins: readonly Plugin[] = [], storage?: AgentStorage) {
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "one" }, { text: "two" }]) });
   const notes = defineRecord({ namespace: "notes", schema: z.object({ secret: z.boolean().optional() }) });
-  const controller = new Controller({ id: crypto.randomUUID(), agent, plugins, records: [notes] });
+  const controller = new Controller({ id: crypto.randomUUID(), agent, plugins, records: [notes], storage });
   host = await start({ controllers: [controller], server: { auth } });
   return { path: `/api/agents/${agent.id}`, controller, agent };
 }
@@ -52,8 +52,8 @@ test("mandatory scope controls Session creation, filtered paging, cached and col
 });
 
 test("cold Session restoration checks the request scope before resolving the model", async () => {
-  const backend = createMemoryBackend();
-  const { path, controller } = await setup([{ id: "storage", setup(context) { context.storage.register(backend); } }]);
+  const backend = await new MemoryStorage().state();
+  const { path, controller } = await setup([], { state: async () => backend });
   const session = await controller.createSession({ scope: { userId: "alice" } });
   await session.dispose();
   const restore = vi.spyOn(controller, "getSession").mockRejectedValue(

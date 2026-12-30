@@ -1,6 +1,6 @@
 import { it } from "vitest";
 import { TypeSafe, TypeSafeAPIError, TypeSafeResponseError } from "../src/index.js";
-import { BeavoryError, createMemoryBackend, createRecords } from "@beavory/core";
+import { BeavoryError, MemoryStorage, createRecords } from "@beavory/core";
 import { z } from "zod";
 
 it("infers named answers and choice labels without exposing legacy APIs", async () => {
@@ -74,7 +74,7 @@ it("types generate metadata as the metadataSchema input", async () => {
   if (false) {
     const request = { state: "x", questions: { allowed: { type: "noul" } } } as const;
     const typed = new TypeSafe({
-      records: createRecords(createMemoryBackend().records),
+      records: createRecords((await new MemoryStorage().state()).records),
       metadataSchema: z.object({ policy: z.string(), tier: z.string().transform(Number) }),
     });
     await typed.generate(request, { metadata: { policy: "v1", tier: "2" } });

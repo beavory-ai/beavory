@@ -11,7 +11,6 @@ import type { InterruptionDefinition } from "../engine/interrupt.js";
 import type { EffectDefinition } from "../engine/tracked-effects.js";
 import type { Tool } from "../tools/tool.js";
 import type { ModelProviderRegistration } from "../models/contract.js";
-import type { StorageBackend } from "../state/storage-ports.js";
 import type { RecordDefinition, Records } from "../state/records.js";
 import type { PluginStateDefinition } from "../state/plugin-state.js";
 import type { PluginStateContext } from "../state/plugin-state.js";
@@ -96,8 +95,7 @@ export interface PluginContext {
     ): PluginStateDefinition<S>;
   };
   readonly storage: {
-    register(backend: StorageBackend): void;
-    /** Typed independent records on the selected backend: `define` during setup, read and write after initialization. */
+    /** Typed independent records in the Controller's storage: `define` during setup, read and write after initialization. */
     readonly records: Records;
   };
   readonly tools: { register(tool: Tool): void };

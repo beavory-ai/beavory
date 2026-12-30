@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
 import { Beavory } from "../src/index.js";
-import { Agent, Controller, createMemoryBackend, defineRecord, createTool, type PluginContext } from "@beavory/core";
+import { Agent, Controller, MemoryStorage, defineRecord, createTool, type PluginContext } from "@beavory/core";
 import { z } from "zod";
 import { MockModel } from "@beavory/core/testing";
 import { Graph, MemoryGraphStore, last } from "@beavory/graph";
@@ -85,13 +85,13 @@ test("records append/get/list through registered definitions; unregistered names
 
 test("records stay served after a defining plugin detaches; drifted stored rows answer 500", async () => {
   const notes = defineRecord({ namespace: "notes", schema: z.object({ text: z.string() }) });
-  const backend = createMemoryBackend();
+  const backend = await new MemoryStorage().state();
   const definer = (id: string) => ({ id, setup(beavory: PluginContext) { beavory.storage.records.define(notes); } });
   const agent = new Agent({ id: "drift-agent", model: new MockModel([]) });
   const controller = new Controller({
     id: "drift-controller", agent, plugins: [
-      { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } }, definer("first"), definer("second"),
-    ]
+      definer("first"), definer("second"),
+    ], storage: { state: async () => backend }
   });
   const host = await start({ controllers: [controller] }); server = host.server;
   const path = `/api/agents/${agent.id}/records/notes`;

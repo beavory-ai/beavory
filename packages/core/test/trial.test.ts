@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, createMemoryBackend, createTool, defineInterruption, tool as toolHooks, type JsonObject, type ModelRequest, type Plugin, type Tool } from "../src/index.js";
+import { Agent, Controller, createTool, defineInterruption, tool as toolHooks, type JsonObject, type ModelRequest, type Plugin, type Tool } from "../src/index.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 import type { AgentTrial, TrialAgent } from "../src/engine/trial.js";
 import { MockModel, type MockModelScript } from "../src/testing/index.js";
 
@@ -63,7 +64,7 @@ it("gives primary model calls to the trial", async () => {
 const approve = defineInterruption({ id: "approve", version: 1, responseSchema: z.boolean(), resolve: (yes) => (yes ? { decision: "allow" as const } : { decision: "deny" as const, reason: "No" }) });
 async function controlled(agent: Agent<any, any, any>, setup: Plugin["setup"]) {
   const backend = createMemoryBackend(), commit = vi.spyOn(backend.commits, "commit"), acquire = vi.spyOn(backend.ownership, "acquire");
-  const controller = new Controller({ id: unique("desk"), agent, plugins: [{ id: "memory-store", setup: (plugin) => { plugin.storage.register(backend); } }, { id: "guard", setup }] });
+  const controller = new Controller({ id: unique("desk"), agent, plugins: [{ id: "guard", setup }], storage: { state: async () => backend } });
   await controller.initialize();
   return { controller, commit, acquire, backend };
 }

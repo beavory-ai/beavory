@@ -1,17 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import {
-  Agent,
-  Controller,
-  createMemoryBackend,
-  createRecords,
-  defineRecord,
-  ready,
-  AssistantMessage,
-  MessageCodec,
-  createTool,
-  type PluginContext,
-} from "../../src/index.js";
+import { Agent, Controller, createRecords, defineRecord, ready, AssistantMessage, MessageCodec, createTool, type PluginContext } from "../../src/index.js";
+import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 
 const audit = defineRecord({
@@ -170,10 +160,8 @@ it("keeps a namespace registered for every plugin that defined it when another p
 });
 
 it("does not make a record definition a continuation requirement", async () => {
-  const memory = createMemoryBackend();
-  // Both Controllers share the backend; each one closes the backend it registered when it is disposed.
-  const backend = { ...memory, close: async () => { } };
-  const storage = { id: "storage", setup(beavory: PluginContext) { beavory.storage.register(backend); } };
+  const backend = createMemoryBackend();
+  const storage = { state: async () => backend };
   const ask = createTool({
     name: "ask", description: "Ask", inputSchema: z.object({}),
     payloadSchema: z.json(), responseSchema: z.json(),
@@ -189,13 +177,13 @@ it("does not make a record definition a continuation requirement", async () => {
       ]))
     }
   }]);
-  const first = new Controller({ id: "first", agent: firstAgent, plugins: [storage], records: [audit] });
+  const first = new Controller({ id: "first", agent: firstAgent, storage, records: [audit] });
   await first.initialize();
   const suspended = await firstAgent.generate("ask");
   expect(suspended.status).toBe("suspended");
   await first.dispose();
   const secondAgent = agentFor([{ text: "done" }]);
-  const second = new Controller({ id: "second", agent: secondAgent, plugins: [storage] });
+  const second = new Controller({ id: "second", agent: secondAgent, storage });
   try {
     await second.initialize();
     const resumed = await secondAgent.generate({ resume: { interrupt: suspended.interrupt!, value: "yes" } });
@@ -203,5 +191,4 @@ it("does not make a record definition a continuation requirement", async () => {
   } finally {
     await second.dispose();
   }
-  await memory.close();
 });

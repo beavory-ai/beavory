@@ -4,6 +4,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Json } from "@/features/chat/code";
 import { Markdown } from "@/features/chat/markdown";
 import { Content, ModelRequest, RecordedModelRequest, type ReadThread } from "@/features/inspector/model-request";
+import { useReveal } from "@/hooks/use-reveal";
 import { duration, time, tokens } from "@/lib/format";
 import { timeSpan } from "@/lib/run-tree";
 import { whyClosed } from "@/lib/runs";
@@ -14,6 +15,8 @@ interface Props {
   /** The id of the step that is shown; one that is not there shows the whole run. */
   picked: string | null;
   onPick: (id: string) => void;
+  /** Which pick it was, when steps are picked outside of the tree too; `null` while the tree cannot be seen. */
+  turn?: number | null;
   /** Reads the chat of the run; a graph has none. */
   thread?: ReadThread;
   /** What a person can do about a step, above what it got and gave. */
@@ -21,23 +24,23 @@ interface Props {
 }
 
 /** The steps of a run as a tree, and all of the one that was picked: beside it, or below where there is no room. */
-export function TraceView({ root, picked, onPick, thread, action }: Props) {
+export function TraceView({ root, picked, onPick, turn = null, thread, action }: Props) {
   const item = findItem(root, ({ id }) => id === picked) ?? root;
   return (
     <div className="@container h-full min-h-0 min-w-0">
       <div className="flex h-full min-h-0 flex-col @xl:flex-row">
-        <nav aria-label="Steps" className="max-h-2/5 shrink-0 overflow-y-auto border-b p-2 @xl:max-h-none @xl:w-64 @xl:border-r @xl:border-b-0 @4xl:w-72"><Branch item={item} root={root} branch={root} onPick={onPick} /></nav>
+        <nav aria-label="Steps" className="max-h-2/5 shrink-0 overflow-y-auto border-b p-2 @xl:max-h-none @xl:w-64 @xl:border-r @xl:border-b-0 @4xl:w-72"><Branch item={item} root={root} branch={root} turn={turn} onPick={onPick} /></nav>
         <section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><StepDetails key={item.id} item={item} agentId={root.name} thread={thread}>{action?.(item)}</StepDetails></section>
       </div>
     </div>
   );
 }
 
-function Branch({ branch, item, root, onPick }: { branch: TraceItem; item: TraceItem; root: TraceItem; onPick: (id: string) => void }) {
-  const { id, name, status, durationMs, tokens: used, children, source } = branch, span = branch === root ? null : timeSpan(root, branch), current = item.id === id;
+function Branch({ branch, item, root, turn, onPick }: { branch: TraceItem; item: TraceItem; root: TraceItem; turn: number | null; onPick: (id: string) => void }) {
+  const { id, name, status, durationMs, tokens: used, children, source } = branch, span = branch === root ? null : timeSpan(root, branch), current = item.id === id, place = useReveal<HTMLDivElement>(current, turn, "nearest");
   return (
     <Collapsible defaultOpen>
-      <div className={"flex items-center rounded-md pr-2 hover:bg-muted " + (current ? "bg-muted" : "")}>
+      <div ref={place} className={"flex items-center rounded-md pr-2 hover:bg-muted " + (current ? "bg-muted" : "")}>
         {children.length > 0 ? <CollapsibleTrigger aria-label={`Steps of ${name}`} className="group flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/50"><ChevronDownIcon className="size-3.5 -rotate-90 transition-transform group-data-panel-open:rotate-0" /></CollapsibleTrigger> : <span className="w-6 shrink-0" />}
         <button type="button" aria-current={current || undefined} onClick={() => onPick(id)} className="flex min-w-0 flex-1 flex-col gap-1 rounded py-1.5 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           <span className="flex w-full items-center gap-2">
@@ -51,7 +54,7 @@ function Branch({ branch, item, root, onPick }: { branch: TraceItem; item: Trace
           {span && <span aria-hidden className="relative ml-7 h-0.5 rounded-full bg-border"><span className={"absolute inset-y-0 min-w-0.5 rounded-full " + (isBad(status) ? "bg-destructive" : "bg-muted-foreground")} style={{ left: span.left + "%", width: span.width + "%" }} /></span>}
         </button>
       </div>
-      {children.length > 0 && <CollapsibleContent className="ml-3 border-l pl-1">{children.map(child => <Branch key={child.id} branch={child} item={item} root={root} onPick={onPick} />)}</CollapsibleContent>}
+      {children.length > 0 && <CollapsibleContent className="ml-3 border-l pl-1">{children.map(child => <Branch key={child.id} branch={child} item={item} root={root} turn={turn} onPick={onPick} />)}</CollapsibleContent>}
     </Collapsible>
   );
 }

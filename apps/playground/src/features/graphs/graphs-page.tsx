@@ -6,14 +6,14 @@ import { Lane } from "@/components/lane";
 import { StatusIcon } from "@/components/marks";
 import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Approval } from "@/features/chat/approval";
 import { JsonFormFields } from "@/features/chat/json-form-fields";
 import { GraphCanvas, type DrawnNode } from "@/features/graphs/graph-canvas";
 import { OwnRuns } from "@/features/graphs/own-runs";
 import { RunSteps } from "@/features/graphs/run-steps";
 import { TraceView } from "@/features/inspector/trace-view";
-import { DETAILS_BESIDE } from "@/features/system/split";
+import { DETAILS_BESIDE, ROOMY } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePolled } from "@/hooks/use-polled";
 import { errorOf } from "@/lib/chat-store";
@@ -29,8 +29,6 @@ import { graphTrace, type TraceItem } from "@/lib/trace-tree";
 
 /** A run to read from top to bottom, or as the tree of its calls. */
 const VIEWS = [["steps", "Steps"], ["trace", "Trace"]] as const;
-/** Room for the input, the drawing and the run beside each other. */
-const ROOMY = "(min-width: 80rem)";
 const STOP_REASON = "Stopped in the playground";
 const statusText = (status: string): string => status === WAITING ? "waiting for a person" : status;
 
@@ -47,7 +45,9 @@ export function GraphsPage({ client, graphId, runId, locked, show }: Props) {
 
 function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "graphId"> & { graphs: readonly GraphInfo[]; graph: GraphInfo }) {
   const { id: graphId } = graph;
-  const [picked, setPicked] = useState<string | null>(null), beside = useMedia(DETAILS_BESIDE), roomy = useMedia(ROOMY), [view, setView] = useState<string>("steps"), [values, setValues] = useState<FormValues>({}), [context, setContext] = useState<FormValues>({});
+  /** With a count, so that a second click on a step goes to it again. */
+  const [{ picked, turn }, setPick] = useState<{ picked: string | null; turn: number }>({ picked: null, turn: 0 }), setPicked = (picked: string | null) => setPick(({ turn }) => ({ picked, turn: turn + 1 }));
+  const beside = useMedia(DETAILS_BESIDE), roomy = useMedia(ROOMY), [view, setView] = useState<string>("steps"), [values, setValues] = useState<FormValues>({}), [context, setContext] = useState<FormValues>({});
   const [inputOpen, setInputOpen] = useState(true), [runOpen, setRunOpen] = useState(runId !== null), [sheet, setSheet] = useState<"input" | "run" | null>(null), inputShown = inputOpen && (roomy || !runOpen);
   const openInput = (open: boolean) => { setInputOpen(open); if (open && !roomy) setRunOpen(false); };
   const [busy, setBusy] = useState(false), [failure, setFailure] = useState("");
@@ -109,7 +109,7 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
       }} />);
   const drawn = new Map([...new Set(trace.children.map(({ name }) => name))].map((name): [string, DrawnNode] => {
     const all = trace.children.filter(item => item.name === name), last = all.at(-1)!, asked = last.source.kind === "node" ? last.source.asked : null;
-    return [name, { status: progress.nodes.get(name)?.status ?? null, times: all.length, last, question: asked && <div className="*:rounded-none *:border-0">{question(asked)}</div> }];
+    return [name, { status: (last.status || null) as DrawnNode["status"], times: all.length, last, question: asked && <div className="*:rounded-none *:border-0">{question(asked)}</div> }];
   }));
   /** A node that ran again, to go from one time to another. */
   const times = ({ id, name, source }: TraceItem) => {
@@ -129,16 +129,19 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
       <div className="flex shrink-0 flex-col gap-2 border-t p-3">{!beside && failure && <p role="alert" className="wrap-anywhere text-destructive">{failure}</p>}<Button type="submit" size="sm" className="w-full" disabled={busy}><PlayIcon />Run</Button></div>
     </form>
   );
-  const views = runId !== null && <Tabs value={view} onValueChange={value => setView(value as string)}><TabsList>{VIEWS.map(([value, name]) => <TabsTrigger key={value} value={value} className="px-3">{name}</TabsTrigger>)}</TabsList></Tabs>;
+  const views = runId !== null && <TabsList>{VIEWS.map(([value, name]) => <TabsTrigger key={value} value={value} className="px-3">{name}</TabsTrigger>)}</TabsList>;
   const details = (
-    <div className="min-h-0 flex-1">
+    <>
       {runId === null ? <p className="p-4 text-sm text-muted-foreground">Run the graph, or choose an earlier run above.</p> : !progress.status ? null
-        : view === "steps" ? <RunSteps root={trace} picked={picked} show={show} />
-          : <TraceView root={trace} picked={picked} onPick={setPicked} action={item => <>{times(item)}<OwnRuns item={item} show={show} /></>} />}
-    </div>
+        : <>
+          {/* Both stay, with the place where the reader was. */}
+          <TabsContent value="steps" keepMounted className="min-h-0"><RunSteps root={trace} picked={picked} turn={view === "steps" ? turn : null} show={show} /></TabsContent>
+          <TabsContent value="trace" keepMounted className="min-h-0"><TraceView root={trace} picked={picked} turn={view === "trace" ? turn : null} onPick={setPicked} action={item => <>{times(item)}<OwnRuns item={item} show={show} /></>} /></TabsContent>
+        </>}
+    </>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <Tabs value={view} onValueChange={value => setView(value as string)} className="min-h-0 flex-1 gap-0">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-sm">
         <Choice label="Graph" className="max-w-60" value={graphId} onChange={graphId => show({ page: "graphs", graphId, runId: null })} options={graphs.map(({ id }) => [id, id])} />
         {(runId !== null || !!runs?.items.length) && <Choice label="Run" className="max-w-72" value={runId ?? ""} onChange={id => show({ page: "graphs", graphId, runId: id || null })} options={[
@@ -159,12 +162,12 @@ function GraphView({ client, graphs, graph, runId, locked, show }: Omit<Props, "
       <div className="flex min-h-0 flex-1 divide-x">
         {beside && <Lane title="Input" open={inputShown} onOpen={openInput} className="w-72 shrink-0">{input}</Lane>}
         <section aria-label="Drawing" className="min-h-0 min-w-0 flex-1"><GraphCanvas graph={graph} nodes={drawn} picked={picked} onPick={pick} /></section>
-        {beside && <Lane title="Run details" side="right" open={runOpen} onOpen={setRunOpen} action={views} className={"shrink-0 " + (view === "trace" ? "w-[28rem] xl:w-[38rem]" : "w-[28rem]")}>{runOpen && details}</Lane>}
+        {beside && <Lane title="Run details" side="right" open={runOpen} onOpen={setRunOpen} action={views} className={"shrink-0 " + (view === "trace" ? "w-[28rem] xl:w-[38rem]" : "w-[28rem]")}>{details}</Lane>}
       </div>
       {!beside && <>
         <Side side="left" title="Input" open={sheet === "input" && !locked} onOpen={open => setSheet(open ? "input" : null)}>{input}</Side>
         <Side side="right" title="Run details" open={sheet === "run" && !locked} onOpen={open => setSheet(open ? "run" : null)}><div className="flex h-full min-h-0 flex-col gap-2 pt-3"><div className="px-3">{views}</div>{details}</div></Side>
       </>}
-    </div>
+    </Tabs>
   );
 }

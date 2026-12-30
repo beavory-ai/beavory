@@ -2,8 +2,8 @@ import type { GraphInfo } from "@beavory/client";
 
 /** `route`: where the code chooses between the ways that leave it. */
 export interface GraphPoint { id: string; kind: "start" | "end" | "join" | "route" | "node"; name: string; x: number; y: number }
-/** `maybe`: a route in the code decides whether the run goes this way. `back`: it leads to a node that ran before. */
-export interface GraphLine { id: string; from: string; to: string; maybe: boolean; back: boolean }
+/** `maybe`: a route in the code decides whether the run goes this way. `aside`: it leads back, or skips a row, and is drawn beside the nodes. */
+export interface GraphLine { id: string; from: string; to: string; maybe: boolean; aside: boolean }
 export interface GraphDrawing { points: GraphPoint[]; lines: GraphLine[] }
 
 export const NODE_WIDTH = 288, NODE_HEIGHT = 44;
@@ -24,7 +24,7 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
     const node = NODE_LINE.exec(line)?.[1], join = JOIN_LINE.exec(line)?.[1], edge = EDGE_LINE.exec(line);
     if (node !== undefined && names.size < nodes.length) names.set(node, nodes[names.size]!);
     else if (join !== undefined) joins.add(join);
-    else if (edge) lines.push({ id: `${lines.length}`, from: edge[1]!, to: edge[3]!, maybe: edge[2] !== "-->", back: false });
+    else if (edge) lines.push({ id: `${lines.length}`, from: edge[1]!, to: edge[3]!, maybe: edge[2] !== "-->", aside: false });
   }
   // Text this page cannot read must not hide a node.
   for (const name of nodes.slice(names.size)) names.set("node " + name, name);
@@ -32,7 +32,7 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
   const routes = new Map([...new Set(found.filter(({ maybe }) => maybe).map(({ from }) => from))].map(from => [from, "route " + from])), routeIds = new Set(routes.values());
   const ids = [...own, ...routeIds], drawn = [
     ...found.map(line => line.maybe ? { ...line, from: routes.get(line.from)! } : line),
-    ...[...routes].map(([from, to]): GraphLine => ({ id: to, from, to, maybe: false, back: false })),
+    ...[...routes].map(([from, to]): GraphLine => ({ id: to, from, to, maybe: false, aside: false })),
   ], columns = columnsOf(ids, drawn);
   const kindOf = (id: string) => id === START ? "start" : id === END ? "end" : joins.has(id) ? "join" : routeIds.has(id) ? "route" : "node";
   const heightOf = (id: string) => kindOf(id) === "node" ? heights[id] ?? NODE_HEIGHT : sizeOf(kindOf(id));
@@ -50,7 +50,7 @@ export function drawGraph({ nodes, mermaid }: Pick<GraphInfo, "nodes" | "mermaid
     });
     top += tallest + GAP;
   }
-  return { points, lines: drawn.map(line => ({ ...line, back: columns.get(line.to)! <= columns.get(line.from)! })) };
+  return { points, lines: drawn.map(line => ({ ...line, aside: columns.get(line.to)! !== columns.get(line.from)! + 1 })) };
 }
 
 /** The longest way to each node from the start; a line that closes a circle does not count. */
@@ -67,4 +67,35 @@ function columnsOf(ids: readonly string[], lines: readonly GraphLine[]): Map<str
   // The end is last, even where a short way leads to it.
   columns.set(END, Math.max(columns.get(END)!, ...ids.filter(id => id !== END).map(id => columns.get(id)! + 1)));
   return columns;
+}
+
+interface Place { x: number; y: number }
+export interface Box { left: number; top: number; right: number; bottom: number }
+/** Where a line beside the nodes goes up or down, and the turns it takes first where another node is in its way. */
+export interface Aside { side: number; from?: Place; to?: Place }
+/** How far such lines stay from the nodes they pass and from each other, and how many run between two rows before they share a place. */
+const DISTANCE = 28, SIDE_GAP = 14, FROM_STUB = 10, TO_STUB = 20, ROW_DISTANCE = 8, ROW_GAP = 5, ROW_LINES = 3;
+
+/** How a line gets past the nodes, wherever they were dragged to. `index` tells it from the other lines like it. */
+export function passNodes({ from, to }: Pick<GraphLine, "from" | "to">, boxes: ReadonlyMap<string, Box>, index: number): Aside {
+  const source = boxes.get(from)!, target = boxes.get(to)!, others = [...boxes].filter(([id]) => id !== from && id !== to).map(([, box]) => box);
+  if (from === to) return { side: source.right + DISTANCE };
+  const down = target.top > source.top, upper = down ? source : target, lower = down ? target : source, shift = ROW_DISTANCE + index % ROW_LINES * ROW_GAP;
+  const beside = (box: Box) => others.filter(({ top, bottom }) => top < box.bottom && bottom > box.top);
+  /** Between its row and the next one, on the side of the other end. */
+  const around = (box: Box, stub: number): Place | undefined => {
+    const row = beside(box);
+    if (!row.some(({ left }) => left >= box.right)) return undefined;
+    return { x: box.right + stub, y: box === upper ? Math.max(box.bottom, ...row.map(({ bottom }) => bottom)) + shift : Math.min(box.top, ...row.map(({ top }) => top)) - shift };
+  };
+  const between = others.filter(({ top, bottom }) => top >= upper.bottom && bottom <= lower.top);
+  return { side: Math.max(source.right, target.right, ...between.map(({ right }) => right)) + DISTANCE + index * SIDE_GAP, from: around(source, FROM_STUB), to: around(target, TO_STUB) };
+}
+
+/** The corners of such a line, its two ends included. */
+export function wayAside(source: Place, target: Place, { side, from, to }: Aside): Place[] {
+  return [
+    source, ...(from ? [{ x: from.x, y: source.y }, from] : []), { x: side, y: from?.y ?? source.y },
+    { x: side, y: to?.y ?? target.y }, ...(to ? [to, { x: to.x, y: target.y }] : []), target,
+  ];
 }

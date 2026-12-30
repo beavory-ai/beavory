@@ -20,6 +20,8 @@ const START_TIMEOUT_MS = 15_000, TEST_TIMEOUT_MS = 60_000;
 /** A crashed server holds its run for up to 30 seconds. */
 const LEASE_TIMEOUT_MS = 45_000;
 const PHONE = { width: 375, height: 740 }, DESKTOP = { width: 1440, height: 900 };
+/** How often the node of a long run runs. */
+const LOOPS = 8;
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); }, START_TIMEOUT_MS);
@@ -388,6 +390,58 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await page.getByRole("figure", { name: "Runs over time" }).waitFor();
   await page.getByRole("region", { name: "Latest failures" }).getByRole("row", { name: "failed article" }).click();
   await page.getByRole("button", { name: "ask legal, done" }).waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("a click in the drawing goes to that step of a long run, as often as it is made", async context => {
+  const checker = new Agent({ id: "checker", instructions: "Check.", model: new MockModel(Array.from({ length: LOOPS }, () => ({ text: "Checked" }))) });
+  const graph = new Graph({ id: "loop", state: { n: last(z.number()) } })
+    .node("count", async ({ n }, node) => { await checker.generate("Go on?", { signal: node.signal }); return { n: n + 1 }; }).node("report", () => ({}))
+    .start("count").edge("count", ({ n }) => n < LOOPS ? "count" : "report", ["count", "report"]).edge("report", END);
+  const host = await new Beavory({ graphs: [graph] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, details = page.getByRole("region", { name: "Run details" }), steps = details.getByRole("list", { name: "Steps" });
+  await page.goto(new URL("/graphs/loop", page.url()).href);
+  await page.getByRole("textbox", { name: "n", exact: true }).or(page.getByRole("spinbutton", { name: "n", exact: true })).fill("0");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const count = page.getByRole("button", { name: `count, ran ${LOOPS} times, done` }), call = page.getByRole("group", { name: "Agent checker" }).getByRole("button", { name: "test, succeeded" });
+  await count.waitFor();
+  const lastTime = steps.getByRole("listitem", { name: `count, time ${LOOPS} of ${LOOPS}` });
+  /** How far below the top of the list something is. */
+  const below = async (place: typeof lastTime) => (await place.boundingBox())!.y - (await steps.boundingBox())!.y;
+  const seen = async (place: typeof lastTime) => { const at = await below(place); return at >= -1 && at < (await steps.boundingBox())!.height; }, toTop = () => steps.evaluate(list => list.scrollTo(0, 0));
+  expect(await seen(lastTime)).toBe(false);
+  for (let click = 0; click < 2; click++) {
+    await toTop();
+    await count.click();
+    await expect.poll(() => seen(lastTime)).toBe(true);
+  }
+  expect(await lastTime.getAttribute("aria-current")).toBe("true");
+  // A call opens with what it was given in view, again after a person closed it.
+  const work = lastTime.getByRole("button", { name: /^test/ }), given = lastTime.getByRole("region", { name: "What the model saw" });
+  await call.click();
+  await given.waitFor();
+  await expect.poll(() => seen(given)).toBe(true);
+  await work.click();
+  await toTop();
+  await call.click();
+  await expect.poll(() => seen(given)).toBe(true);
+  // The place stays while the trace is looked at, or the details are folded.
+  await details.getByRole("tab", { name: "Trace" }).click();
+  await details.getByRole("tabpanel", { name: "Trace" }).waitFor();
+  await details.getByRole("tab", { name: "Steps" }).click();
+  expect(await seen(given)).toBe(true);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  const lane = (name: string) => page.getByRole("button", { name, exact: true });
+  // Where there is no room for all, the input and the details take turns.
+  expect([await lane("Input").getAttribute("aria-expanded"), await lane("Run details").getAttribute("aria-expanded")]).toEqual(["false", "true"]);
+  await lane("Input").click();
+  expect([await lane("Input").getAttribute("aria-expanded"), await lane("Run details").getAttribute("aria-expanded")]).toEqual(["true", "false"]);
+  await page.getByRole("button", { name: "report, done" }).click();
+  await expect.poll(() => seen(steps.getByRole("listitem", { name: "report" }))).toBe(true);
+  expect(await lane("Input").getAttribute("aria-expanded")).toBe("false");
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 

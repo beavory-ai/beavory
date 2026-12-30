@@ -10,7 +10,7 @@ import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
 import { ChatList, titleOf } from "@/features/threads/chat-list";
-import { DETAILS_BESIDE } from "@/features/system/split";
+import { DETAILS_BESIDE, ROOMY } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePicked, useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
@@ -18,8 +18,6 @@ import type { Connection } from "@/lib/connection";
 import { describeForm, readForm } from "@/lib/json-form";
 import { routePath, type Route } from "@/lib/route";
 
-/** From here there is room for all lanes; below, the chats and the configuration take turns. */
-const ROOMY = "(min-width: 80rem)";
 type DetailsTab = "agent" | "trace";
 export interface Open { agentId: string; chat: Chat; key: number }
 
@@ -117,7 +115,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
       <TabsContent value="agent" className="min-h-0 overflow-y-auto p-3">
         <div className="max-w-2xl"><AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
       </TabsContent>
-      <TabsContent value="trace" className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
+      <TabsContent value="trace" keepMounted className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
     </Tabs>
   );
   return (

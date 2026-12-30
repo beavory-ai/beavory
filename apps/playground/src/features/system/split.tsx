@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { useMedia } from "@/hooks/use-media";
 
 export const DETAILS_BESIDE = "(min-width: 64rem)";
+/** Room for a column on both sides of a page. */
+export const ROOMY = "(min-width: 80rem)";
 
 /**
- * A list, or a drawing, with what the user picked from it in the right column, or above it where there is no room.
+ * A list with what the user picked from it in the right column, or above it where there is no room.
  * The column is wide enough for the steps of a run and one of them beside each other, unless `width` says otherwise.
  */
 export function Split({ title, details, locked, onClose, width = "w-[58%]", className = "gap-4 overflow-y-auto p-4", children }: { title: string; width?: string; className?: string; details: React.ReactNode; locked: boolean; onClose: () => void; children: React.ReactNode }) {

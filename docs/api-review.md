@@ -49,11 +49,11 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | `@beavory/core/plugin` | PluginManager, PluginManagerOptions |
 | `@beavory/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
 | `@beavory/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter, TRACE_ATTRIBUTE và các type cấu hình |
-| `@beavory/libsql` | LibsqlStoragePlugin, createLibsqlBackend, LibsqlStorageOptions |
+| `@beavory/libsql` | LibsqlStorage, LibsqlStorageOptions |
 | `@beavory/libsql/vector` | LibsqlVectorStore, LibsqlVectorStoreOptions (requires optional RAG peer) |
-| `@beavory/postgresql` | PostgresqlStoragePlugin, createPostgresqlBackend, PostgresqlStorageOptions |
+| `@beavory/postgresql` | PostgresqlStorage, PostgresqlStorageOptions |
 | `@beavory/postgresql/vector` | PostgresqlVectorStore, PostgresqlVectorStoreOptions (requires optional RAG peer) |
-| `@beavory/mongodb` | MongoDBStoragePlugin, createMongoDBBackend, MongoDBStorageOptions |
+| `@beavory/mongodb` | MongoDBStorage, MongoDBStorageOptions |
 | `@beavory/mongodb/vector` | MongoDBVectorStore, MongoDBVectorStoreOptions (requires optional RAG peer) |
 
 ### Phạm vi đã đối chiếu
@@ -69,7 +69,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | Provider / Model | OpenAIChat, provider registration factory | profile, refreshProfile, withModel, validate, stream | ref, connection, options, api và các metadata DTO |
 | Plugin authoring | Class implements Plugin | setup, registration, hook, emit, defer, state/effect/interrupt/child/auxiliary APIs | Plugin identity, capability namespaces và context data |
 | Plugin distribution / logger | PluginManager, LoggerPlugin | discover/load/install/update/remove/dispose, setup; transports.write/close | directory bất biến, plugin id, LogEntry |
-| Storage | Ba storage plugin, ba backend factory, createMemoryBackend | setup, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
+| Storage | LibsqlStorage, PostgresqlStorage, MongoDBStorage, MemoryStorage | state, graph, evals, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
 | Foundation / testing | Error constructors, MockModel | JSON/scope/paging/usage helpers, conformance methods | Type contracts, metrics, fixture data |
 
 Đây là đối chiếu toàn bộ entrypoint, constructors, methods, thuộc tính dữ liệu/namespace, callback và type public; không chỉ một nhóm getter. Chữ ký cụ thể của từng nhóm nằm bên dưới.
@@ -498,7 +498,6 @@ Dev có thể viết class implements Plugin và dùng `new`. `version` bỏ qua
 | `.agent.register(agent)` | `Agent` | `void` |
 | `.tools.register(tool)` | `Tool` | `void` |
 | `.models.register(provider)` | `ModelProviderRegistration` | `void` |
-| `.storage.register(backend)` | `StorageBackend` | `void` |
 | `.state.define(definition)` | `PluginStateDefinition<T>` bỏ field `pluginId`; host tự gắn ID plugin | `PluginStateDefinition<T>` |
 | `.effects.register(definition)` | `EffectDefinition` | `void` |
 | `.interruptions.register(definition)` | `InterruptionDefinition` | `void` |
@@ -606,26 +605,24 @@ Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nh�
 
 ## 15. Storage
 
-### Constructor plugin và factory backend
+### Constructor storage
 
 | API | Parameter | Trả về |
 | --- | --- | --- |
-| `new LibsqlStoragePlugin(options)` | `{ database: libsql.Database; namespace?: string }` | Plugin, id `storage.libsql` |
-| `createLibsqlBackend(options)` | `{ database: libsql.Database; namespace?: string }` | `Promise<StorageBackend>` |
-| `new PostgresqlStoragePlugin(options)` | `{ pool: pg.Pool; schema?: string }` | Plugin, id `storage.postgresql` |
-| `createPostgresqlBackend(options)` | Cùng options PostgreSQL | `Promise<StorageBackend>` |
-| `new MongoDBStoragePlugin(options)` | `{ database: mongodb.Db; namespace?: string }` | Plugin, id `storage.mongodb` |
-| `createMongoDBBackend(options)` | Cùng options MongoDB | `Promise<StorageBackend>` |
-| `createMemoryBackend(options?)` | `{ clock?: Clock }` | `StorageBackend`, đồng bộ |
+| `new LibsqlStorage(options)` | `{ database: libsql.Database; namespace?: string }` | `LibsqlStorage` |
+| `new PostgresqlStorage(options)` | `{ pool: pg.Pool; schema?: string; namespace?: string }` | `PostgresqlStorage` |
+| `new MongoDBStorage(options)` | `{ database: mongodb.Db; namespace?: string }` | `MongoDBStorage` |
+| `new MemoryStorage(options?)` | `{ clock?: Clock }` | `MemoryStorage` |
 
-Each plugin has `.setup(beavory: PluginContext): Promise<void>`. Applications
+Each storage has `state(): Promise<StorageBackend>`, `graph(): Promise<GraphStore>` and
+`evals(): Promise<EvalStore>`, opened on first use and shared. Applications
 install native drivers explicitly: `libsql@0.5.29`, `pg@^8.16.3` (plus
 `@types/pg` as a TypeScript development dependency), or `mongodb@^6.21.0`. Drivers
 are optional peers and test development dependencies; core is a runtime dependency.
 Applications configure, own and close native databases/pools/clients, including
 after initialization failure. Backend `close()` is a no-op for borrowed state
 connections; per-operation MongoDB sessions and PostgreSQL pool clients are still
-cleaned up. PostgreSQL defaults to schema `beavory`; `agent_state` produces
+cleaned up. PostgreSQL defaults to schema `public` without a table prefix; `agent_state` produces
 `agent_state.threads` using native quoted schema semantics. MongoDB
 namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`; libSQL requires lowercase
 ASCII `[a-z_][a-z0-9_]{0,62}` to prevent case-insensitive identifier aliases.
@@ -638,7 +635,7 @@ native database; no Beavory sync wrapper or live remote verification is claimed.
 
 ### API cho tác giả backend
 
-`StorageBackend` là contract public để `beavory.storage.register(backend)`. Các namespace `records`, `sessions`, `ownedState`, `threads`, `executions`, `checkpoints`, `commits`, `ownership` và `close()` được chép đầy đủ ở phụ lục storage, gồm tất cả tham số và return type.
+`StorageBackend` là contract public mà `state()` của một `AgentStorage` trả về. Các namespace `records`, `sessions`, `ownedState`, `threads`, `executions`, `checkpoints`, `commits`, `ownership` và `close()` được chép đầy đủ ở phụ lục storage, gồm tất cả tham số và return type.
 
 ### Record độc lập — dùng trực tiếp hoặc từ plugin
 
@@ -1068,33 +1065,36 @@ export declare class LoggerPlugin implements Plugin {
 }
 ```
 
-### LibsqlStoragePlugin
+### LibsqlStorage
 
 ```ts
-export declare class LibsqlStoragePlugin implements Plugin {
-    readonly id = "storage.libsql";
+export declare class LibsqlStorage implements AgentStorage {
     constructor(options: LibsqlStorageOptions);
-    setup(beavory: PluginContext): Promise<void>;
+    state(): Promise<StorageBackend>;
+    graph(): Promise<GraphStore>;
+    evals(): Promise<EvalStore>;
 }
 ```
 
-### PostgresqlStoragePlugin
+### PostgresqlStorage
 
 ```ts
-export declare class PostgresqlStoragePlugin implements Plugin {
-    readonly id = "storage.postgresql";
+export declare class PostgresqlStorage implements AgentStorage {
     constructor(options: PostgresqlStorageOptions);
-    setup(beavory: PluginContext): Promise<void>;
+    state(): Promise<StorageBackend>;
+    graph(): Promise<GraphStore>;
+    evals(): Promise<EvalStore>;
 }
 ```
 
-### MongoDBStoragePlugin
+### MongoDBStorage
 
 ```ts
-export declare class MongoDBStoragePlugin implements Plugin {
-    readonly id = "storage.mongodb";
+export declare class MongoDBStorage implements AgentStorage {
     constructor(options: MongoDBStorageOptions);
-    setup(beavory: PluginContext): Promise<void>;
+    state(): Promise<StorageBackend>;
+    graph(): Promise<GraphStore>;
+    evals(): Promise<EvalStore>;
 }
 ```
 
@@ -2669,12 +2669,17 @@ export interface StorageBackend {
 
 ### Storage factory in-memory
 
-Nguồn: [packages/core/src/state/memory-backend.ts](packages/core/src/state/memory-backend.ts).
+Nguồn: [packages/core/src/state/storage.ts](packages/core/src/state/storage.ts).
 
 ```ts
-export declare function createMemoryBackend(options?: {
-    clock?: Clock;
-}): StorageBackend;
+export interface AgentStorage {
+    state(): Promise<StorageBackend>;
+}
+
+export declare class MemoryStorage implements AgentStorage {
+    constructor(options?: { clock?: Clock });
+    state(): Promise<StorageBackend>;
+}
 ```
 
 ### Storage helpers public
@@ -2946,7 +2951,6 @@ export interface LibsqlStorageOptions {
     namespace?: string;
 }
 
-export declare function createLibsqlBackend(options: LibsqlStorageOptions): Promise<StorageBackend>;
 ```
 
 ### PostgreSQL options
@@ -3659,7 +3663,8 @@ root imports do not require it.
 interface PostgresqlVectorStoreOptions {
   pool: import("pg").Pool;
   embedding: EmbeddingModel;
-  schema?: string; // "beavory"
+  schema?: string; // "public"
+  namespace?: string;
   collection?: string; // "default"
 }
 ```

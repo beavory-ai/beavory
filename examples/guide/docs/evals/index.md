@@ -56,10 +56,10 @@ A dataset with one case, and an experiment:
 
 ```ts
 // evals.ts
-import { Evals, MemoryEvalStore } from "@beavory/evals";
+import { Evals } from "@beavory/evals";
 import { support } from "./agent.ts";
 
-const evals = new Evals({ store: new MemoryEvalStore(), agents: [support] });
+const evals = new Evals({ agents: [support] });
 
 await evals.datasets.create({ id: "refunds", agentId: "support" });
 await evals.cases.create({
@@ -160,7 +160,6 @@ A tool that only reads, such as a search in your docs, may run. Name it, per age
 
 ```ts
 const evals = new Evals({
-  store: new MemoryEvalStore(),
   agents: [support],
   realTools: { support: ["search_docs"] },
 });
@@ -176,7 +175,7 @@ Hooks and plugins always run. A hook that writes to your database does so in an 
 
 | Option | Meaning |
 | --- | --- |
-| `store` | Where datasets and results are kept. See [Keep the results](#keep-the-results) |
+| `storage` | Where datasets and results are kept. Default: the one of its `Beavory`, else memory. See [Keep the results](#keep-the-results) |
 | `agents` | The agents that datasets may test |
 | `scorers` | [Scorers](scoring.md) that datasets may name |
 | `realTools` | By agent id: tools that run for real. None by default |
@@ -197,29 +196,23 @@ Hooks and plugins always run. A hook that writes to your database does so in an 
 
 ## Keep the results
 
-`MemoryEvalStore` forgets everything when the process ends. To compare today with last week, use a database, on a connection of your own:
+Without `storage`, everything is forgotten when the process stops. To compare today with last week, give it a database:
 
 ```npm
 npm install @beavory/libsql libsql@0.5.29
 ```
 
 ```ts
-import { createLibsqlEvalStore } from "@beavory/libsql/evals";
+import { LibsqlStorage } from "@beavory/libsql";
 import Database from "libsql";
 
 const evals = new Evals({
-  store: await createLibsqlEvalStore({ database: new Database("./evals.db") }),
+  storage: new LibsqlStorage({ database: new Database("./app.db") }),
   agents: [support],
 });
 ```
 
-| Database | Store |
-| --- | --- |
-| libSQL | `createLibsqlEvalStore({ database })` from `@beavory/libsql/evals` |
-| PostgreSQL | `createPostgresqlEvalStore({ pool })` from `@beavory/postgresql/evals` |
-| MongoDB | `createMongoDBEvalStore({ database })` from `@beavory/mongodb/evals` |
-
-For another database, implement `EvalStore` and check it with [the shared tests](../../reference/evals.md#evalstoreconformance).
+`PostgresqlStorage` and `MongoDBStorage` work the same. An `Evals` registered on `new Beavory({ storage, evals })` uses that storage and needs none of its own. See [Storage](../storage.md#choose-storage).
 
 If the process crashes, finished results stay. `experiments.continue(id)` runs the rest, once the 5 minutes ended during which the experiment belongs to the old process.
 

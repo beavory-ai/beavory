@@ -12,11 +12,11 @@ Serve evals next to your agents, and a page, a script or another service can use
 Pass the `Evals` to `Beavory`, with the same agents:
 
 ```ts
-import { Evals, MemoryEvalStore } from "@beavory/evals";
+import { Evals } from "@beavory/evals";
 import { Beavory } from "@beavory/server";
 import { support } from "./agent.ts";
 
-const evals = new Evals({ store: new MemoryEvalStore(), agents: [support] });
+const evals = new Evals({ agents: [support] });
 
 export const beavory = new Beavory({ agents: [support], evals });
 await beavory.listen();
@@ -51,7 +51,7 @@ A few things differ from calling `Evals` directly:
 | `monitor.run()` scores the runs of your users | There is no `run()`. It costs judge tokens, so your server calls it, on its own [schedule](monitor.md#score-real-runs) |
 | `signal` cancels the experiment | `signal` only closes the request. Use `experiments.cancel(id)` |
 | For an unknown id, `get()` gives `null`, `delete()` gives `false` and `results()` an empty page | They reject with 404 |
-| Errors have their text | Errors of scorers, stores and real tools arrive without it. Your store keeps it |
+| Errors have their text | Errors of scorers, storage and real tools arrive without it. Your storage keeps it |
 | Pages have up to 200 items | `cases.list()` and `experiments.results()` give at most 20 at a time |
 
 Scorers and `realTools` exist only in your code: no caller can make a tool run for real. `scorers.list()` tells which scorers a dataset may name, with the criteria of a judge but without your code.

@@ -9,17 +9,17 @@ When a decision turns out wrong, you want to see what was asked and what came ba
 
 ## Store each call
 
-Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. The definition checks the row's shape loosely: `status`, the times and `attemptCount` are checked, while `request`, `response`, `error` and `metadata` are only checked to be plain JSON objects. Their TypeScript types come from the client, not from a full schema check. Inside a plugin, that is `beavory.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
+Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. The definition checks the row's shape loosely: `status`, the times and `attemptCount` are checked, while `request`, `response`, `error` and `metadata` are only checked to be plain JSON objects. Their TypeScript types come from the client, not from a full schema check. Inside a plugin, that is `beavory.storage.records`. Outside a plugin, wrap the records of any storage with `createRecords`:
 
 ```ts
 import { createRecords } from "@beavory/core";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 import { TypeSafe, typesafeCalls } from "@beavory/typesafe";
 import Database from "libsql";
 
 const database = new Database("./state.db");
-const backend = await createLibsqlBackend({ database });
-const records = createRecords(backend.records);
+const state = await new LibsqlStorage({ database }).state();
+const records = createRecords(state.records);
 const typesafe = new TypeSafe({ model: "jev-latest", records });
 
 const scope = { userId: "user-1" };
@@ -30,7 +30,6 @@ await typesafe.generate(
 );
 const record = await records.get(typesafeCalls, id, { scope });
 
-await backend.close();
 database.close();
 ```
 
@@ -62,11 +61,11 @@ database.close();
 Pass a Zod `metadataSchema` to type and check the `metadata` of every call. Install `zod` next to `@beavory/typesafe`:
 
 ```ts
-import { createMemoryBackend, createRecords } from "@beavory/core";
+import { createRecords, MemoryStorage } from "@beavory/core";
 import { TypeSafe } from "@beavory/typesafe";
 import { z } from "zod";
 
-const records = createRecords(createMemoryBackend().records);
+const records = createRecords((await new MemoryStorage().state()).records);
 const typesafe = new TypeSafe({
   model: "jev-latest",
   records,

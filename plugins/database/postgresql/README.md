@@ -10,36 +10,31 @@ npm install --save-dev @types/pg
 
 ```ts
 import { Pool } from "pg";
-import { PostgresqlStoragePlugin } from "@beavory/postgresql";
+import { PostgresqlStorage } from "@beavory/postgresql";
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL!,
   max: 10,
 });
-const storage = new PostgresqlStoragePlugin({
-  pool,
-  schema: "beavory", // default
-});
-// Add storage to your Beavory plugins alongside model and application plugins.
-// After disposing Beavory and any other users of this pool:
+const storage = new PostgresqlStorage({ pool }); // public.threads, beside your own tables
+// schema: "ai" gives ai.threads; namespace: "beavory" gives public.beavory_threads.
+// new Beavory({ storage, controllers, graphs, evals }), or new Controller({ id, agent, storage }).
+// After shutdown, and any other users of this pool:
 await pool.end();
 ```
 
-`createPostgresqlBackend({ pool, schema })` creates the same backend directly.
 Your application owns the pool and must call `pool.end()` after all users finish.
-Backend `close()`, plugin disposal, and initialization failure leave it open;
-after `close()`, later backend calls reject `Disposed`.
+Beavory never ends it, also after a failed initialization.
 Transactions release their borrowed clients on success and failure. Configure
 connection strings, TLS, and other native driver settings when creating the pool.
 `pg` and its TypeScript declarations are optional peers installed by your application.
 
-The configured role needs permission to create the schema, tables, and indexes,
+The configured role needs permission to create the tables and indexes, and the schema if it does not exist,
 and to read and write them. Opening creates only what is missing and otherwise sends
 no DDL, so it does not block running commits, and a role that may only use the tables
-can open storage that another role created. Schema names must match `[a-zA-Z_][a-zA-Z0-9_]{0,62}`.
-Use a separate schema per application or environment. Existing application tables
-outside that schema are untouched. All backend instances for the same store must
-use the same database and schema.
+can open storage that another role created. Schema names and namespaces must match `[a-zA-Z_][a-zA-Z0-9_]{0,62}`, and a namespace must be short enough that no table or index name passes 63 bytes.
+Use a separate schema or namespace per environment that shares a database. All
+processes that share data must use the same database, schema and namespace.
 
 Each commit is one transaction and uses resource-scoped PostgreSQL advisory locks
 to coordinate processes. It writes only the new messages, the changed records, the
@@ -59,12 +54,12 @@ and remove only those schemas. Database tests explicitly skip without the URL;
 they require a real PostgreSQL server and schema creation privileges.
 
 Tables and indexes have plain names inside the configured schema, for example
-`threads`, `sessions` and the index `threads_page`. The schema may already hold tables
-of your own, as `public` does. State, graph, evaluation and vector storage each check their names
+`threads`, `sessions` and the index `threads_page`. The schema, `public` by default, may already hold tables
+of your own. State, graph, evaluation and vector storage each check their names
 before creating anything: either all of their tables exist with Beavory's columns, or
 none does. When one of your tables, views, indexes, sequences or types has a needed
 name, or one of Beavory's tables is missing, opening fails with `InvalidConfiguration`,
-names it and changes nothing. Set `schema` to give Beavory a schema of its own.
+names it and changes nothing. Set `namespace` to give Beavory's tables names of their own, or `schema` to give them a schema of their own.
 
 The physical schema is versioned in `schema_metadata` (version 1). Creating what is
 missing is serialized by an advisory lock per schema, shared by state, graph, evaluation and vector
@@ -74,12 +69,12 @@ of the Beavory state contracts and npm package versions.
 
 Source responsibilities match the libSQL and MongoDB adapters: `database.ts`
 provides the borrowed connection, `transaction.ts` owns native transaction lifecycle,
-and `schema.ts` initializes state storage when called by the backend factory.
+and `schema.ts` initializes state storage when `storage.ts` opens it.
 State and vector stores reuse connection/transaction helpers. `ownership.ts` manages
 leases, `versions.ts` stores history, `queries.ts` implements paging, and `backend.ts`
 wires the storage contract.
 
-Use the typed `createRecords(backend.records)` facade for independent JSON entries
+Use the typed `createRecords((await storage.state()).records)` facade for independent JSON entries
 described by a `defineRecord` schema, or `beavory.storage.records` in a plugin after
 Controller initialization. One
 `records` table in the configured schema stores these entries separately
@@ -89,13 +84,17 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 Core rejects U+0000 and lone Unicode surrogates in record data, as in all other
 stored state, with `InvalidData` before PostgreSQL sees them.
 
-## Graph runs
+## What it stores
 
-`@beavory/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs`, `graph_steps` and `graph_agents` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
+`new PostgresqlStorage({ pool, schema?, namespace? })` keeps everything of Beavory in one database: conversations, graph runs and evals. Each part creates its tables the first time it is used:
 
-## Evaluations
+| Part | Used by | Names |
+| --- | --- | --- |
+| `state()` | Controllers | `threads`, `sessions`, `messages`, `checkpoints` and others |
+| `graph()` | `@beavory/graph` | `graph_runs`, `graph_steps`, `graph_agents` |
+| `evals()` | `@beavory/evals` | `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_results`, `eval_monitors`, `eval_run_scores` |
 
-`@beavory/postgresql/evals` exports `createPostgresqlEvalStore({ pool, schema? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_results`, `eval_monitors` and `eval_run_scores` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Only one process at a time can write to an experiment, and one can continue what another left. See [Test agents with evals](../../../examples/guide/docs/evals/index.md#keep-the-results).
+`@beavory/graph` and `@beavory/evals` are optional peer dependencies: install the one you use. You rarely call a part yourself: pass the storage to `Beavory`, a Controller, a graph or `Evals`. See [Choose storage](../../../examples/guide/docs/storage.md#choose-storage) and [Share the database with your application](../../../examples/guide/docs/storage.md#share-the-database-with-your-application).
 
 ## Independent vector storage
 
@@ -124,7 +123,7 @@ async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
     const store = new PostgresqlVectorStore({
       pool,
       embedding,
-      schema: "beavory", // Optional, defaults to "beavory".
+      // schema (default "public") and namespace work as in PostgresqlStorage.
       collection: "handbook", // Optional, defaults to "default".
     });
     try {

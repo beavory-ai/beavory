@@ -70,19 +70,19 @@ A script entry describes one assistant message: a reasoning part when `reasoning
 
 ## Test with storage and Sessions
 
-`@beavory/core/testing` has no prebuilt runtime: build the Controller your application builds, with its plugins and storage, and give its Agent a `MockModel`. Register the backend you want to test through a plugin; without one the Controller uses an in-memory backend.
+`@beavory/core/testing` has no prebuilt runtime: build the Controller your application builds, with its plugins and storage, and give its Agent a `MockModel`. Without a `storage`, the Controller keeps everything in memory. Pass a `MemoryStorage` of your own to read afterwards what was stored.
 
 ```ts
-import { Agent, Controller, createMemoryBackend, stream } from "@beavory/core";
+import { Agent, Controller, MemoryStorage, stream } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 
 const model = new MockModel([{ text: "Hi Alex" }]);
 const agent = new Agent({ id: "assistant", model });
-const backend = createMemoryBackend();
+const storage = new MemoryStorage();
 const controller = new Controller({
   id: "my-app",
   agent,
-  plugins: [{ id: "test-storage", setup(beavory) { beavory.storage.register(backend); } }],
+  storage,
 });
 await controller.initialize();
 try {
@@ -92,7 +92,7 @@ try {
   await ended;
   console.log(model.calls.length, model.calls[0]?.messages.at(-1)?.role); // 1 "user"
 } finally {
-  await controller.dispose(); // also closes backend
+  await controller.dispose();
 }
 ```
 

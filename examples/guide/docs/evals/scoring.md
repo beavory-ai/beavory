@@ -12,7 +12,7 @@ description: "Rate answers with a judge model or your own function, and read why
 Is the answer polite? Is it complete? Another model can read it and decide:
 
 ```ts
-import { Evals, judge, MemoryEvalStore } from "@beavory/evals";
+import { Evals, judge } from "@beavory/evals";
 import { OpenAIChat } from "@beavory/openai";
 import { support } from "./agent.ts";
 
@@ -23,7 +23,7 @@ const polite = judge({
   min: 0.8,
 });
 
-const evals = new Evals({ store: new MemoryEvalStore(), agents: [support], scorers: [polite] });
+const evals = new Evals({ agents: [support], scorers: [polite] });
 await evals.datasets.create({ id: "complaints", agentId: "support", scorers: ["polite"] });
 ```
 

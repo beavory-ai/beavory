@@ -119,7 +119,7 @@ await ask("My name is Alex.");
 await ask("What is my name?");
 ```
 
-`followUp()` acknowledges input and does not wait for the answer, so the helper waits for `stream.end`. The plugin keeps its turn counters in Thread plugin state. Add a [storage backend](storage.md) to keep the numbering after a restart. Forked Threads start a new sequence, and resume or recovery creates a new trace under the same Stream ID.
+`followUp()` acknowledges input and does not wait for the answer, so the helper waits for `stream.end`. The plugin keeps its turn counters in Thread plugin state. Give the Controller a [`storage`](storage.md) to keep the numbering after a restart. Forked Threads start a new sequence, and resume or recovery creates a new trace under the same Stream ID.
 
 ## What is exported
 

@@ -6,26 +6,46 @@ description: "Choose a database, and know what Beavory saves in it and when."
 
 Beavory saves a conversation's progress while it runs. Each save is a **checkpoint**: a snapshot of the Thread's messages, plugin state and, while an answer is running, exactly where that answer stands. Checkpoints are written at the points a recovery needs, such as before each model call and after a tool returns, and each one replaces the previous one as the Thread's current state in a single atomic step.
 
-Because of checkpoints, an answer can wait days for a person's approval, continue after your process restarts, be recovered after a crash, or be forked to try another direction. By default checkpoints live in memory and disappear with the process; add a storage plugin to the [Controller](controller.md) and they survive restarts. This section explains what is saved, how several processes share one database, and where to keep your own data. To choose and connect a database, see [Choose storage](#choose-storage).
+Because of checkpoints, an answer can wait days for a person's approval, continue after your process restarts, be recovered after a crash, or be forked to try another direction. By default checkpoints live in memory and are lost when the process stops; give Beavory a database `storage` and they survive restarts. This section explains what is saved, how several processes share one database, and where to keep your own data. To choose and connect a database, see [Choose storage](#choose-storage).
 
 ## Choose storage
 
-Storage decides what is left when your process stops. The Controller starts with memory; a plugin replaces it with a database.
-
-Without a storage plugin, the Controller keeps everything in an in-memory backend. It needs no setup and is fast, which suits tests and scripts, but every Session and Thread disappears when the process exits. To keep them, add one storage plugin:
+**Without `storage`, everything is kept in memory and is lost when the process stops.** That suits tests and scripts. To keep it, create one storage object on your own database connection and give it to `Beavory`:
 
 ```ts
 import { Agent, Controller } from "@beavory/core";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { Evals } from "@beavory/evals";
+import { Graph } from "@beavory/graph";
+import { LibsqlStorage } from "@beavory/libsql";
+import { Beavory } from "@beavory/server";
+import Database from "libsql";
+
+declare const supportAgent: Agent;
+declare const reportGraph: Graph<any>;
+
+const database = new Database("./app.db");
+const beavory = new Beavory({
+  storage: new LibsqlStorage({ database }),
+  controllers: [new Controller({ id: "support-app", agent: supportAgent })],
+  graphs: [reportGraph],
+  evals: new Evals({ agents: [supportAgent] }),
+});
+```
+
+Conversations, graph runs and datasets now all live in `app.db`. Without a server, for example in a command-line program, give `storage` to what stores something:
+
+```ts
+import { Agent, Controller } from "@beavory/core";
+import { LibsqlStorage } from "@beavory/libsql";
 import Database from "libsql";
 
 declare const supportAgent: Agent;
 
-const database = new Database("./state.db");
+const database = new Database("./app.db");
 const app = new Controller({
   id: "support-app",
   agent: supportAgent,
-  plugins: [new LibsqlStoragePlugin({ database })],
+  storage: new LibsqlStorage({ database }),
 });
 
 try {
@@ -37,11 +57,20 @@ try {
 }
 ```
 
-- **One backend per Controller.** A second storage registration throws `RegistrationConflict`. Once `initialize()` resolves, the backend is fixed: attaching a storage plugin or detaching the one in use throws `InvalidTransition`.
-- **Your application owns the connection.** The plugin creates its tables on `initialize()` but never opens or closes your `Database`, `pg` pool or `MongoClient`. Close it after `dispose()`.
-- **The storage plugin goes in `plugins` like any other.** Its position in the array does not matter: the backend is selected after every plugin's `setup()` has run, and any plugin can use it from its `ready` hook on.
+| Where | What it stores | Without its own `storage` and outside `Beavory` |
+| --- | --- | --- |
+| `new Beavory({ storage })` | Everything registered on it | |
+| `new Controller({ storage })` | Sessions, Threads, checkpoints and records | Memory |
+| `new Graph({ storage })` | The graph's runs | Nothing is stored |
+| `new Evals({ storage })` | Datasets, experiments and scores | Memory |
 
-Beavory ships three database backends. They store the same data and pass the same conformance suite; they differ in what you run:
+- **The nearest one wins.** A Controller, Graph or Evals with its own `storage` keeps it; the others use the one of their `Beavory`. If that has none, they share one memory.
+- **Give it from the start.** A Controller that already runs in memory cannot move to the storage of a `Beavory` that is created later; the constructor throws `InvalidConfiguration`.
+- **An Agent registered directly in `agents` stores nothing.** Put it in a Controller to keep its conversations.
+- **Your application owns the connection.** Beavory creates its tables when a part is first used, but never opens or closes your `Database`, `pg` pool or `MongoClient`. Close it after `dispose()` or `shutdown()`.
+- **`MemoryStorage`.** `new MemoryStorage()` from `@beavory/core` is the default. Create it yourself only to share one memory without a `Beavory`.
+
+Beavory ships three database storages. They store the same data and pass the same conformance suite; they differ in what you run:
 
 | Backend | Package | Good for |
 | --- | --- | --- |
@@ -50,7 +79,33 @@ Beavory ships three database backends. They store the same data and pass the sam
 | PostgreSQL | [`@beavory/postgresql`](../integrations/postgresql.md) | Several processes or machines sharing one database. |
 | MongoDB | [`@beavory/mongodb`](../integrations/mongodb.md) | Teams already on MongoDB. Needs a replica set or sharded cluster for transactions. |
 
-[Storage](../integrations/storage.md) shows a Session surviving a restart with each of them. To use another database, implement the `StorageBackend` interface, register it from your own plugin with `beavory.storage.register()`, and run `storageConformance` from `@beavory/core/testing/storage-conformance` against it. The [Storage reference](../reference/storage.md) describes the contract. What each backend guarantees across processes is in [State and checkpoints](#what-each-backend-guarantees).
+[Storage](../integrations/storage.md) shows a Session surviving a restart with each of them. To use another database, see [Write your own](#write-your-own). What each backend guarantees across processes is in [State and checkpoints](#what-each-backend-guarantees).
+
+## Share the database with your application
+
+Use the connection your application already has. By default Beavory's tables stand beside yours, with plain names:
+
+```ts
+import { PostgresqlStorage } from "@beavory/postgresql";
+import { Pool } from "pg";
+
+const pool = new Pool({ connectionString: process.env.POSTGRES_URL }); // the pool of your application
+const storage = new PostgresqlStorage({ pool });
+```
+
+To tell its tables apart from yours, give them a prefix with `namespace`, or a PostgreSQL schema of their own with `schema`:
+
+| | Default | `namespace: "beavory"` | A place of their own |
+| --- | --- | --- | --- |
+| PostgreSQL | `public.threads` | `public.beavory_threads` | `schema: "ai"` gives `ai.threads` |
+| libSQL / SQLite | `threads` | `beavory_threads` | Another database file |
+| MongoDB | `threads` | `beavory_threads` | Another `Db` |
+
+- **A name you already use is never touched.** When your database has, for example, its own `sessions` table, opening the storage fails with `InvalidConfiguration` before anything is created. The message names the table and the option to set.
+- **Choose before you store data.** Changing `namespace` or `schema` later starts with empty tables; the old ones stay where they are.
+- **PostgreSQL rights.** The database user needs the right to create tables in the schema. Since PostgreSQL 15 only the database owner has it in `public`. With `schema`, a missing schema is created, which needs `CREATE` on the database. PostgreSQL limits a name to 63 bytes, so a long `namespace` is refused.
+- **Migration tools.** Beavory creates its own tables. A tool that compares your database with your models, such as Prisma or Drizzle, may offer to drop tables it does not know. Exclude Beavory's tables there; a `schema` or `namespace` of their own makes that one rule.
+- **Transactions.** Your writes and Beavory's are separate transactions, also on one connection. If your write must match an answer, write it from a [tool](agents/tools.md) and make it safe to repeat.
 
 ### Register record schemas
 
@@ -187,14 +242,14 @@ Every backend stores the same data and passes the same conformance suite: atomic
 
 | Backend | Survives a restart | Several processes | How writes are coordinated | Limits to know |
 | --- | --- | --- | --- | --- |
-| In memory | No | No | Inside the process | Everything is dropped on `dispose()`. |
+| In memory | No | No | Inside the process | Everything is lost when the process stops. |
 | libSQL / SQLite | Yes | Yes, on one database file or libSQL server | Transactions; the lease is checked again inside the committing transaction | SQLite calls are synchronous, so large writes block the event loop. |
-| PostgreSQL | Yes | Yes | Transactions with advisory locks; lease expiry uses the database clock | Every instance must use the same database and `schema`. |
+| PostgreSQL | Yes | Yes | Transactions with advisory locks; lease expiry uses the database clock | Every instance must use the same database, `schema` and `namespace`. |
 | MongoDB | Yes | Yes | Snapshot transactions with majority acknowledgement; lease expiry uses the server clock | Needs a replica set or sharded cluster. Each message, record or plugin state must fit MongoDB's 16 MiB document limit. |
 
 Deleting a Thread is a soft delete in every backend; `purge()` removes it for good, but only after a soft delete, while it has no active answer or live lease, and once no fork points at it. None of the backends removes tables that plugins own.
 
-To use another database, implement `StorageBackend` and run `storageConformance` against it; see the [Storage reference](../reference/storage.md).
+To use another database, see [Write your own](#write-your-own).
 
 ## Records
 
@@ -244,7 +299,33 @@ A process that stops right after an answer's last checkpoint never sends its `st
 - **Validation.** Data that does not match the schema throws `InvalidData` with `details.target: "record"` and `details.namespace`, and nothing is stored. Reads parse every stored row too, so a row written by an older schema or straight through the backend fails `get` and `list` with `InvalidData` naming `details.namespace` and `details.id`; the row itself is left as it was. A record schema must therefore accept its own output: `.trim()` and `.default()` are fine, a transform that changes the type is not and throws `InvalidConfiguration` on `append`.
 - Before the Controller is ready, `append`, `get` and `list` throw `ControllerNotReady`. Define records in `setup` and use them from hooks that run after `initialize()`, such as `ready`, execution hooks or your own code.
 
-Outside a Controller, for example in a batch job, wrap a backend's untyped record port: `createRecords(backend.records)` returns the same `define`, `append`, `get` and `list`. The backend port itself (`backend.records`) takes a namespace string and JSON data with no schema. [Storage](../integrations/storage.md#store-independent-records) shows a complete example. For job queues, claims or indexed queries, a plugin should own its own tables instead.
+Outside a Controller, for example in a batch job, wrap the storage's untyped record port: `createRecords((await storage.state()).records)` returns the same `define`, `append`, `get` and `list`. The backend port itself (`backend.records`) takes a namespace string and JSON data with no schema. [Storage](../integrations/storage.md#store-independent-records) shows a complete example. For job queues, claims or indexed queries, a plugin should own its own tables instead.
+
+## Write your own
+
+A storage is an object with one method for each part it can store. Write only the parts you need:
+
+| Interface | Method | Returns | Check it with |
+| --- | --- | --- | --- |
+| `AgentStorage` from `@beavory/core` | `state()` | A [`StorageBackend`](../reference/storage.md#storagebackend) | `storageConformance` from `@beavory/core/testing/storage-conformance` |
+| `GraphStorage` from `@beavory/graph` | `graph()` | A [`GraphStore`](../reference/graph.md#graphstore) | `graphStoreConformance` from `@beavory/graph/testing` |
+| `EvalStorage` from `@beavory/evals` | `evals()` | An [`EvalStore`](../reference/evals.md#evalstore) | `evalStoreConformance` from `@beavory/evals/testing` |
+
+```ts
+import type { AgentStorage, StorageBackend } from "@beavory/core";
+
+declare function openMyBackend(url: string): Promise<StorageBackend>;
+
+class MyStorage implements AgentStorage {
+  #state?: Promise<StorageBackend>;
+  constructor(private readonly url: string) {}
+  state() {
+    return this.#state ??= openMyBackend(this.url); // opened once, shared by all who ask
+  }
+}
+```
+
+Several Controllers can ask for the same part, so return the same object to all. Beavory does not close it.
 
 ## Related
 
@@ -255,6 +336,6 @@ Outside a Controller, for example in a batch job, wrap a backend's untyped recor
 | Pause from a hook, or retry a model call on recovery | [Plugins and hooks](../plugins/plugins-and-hooks/index.md) and [Reference: Decisions](../reference/decisions.md) |
 | Run an outside action at most once from a plugin | [Reference: effects](../reference/plugin.md#effects) |
 | Hold a conversation and switch threads | [Sessions](sessions/index.md) |
-| Write your own storage backend | [Reference: Storage](../reference/storage.md) |
+| Look up the storage contracts | [Reference: Storage](../reference/storage.md) |
 
 For every method, see the [Thread](../reference/thread.md), [Session](../reference/session.md) and [Storage](../reference/storage.md) references.

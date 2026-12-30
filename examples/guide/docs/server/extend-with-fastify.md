@@ -130,21 +130,22 @@ Beavory's own routes validate their bodies in Beavory and are described by the [
 
 ### Call Agents and graphs from your routes
 
-A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph/index.md) to its end and stores the run in the same store the Beavory routes read:
+A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph/index.md) to its end and stores the run where the Beavory routes read it:
 
 ```ts
 import { Beavory } from "@beavory/server";
 import { assistant } from "./agents/assistant.js";
 import { report } from "./graph.js";
-import { store } from "./graph-store.js";
+import { storage } from "./storage.js";
 
 const beavory = new Beavory({
   agents: [assistant],
-  graphs: [{ graph: report, store }],
+  graphs: [report],
+  storage,
   server: {
     configure(app) {
       app.post<{ Body: { topic: string } }>("/webhooks/report", async (request) => {
-        const { runId, status } = await report.run({ topic: request.body.topic }, { store });
+        const { runId, status } = await report.run({ topic: request.body.topic });
         return { runId, status };
       });
     },

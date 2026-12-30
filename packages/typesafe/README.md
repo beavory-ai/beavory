@@ -112,32 +112,28 @@ the provider's explicit `TypeSafe-Danger-Zone-Long-Context` header.
 ## Persist and inspect calls
 
 Install `@beavory/libsql` and `libsql@0.5.29`. The application owns and closes the
-native database; backend cleanup leaves it open.
+native database; Beavory never closes it.
 
 ```ts
 import { createRecords } from "@beavory/core";
 import { TypeSafe, typesafeCalls } from "@beavory/typesafe";
 import Database from "libsql";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 const database = new Database("./state.db");
 try {
-  const backend = await createLibsqlBackend({ database });
-  const records = createRecords(backend.records);
+  const state = await new LibsqlStorage({ database }).state();
+  const records = createRecords(state.records);
   const typesafe = new TypeSafe({ model: "jev-latest", records });
-  try {
-    const scope = { userId: "user-1" };
-    const id = crypto.randomUUID(); // optional: omit it to let Beavory generate one
-    await typesafe.generate({
-      state: { userMessage: "I was charged twice." },
-      questions: { billing: { type: "noul", instructions: "Is this about billing?" } },
-    }, { id, scope, metadata: { channel: "support", policyVersion: "v2" } });
+  const scope = { userId: "user-1" };
+  const id = crypto.randomUUID(); // optional: omit it to let Beavory generate one
+  await typesafe.generate({
+    state: { userMessage: "I was charged twice." },
+    questions: { billing: { type: "noul", instructions: "Is this about billing?" } },
+  }, { id, scope, metadata: { channel: "support", policyVersion: "v2" } });
 
-    console.log(await records.get(typesafeCalls, id, { scope }));
-    console.log(await records.list(typesafeCalls, { scope, limit: 20 }));
-  } finally {
-    await backend.close();
-  }
+  console.log(await records.get(typesafeCalls, id, { scope }));
+  console.log(await records.list(typesafeCalls, { scope, limit: 20 }));
 } finally {
   database.close();
 }

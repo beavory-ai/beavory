@@ -1,48 +1,49 @@
 ---
 title: Storage
-description: The StorageBackend contract a Controller writes Sessions, Threads, checkpoints and records to, the in-memory backend, the storage conformance suite and helpers for backend authors.
+description: MemoryStorage, the AgentStorage and StorageBackend contracts a Controller writes to, the storage conformance suite and helpers for authors of a storage.
 ---
 
 # Storage
 
-A Controller writes Sessions, Threads, checkpoints, execution records and plugin records through one `StorageBackend`. Beavory provides an in-memory backend (the default) and libSQL, PostgreSQL and MongoDB backends as [storage plugins](../integrations/storage.md). For another database, implement `StorageBackend` yourself, register it from a plugin, and check it with `storageConformance`.
+A storage is where Beavory keeps what must outlive a call. `MemoryStorage` is the default; [`LibsqlStorage`, `PostgresqlStorage` and `MongoDBStorage`](databases.md) keep it in your database. Give one to `Beavory`, a [`Controller`](controller.md), a [`Graph`](graph.md) or [`Evals`](evals.md) as `storage`; see [Choose storage](../docs/storage.md#choose-storage).
 
-Application code rarely calls a backend directly: read state through [Session](session.md) and [Thread](thread.md). This page is for backend authors and for tests.
+Application code rarely reads a storage directly: read state through [Session](session.md) and [Thread](thread.md). The rest of this page is for authors of a storage and for tests.
 
 ## Usage example
 
 ```ts
-import { createMemoryBackend, type Plugin, type StorageBackend } from "@beavory/core";
+import { MemoryStorage, type AgentStorage, type StorageBackend } from "@beavory/core";
 import { storageConformance } from "@beavory/core/testing/storage-conformance";
 
-class MyStoragePlugin implements Plugin {
-  readonly id = "storage.mine";
+class MyStorage implements AgentStorage {
+  #state?: Promise<StorageBackend>;
   constructor(private readonly open: () => Promise<StorageBackend>) {}
-
-  async setup(beavory: Parameters<Plugin["setup"]>[0]): Promise<void> {
-    const backend = await this.open();
-    try {
-      beavory.storage.register(backend); // closed when the plugin is disposed
-    } catch (error) {
-      await backend.close();
-      throw error;
-    }
+  state() {
+    return this.#state ??= this.open(); // opened once, shared by every Controller
   }
 }
 
-// In a Vitest file: the same checks every built-in backend passes.
-storageConformance("memory", async () => createMemoryBackend());
+// In a Vitest file: the same checks every built-in storage passes.
+storageConformance("memory", () => new MemoryStorage().state());
 ```
 
-## createMemoryBackend()
+## AgentStorage
 
 ```ts
-createMemoryBackend(options?: { clock?: Clock }): StorageBackend
+interface AgentStorage {
+  state(): Promise<StorageBackend>;
+}
 ```
 
-A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicCommit: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; like every backend, later calls reject `Disposed`.
+What a Controller needs of a storage. `initialize()` calls `state()`; return the same backend to every caller. A storage for graph runs or evals has the methods of [`GraphStorage`](graph.md#graphstorage) or [`EvalStorage`](evals.md#evalstorage); one object can have all three.
 
-A Controller creates one when no plugin registers a backend, and closes it on `dispose()`.
+## MemoryStorage
+
+```ts
+new MemoryStorage(options?: { clock?: Clock })
+```
+
+Keeps everything in this process: conversations, graph runs and evals of all that get the same instance. It is lost when the process stops. The backend's `id` is `"memory"` and its capabilities are `{ durable: false, atomicCommit: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time).
 
 ## StorageBackend
 
@@ -58,7 +59,7 @@ A Controller creates one when no plugin registers a backend, and closes it on `d
 | `sessions` | [sessions](#sessions) | Session records. |
 | `ownedState` | [ownedState](#ownedstate) | Plugin state owned by an Agent or Session. |
 | `records` | `RecordStore` | Independent records, untyped: `append({ id?, namespace, scope?, data })`, `get(namespace, id, query?)`, `list({ namespace, ... })` with JSON `data`. Plugins and applications use the typed facade on top of it, [`storage.records`](plugin.md#storagerecords) or `createRecords(backend.records)`, which validates with a `defineRecord` schema. |
-| `close()` | `Promise<void>` | Releases resources and is idempotent; later calls on every port reject `Disposed`. Calls already running are neither interrupted nor awaited, so end your connection only after they settle. Database backends leave your connection open. Called when the registering plugin, or the Controller for the default backend, is disposed, so give each Controller its own backend over the same connection. |
+| `close()` | `Promise<void>` | Releases resources and is idempotent; later calls on every port reject `Disposed`. Calls already running are neither interrupted nor awaited, so end your connection only after they settle. Database backends leave your connection open. Beavory never calls it, because several Controllers can share one storage; it is for tests and scripts that open a backend themselves. |
 
 The Controller wraps every port so a thrown error is marked with `source: "storage"`. Throw `BeavoryError` with the codes below so callers can tell conflicts from outages; any other error is treated as a storage failure.
 

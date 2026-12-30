@@ -22,17 +22,16 @@ Both need the agent's runs to be stored, so the agent must belong to a [Controll
 // server.ts
 import { Controller } from "@beavory/core";
 import { defineScorer, Evals } from "@beavory/evals";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
-import { createLibsqlEvalStore } from "@beavory/libsql/evals";
+import { LibsqlStorage } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
 import Database from "libsql";
 import { support } from "./agent.ts";
 
 const database = new Database("./support.db");
-const controller = new Controller({ id: "support-desk", agent: support, plugins: [new LibsqlStoragePlugin({ database })] });
+const controller = new Controller({ id: "support-desk", agent: support });
 const short = defineScorer({ id: "short", score: ({ text }) => text.length < 1_000 });
-const evals = new Evals({ store: await createLibsqlEvalStore({ database }), agents: [support], scorers: [short] });
-const beavory = new Beavory({ controllers: [controller], evals });
+const evals = new Evals({ agents: [support], scorers: [short] });
+const beavory = new Beavory({ storage: new LibsqlStorage({ database }), controllers: [controller], evals });
 
 const EVERY_MS = 10 * 60_000;
 setInterval(async () => {
@@ -47,7 +46,7 @@ setInterval(async () => {
 await beavory.listen();
 ```
 
-A cron job that runs a script with the same database works too. Such a script starts no server, so it calls `await controller.initialize()` before the pass.
+A cron job that runs a script with the same database works too. Such a script starts no server, so give the `storage` to the Controller and to `Evals` themselves, and call `await controller.initialize()` before the pass.
 
 - **Your users wait for nothing.** The pass reads stored runs. It calls no agent, tool or hook again.
 - **Each run gets one score per scorer**, also after a restart or a crash. When several servers have the timer, one works at a time and the others get `remaining: null`. After a crash, the monitor is free again within 5 minutes, and the judge is asked again only for the few runs that were being scored.

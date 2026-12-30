@@ -21,7 +21,7 @@ A graph's state is one object. You declare each field with a reducer that takes 
 - **Types come from the schemas.** Nodes read each field as its schema's output, and callers pass its input; you never write a type argument. `StateOf<typeof state>` is the state a node reads. `UpdateOf<typeof state>` is what it returns: every field is optional, and an `append()` field takes one item or an array.
 - **Every write is checked.** The run input is parsed by the composed schema, and each update is parsed field by field when its step merges. A field set to `undefined` is not a write, so `{ summary: undefined }` leaves `summary` as it was. A schema's `.default()` fills in the run input; it never overwrites a field that a node leaves out.
 - **`reduce()` checks its start.** `initial` must match the schema, or `reduce()` throws `InvalidConfiguration`. `fn` gets parsed values and must return JSON.
-- **State is JSON.** Schema outputs must be JSON (strings, numbers, booleans, `null`, arrays and plain objects), because runs are [stored](storage.md#use-a-graph-store) and [checkpointed](suspend-and-resume.md#wait-for-a-person). Keep Dates, class instances and functions out of it.
+- **State is JSON.** Schema outputs must be JSON (strings, numbers, booleans, `null`, arrays and plain objects), because runs are [stored](storage.md#give-the-graph-a-storage) and [checkpointed](suspend-and-resume.md#wait-for-a-person). Keep Dates, class instances and functions out of it.
 - **`resume` and `recover` are reserved.** `run({ resume })` continues a paused run and `run({ recover })` a crashed or failed one, so no field can have those names: `new Graph()` throws `GraphInvalid`.
 
 ### Nodes return updates
@@ -124,7 +124,7 @@ const outcome = await reply.run({ ticketId: "T-1042" });
 // }
 ```
 
-The outcome holds the state at the end. To see each step's nodes, updates and merged state, read [`stream()`](streaming.md#read-a-runs-events), or [store the run](storage.md#use-a-graph-store) and read its steps.
+The outcome holds the state at the end. To see each step's nodes, updates and merged state, read [`stream()`](streaming.md#read-a-runs-events), or [store the run](storage.md#give-the-graph-a-storage) and read its steps.
 
 **Key points**
 
@@ -519,7 +519,7 @@ Most workflows can be built in several ways. These tables help you pick the simp
 | Who decides the next action | The model | Your code: edges and routes |
 | Good for | Open-ended tasks, conversations, picking among tools | Known processes with fixed steps, checks and approvals |
 | Pauses for a person | A tool that suspends, answered through the Agent | `ctx.suspend()` in a node, answered with `{ resume }` |
-| Progress you can store and list | Threads, with a Controller and storage | Runs and steps, with a `GraphStore` |
+| Progress you can store and list | Threads, with a Controller and storage | Runs and steps, with a `storage` |
 
 Combine them: let a node call an Agent for the part that needs judgment, and keep the order of the work in the graph.
 

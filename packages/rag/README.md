@@ -341,7 +341,7 @@ FTS indexes are collection-specific and kept atomic with insert/delete. See the
 insert/info/get/list/delete/vector-search operations with a borrowed native
 `pg.Pool`. Install `@beavory/postgresql`, `@beavory/rag` and `pg` explicitly (plus
 `@types/pg` for TypeScript). Its constructor accepts `{ pool, embedding, schema?,
-collection? }`; defaults are schema `"beavory"` and collection `"default"`.
+namespace?, collection? }`; defaults are schema `"public"`, no table name prefix and collection `"default"`.
 The root PostgreSQL entry remains independent of the optional RAG peer.
 
 An administrator must enable pgvector first. Configuration validation is

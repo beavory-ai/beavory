@@ -54,7 +54,7 @@ npm run typecheck
 
 The starter compiles with TypeScript and runs one prompt using OpenAIChat through
 the selected Agent/Controller/Session setup. Session projects create a conversation
-thread. Backend projects include connection configuration, the storage plugin and
+thread. Backend projects include connection configuration, the storage and
 cleanup for their owned connection. Only the selected backend and driver are added
 to the generated manifest. Memory uses the core default without extra dependencies.
 
@@ -96,9 +96,9 @@ Names use lowercase kebab-case. Existing files are never overwritten. Generators
 create files; import and connect the resulting exports yourself. Existing projects
 need `@beavory/core`; tool templates also need `zod`.
 
-Plugin `--type` supports `basic` (default), `tool`, `hook`, `provider`, `storage`
+Plugin `--type` supports `basic` (default), `tool`, `hook`, `provider`
 and `capability`. These are templates for the same SDK Plugin contract. Tool,
-provider, storage and capability templates accept values through constructors and
+provider and capability templates accept values through constructors and
 register them in setup. Resources created by your plugin should use `beavory.defer()`
 for cleanup. Connections passed in remain your responsibility.
 
@@ -192,6 +192,6 @@ keyed by interrupt id. `draw` prints Mermaid, or
 writes it to the `-o` file.
 
 Agent nodes spend real tokens. `resume`, `recover` and `runs` run in a new process, so they
-need a persistent graph store; runs in `MemoryGraphStore` end with the process.
+need a database `storage`; runs in memory end with the process.
 A failed or cancelled run, or an error, exits with status 1. The command exits when it is done,
 even if the project keeps database connections open.

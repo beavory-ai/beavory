@@ -9,15 +9,19 @@ Register a graph once and call it from a browser, another service or your termin
 
 ## Serve graphs over HTTP
 
-Register each graph with its store on the `Beavory` runtime of [`@beavory/server`](../server/index.md):
+Register each graph on the `Beavory` runtime of [`@beavory/server`](../server/index.md):
 
 ```ts
 // src/index.ts
 import { Beavory } from "@beavory/server";
+import { LibsqlStorage } from "@beavory/libsql";
+import Database from "libsql";
 import { report } from "./graph.js";
-import { store } from "./store.js";
 
-export default new Beavory({ graphs: [{ graph: report, store }] });
+export default new Beavory({
+  storage: new LibsqlStorage({ database: new Database("./app.db") }),
+  graphs: [report],
+});
 ```
 
 This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../../reference/http-api.md#graphs) lists every route.
@@ -80,7 +84,7 @@ npx @beavory/cli graph draw report -o report.mmd
 
 - `run` and `resume` print each step, each `ctx.progress()` value and each node as it finishes. A suspended run prints its `runId`, each interrupt's ID and payload, and the `resume` command to answer it.
 - `--answer` answers the only pending interrupt, or the one you name with `--interrupt <id>`. With several pending interrupts, pass one JSON object keyed by interrupt ID.
-- `resume` and `runs` start a new process, so they need a database store. Runs in `MemoryGraphStore` end with the process.
+- `resume` and `runs` start a new process, so they need a database `storage`. Runs in memory end with the process.
 - A failed run or any error exits with code 1.
 
 Paste the Mermaid text from `draw`, or from `report.toMermaid()`, into [mermaid.live](https://mermaid.live) to see the graph. Solid arrows are fixed edges and dashed arrows are route targets.

@@ -50,7 +50,7 @@ Each event carries its own data:
 - The last event is `graph.suspended` or `graph.end`, each with the same `outcome` that `run()` resolves with. `graph.end` covers completed, stopped, failed and cancelled runs.
 - `node.end` events come in the order nodes finish. `step.end` holds the state merged in node order.
 - A step that pauses has `step.start` and a `node.end` for each node that returned an update, then `graph.suspended`. It has no `step.end`.
-- Breaking out of the loop only stops reading, as with an [Agent stream](../agents/streaming.md): the run goes on to its end, and a store keeps its outcome. To stop the run, pass `{ signal }` and abort it, also after you left the loop; a stream you still read then ends with `graph.end` and a `cancelled` outcome.
+- Breaking out of the loop only stops reading, as with an [Agent stream](../agents/streaming.md): the run goes on to its end, and the storage keeps its outcome. To stop the run, pass `{ signal }` and abort it, also after you left the loop; a stream you still read then ends with `graph.end` and a `cancelled` outcome.
 
 ### Watch the Agents
 

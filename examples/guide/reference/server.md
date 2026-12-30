@@ -12,9 +12,11 @@ description: The TypeScript API of @beavory/server — the Beavory runtime, the 
 ```ts
 import { Agent, Controller } from "@beavory/core";
 import { OpenAIChat } from "@beavory/openai";
-import { END, Graph, last, MemoryGraphStore } from "@beavory/graph";
-import { z } from "zod";
+import { END, Graph, last } from "@beavory/graph";
+import { LibsqlStorage } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
+import Database from "libsql";
+import { z } from "zod";
 
 const model = new OpenAIChat({
   apiKey: process.env.OPENAI_API_KEY!,
@@ -26,12 +28,13 @@ const review = new Graph({ id: "review", state: { text: last(z.string()) } })
   .node("check", () => ({}))
   .edge("check", END)
   .start("check");
-const store = new MemoryGraphStore();
+const database = new Database("./app.db");
 
 const beavory = new Beavory({
   agents: [assistant],
   controllers: [support],
-  graphs: [{ graph: review, store }],
+  graphs: [review],
+  storage: new LibsqlStorage({ database }),
   server: { prefix: "/beavory" },
 });
 
@@ -39,7 +42,7 @@ const host = await beavory.listen(8080);
 console.log(`Listening at ${host.url}`);
 process.once("SIGINT", async () => {
   await host.shutdown(); // also runs beavory.shutdown()
-  await store.close();
+  database.close();
 });
 ```
 
@@ -47,7 +50,7 @@ process.once("SIGINT", async () => {
 
 | Import | Exports |
 | --- | --- |
-| `@beavory/server` | `Beavory`, `BeavoryServerAdapter`, `BeavoryServerError` and the types `BeavoryOptions`, `ServerOptions`, `BeavoryServerOptions`, `BeavoryRequestHandler`, `AuthProvider`, `AuthOptions`, `AuthorizationContext`, `GraphRegistration`, `ServerGraph`, `ServerGraphDescription`, `ServerGraphStore`. |
+| `@beavory/server` | `Beavory`, `BeavoryServerAdapter`, `BeavoryServerError` and the types `BeavoryOptions`, `ServerOptions`, `BeavoryServerOptions`, `BeavoryRequestHandler`, `AuthProvider`, `AuthOptions`, `AuthorizationContext`, `ServerGraph`, `ServerGraphDescription`, `ServerStorage`. |
 | `@beavory/server/fastify` | `BeavoryServer` for a Fastify app. |
 | `@beavory/server/express` | `BeavoryServer` for an Express app. Needs the `express` peer dependency. |
 | `@beavory/server/hono` | `BeavoryServer` for a Hono app. Needs the `hono` peer dependency. |
@@ -70,11 +73,12 @@ new Beavory(options: BeavoryOptions)
 | --- | --- | --- | --- |
 | `agents` | `readonly Agent[]` | `[]` | Agents served without sessions. Their session, thread and record routes answer 404 `SessionsNotSupported`. |
 | `controllers` | `readonly Controller[]` | `[]` | Controllers whose Agents get session, thread and record routes. The Agent is served under its own ID; the Controller ID never appears in a URL. |
-| `graphs` | `readonly GraphRegistration[]` | `[]` | Graphs and their stores. See [Graph registration types](#graph-registration-types). |
+| `graphs` | `readonly ServerGraph[]` | `[]` | Graphs of `@beavory/graph`. See [Graph types](#graph-types). |
 | `evals` | `ServerEvals` | none | An `Evals` of `@beavory/evals`, whose Agents must be registered here too. Serves the [evals routes](http-api.md#evals). See [Serve evals](../docs/evals/server-and-client.md#serve-evals). |
+| `storage` | `ServerStorage` | memory | Where every registered Controller, graph and `Evals` without a `storage` of its own keeps its data. A [`MemoryStorage`](storage.md#memorystorage), a [database storage](databases.md#storages), or your own with the methods that the registrations need: `state()`, `graph()`, `evals()`. |
 | `server` | `ServerOptions<User>` | `{}` | Hosting options, below. |
 
-You must register at least one Agent, Controller or graph. An Agent ID must be unique across `agents` and the Agents of `controllers`, and Controller and graph IDs must be unique. IDs `.` and `..` are rejected. Unknown fields, a list that is not an array, a duplicate or invalid entry, and invalid `server` options throw `BeavoryServerError` with code `InvalidConfiguration`.
+You must register at least one Agent, Controller or graph. An Agent ID must be unique across `agents` and the Agents of `controllers`, and Controller and graph IDs must be unique. IDs `.` and `..` are rejected. Unknown fields, a list that is not an array, a duplicate or invalid entry, and invalid `server` options throw `BeavoryServerError` with code `InvalidConfiguration`. So does a `storage` for something that already uses another one, or that already kept data in memory.
 
 `ServerOptions<User>`:
 
@@ -128,18 +132,18 @@ Returns a registered Controller by its Controller ID. Throws `ControllerNotFound
 #### getGraph()
 
 ```ts
-getGraph(id): GraphRegistration
+getGraph(id): Graph
 ```
 
-Returns the `{ graph, store }` registration for a graph ID, with the graph's type kept, so `getGraph("triage").graph.run()` takes that graph's input. An unknown literal ID is a compile error, and an `id` typed as `string` returns any registered registration; at runtime an unknown ID throws `GraphNotFound`.
+Returns the registered graph with that ID, with its type kept, so `getGraph("triage").run()` takes that graph's input. An unknown literal ID is a compile error, and an `id` typed as `string` returns any registered graph; at runtime an unknown ID throws `GraphNotFound`.
 
 #### listGraphs()
 
 ```ts
-listGraphs(): readonly GraphRegistration[]
+listGraphs(): readonly Graph[]
 ```
 
-Returns every graph registration, in registration order.
+Returns every registered graph, in registration order.
 
 #### listen()
 
@@ -353,23 +357,15 @@ try {
 
 Routes also answer with request codes such as `InvalidRequest`, `NotFound` and `PayloadTooLarge`, and with errors from core and storage. See [Server error codes](errors.md#server-error-codes) and [HTTP status mapping](errors.md#http-status-mapping).
 
-## Graph registration types
+## Graph types
 
-The server reads graphs structurally, so it imports `@beavory/graph` only when a graph runs. In practice, register a `Graph` from `@beavory/graph` and a `GraphStore` such as `MemoryGraphStore` or a database backend's graph store.
-
-```ts
-interface GraphRegistration {
-  graph: ServerGraph;
-  store: ServerGraphStore;
-}
-```
+The server reads graphs structurally, so it imports `@beavory/graph` only when a graph runs. In practice, register a `Graph` from `@beavory/graph`.
 
 | Type | Shape |
 | --- | --- |
-| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription; stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }> }`, which a `@beavory/graph` `Graph` satisfies. Routes call `stream(input, { store, scope, runId, maxSteps, context, signal })` for a run, `stream({ resume: { runId, answers } }, { store, scope, maxSteps, context, signal })` for a resume, and `stream({ recover: { runId } }, { store, scope, maxSteps, context, signal })` for a recover. The constructor throws `InvalidConfiguration` when `describe` or `stream` is missing. |
-| `ServerGraphCallOptions` | `{ store?: ServerGraphStore; scope?: Scope; runId?: string; maxSteps?: number; context: never; signal?: AbortSignal }`: what the routes pass to `stream`. `context` is the request's JSON context, or `undefined`; it is typed `never` so that every `Graph` satisfies `ServerGraph`, whatever context its `contextSchema` takes or requires. |
+| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription; stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }> }`, which a `@beavory/graph` `Graph` satisfies. Routes call `stream(input, { scope, runId, maxSteps, context, signal })` for a run, `stream({ resume: { runId, answers } }, { scope, maxSteps, context, signal })` for a resume, and `stream({ recover: { runId } }, { scope, maxSteps, context, signal })` for a recover. The constructor throws `InvalidConfiguration` when `describe` or `stream` is missing. |
+| `ServerGraphCallOptions` | `{ scope?: Scope; runId?: string; maxSteps?: number; context: never; signal?: AbortSignal }`: what the routes pass to `stream`. `context` is the request's JSON context, or `undefined`; it is typed `never` so that every `Graph` satisfies `ServerGraph`, whatever context its `contextSchema` takes or requires. |
 | `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputJsonSchema: Record<string, unknown>; contextJsonSchema: Record<string, unknown> \| null; interruptions: { id; version; payloadJsonSchema; responseJsonSchema }[] }`. Served by `GET /api/graphs`. |
-| `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `renew`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Beavory never calls `close()`: the store is yours. |
 
 Graph IDs must be non-empty and unique among graphs. See [Serve graphs over HTTP](../docs/graph/server-and-cli.md#serve-graphs-over-http) and the [graph routes](http-api.md#graphs).
 

@@ -5,18 +5,18 @@ description: Every export of @beavory/evals and @beavory/evals/testing, includin
 
 # Evals
 
-`@beavory/evals` runs an Agent on saved cases, scores the results and compares experiments. It also scores real runs and keeps the feedback of users. An [`Evals`](#evals-class) holds the store, the Agents and the scorers. `@beavory/evals/testing` holds the store conformance suite. The [Evals guide](../docs/evals/index.md) explains it with examples.
+`@beavory/evals` runs an Agent on saved cases, scores the results and compares experiments. It also scores real runs and keeps the feedback of users. An [`Evals`](#evals-class) holds the storage, the Agents and the scorers. `@beavory/evals/testing` holds the store conformance suite. The [Evals guide](../docs/evals/index.md) explains it with examples.
 
 ## Usage example
 
 ```ts
 import { Agent } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
-import { defineScorer, Evals, MemoryEvalStore } from "@beavory/evals";
+import { defineScorer, Evals } from "@beavory/evals";
 
 const agent = new Agent({ id: "greeter", model: new MockModel([{ text: "Hello, Ada!" }]) });
 const short = defineScorer({ id: "short", score: ({ text }) => text.length < 100 });
-const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent], scorers: [short] });
+const evals = new Evals({ agents: [agent], scorers: [short] });
 
 await evals.datasets.create({ id: "greetings", agentId: "greeter", scorers: ["short"] });
 await evals.cases.create({ datasetId: "greetings", input: "I am Ada", expected: { includes: ["Ada"] } });
@@ -39,7 +39,7 @@ new Evals(options: EvalsOptions)
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `store` | [`EvalStore`](#evalstore) | required | Where everything is kept. |
+| `storage` | [`EvalStorage`](#evalstorage) or [`MemoryStorage`](storage.md#memorystorage) | the one of its `Beavory`, else memory | Where everything is kept. See [Choose storage](../docs/storage.md#choose-storage). |
 | `agents` | `readonly Agent[]` | required | The Agents that datasets may test, at least one, each id once. Also readable as `evals.agents`. |
 | `scorers` | `readonly Scorer[]` | `[]` | Scorers that datasets may name, each id once. |
 | `realTools` | `{ [agentId]: readonly string[] }` | `{}` | Tools that always run for real, by name or by Code Mode path; results saved for them are not used. An unknown Agent throws here; an unknown tool rejects when an experiment starts. |
@@ -52,7 +52,7 @@ Invalid options throw `InvalidConfiguration`.
 close(): Promise<void>
 ```
 
-Stops the running experiments, which end as `failed` with the code `Disposed` and can continue later, and passes of `monitor.run()`, which reject with `Disposed`; the next pass goes on. Later starts reject with `Disposed`. The store stays open. `beavory.shutdown()` calls it for a registered `Evals`.
+Stops the running experiments, which end as `failed` with the code `Disposed` and can continue later, and passes of `monitor.run()`, which reject with `Disposed`; the next pass goes on. Later starts reject with `Disposed`. The storage stays open. `beavory.shutdown()` calls it for a registered `Evals`.
 
 ## datasets
 
@@ -194,7 +194,7 @@ Scores the runs that a Controller stored. See [Monitor and feedback](../docs/eva
 | Field | Description |
 | --- | --- |
 | `scored` | Runs whose scorers all answered |
-| `errors` | Runs with a scorer that broke or a score the store refused, and runs given up because more than 1000 were waiting to end or to be recovered |
+| `errors` | Runs with a scorer that broke or a score the storage refused, and runs given up because more than 1000 were waiting to end or to be recovered |
 | `remaining` | Runs left for the next pass: at least so many, and 0 only when none is, apart from runs that have been waiting for over an hour and were not among the 100 this pass checked. `null` when another pass holds the monitor and this one did nothing |
 
 Only `completed` and `stopped` runs are scored, and a `failed` one that is recovered within a day of its start. Of the runs that wait for more than an hour, a pass looks at 100. A scorer that broke, or gave no answer in 5 minutes, is tried in three passes, then its error is stored as the score. So is a reason of more than 100,000 characters. The pass holds the monitor for 5 minutes after its last write (`EVAL_LEASE_MS`) and renews it while it works; a pass that lost it rejects with `EvalConflict`.
@@ -246,9 +246,19 @@ defineScorer(options: {
 
 `ScorerInput` has `input`, `context`, `expected` and `metadata` of the case, and `text`, `output`, `messages`, `tools`, `usage` and `durationMs` of the result. For a real run, `expected` is `{}` and `metadata` is `null`. An `id` has at most 200 characters. `ScoreValue` is a number from 0 to 1, a boolean, `{ score, reason? }` or `null` when the scorer does not apply. A scorer that throws or returns something else makes the result an `error`.
 
+## EvalStorage
+
+```ts
+interface EvalStorage {
+  evals(): Promise<EvalStore>;
+}
+```
+
+What `Evals` needs of a storage. Return the same store to every caller. [`MemoryStorage`](storage.md#memorystorage) and the [database storages](databases.md#storages) work as they are; implement it to [write your own](../docs/storage.md#write-your-own).
+
 ## EvalStore
 
-`MemoryEvalStore` keeps everything in process memory. The [database packages](databases.md#eval-stores) have persistent ones. To write your own, implement `EvalStore`:
+What `evals()` of a storage returns. Beavory never calls `close()`:
 
 ```ts
 interface EvalStore {
@@ -313,10 +323,10 @@ evalStoreConformance(name: string, factory: () => Promise<EvalStore>): void
 Registers a Vitest `describe(name)` block with the behavior every `EvalStore` must have. Call it with a factory that opens an empty store:
 
 ```ts
-import { MemoryEvalStore } from "@beavory/evals";
 import { evalStoreConformance } from "@beavory/evals/testing";
+import { MyStorage } from "./my-storage.js";
 
-evalStoreConformance("memory store", async () => new MemoryEvalStore());
+evalStoreConformance("my storage", () => new MyStorage().evals());
 ```
 
 ## Over HTTP
@@ -339,4 +349,4 @@ Bad options reject with core's `InvalidConfiguration` and bad data with `Invalid
 
 - [Evals guide](../docs/evals/index.md)
 - [Testing](testing.md)
-- [Databases](databases.md#eval-stores)
+- [Databases](databases.md#storages)

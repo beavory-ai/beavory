@@ -38,15 +38,15 @@ Install only what your application uses. Core stays minimal; everything else is 
 
 ## Storage
 
-Pass your own connection to a backend. See [Persist conversations](../integrations/storage.md).
+Pass your own connection to a storage. See [Persist conversations](../integrations/storage.md).
 
-| Package | Backend | Entries |
+| Package | Database | Entries |
 | --- | --- | --- |
-| `@beavory/libsql` | libSQL | `.`, `./vector`, `./graph`, `./evals` |
-| `@beavory/postgresql` | PostgreSQL | `.`, `./vector`, `./graph`, `./evals` |
-| `@beavory/mongodb` | MongoDB | `.`, `./vector`, `./graph`, `./evals` |
+| `@beavory/libsql` | libSQL | `.`, `./vector` |
+| `@beavory/postgresql` | PostgreSQL | `.`, `./vector` |
+| `@beavory/mongodb` | MongoDB | `.`, `./vector` |
 
-The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@beavory/graph`; see [Store runs](../docs/graph/storage.md#use-a-graph-store). The `./evals` entry adds a store for `@beavory/evals`; see [Keep the results](../docs/evals/index.md#keep-the-results).
+The root entry stores conversations, graph runs and evals. The `./vector` entry adds vector and BM25 search.
 
 ## Authentication
 

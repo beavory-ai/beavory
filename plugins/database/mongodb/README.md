@@ -2,31 +2,27 @@
 
 MongoDB storage for Beavory using the native `mongodb` driver. Requires a replica
 set or sharded MongoDB deployment supporting transactions; standalone servers are
-rejected during setup. Repository CI is configured to test a MongoDB 8 replica set.
+rejected when the storage opens. Repository CI is configured to test a MongoDB 8 replica set.
 
 ```ts
 import { MongoClient } from "mongodb";
-import { MongoDBStoragePlugin } from "@beavory/mongodb";
+import { MongoDBStorage } from "@beavory/mongodb";
 
 const client = new MongoClient(process.env.MONGODB_URL!, { maxPoolSize: 10 });
 await client.connect();
-const storage = new MongoDBStoragePlugin({
-  database: client.db("my_agent"),
-  namespace: "agent_state", // Optional collection prefix.
+const storage = new MongoDBStorage({
+  database: client.db("app"), // may hold collections of your own
+  // namespace: "beavory" names the collections beavory_threads, ...
 });
-// Include storage in your Beavory plugins configuration.
+// new Beavory({ storage, controllers, graphs, evals }), or new Controller({ id, agent, storage }).
 // After Beavory shuts down, the application closes its client:
 // await client.close();
 ```
 
-`createMongoDBBackend(options)` exposes the same backend directly. The plugin
-registers it with `beavory.storage.register`. Install `mongodb@^6.21.0` alongside
+Install `mongodb@^6.21.0` alongside
 this package. The application selects the database and owns its MongoClient,
 including TLS/pool configuration, connecting, and closing. Beavory never creates,
-connects, or closes the client, including after initialization failures and plugin
-disposal. Backend `close()` is idempotent and leaves your connection open; later
-calls reject `Disposed`. Each transaction still ends
-its own session. Stop Beavory operations before closing the application client.
+connects, or closes the client, also after a failed initialization. Each transaction ends its own session. Stop Beavory operations before closing the application client.
 
 The database contains collections with plain names, such as `threads` and `sessions`,
 for sessions, plugin state, thread heads, checkpoints, version intervals and commit
@@ -82,14 +78,13 @@ version fails with `InvalidConfiguration` and changes nothing. An interrupted fi
 opening leaves nothing behind.
 
 The adapter separates connection access in `database.ts`, native transaction
-lifecycle in `transaction.ts`, and schema setup in `schema.ts`. The backend factory
-initializes state collections; vector-only use reuses connection/transaction helpers
+lifecycle in `transaction.ts`, and schema setup in `schema.ts`. `storage.ts` opens each part once; vector-only use reuses connection/transaction helpers
 without initializing state collections. `ownership.ts`, `versions.ts` and `queries.ts`
 implement leases, history and paging; `backend.ts` wires the storage contract.
 It follows the same logical storage rules as libSQL/PostgreSQL;
 native collections and transactions implement those rules.
 
-Use the typed `createRecords(backend.records)` facade for independent JSON entries
+Use the typed `createRecords((await storage.state()).records)` facade for independent JSON entries
 described by a `defineRecord` schema, or `beavory.storage.records` in a plugin after
 Controller initialization. One
 `records` collection stores entries separately from conversation versions
@@ -97,13 +92,17 @@ and checkpoints. Each append is an atomic document insert. See
 [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 
-## Graph runs
+## What it stores
 
-`@beavory/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs`, `graph_steps` and `graph_agents` collections (prefixed by `namespace`) the first time it opens, with the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
+`new MongoDBStorage({ database, namespace? })` keeps everything of Beavory in one database: conversations, graph runs and evals. Each part creates its collections the first time it is used:
 
-## Evaluations
+| Part | Used by | Names |
+| --- | --- | --- |
+| `state()` | Controllers | `threads`, `sessions`, `messages`, `checkpoints` and others |
+| `graph()` | `@beavory/graph` | `graph_runs`, `graph_steps`, `graph_agents` |
+| `evals()` | `@beavory/evals` | `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_results`, `eval_monitors`, `eval_run_scores` |
 
-`@beavory/mongodb/evals` exports `createMongoDBEvalStore({ database, namespace? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_results`, `eval_monitors` and `eval_run_scores` collections (prefixed by `namespace`) the first time it opens. It has the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Only one process at a time can write to an experiment, and one can continue what another left. See [Test agents with evals](../../../examples/guide/docs/evals/index.md#keep-the-results).
+`@beavory/graph` and `@beavory/evals` are optional peer dependencies: install the one you use. You rarely call a part yourself: pass the storage to `Beavory`, a Controller, a graph or `Evals`. See [Choose storage](../../../examples/guide/docs/storage.md#choose-storage) and [Share the database with your application](../../../examples/guide/docs/storage.md#share-the-database-with-your-application).
 
 ## Independent vector storage
 

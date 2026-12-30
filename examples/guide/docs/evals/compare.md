@@ -82,7 +82,7 @@ In CI, keep the cases in your repository and run them as a test. This file fails
 
 ```ts
 // test/refunds.eval.test.ts
-import { Evals, MemoryEvalStore } from "@beavory/evals";
+import { Evals } from "@beavory/evals";
 import { expect, it } from "vitest";
 import { support } from "../agent.ts";
 
@@ -101,7 +101,7 @@ const cases = [
 ];
 
 it("handles refunds", async () => {
-  const evals = new Evals({ store: new MemoryEvalStore(), agents: [support] });
+  const evals = new Evals({ agents: [support] });
   await evals.datasets.create({ id: "refunds", agentId: "support" });
   for (const evalCase of cases) await evals.cases.create({ datasetId: "refunds", ...evalCase });
 

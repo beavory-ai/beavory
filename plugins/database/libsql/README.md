@@ -1,6 +1,6 @@
 # @beavory/libsql
 
-The root entry provides state/checkpoint storage and does not require or install
+The root entry stores conversations, graph runs and evals, and does not require or install
 RAG. Vector storage, vector search and BM25 are exported only from
 `@beavory/libsql/vector`. To use that entry, explicitly install its optional peer:
 
@@ -10,23 +10,27 @@ npm install @beavory/core @beavory/libsql @beavory/rag libsql@0.5.29
 
 `@beavory/rag` supplies the vector contracts and BeavoryRagError. It is an optional
 peer dependency, not an automatically installed dependency; importing `/vector`
-without it fails. State-only users install `@beavory/libsql` and `libsql@0.5.29` and import
+without it fails. Without vectors, install `@beavory/libsql` and `libsql@0.5.29` and import
 from its root. The driver is an optional peer installed explicitly by consumers
 and a development dependency for tests. Core is required at runtime through a
 compatible peer dependency, shared with the application.
 
-## Graph runs
+## What it stores
 
-`@beavory/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@beavory/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs`, `graph_steps` and `graph_agents` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph/storage.md#use-a-graph-store).
+`new LibsqlStorage({ database, namespace? })` keeps everything of Beavory in one database: conversations, graph runs and evals. Each part creates its tables the first time it is used:
 
-## Evaluations
+| Part | Used by | Names |
+| --- | --- | --- |
+| `state()` | Controllers | `threads`, `sessions`, `messages`, `checkpoints` and others |
+| `graph()` | `@beavory/graph` | `graph_runs`, `graph_steps`, `graph_agents` |
+| `evals()` | `@beavory/evals` | `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_progress`, `eval_results`, `eval_monitors`, `eval_run_scores` |
 
-`@beavory/libsql/evals` exports `createLibsqlEvalStore({ database, namespace? })`, an `EvalStore` for `@beavory/evals` (an optional peer dependency; install it explicitly). It creates `eval_datasets`, `eval_cases`, `eval_experiments`, `eval_progress`, `eval_results`, `eval_monitors` and `eval_run_scores` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. Only one process at a time can write to an experiment, and one can continue what another left. See [Test agents with evals](../../../examples/guide/docs/evals/index.md#keep-the-results).
+`@beavory/graph` and `@beavory/evals` are optional peer dependencies: install the one you use. You rarely call a part yourself: pass the storage to `Beavory`, a Controller, a graph or `Evals`. See [Choose storage](../../../examples/guide/docs/storage.md#choose-storage) and [Share the database with your application](../../../examples/guide/docs/storage.md#share-the-database-with-your-application).
 
 ## Independent vector storage
 
 `LibsqlVectorStore` embeds and stores content independently from agent state.
-It needs no Controller, storage plugin or extension. The entire
+It needs no Controller or extension. The entire
 package uses the same synchronous `libsql` driver for state and vectors.
 
 ```ts
@@ -266,26 +270,26 @@ npm install @beavory/core @beavory/libsql libsql@0.5.29
 
 ```ts
 import Database from "libsql";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
-const database = new Database("./state.db");
-const storage = new LibsqlStoragePlugin({ database, namespace: "app" });
-// Include storage in new Controller({ id, agent, plugins: [storage, ...] }).
-// After disposing the Controller, call database.close().
+const database = new Database("./app.db"); // may hold tables of your own
+const storage = new LibsqlStorage({ database }); // namespace: "beavory" names the tables beavory_threads, ...
+// new Beavory({ storage, controllers, graphs, evals }), or new Controller({ id, agent, storage }).
+// After shutdown, call database.close().
 ```
 
-Core owns state/checkpoint behavior; this plugin supplies physical persistence.
-Choose the backend before Controller initialization. Scope filters bind queries
+Core owns state/checkpoint behavior; this package supplies physical persistence.
+Choose the storage before the Controller starts. Scope filters bind queries
 to application-selected metadata; applications own authentication and authorization.
 
-This backend uses synchronous database
+This storage uses synchronous database
 operations and is a reference implementation, not a server throughput claim.
 
 Configure RAM (`new Database(":memory:")`), local files, remote authentication
 and embedded replicas on the native database. Call native `sync()` directly;
 Beavory provides no sync wrapper. Live remote deployments have not been verified.
 The application owns and closes the database, including after initialization
-failure. Backend `close()` leaves your connection open; later calls reject `Disposed`.
+failure. Beavory never closes it.
 On Windows (x64), the native driver `libsql` 0.5.29 can end the whole process with an
 access violation when many databases are open and are closed together: in our
 runs often with 20 or 40, once with 10, never with 6 or fewer. Open few, or close
@@ -298,17 +302,17 @@ are enabled for data integrity.
 Beavory commits several times in a turn, and with SQLite's default journal each commit
 waits for the disk more than once. For a local file, WAL makes this cheaper.
 Beavory does not set it, because the database is yours; set it before you create the
-backend:
+storage:
 
 ```ts
 import Database from "libsql";
-import { createLibsqlBackend } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 const database = new Database("app.db");
 database.exec("PRAGMA journal_mode=WAL");
 // Optional, faster still. Read the trade-off below.
 database.exec("PRAGMA synchronous=NORMAL");
-const backend = await createLibsqlBackend({ database });
+const storage = new LibsqlStorage({ database });
 ```
 
 Median time per turn on one Windows laptop, with a model that answers at once

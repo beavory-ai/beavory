@@ -234,7 +234,7 @@ How the pieces work together:
 - **The Controller** is the runtime around the Agent. `initialize()` prepares it, and every other method throws `ControllerNotReady` until it resolves. `dispose()` in `finally` closes the Session and shuts everything down, even when something throws.
 - **The Session** is one conversation. `threadId` creates a **Thread** named `first-chat` and selects it; the Thread stores every message, so each new question is sent with the history before it.
 - **`followUp()` returns when your message is queued**, not when the model answers. The answer arrives as events on `subscribe()`, the same events `stream()` yields. That is why `ask()` waits for `stream.end` before it returns. A message sent while the model is still answering waits in the Session's queue.
-- **The history lives in memory.** When the process exits, it is gone. Add a [storage plugin](../integrations/storage.md) to keep it in a database and restore the Session later.
+- **The history lives in memory.** When the process exits, it is gone. Give the Controller a [`storage`](../integrations/storage.md) to keep it in a database and restore the Session later.
 
 ## When something goes wrong
 

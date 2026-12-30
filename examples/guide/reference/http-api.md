@@ -127,7 +127,7 @@ All paths start with `/api/agents/:agentId/sessions/:sessionId`. Every GET also 
 
 ## Graphs
 
-Registered with `new Beavory({ graphs: [{ graph, store }] })`. Checkpoints stay on the server: no response or event contains one.
+Registered with `new Beavory({ graphs: [graph] })`. Checkpoints stay on the server: no response or event contains one.
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |

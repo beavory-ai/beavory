@@ -109,7 +109,7 @@ Every route lives under `/api`, behind an optional `prefix`. What appears depend
 | --- | --- |
 | `agents: [agent]` | `/api/agents/:agentId`: describe the Agent, list its tools, `generate` and `stream` (new input, or a `resume` of a paused direct run), send a signal and abort a run |
 | `controllers: [controller]` | Everything above for the Controller's Agent, including `recover` of a direct run, plus Sessions, Threads, history, execution records and JSON records under `/api/agents/:agentId/sessions` and `/records` |
-| `graphs: [{ graph, store }]` | `/api/graphs/:graphId`: run, stream, resume, list, inspect, abort and delete runs |
+| `graphs: [graph]` | `/api/graphs/:graphId`: run, stream, resume, list, inspect, abort and delete runs |
 | `evals` | `/api/evals`: datasets, cases, experiments and their results, scores of real runs and feedback. See [Server and client](../evals/server-and-client.md) |
 
 The [HTTP API reference](../../reference/http-api.md) lists every route with its body and status codes. A few rules hold for all of them:
@@ -120,7 +120,7 @@ The [HTTP API reference](../../reference/http-api.md) lists every route with its
 - **Statuses follow the action.** Creating a Session, Thread or record answers 201. Queuing input with `follow-up`, `resume` or `recover` answers 202 with a receipt, because the work happens later. Commands that return nothing, such as `abort` and `dispose`, answer 204.
 - **The OpenAPI document** at `openapiPath` (default `/openapi.json`) describes these routes, their bodies and their error responses, as OpenAPI 3.1. It covers the Beavory routes only, not routes you add yourself, and `server.auth` does not protect it.
 
-Each registration is checked when you create the runtime. An Agent registered twice, or both directly and through a Controller, a graph without a store, or a runtime with nothing registered, throws `InvalidConfiguration` from `new Beavory()`. Subagents that a plugin creates are not registered, so they get no routes.
+Each registration is checked when you create the runtime. An Agent registered twice, or both directly and through a Controller, or a runtime with nothing registered, throws `InvalidConfiguration` from `new Beavory()`. Subagents that a plugin creates are not registered, so they get no routes.
 
 ## Add Sessions with a Controller
 
@@ -139,7 +139,7 @@ export default new Beavory({ controllers: [support] });
 - **The Agent keeps its URL**, `/api/agents/assistant`, and gains the Session, Thread and record routes. Its descriptor in `GET /api/agents` now has `links.sessions`, so a client can find out whether an Agent supports Sessions. For an Agent without a Controller, those routes answer 404 `SessionsNotSupported`.
 - **The runtime initializes the Controller for you** before the first request, and disposes it when it shuts down. `listen()` and an adapter's `init()` wait for initialization; if a Controller fails to initialize, they reject.
 - **A conversation runs over two requests.** The client opens the Session's state stream, `GET .../sessions/:sessionId/state/stream`, then sends input with `POST .../follow-up`. The `follow-up` answers 202 at once with a receipt; the answer arrives as state on the stream. The [client](../client/sessions.md#hold-a-conversation) does this for you.
-- **The Controller keeps Sessions in memory** until you add [storage](../../integrations/storage.md). With storage, a Session survives a restart: the next request for it reopens it from storage.
+- **The Controller keeps Sessions in memory** until you pass a [`storage`](../storage.md#choose-storage) to `Beavory`. With storage, a Session survives a restart: the next request for it reopens it from storage.
 
 You can register `agents` and `controllers` together. Independent Agents stay independent: they answer `generate` and `stream`, but never gain a Session, a queue or stored history from the server. If your own code calls a Controller's Agent before `listen()` or an adapter's `init()` has run, await `controller.initialize()` first.
 
@@ -161,17 +161,19 @@ The stream prints the current state at once, then a `state.changed` event for ea
 
 ## Serve graphs
 
-A [graph](../graph/index.md) runs over HTTP with a store that records each run:
+A [graph](../graph/index.md) runs over HTTP, and each run is stored:
 
 ```ts
-import { MemoryGraphStore } from "@beavory/graph";
+import { LibsqlStorage } from "@beavory/libsql";
 import { Beavory } from "@beavory/server";
+import Database from "libsql";
 import { assistant } from "./agents/assistant.js";
 import { report } from "./graph.js";
 
 export default new Beavory({
   agents: [assistant],
-  graphs: [{ graph: report, store: new MemoryGraphStore() }],
+  graphs: [report],
+  storage: new LibsqlStorage({ database: new Database("./app.db") }),
 });
 ```
 
@@ -179,7 +181,7 @@ export default new Beavory({
 - `POST /api/graphs/report/stream` takes the same body, names the run in a `beavory-run-id` header and sends every graph event in order, starting with `graph.started`.
 - The same two routes continue a suspended run, with `{ resume: { runId, answers: [{ interrupt: { id }, value }] } }` instead of `input`, and a failed run, or a crashed run whose lease expired, with `{ recover: { runId } }`.
 - Clients see a run's state and interrupts, never its checkpoint.
-- The store is yours. Beavory never closes it; `MemoryGraphStore` loses its runs when the process exits. See [Graphs: serve graphs over HTTP](../graph/server-and-cli.md#serve-graphs-over-http).
+- One [`storage`](../storage.md#choose-storage) serves everything you register: graphs, Controllers and evals. Without it, runs are kept in memory and are lost when the process stops. See [Graphs: serve graphs over HTTP](../graph/server-and-cli.md#serve-graphs-over-http).
 
 ## How a request flows
 

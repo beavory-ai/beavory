@@ -1,146 +1,78 @@
 ---
 title: Databases
-description: The storage plugins, backends, graph stores, eval stores and vector stores for libSQL, PostgreSQL and MongoDB.
+description: The storages and vector stores for libSQL, PostgreSQL and MongoDB.
 ---
 
 # Databases
 
-`@beavory/libsql`, `@beavory/postgresql` and `@beavory/mongodb` have the same four parts. You create the database connection and close it; Beavory creates its own tables, collections and indexes in it.
+`@beavory/libsql`, `@beavory/postgresql` and `@beavory/mongodb` have the same two classes. You create the database connection and close it; Beavory creates its own tables, collections and indexes in it.
 
-| Part | libSQL | PostgreSQL | MongoDB |
+| Class | libSQL | PostgreSQL | MongoDB |
 | --- | --- | --- | --- |
-| Storage plugin | `LibsqlStoragePlugin` | `PostgresqlStoragePlugin` | `MongoDBStoragePlugin` |
-| Storage backend | `createLibsqlBackend()` | `createPostgresqlBackend()` | `createMongoDBBackend()` |
-| Graph store | `createLibsqlGraphStore()` | `createPostgresqlGraphStore()` | `createMongoDBGraphStore()` |
-| Eval store | `createLibsqlEvalStore()` | `createPostgresqlEvalStore()` | `createMongoDBEvalStore()` |
+| Storage | `LibsqlStorage` | `PostgresqlStorage` | `MongoDBStorage` |
 | Vector store | `LibsqlVectorStore` | `PostgresqlVectorStore` | `MongoDBVectorStore` |
 
-Graph stores are imported from the package's `/graph` entry, eval stores from `/evals` and vector stores from `/vector`.
+Vector stores are imported from the package's `/vector` entry.
 
 ## Usage example
 
 ```ts
 import Database from "libsql";
 import { Controller } from "@beavory/core";
-import { LibsqlStoragePlugin } from "@beavory/libsql";
+import { LibsqlStorage } from "@beavory/libsql";
 
 const database = new Database("./app.db");
-const controller = new Controller({ id: "app", agent, plugins: [new LibsqlStoragePlugin({ database })] });
+const controller = new Controller({ id: "app", agent, storage: new LibsqlStorage({ database }) });
 await controller.initialize();
 ```
 
 ## Connection options
 
-Every class and function below takes the options of its database.
+Every class below takes the options of its database.
 
 | Options | Field | Type | Default | Description |
 | --- | --- | --- | --- | --- |
 | `LibsqlStorageOptions` | `database` (required) | `libsql` `Database` | | Your open database. |
-| | `namespace` | `string` | none | Prefix of the table names, to keep several applications in one database. |
+| | `namespace` | `string` | none | Prefix of the table names: `"app"` gives `app_threads`. |
 | `PostgresqlStorageOptions` | `pool` (required) | `pg` `Pool` | | Your pool. |
-| | `schema` | `string` | `"beavory"` | The PostgreSQL schema that holds the tables. |
+| | `schema` | `string` | `"public"` | The PostgreSQL schema that holds the tables. A missing one is created. |
+| | `namespace` | `string` | none | Prefix of the table and index names. No name may exceed 63 bytes with it. |
 | `MongoDBStorageOptions` | `database` (required) | `mongodb` `Db` | | Your database, on a deployment with transactions. |
-| | `namespace` | `string` | none | Prefix of the collection names. |
+| | `namespace` | `string` | none | Prefix of the collection names: `"app"` gives `app_threads`. |
 
-## Storage plugins
+## Storages
 
-Each registers its backend on the Controller, so Threads, messages and checkpoints are stored.
+Give one to [`Beavory`](server.md), or to a [`Controller`](controller.md), a [`Graph`](graph.md) or [`Evals`](evals.md), as `storage`.
 
-### new LibsqlStoragePlugin()
-
-```ts
-new LibsqlStoragePlugin(options: LibsqlStorageOptions)
-```
-
-### new PostgresqlStoragePlugin()
+### new LibsqlStorage()
 
 ```ts
-new PostgresqlStoragePlugin(options: PostgresqlStorageOptions)
+new LibsqlStorage(options: LibsqlStorageOptions)
 ```
 
-### new MongoDBStoragePlugin()
+### new PostgresqlStorage()
 
 ```ts
-new MongoDBStoragePlugin(options: MongoDBStorageOptions)
+new PostgresqlStorage(options: PostgresqlStorageOptions)
 ```
 
-## Storage backends
-
-The [`StorageBackend`](storage.md#storagebackend) that the plugin registers, for use without the plugin.
-
-### createLibsqlBackend()
+### new MongoDBStorage()
 
 ```ts
-createLibsqlBackend(options: LibsqlStorageOptions): Promise<StorageBackend>
+new MongoDBStorage(options: MongoDBStorageOptions)
 ```
 
-### createPostgresqlBackend()
+A wrong connection, `schema` or `namespace` throws `InvalidConfiguration` here. Nothing is read or created yet.
 
-```ts
-createPostgresqlBackend(options: PostgresqlStorageOptions): Promise<StorageBackend>
-```
+### Methods
 
-### createMongoDBBackend()
+Beavory calls these; you need them only to read a part directly. Each opens its part and creates its tables at the first call, and returns the same object to every caller. After a failed opening, the next call tries again. A name in the database that is not Beavory's rejects with `InvalidConfiguration`.
 
-```ts
-createMongoDBBackend(options: MongoDBStorageOptions): Promise<StorageBackend>
-```
-
-## Graph stores
-
-A [`GraphStore`](graph.md#graphstore) for graph runs. `close()` leaves your connection open.
-
-### createLibsqlGraphStore()
-
-```ts
-import { createLibsqlGraphStore } from "@beavory/libsql/graph";
-
-createLibsqlGraphStore(options: LibsqlStorageOptions): Promise<GraphStore>
-```
-
-### createPostgresqlGraphStore()
-
-```ts
-import { createPostgresqlGraphStore } from "@beavory/postgresql/graph";
-
-createPostgresqlGraphStore(options: PostgresqlStorageOptions): Promise<GraphStore>
-```
-
-### createMongoDBGraphStore()
-
-```ts
-import { createMongoDBGraphStore } from "@beavory/mongodb/graph";
-
-createMongoDBGraphStore(options: MongoDBStorageOptions): Promise<GraphStore>
-```
-
-## Eval stores
-
-An [`EvalStore`](evals.md#evalstore) for datasets, experiments, scores of real runs and feedback. `close()` leaves your connection open.
-
-### createLibsqlEvalStore()
-
-```ts
-import { createLibsqlEvalStore } from "@beavory/libsql/evals";
-
-createLibsqlEvalStore(options: LibsqlStorageOptions): Promise<EvalStore>
-```
-
-### createPostgresqlEvalStore()
-
-```ts
-import { createPostgresqlEvalStore } from "@beavory/postgresql/evals";
-
-createPostgresqlEvalStore(options: PostgresqlStorageOptions): Promise<EvalStore>
-```
-
-### createMongoDBEvalStore()
-
-```ts
-import { createMongoDBEvalStore } from "@beavory/mongodb/evals";
-
-createMongoDBEvalStore(options: MongoDBStorageOptions): Promise<EvalStore>
-```
+| Method | Returns | Holds |
+| --- | --- | --- |
+| `state()` | `Promise<`[`StorageBackend`](storage.md#storagebackend)`>` | Sessions, Threads, checkpoints and records |
+| `graph()` | `Promise<`[`GraphStore`](graph.md#graphstore)`>` | Graph runs. Needs `@beavory/graph` |
+| `evals()` | `Promise<`[`EvalStore`](evals.md#evalstore)`>` | Datasets, experiments, scores and feedback. Needs `@beavory/evals` |
 
 ## Vector stores
 

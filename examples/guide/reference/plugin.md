@@ -110,8 +110,7 @@ The `beavory` argument of `setup()`.
 | --- | --- |
 | `tools.register(tool)` | Adds a [tool](create-tool.md) under `tool.name`. |
 | `models.register(provider)` | Adds a model provider. See [model providers](model-provider.md). |
-| `storage.register(backend)` | Selects the storage backend. See [Storage](storage.md). |
-| `storage.records` | Typed independent records (`Records`) on the selected backend. See [records](#storagerecords). |
+| `storage.records` | Typed independent records (`Records`) in the Controller's [storage](storage.md). See [records](#storagerecords). |
 | `agent.register(agent)` | Registers another Agent this plugin owns. |
 | `state.define(definition)` | Defines checkpointed plugin state. See [plugin state](#plugin-state). |
 | `effects.register(definition)` | Registers a tracked effect. See [effects](#effects). |
@@ -139,21 +138,13 @@ models.register(provider: ModelProviderRegistration): void
 
 Adds a model provider. See [model providers](model-provider.md).
 
-### storage.register()
-
-```ts
-storage.register(backend: StorageBackend): void
-```
-
-A Controller has one backend. Register it during `initialize()`; after that it throws `InvalidTransition`, and so does detaching the plugin that registered it. The backend is closed when the plugin is disposed.
-
 ### storage.records
 
 ```ts
 storage.records: Records
 ```
 
-Independent JSON records on the selected backend, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Each namespace is typed by a definition from `defineRecord`, registered with `define()` here or with the Controller's [`records`](controller.md#constructor) option. Define in `setup()`; `append`, `get` and `list` need an initialized Controller and throw `ControllerNotReady` before.
+Independent JSON records in the Controller's storage, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Each namespace is typed by a definition from `defineRecord`, registered with `define()` here or with the Controller's [`records`](controller.md#constructor) option. Define in `setup()`; `append`, `get` and `list` need an initialized Controller and throw `ControllerNotReady` before.
 
 ```ts
 const audit = defineRecord({ namespace: "audit", schema: z.object({ action: z.string() }) });
@@ -169,7 +160,7 @@ const row = await beavory.storage.records.append(audit, { data: { action: "login
 
 Definitions are registered as capabilities of kind `"record"`, one per owner: the Controller's under the namespace, each plugin's under `pluginId:namespace`, so a namespace stays registered while any owner that defined it is attached. Find a definition with `records.definition(namespace)` or hooks' `registry.list("record")`, not `registry.get("record", namespace)`.
 
-A `StoredRecord<T>` has `id`, `namespace`, `scope`, `data: T` and `createdAt`. Outside a Controller, `createRecords(backend.records)` gives the same methods over a backend; see [Storage](storage.md).
+A `StoredRecord<T>` has `id`, `namespace`, `scope`, `data: T` and `createdAt`. Outside a Controller, `createRecords((await storage.state()).records)` gives the same methods over a storage; see [Storage](storage.md).
 
 #### storage.records.define()
 

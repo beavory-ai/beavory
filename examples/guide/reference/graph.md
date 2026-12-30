@@ -5,12 +5,13 @@ description: Every export of @beavory/graph and @beavory/graph/testing, includin
 
 # Graph
 
-`@beavory/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Pass a [`GraphStore`](#graphstore) as the `store` option to keep each run. `@beavory/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph/index.md) walks through a full example.
+`@beavory/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Give it a [`storage`](#graphstorage) to keep each run. `@beavory/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph/index.md) walks through a full example.
 
 ## Usage example
 
 ```ts
-import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce } from "@beavory/graph";
+import { append, defineNodeInterruption, END, Graph, last, reduce } from "@beavory/graph";
+import { MemoryStorage } from "@beavory/core";
 import { z } from "zod";
 
 const review = defineNodeInterruption({
@@ -30,6 +31,7 @@ const order = new Graph({
     approved: last(z.boolean().optional()),
   },
   contextSchema: z.object({ tenantId: z.string() }),
+  storage: new MemoryStorage(), // keeps runs until the process stops
 })
   .node("price", (s) => ({ total: s.amount, log: "priced" }))
   .node("review", (s, ctx) => ctx.suspend(review, { amount: s.total }))
@@ -40,13 +42,12 @@ const order = new Graph({
   .edge("review", (s) => (s.approved ? "ship" : END), ["ship", END])
   .edge("ship", END);
 
-const store = new MemoryGraphStore();
 const context = { tenantId: "acme" };
 
-const paused = await order.run({ amount: 250 }, { store, context });
+const paused = await order.run({ amount: 250 }, { context });
 if (paused.status === "suspended") {
   const answers = [{ interrupt: paused.interrupts[0]!, value: { ok: true } }];
-  const done = await order.run({ resume: { runId: paused.runId, answers } }, { store });
+  const done = await order.run({ resume: { runId: paused.runId, answers } });
   console.log(done.status, done.state.log); // "completed" [ "priced", "shipped for acme" ]
 }
 ```
@@ -69,6 +70,7 @@ new Graph(options: GraphOptions)
 | `id` (required) | `string` | | Non-empty graph ID. Checkpoints and stored runs carry it. Throws `InvalidConfiguration` if empty. Its literal type is kept, so `Beavory.getGraph()` looks the graph up by it. |
 | `state` (required) | `StateShape` | | One [reducer](#reducers) per state field. Their schemas compose the run-input schema. A field named `resume` throws `GraphInvalid`, because `{ resume }` as run input continues a run. |
 | `contextSchema` | `z.ZodType` | none | Parses each call's `context` option; nodes read the output as `ctx.context`, and checkpoints and stored runs keep it. Its output must be a JSON object. See [Run context](#run-context). |
+| `storage` | [`GraphStorage`](#graphstorage) or [`MemoryStorage`](storage.md#memorystorage) | the one of its `Beavory`, else none | Where runs, their steps and outcomes are kept. Without one, nothing is stored. See [Choose storage](../docs/storage.md#choose-storage). |
 
 The field schemas and `contextSchema` must be representable as JSON Schema, or the constructor throws `InvalidConfiguration`; a non-zod `contextSchema` throws it too.
 
@@ -198,7 +200,7 @@ A target with both or neither of `runId` and `checkpoint` rejects with `InvalidC
 const run = await store.get("order", runId);
 const crashed = run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) <= Date.now();
 if (run?.status === "failed" || crashed) {
-  const outcome = await order.run({ recover: { runId } }, { store });
+  const outcome = await order.run({ recover: { runId } });
 }
 ```
 
@@ -224,7 +226,7 @@ type GraphAnswer = { interrupt: { id: string; definitionId: string }; value: unk
 
 One answer per pending interrupt. `interrupt` is the interrupt it answers; an interrupt from the outcome can be passed as is. A stored run's interrupts are untyped (`definitionId: string`), so on a graph with registered interruptions name the interruption's `definitionId` yourself, as in `{ interrupt: { id: run.interrupts[0]!.id, definitionId: approval.id }, value }`. On a graph with registered interruptions, `GraphAnswer<typeof graph>` is a union with one member per interruption: `definitionId` selects it, and `value` is that interruption's `responseSchema` input. On an untyped graph, `interrupt` needs only `id` and `value` is any JSON value. At run time an answer is matched by `interrupt.id` alone; `definitionId` is not checked, as in core.
 
-Every check runs before anything runs, and with a store before the run is claimed, so a rejected resume changes nothing:
+Every check runs before anything runs, and with storage before the run is claimed, so a rejected resume changes nothing:
 
 | Problem | Error |
 | --- | --- |
@@ -245,14 +247,13 @@ The second argument of `run()` and `stream()`, for a run and a resume alike:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `store` | `GraphStore` | none | Stores the run, its steps and its outcome. A resume by `runId` reads the run from it. See [GraphStore](#graphstore). |
-| `runId` | `string` | generated | The new stored run's ID, so a retried call cannot create it twice: the store rejects a duplicate with `GraphRunConflict`. Needs `store`. A resume rejects it with `InvalidConfiguration`. |
-| `scope` | `Scope` | `{}` | The stored run's scope, and the scope a resume finds its run in. Needs `store`. |
+| `runId` | `string` | generated | The new stored run's ID, so a retried call cannot create it twice: a duplicate rejects with `GraphRunConflict`. Needs a graph with storage. A resume rejects it with `InvalidConfiguration`. |
+| `scope` | `Scope` | `{}` | The stored run's scope, and the scope a resume finds its run in. Needs a graph with storage. |
 | `context` | the `contextSchema` input | none | Parsed by the graph's `contextSchema`. Required by the type of a new run's options when the `contextSchema` input has a required key, as on an Agent; optional on a resume, which keeps the checkpoint's. See [Run context](#run-context). |
 | `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`, also after a stream's consumer stopped reading. Once the run stores the questions of a suspension, the signal does nothing, as for an Agent or a Session; cancel a suspended run through the server's [abort route](http-api.md#graphs). When the signal is already aborted, the call rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
 | `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer, or `GraphInvalid`. A run that would start step `maxSteps` ends `stopped` with reason `GraphStepLimit`, as an Agent stops at a limit. |
 
-`runId` or `scope` without a `store` rejects with `InvalidConfiguration`. Without a store, each run, and each checkpoint resume, gets a generated UUID as its `runId`.
+`runId`, `scope`, a resume by `runId` and a recover reject with `InvalidConfiguration` on a graph without storage. There, each run, and each checkpoint resume, gets a generated UUID as its `runId`.
 
 ### Run context
 
@@ -450,9 +451,19 @@ A checkpoint is plain JSON that holds the whole state and context. Keep it in th
 | `DEFAULT_MAX_STEPS` | `25` | Default `maxSteps`. |
 | `CHECKPOINT_VERSION` | `2` | The checkpoint format version. A resume rejects other versions with `ResumeIncompatible`. |
 
+## GraphStorage
+
+```ts
+interface GraphStorage {
+  graph(): Promise<GraphStore>;
+}
+```
+
+What a graph needs of a storage. `graph()` is called when the graph first stores something; return the same store to every caller. [`MemoryStorage`](storage.md#memorystorage) and the [database storages](databases.md#storages) work as they are; implement it to [write your own](../docs/storage.md#write-your-own).
+
 ## GraphStore
 
-Persistence for graph runs, used through the `store` [call option](#graphcalloptions). A store keeps one record per run and one per finished step. `claim`, `step` and `finish` compare and set on the run's `version` and status; `version` starts at a random value and goes up by one on each change.
+What `graph()` of a storage returns; call it yourself to read runs in your own code. A store keeps one record per run and one per finished step. `claim`, `step` and `finish` compare and set on the run's `version` and status; `version` starts at a random value and goes up by one on each change.
 
 ```ts
 interface GraphStore {
@@ -482,7 +493,7 @@ interface GraphStore {
 | `steps` | A run's steps in index order; an empty page if the run does not match `scope`. |
 | `agents` | A run's [Agents](#graphagentrecord) by step, start and id; an empty page if the run does not match `scope`. `step` and `finish` store them with the step or outcome that carries them (`agents`), in the same transaction. |
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
-| `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |
+| `close` | Releases the store and is idempotent; later calls reject `Disposed`. Beavory never calls it. |
 
 `claim`, `renew`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value. `create`, `step` and `finish` throw `InvalidData` for data that is not JSON or holds U+0000 or a lone surrogate, and change nothing. `details.target` names the field (`input`, `context`, `state`, `update` with `details.node`, or `payload` with `details.interruptId`) and `details.issues` holds a fixed issue; see [Errors](errors.md).
 
@@ -546,24 +557,6 @@ A run of over 4,000,000 characters of JSON is kept without its request, messages
 
 `GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }`, `{ status: "failed", error }` or `{ status: "cancelled" | "stopped", reason }`, each with an optional `agents`, the Agents of a step that did not finish, and an optional `context`: when set, it replaces the run's stored context. A resume sets it to the context it ran with. A failed run's stored `reason` is its error's code.
 
-### MemoryGraphStore
-
-```ts
-new MemoryGraphStore()
-```
-
-A `GraphStore` in process memory, for tests and development. Runs are lost when the process exits.
-
-### Database stores
-
-| Factory | Entry | Options |
-| --- | --- | --- |
-| `createLibsqlGraphStore(options)` | `@beavory/libsql/graph` | `database` (required): a `libsql` `Database`; `namespace`: table name prefix. |
-| `createPostgresqlGraphStore(options)` | `@beavory/postgresql/graph` | `pool` (required): a `pg` `Pool`; `schema`: PostgreSQL schema, default `beavory`. |
-| `createMongoDBGraphStore(options)` | `@beavory/mongodb/graph` | `database` (required): a MongoDB `Db`; `namespace`: collection name prefix. Needs a replica set or sharded deployment. |
-
-Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs`, `graph_steps` and `graph_agents`. The options are the package's storage options. Set `namespace` or `schema` when something of your own already has one of these names; otherwise opening fails with `InvalidConfiguration`. `@beavory/graph` is an optional peer dependency of each package.
-
 ### Store-author helpers
 
 To write your own `GraphStore`, read the current run, call one of these and write the result atomically. Each check throws before anything changes.
@@ -599,15 +592,15 @@ graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, `InvalidData` for unstorable or non-JSON data with nothing changed, runs of different graphs that share a `runId` kept apart, steps, compare-and-set conflicts, a single winning claim, leases (granted by `create`, `claim`, `step` and `renew`, cleared by `finish`), the claim of a `failed` run and of a `running` run whose lease expired, while an ended run cannot be claimed, a claim and a renew that never both win, the old writer's conflicts after such a claim, outcomes with their `reason` and `error`, `stopped` included, and the context they replace, scope filters, paging and cursors for runs and steps (scope, limit and cursor checks), deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
 
 ```ts
-import { MemoryGraphStore } from "@beavory/graph";
 import { graphStoreConformance } from "@beavory/graph/testing";
+import { MyStorage } from "./my-storage.js";
 
-graphStoreConformance("memory store", async () => new MemoryGraphStore());
+graphStoreConformance("my storage", () => new MyStorage().graph());
 ```
 
 ## Over HTTP
 
-[`@beavory/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
+[`@beavory/server`](server.md#graph-types) runs a registered graph through `stream()`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
 
 - The body is `{ input, options }`, `{ resume: { runId, answers }, options }` or `{ recover: { runId }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
 - `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `stopped` and `cancelled` included: an abort through `/runs/:runId/abort` or `beavory.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
@@ -616,7 +609,7 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 
 ## CLI
 
-`beavory graph` in `@beavory/cli` runs the graphs registered on the default `Beavory` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run, resume and recover calls the graph's `stream()` with its registered store, without a `context`.
+`beavory graph` in `@beavory/cli` runs the graphs registered on the default `Beavory` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run, resume and recover calls the graph's `stream()`, without a `context`.
 
 | Command | Description |
 | --- | --- |
@@ -629,9 +622,9 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 
 - **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed run prints `failed:` with the error's code and message; a stopped or cancelled run prints `stopped:` or `cancelled:` with its reason.
 - **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
-- **Stores.** `resume`, `recover` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
+- **Storage.** `resume`, `recover` and `runs` run in a new process, so they need a database `storage`. In memory they find no runs, and the CLI says so.
 - **Exit code.** A stopped, failed or cancelled run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
-- **Cleanup.** After the command, the CLI calls `beavory.shutdown()` and exits, even if a store connection is still open.
+- **Cleanup.** After the command, the CLI calls `beavory.shutdown()` and exits, even if a database connection is still open.
 
 ## Errors
 
@@ -665,7 +658,7 @@ Graph data failures use core's codes, so they read the same as an Agent's:
 
 - [Graphs guide](../docs/graph/index.md)
 - [HTTP API: graphs](http-api.md#graphs)
-- [Server: graph registration types](server.md#graph-registration-types)
+- [Server: graph types](server.md#graph-types)
 - [Storage](../integrations/storage.md)
 - [Errors](errors.md)
 - [Agent](agent.md)

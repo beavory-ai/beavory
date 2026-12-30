@@ -61,10 +61,10 @@ Run it with `node --env-file=.env chat.ts` in a project set up as in [Installati
 Here is what happens when it runs:
 
 1. `new Controller()` checks its options, reserves the ID `terminal-chat` and binds the Agent. It does no I/O.
-2. `initialize()` sets up plugins (none here) and, because no plugin registers a database, creates an in-memory storage backend.
+2. `initialize()` sets up plugins (none here) and opens the storage, which is memory because none was given.
 3. `createSession({ threadId: "terminal" })` stores a new Session, creates a Thread with that ID and selects it. Every message you send goes to that Thread, so the model sees the whole conversation each time.
 4. `followUp(line)` resolves as soon as your message is queued, not when the model answers, with a receipt `{ streamId, threadId }` that names the run the message will start. The answer arrives as events on `session.subscribe()`: `text.delta` for each piece of text, then `stream.end` with the final `status`. The loop waits for one of those before it asks for the next line.
-5. `dispose()` in `finally` closes the Session, shuts down the Agent and disposes the plugins and the in-memory backend. Without storage, the conversation is gone when the process exits; [add a storage plugin](storage.md#choose-storage) to keep it.
+5. `dispose()` in `finally` closes the Session, shuts down the Agent and disposes the plugins. Without `storage`, the conversation is gone when the process exits; [give it one](storage.md#choose-storage) to keep it.
 
 A failed answer, for example when the provider rejects the request, also ends with `stream.end`, with `status: "failed"` and the `error`. `stream.error` is reserved for failures Beavory could not record, such as a database outage. The quickstart handles both.
 
@@ -77,7 +77,7 @@ Use a Controller when Beavory should hold state for you between calls: conversat
 | One prompt and one answer, or you pass the history yourself on every call | The [Agent](agents/index.md) alone: `generate()` or `stream()`. No Controller. |
 | A conversation that remembers earlier messages | A Controller and a [Session](sessions/index.md), as above |
 | Plugins such as the [logger](../plugins/logger.md), [workspace tools](../plugins/workspace-tools/index.md) or [Code Mode](../plugins/code-mode/index.md) | A Controller. Plugins attach to the Controller, not to the Agent. |
-| Conversations that survive a restart, or that pause for days waiting for approval | A Controller with a storage plugin. See [Sessions: suspend and resume](sessions/suspend-and-resume.md). |
+| Conversations that survive a restart, or that pause for days waiting for approval | A Controller with `storage`. See [Sessions: suspend and resume](sessions/suspend-and-resume.md). |
 | Sessions over HTTP for a browser or another service | A Controller registered on the [server](server/index.md#add-sessions-with-a-controller) with `controllers: [...]` |
 | Fixed steps in an order you decide in code | A [Graph](graph/index.md) whose steps call Agents |
 
@@ -87,7 +87,7 @@ Use a Controller when Beavory should hold state for you between calls: conversat
 | --- | --- |
 | One Agent, for life | Bound in the constructor. No other Controller can take it, even after this one is disposed. |
 | Plugins | Set up by `initialize()` in array order, attachable and detachable while it runs, disposed by `dispose()`. |
-| One storage backend | In memory unless a storage plugin registers a database. Fixed once `initialize()` resolves. |
+| Its state in one storage | Its own `storage`, else the one of its `Beavory`, else memory. Fixed once `initialize()` runs. |
 | Sessions | Created, restored and listed through the Controller. It closes the live ones when it is disposed. |
 
 A Controller does not orchestrate. It never creates Sessions on its own, never runs a second Agent, and never retries or resumes work behind your back. Creating an Agent, or registering `agents` on the [server](server/index.md), never creates a Controller either. Delegation to other Agents, such as subagents, is plugin behavior: a plugin registers its own Agent with `beavory.agent.register()` and decides how and when it runs. See [Reference: agent.register()](../reference/plugin.md#agentregister).
@@ -282,11 +282,10 @@ These are the errors that come from using the Controller in the wrong order or w
 | `ControllerNotReady` | You called a method, or `agent.generate()` on a bound Agent, before `initialize()` resolved. | Await `initialize()` first. |
 | `Disposed` | You used the Controller or one of its Sessions after `dispose()` started, or called `initialize()` after `dispose()`. | Build a new Agent and Controller. |
 | `AgentAlreadyBound` | The Agent already belongs to another Controller. | Build a new Agent. |
-| `RegistrationConflict` | Another live Controller has this `id`; two plugins or tools share an ID; a Session or Thread ID already exists; or a second storage backend was registered. | Use unique IDs; register one backend. |
-| `InvalidTransition` | You attached a storage plugin, or detached the one in use, after `initialize()`. | Choose storage before `initialize()`. |
+| `RegistrationConflict` | Another live Controller has this `id`; two plugins or tools share an ID; or a Session or Thread ID already exists. | Use unique IDs. |
 | `SessionAgentMismatch` | `getSession()` found a Session that belongs to another Agent ID. | Restore it with the Controller of that Agent. |
 | `ModelContextIncompatible` | `getSession()` found a stored model connection that differs from the current one. | Keep a fixed `connectionId` on your model. |
-| `InvalidConfiguration` | A scope has a value that is not a string, finite number or boolean, or a `limit` is outside 1 to 200. | Fix the argument. |
+| `InvalidConfiguration` | A scope has a value that is not a string, finite number or boolean; a `limit` is outside 1 to 200; or a Controller that already runs in memory is registered on a `Beavory` with `storage`. | Fix the argument; give the Controller its `storage` when you create it. |
 
 The full list is in the [Errors reference](../reference/errors.md).
 

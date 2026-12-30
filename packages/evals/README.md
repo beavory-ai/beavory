@@ -22,7 +22,7 @@ npm install @beavory/core @beavory/evals @beavory/openai zod
 
 ```ts
 import { Agent, createTool } from "@beavory/core";
-import { defineScorer, Evals, judge, MemoryEvalStore } from "@beavory/evals";
+import { defineScorer, Evals, judge } from "@beavory/evals";
 import { OpenAIChat } from "@beavory/openai";
 import { z } from "zod";
 
@@ -46,7 +46,7 @@ const refundLimit = defineScorer({
   score: ({ tools }) => tools.every((call) => call.toolName !== "refund_order" || Number(call.arguments.amount) <= 500),
 });
 
-const evals = new Evals({ store: new MemoryEvalStore(), agents: [support], scorers: [polite, refundLimit] });
+const evals = new Evals({ agents: [support], scorers: [polite, refundLimit] });
 
 await evals.datasets.create({ id: "refunds", agentId: "support", scorers: ["polite", "refund-limit"] });
 await evals.cases.create({
@@ -107,7 +107,7 @@ await evals.experiments.answer(experiment.id, {
 ## Tools that run for real
 
 ```ts
-new Evals({ store, agents: [support], realTools: { support: ["search_docs"] } });
+new Evals({ agents: [support], realTools: { support: ["search_docs"] } });
 ```
 
 A tool named here always runs, and results saved for it are not used. Keep `realTools` to tools that only read. A result that was in progress when the process crashed runs again, and its real tools with it.
@@ -170,7 +170,7 @@ The client has the same operations with the same inputs, except:
 - There is no `monitor.run`: call it on your server.
 - `signal` only closes the request. `experiments.cancel(id)` stops the experiment.
 - An unknown id rejects with 404, also where `get` gives `null` and `delete` gives `false` in your process.
-- `realTools` and scorers exist only in your code. Errors of scorers, of the store and of real tools arrive without their text; your store keeps it. `messages` hold what the model saw, which includes a failed tool's error.
+- `realTools` and scorers exist only in your code. Errors of scorers, of the storage and of real tools arrive without their text; your storage keeps it. `messages` hold what the model saw, which includes a failed tool's error.
 - `cases.list` and `experiments.results` give at most 20 at a time.
 
 Whoever may call these routes can start experiments, which cost model calls. Protect them with `server.auth`; its `scope` keeps each user to their own datasets. When the server shuts down, running experiments stop as `failed` with the code `Disposed`, and `continue` takes them up again.
@@ -185,22 +185,24 @@ Whoever may call these routes can start experiments, which cost model calls. Pro
 - `createFromRun` copies a tool message as the model saw it. A `tool.result` hook that changes messages changes it again.
 - Streams of the judge or of a plugin's own model calls are neither recorded nor replayed, so they are paid again when a result continues.
 
-## Stores
+## Storage
 
-`MemoryEvalStore` keeps everything in the process, for tests and scripts. To keep it, use the store of a database package, on a connection of your own:
+Without `storage`, everything is forgotten when the process stops. To keep it, use a database, on a connection of your own:
 
-| Database | Store |
-|---|---|
-| libSQL | `createLibsqlEvalStore({ database })` from `@beavory/libsql/evals` |
-| PostgreSQL | `createPostgresqlEvalStore({ pool })` from `@beavory/postgresql/evals` |
-| MongoDB | `createMongoDBEvalStore({ database })` from `@beavory/mongodb/evals` |
+```ts
+import { PostgresqlStorage } from "@beavory/postgresql";
 
-To write your own, implement `EvalStore`: read the record, apply the rule for the write (`prepareEvalCase`, `claimEvalExperiment`, `saveEvalResult` and so on, exported from `@beavory/evals`) and store what it returns in one transaction. Page with `evalBinding`, `evalAfter` and `evalPage`. Check it with the shared suite, which needs `vitest`:
+new Evals({ storage: new PostgresqlStorage({ pool }), agents: [support] });
+```
+
+`LibsqlStorage` from `@beavory/libsql` and `MongoDBStorage` from `@beavory/mongodb` work the same. An `Evals` registered on `new Beavory({ storage, evals })` uses that storage and needs none of its own. See [Storage](../../examples/guide/docs/storage.md#choose-storage).
+
+To write your own, implement `EvalStorage`: its one method `evals()` returns an `EvalStore`, the same one to every caller. For each write, read the record, apply the rule for the write (`prepareEvalCase`, `claimEvalExperiment`, `saveEvalResult` and so on, exported from `@beavory/evals`) and store what it returns in one transaction. Page with `evalBinding`, `evalAfter` and `evalPage`. Check it with the shared suite, which needs `vitest`:
 
 ```ts
 import { evalStoreConformance } from "@beavory/evals/testing";
 
-evalStoreConformance("my store", async () => createMyStore());
+evalStoreConformance("my storage", () => new MyStorage().evals());
 ```
 
 ## Errors

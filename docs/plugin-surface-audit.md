@@ -141,7 +141,6 @@ Tổng kiểm kê: 46 giữ + 10 cần chứng minh nhu cầu + 4 notification c
 | `defer()` / disposer từ setup | Giữ | Thu hồi tài nguyên khi detach/dispose; hai cách đăng ký cleanup, không phải hai subsystem |
 | `tools.register()` | Giữ | Thêm tool sau khi host đã đóng gói |
 | `models.register()` | Giữ | Thêm provider mà host chưa biết lúc build |
-| `storage.register()` | Giữ | Chọn backend cho hệ state chung; không đẩy toàn bộ persistence cho plugin tự làm |
 | `agent.register()` | Giữ | Plugin cung cấp Agent độc lập; không ép process, delegate tool hay mô hình subagent cụ thể |
 | `state.define()` | Giữ | State có namespace, schema/migration và fork behavior để plugin có persistence |
 | `interruptions.register()` | Giữ | Khôi phục policy decision sau approval; tool.suspend không thay hoàn toàn vì policy không sở hữu implementation của tool |

@@ -100,7 +100,7 @@ function Tools({ client, store, agent, children }: Source & { children: (tools: 
               <Labelled title="Input"><Fields schema={shown.inputJsonSchema} /></Labelled>
               <Labelled title="Output"><Fields schema={shown.outputJsonSchema} /></Labelled>
               {/* `{}` says that the tool takes no answer. */}
-              {SCHEMAS.map(([title, key]) => shown[key] && Object.keys(shown[key]).length > 0 && <Json key={key} title={title} value={shown[key]} />)}
+              {SCHEMAS.map(([title, key]) => shown[key] && Object.keys(shown[key]).length > 0 && <Json schema key={key} title={title} value={shown[key]} />)}
             </div>
           </>}
         </SheetContent>

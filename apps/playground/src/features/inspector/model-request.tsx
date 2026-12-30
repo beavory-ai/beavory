@@ -59,7 +59,7 @@ function Request({ view: { instructions, messages, tools, options, output, chang
         </ul>
       </Part>
       {options && <Json title="Model options" value={options} />}
-      {output && <Json title="Required output" value={output.jsonSchema} />}
+      {output && <Json schema title="Required output" value={output.jsonSchema} />}
     </div>
   );
 }

@@ -24,6 +24,6 @@ it("takes the question and the last answer of a run, not of its chat", () => {
   const message = (id: string, role: string, text: string) => ({ id, role, content: [{ type: "text", text }] }) as unknown as Parameters<typeof textsOf>[1][number];
   const messages = [message("1", "user", "old"), message("2", "assistant", "old answer"), message("3", "user", "new"), message("4", "assistant", "let me look"), message("5", "assistant", "done")];
   expect(textsOf({ triggerMessageId: "3", outputMessageIds: ["4", "5"], output: null }, messages)).toEqual({ input: "new", output: "done" });
-  expect(textsOf({ triggerMessageId: "1", outputMessageIds: ["2"], output: { ok: true } }, messages)).toEqual({ input: "old", output: '{"ok":true}' });
+  expect(textsOf({ triggerMessageId: "1", outputMessageIds: ["2"], output: { ok: true } }, messages)).toEqual({ input: "old", output: "ok: true" });
   expect(textsOf({ triggerMessageId: null, outputMessageIds: [], output: null }, messages)).toEqual({ input: "", output: "" });
 });

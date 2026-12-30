@@ -564,7 +564,11 @@ test("a long experiment shows all its results, each question gets its own answer
   await page.getByRole("button", { name: "needs an answer" }).click();
   await page.getByRole("textbox", { name: "Its result" }).fill("Order 7 was lost");
   await menu("Save and continue");
-  await page.getByRole("form", { name: "Answer" }).getByText('"8"').waitFor();
+  // To read at first, and as JSON for who wants it.
+  const answer = page.getByRole("form", { name: "Answer" });
+  await answer.getByText("8", { exact: true }).waitFor();
+  await answer.getByRole("button", { name: "JSON" }).click();
+  await answer.getByText('"8"').waitFor();
   expect(await page.getByRole("textbox", { name: "Its result" }).inputValue()).toBe("");
   // What the page of a killed server looks like: running, and nobody holds it.
   await page.route(/\/evals\/experiments\/[^/]+$/, async route => {

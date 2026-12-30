@@ -42,9 +42,4 @@ export function ToolStep({ tool }: { tool: ToolPart }) {
 }
 
 /** Parsed once, not with each word of the answer below it. */
-const TextResult = memo(function TextResult({ text }: { text: string }) { return <Json title="Output" value={readable(text)} />; });
-/** Tools often answer JSON as text; indented it can be read. */
-function readable(text: string): unknown {
-  if (!/^\s*[[{]/.test(text)) return text;
-  try { return JSON.parse(text); } catch { return text; }
-}
+const TextResult = memo(function TextResult({ text }: { text: string }) { return <Json title="Output" value={text} />; });

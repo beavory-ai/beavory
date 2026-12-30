@@ -5,7 +5,7 @@ description: "Run your own agents and graphs in the browser, change their model 
 
 # Playground
 
-The playground is a web page for the agents and graphs on your Beavory server. Run one, answer it when it asks for approval, and open any run to see its model calls with their time and tokens, and its tool calls with their input and output.
+The playground is a web page for the agents and graphs on your Beavory server. Run one, answer it when it asks for approval, and open any run to see its model calls with their time and tokens, and its tool calls with their input and output. Data is shown as names and values to read; click **JSON** on it for the exact JSON.
 
 It comes with the CLI. Nothing is added to your project, and you need no account.
 

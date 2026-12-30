@@ -114,12 +114,13 @@ An approval without `tool` answers a plugin's own question, and fits an equal `p
 | `datasetId` | `string` | required | |
 | `model` | `ModelSelection` | the Agent's | Another model. |
 | `modelOptions` | `JsonObject` | the Agent's | |
+| `instructions` | `string \| Instruction` | the Agent's | Other instructions, in place of all of the Agent's own. What plugins and hooks add stays. |
 | `repeat` | `number` | `1` | 1 to 1000. |
 | `concurrency` | `number` | `4` | 1 to 100. |
 | `scope` | `Scope` | `{}` | Finds only a dataset that matches it. The Agent runs in the dataset's own scope. |
 | `signal` | `AbortSignal` | none | Cancels the experiment. |
 
-`ContinueExperimentOptions`, for `answer` and `continue`, has `model`, `concurrency`, `scope` and `signal`. Pass `model` only for an adapter that the Agent cannot find again by its reference. Both reject with `EvalChanged` when the Agent's instructions or tools, its scorers or `realTools` changed since the start.
+`ContinueExperimentOptions`, for `answer` and `continue`, has `model`, `concurrency`, `scope` and `signal`. Pass `model` only for an adapter that the Agent cannot find again by its reference. Instructions given at the start stay. Both reject with `EvalChanged` when the Agent's own instructions, unless others were given, its tools, its scorers or `realTools` changed since the start.
 
 ### EvalExperiment
 

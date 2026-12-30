@@ -1,4 +1,4 @@
-import { DATA_TARGET, Message, MessageCodec, parseData, type MessageData } from "@beavory/core";
+import { DATA_TARGET, Message, MessageCodec, normalizeInstruction, parseData, type Instruction, type MessageData } from "@beavory/core";
 import { z } from "zod";
 import type { CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalDatasetChanges } from "./store.js";
 import type { CreateFeedback } from "./monitor.js";
@@ -29,6 +29,8 @@ const DATASET_CONTENT = { description: z.string().nullable().optional(), scorers
 const DATASET = z.strictObject({ id: NAME.optional(), agentId: NAME, scope: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(), ...DATASET_CONTENT });
 const DATASET_CHANGES = z.strictObject(DATASET_CONTENT);
 
+const INSTRUCTIONS = z.union([z.string(), z.strictObject({ sections: z.array(z.strictObject({ id: NAME, content: z.string(), order: z.number().optional() })) })]);
+
 /** What an experiment waited for: saved results and approvals. */
 export type EvalAnswer = SavedToolResult | SavedApproval;
 const ANSWERS = z.array(z.union([TOOL_RESULT, APPROVAL])).min(1);
@@ -47,6 +49,7 @@ export const parseDataset = (value: unknown): CreateEvalDataset => parse(DATASET
 export const parseDatasetChanges = (value: unknown): EvalDatasetChanges => parse(DATASET_CHANGES, value);
 export const parseCase = (value: unknown): CreateEvalCase => parse(CASE, value);
 export const parseCaseChanges = (value: unknown): EvalCaseChanges => parse(CASE_CHANGES, value);
+export const parseInstructions = (value: unknown): Instruction => normalizeInstruction(parse<string | Instruction>(INSTRUCTIONS, value));
 export const parseFeedback = (value: unknown): CreateFeedback => parse(FEEDBACK, value);
 export function parseAnswers(value: unknown): { toolResults: SavedToolResult[]; approvals: SavedApproval[] } {
   const answers = parse<EvalAnswer[]>(ANSWERS, value);

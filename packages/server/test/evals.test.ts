@@ -91,7 +91,7 @@ describe("routes", () => {
       ["/datasets/d/cases/from-run", "POST", {}], ["/datasets/d/cases/from-run", "POST", { streamId: 1 }],
       ["/cases/c", "PATCH", { input: null }], ["/cases/c", "PATCH", { id: "e" }],
       ["/datasets/d/experiments", "POST", { repeat: "2" }], ["/datasets/d/experiments", "POST", { repeat: 1e9 }], ["/datasets/d/experiments", "POST", { concurrency: 0 }],
-      ["/datasets/d/experiments", "POST", { model: 5 }], ["/datasets/d/experiments", "POST", { modelOptions: "x" }], ["/datasets/d/experiments", "POST", { realTools: ["refund"] }],
+      ["/datasets/d/experiments", "POST", { model: 5 }], ["/datasets/d/experiments", "POST", { instructions: 5 }], ["/datasets/d/experiments", "POST", { instructions: { sections: null } }], ["/datasets/d/experiments", "POST", { modelOptions: "x" }], ["/datasets/d/experiments", "POST", { realTools: ["refund"] }],
       ["/datasets?status=x", "GET", undefined], ["/cases/c?limit=1", "GET", undefined],
     ] as [string, string, unknown][]) expect((await call(path, method, body)).status, `${method} ${path} ${JSON.stringify(body)}`).toBe(400);
     expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([]);
@@ -102,7 +102,8 @@ describe("routes", () => {
     const { call, agent, evals, ended } = await serve({ agent: agentOf([{ text: "Hello", gate: new Promise((done) => { open = done; }) }, { text: "Hello" }]) });
     await evals.datasets.create({ id: "d", agentId: agent.id });
     await evals.cases.create({ datasetId: "d", input: "x", expected: { includes: ["bye"] } });
-    const { status, data } = await call("/datasets/d/experiments", "POST", { repeat: 2, concurrency: 1 });
+    const { status, data } = await call("/datasets/d/experiments", "POST", { repeat: 2, concurrency: 1, instructions: "Apologise first." });
+    expect(data.instructions).toEqual({ sections: [{ id: "default", content: "Apologise first." }] });
     expect([status, data]).toMatchObject([201, { status: "running", datasetId: "d", repeat: 2 }]);
     open();
     const done = await ended(data.id, "completed");

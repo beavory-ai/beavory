@@ -99,11 +99,11 @@ export class ExperimentRun {
   }
 
   async #runOne({ caseId, repetition, waiting }: { caseId: string; repetition: number; waiting: boolean }): Promise<void> {
-    const { store, agent, scorers, model } = this.#options, { id, scope, modelOptions, realTools } = this.#experiment;
+    const { store, agent, scorers, model } = this.#options, { id, scope, modelOptions, instructions, realTools } = this.#experiment;
     const evalCase = await store.getCase(caseId, { scope });
     if (!evalCase) return this.#save(broken(caseId, repetition, caught(() => caseNotFound(caseId))), null);
     const { result, replay } = await runCase({
-      agent, evalCase, model, ...(modelOptions ? { modelOptions } : {}), realTools: new Set(realTools), scorers, scope,
+      agent, evalCase, model, ...(modelOptions ? { modelOptions } : {}), instructions, realTools: new Set(realTools), scorers, scope,
       replay: waiting ? await store.getReplay(resultId(id, caseId, repetition)) : null, signal: this.#stop.signal,
     });
     await this.#save({ ...result, repetition }, replay);

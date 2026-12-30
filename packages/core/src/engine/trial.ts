@@ -1,6 +1,7 @@
 import type { Agent } from "../agent.js";
 import type { Controller } from "../controller.js";
 import type { JsonObject } from "../helpers/json.js";
+import type { Instruction } from "../instructions/instruction.js";
 import type { MessageData } from "../messages/message.js";
 import type { ModelAdapter, ModelChunk, ModelRef, ModelRequest, ModelSelection } from "../models/contract.js";
 import { createMemoryBackend } from "../state/memory-backend.js";
@@ -17,6 +18,8 @@ import type { StreamOutcome } from "../events/type.js";
 
 /** Answers the tools and models of a call that must not act for real. */
 export interface AgentTrial {
+  /** Instead of the Agent's own. */
+  readonly instructions?: Instruction;
   /** What the tool would return, or a throw as its failure. `run` runs the tool for real and gives its checked completion. */
   tool(call: { tool: string; arguments: JsonObject; parent: string | null }, run: () => Promise<unknown>): Promise<unknown>;
   /** A model call of the agent's own loop; `run` calls the model. Auxiliary calls are not asked for. */

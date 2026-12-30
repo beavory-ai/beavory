@@ -27,7 +27,30 @@ console.log(comparison.criteria);
 console.log(comparison.worse); // the ids of the cases that pass less often than before
 ```
 
-To compare prompts or tools, keep the results [in a database](index.md#keep-the-results), run an experiment, change the agent and run another. `experiments.list({ datasetId })` gives them newest first.
+### Try another prompt
+
+Give the experiment other `instructions`. The agent in your app keeps its own, so you can try three prompts without touching its code:
+
+```ts
+const own = await evals.experiments.run({ datasetId: "refunds", repeat: 3 });
+const prompts = [
+  "You help customers of a shop. Apologise first, then say what you did, with the order number.",
+  "You help customers of a shop. Answer in one sentence, with the order number.",
+];
+for (const instructions of prompts) {
+  const { id, summary } = await evals.experiments.run({ datasetId: "refunds", repeat: 3, instructions });
+  const { criteria, worse } = await evals.experiments.compare(own.id, id);
+  console.log(instructions, summary.passed, criteria, worse);
+}
+```
+
+They replace all of the agent's own instructions. What plugins and hooks add to a request stays. When you found a better prompt, write it into the agent yourself: an experiment changes nothing there.
+
+A prompt that you tune on a few cases can become good at just those. Before you use it, try it on a second dataset with other questions.
+
+### Try other tools
+
+To compare tools, keep the results [in a database](index.md#keep-the-results), run an experiment, change the agent and run another. `experiments.list({ datasetId })` gives them newest first.
 
 ## Read the verdict
 

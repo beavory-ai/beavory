@@ -49,6 +49,7 @@ import {
 import { immutable } from "../helpers/json.js";
 import { structuredOutputMode } from "./output.js";
 import { abortable, DEFAULT_CANCEL_REASON } from "./abort.js";
+import { trialOf } from "./trial.js";
 
 const ERROR_CODE = {
   CANCELLED: "Cancelled",
@@ -203,7 +204,7 @@ export async function execute(
       phase: ExecutionPhase.BeforeTurn,
       model: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
-      baseInstructions: execution.agent.getInstructions(),
+      baseInstructions: trialOf(request.signal)?.instructions ?? execution.agent.getInstructions(),
       pendingToolExecutionIds: [],
       pendingInterruptId: null,
       context: request.context ?? null,

@@ -1,4 +1,4 @@
-import { BeavoryError, canonicalJson, fail, normalizeScope, type Agent, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
+import { BeavoryError, canonicalJson, fail, normalizeScope, type Agent, type Instruction, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { compareExperiments, type EvalComparison } from "./compare.js";
 import { EVAL_ERROR_CODE, evalError, INVALID_CONFIGURATION } from "./errors.js";
@@ -12,7 +12,7 @@ import type {
   CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalCasesQuery, EvalDatasetChanges, EvalDatasetsQuery, EvalExperimentsQuery, EvalResultsQuery, EvalRunScoresQuery, EvalScoreDaysQuery, EvalStore,
 } from "./store.js";
 import { EVAL_RESULT_STATUS, type EvalCase, type EvalDataset, type EvalExperiment, type EvalResult, type EvalRunScore, type EvalScoreDay, type ScorerDescription } from "./types.js";
-import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetChanges, parseFeedback, type EvalAnswer } from "./validation.js";
+import { parseAnswers, parseCase, parseCaseChanges, parseDataset, parseDatasetChanges, parseFeedback, parseInstructions, type EvalAnswer } from "./validation.js";
 
 const DEFAULT_CONCURRENCY = 4;
 const DEFAULT_REPEAT = 1;
@@ -50,6 +50,8 @@ export interface RunExperimentOptions extends ContinueExperimentOptions {
   /** Instead of the agent's own. */
   model?: ModelSelection;
   modelOptions?: JsonObject;
+  /** Instead of the agent's own. What plugins add stays. */
+  instructions?: string | Instruction;
   /** How often each case runs; 1 by default, at most 1000. */
   repeat?: number;
 }
@@ -194,17 +196,18 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     return taking;
   }
 
-  async #start({ datasetId, model, modelOptions, repeat = DEFAULT_REPEAT, concurrency = DEFAULT_CONCURRENCY, scope, signal }: RunExperimentOptions) {
+  async #start({ datasetId, model, modelOptions, instructions, repeat = DEFAULT_REPEAT, concurrency = DEFAULT_CONCURRENCY, scope, signal }: RunExperimentOptions) {
     this.#requireOpen();
     requireCount(repeat, "repeat", MAX_REPEAT);
     requireCount(concurrency, "concurrency", MAX_CONCURRENCY);
     const dataset = await this.#store.getDataset(datasetId, { scope }) ?? datasetNotFound(datasetId);
-    const agent = this.#agent(dataset.agentId), current = this.#describe(agent, dataset.scorers);
+    const agent = this.#agent(dataset.agentId), given = instructions === undefined ? undefined : parseInstructions(instructions);
+    const current = this.#describe(agent, dataset.scorers, given);
     const caseIds: string[] = [];
     for await (const { id } of pagesOf((cursor) => this.#store.listCases({ datasetId, limit: PAGE_LIMIT, cursor }))) caseIds.push(id);
     if (!caseIds.length) fail(INVALID_CONFIGURATION, `Dataset ${datasetId} has no cases`);
     const experiment = await this.#store.createExperiment({
-      datasetId, agentId: agent.id, scope: dataset.scope, model: trialAgent(agent).model(model), modelOptions: modelOptions ?? null, instructions: agent.getInstructions(),
+      datasetId, agentId: agent.id, scope: dataset.scope, model: trialAgent(agent).model(model), modelOptions: modelOptions ?? null, instructions: given ?? agent.getInstructions(),
       ...current, repeat, caseIds,
     });
     return { experiment, run: this.#hold(experiment, agent, model ?? agent.getModel(), concurrency, signal) };
@@ -215,7 +218,10 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     const { concurrency = DEFAULT_CONCURRENCY, scope, signal } = options;
     requireCount(concurrency, "concurrency", MAX_CONCURRENCY);
     const experiment = await this.#store.getExperiment(id, { scope }) ?? experimentNotFound(id);
-    const agent = this.#agent(experiment.agentId), { agentDigest, scorers, realTools } = this.#describe(agent, experiment.scorers.map((scorer) => scorer.id));
+    const agent = this.#agent(experiment.agentId), scorerIds = experiment.scorers.map((scorer) => scorer.id);
+    // Instructions that were given to it stay, whatever the agent's own are now.
+    const given = this.#describe(agent, scorerIds, experiment.instructions);
+    const { agentDigest, scorers, realTools } = given.agentDigest === experiment.agentDigest ? given : this.#describe(agent, scorerIds);
     for (const [what, now, then] of [
       ["the agent's instructions or tools", agentDigest, experiment.agentDigest], ["its scorers", scorers, experiment.scorers], ["realTools", realTools, experiment.realTools],
     ] as const)
@@ -303,7 +309,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   }
 
   /** What an experiment depends on, checked before any model call: a plugin's tools are known only now. */
-  #describe(agent: AnyAgent, scorerIds: readonly string[]): Pick<EvalExperiment, "agentDigest" | "tools" | "realTools" | "scorers"> {
+  #describe(agent: AnyAgent, scorerIds: readonly string[], given?: Instruction): Pick<EvalExperiment, "agentDigest" | "tools" | "realTools" | "scorers"> {
     const definitions = trialAgent(agent).tools(), realTools = [...this.#realTools[agent.id] ?? []].sort();
     const paths = definitions.flatMap(({ name }) => trialToolOf(agent, name)?.paths ?? []);
     const tools = definitions.map(({ name }) => name).sort();
@@ -313,7 +319,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       return { id, min, judge };
     });
     const described = definitions.map(({ name, description, configurationId }) => [name, description, configurationId]).sort(([a], [b]) => (a! < b! ? -1 : 1));
-    return { agentDigest: createHash("sha256").update(canonicalJson([agent.getInstructions(), described])).digest("hex"), tools, realTools, scorers };
+    return { agentDigest: createHash("sha256").update(canonicalJson(given ? [given, described, "given"] : [agent.getInstructions(), described])).digest("hex"), tools, realTools, scorers };
   }
 
   #sameModel(agent: AnyAgent, { id, model }: EvalExperiment, given: ModelSelection | undefined): ModelSelection {

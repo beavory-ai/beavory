@@ -243,6 +243,8 @@ export interface ContinueExperimentOptions extends ScopedRequestOptions {
 export interface StartExperimentOptions extends ContinueExperimentOptions {
   datasetId: string;
   modelOptions?: JsonObject;
+  /** Instead of the agent's own. */
+  instructions?: string | Instruction;
   /** How often each case runs; 1 by default, at most 1000. */
   repeat?: number;
 }

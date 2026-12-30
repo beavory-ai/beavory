@@ -1,5 +1,5 @@
 import {
-  adapterUsage, aggregateUsage, canonicalJson, DATA_TARGET, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type ErrorInfo, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
+  adapterUsage, aggregateUsage, canonicalJson, DATA_TARGET, errorInfo, ToolMessage, ToolSuspension, type Agent, type ContentPart, type ErrorInfo, type Instruction, type InterruptRecord, type JsonObject, type JsonValue, type MessageData,
   type ModelChunk, type ModelRef, type ModelRequest, type ModelResponse, type ModelSelection, type ModelUsage, type Page, type Scope, type StateTool, type StreamOutcome, type StreamRecord, type StreamStatus, type Tool, type ToolExecutionRecord, type UsageSummary,
 } from "@beavory/core";
 import { createHash } from "node:crypto";
@@ -22,6 +22,8 @@ export interface RunCaseOptions {
   evalCase: EvalCase;
   model?: ModelSelection;
   modelOptions?: JsonObject;
+  /** Instead of the agent's own. */
+  instructions?: Instruction;
   /** Tools that run for real, by name or Code Mode path. */
   realTools: ReadonlySet<string>;
   scorers: readonly Scorer[];
@@ -33,10 +35,10 @@ export interface RunCaseOptions {
 type CaseResult = Omit<SaveEvalResult, "repetition">;
 
 /** Runs the agent on a case and scores it. Rejects only when `signal` stops it. */
-export async function runCase({ agent, evalCase, model, modelOptions, realTools, scorers, scope, replay, signal }: RunCaseOptions): Promise<{ result: CaseResult; replay: EvalReplay | null }> {
+export async function runCase({ agent, evalCase, model, modelOptions, instructions, realTools, scorers, scope, replay, signal }: RunCaseOptions): Promise<{ result: CaseResult; replay: EvalReplay | null }> {
   const { input, context, toolResults, approvals, expected, metadata } = evalCase;
   const startedAt = performance.now();
-  const trial = new CaseTrial(toolResults, realTools, replay);
+  const trial = new CaseTrial(toolResults, realTools, replay, instructions);
   const callSignal = AbortSignal.any([signal, trial.stop.signal]);
   Object.assign(callSignal, { [TRIAL]: trial });
   let outcome: StreamOutcome | undefined, error: unknown;
@@ -197,7 +199,7 @@ class CaseTrial {
   /** Of model answers that this run could not use. */
   #unused: UsageSummary;
 
-  constructor(saved: ConstructorParameters<typeof SavedResults>[0], real: ReadonlySet<string>, replay: EvalReplay | null) {
+  constructor(saved: ConstructorParameters<typeof SavedResults>[0], real: ReadonlySet<string>, replay: EvalReplay | null, readonly instructions?: Instruction) {
     this.#saved = new SavedResults(saved);
     this.#real = real;
     this.#models = [...(replay?.models ?? [])];

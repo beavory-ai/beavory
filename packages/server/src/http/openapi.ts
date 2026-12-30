@@ -87,7 +87,7 @@ const evalWrites: Record<string, { body: Schema; creates?: boolean }> = {
   [`POST ${EVAL_DATASET}/cases`]: { body: shape({ id: string, ...evalContent, scope: object }, ["input"]), creates: true },
   [`POST ${EVAL_DATASET}/cases/from-run`]: { body: shape({ streamId: string, scope: object }, ["streamId"]), creates: true },
   "PATCH /api/evals/cases/:caseId": { body: shape({ ...evalContent, scope: object }) },
-  [`POST ${EVAL_DATASET}/experiments`]: { body: shape({ ...evalContinue, modelOptions: object, repeat: { ...positiveInteger, maximum: 1000 } }), creates: true },
+  [`POST ${EVAL_DATASET}/experiments`]: { body: shape({ ...evalContinue, modelOptions: object, instructions: { anyOf: [string, object] }, repeat: { ...positiveInteger, maximum: 1000 } }), creates: true },
   [`POST ${EVAL_EXPERIMENT}/answer`]: { body: shape({ resultId: string, answers: array(object), ...evalContinue }, ["resultId", "answers"]) },
   [`POST ${EVAL_EXPERIMENT}/continue`]: { body: shape(evalContinue) },
   [`POST ${EVAL_EXPERIMENT}/cancel`]: { body: shape({ scope: object }) },

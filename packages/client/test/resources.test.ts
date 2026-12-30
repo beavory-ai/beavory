@@ -134,7 +134,7 @@ test("evals operations map to the evals routes", async () => {
     [() => evals.cases.createFromRun({ datasetId: "d", streamId: "s" }), "POST", D + "/cases/from-run", { streamId: "s" }],
     [() => evals.cases.get("c"), "GET", E + "/cases/c"], [() => evals.cases.list({ datasetId: "d", cursor: "n" }), "GET", D + "/cases?cursor=n"],
     [() => evals.cases.update("c", { input: "x" }), "PATCH", E + "/cases/c", { input: "x" }], [() => evals.cases.delete("c"), "DELETE", E + "/cases/c"],
-    [() => evals.experiments.start({ datasetId: "d", model: "m", repeat: 3, concurrency: 2, scope }), "POST", D + "/experiments", { model: "m", repeat: 3, concurrency: 2, scope }],
+    [() => evals.experiments.start({ datasetId: "d", model: "m", instructions: "Hi", repeat: 3, concurrency: 2, scope }), "POST", D + "/experiments", { model: "m", instructions: "Hi", repeat: 3, concurrency: 2, scope }],
     [() => evals.experiments.get("x"), "GET", X], [() => evals.experiments.list({ datasetId: "d", scope }), "GET", `${D}/experiments?${scoped}`],
     [() => evals.experiments.results("x", { status: "waiting" }), "GET", X + "/results?status=waiting"],
     [() => evals.experiments.answer("x", { resultId: "r", answers }, { concurrency: 2 }), "POST", X + "/answer", { resultId: "r", answers, concurrency: 2 }],

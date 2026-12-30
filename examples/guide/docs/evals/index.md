@@ -189,6 +189,7 @@ Hooks and plugins always run. A hook that writes to your database does so in an 
 | `repeat` | 1 | How often each case runs, at most 1000. The same question gets different answers, so 3 to 5 tell more than 1 |
 | `concurrency` | 4 | How many cases run at a time, at most 100. Lower it when your provider limits requests |
 | `model`, `modelOptions` | the agent's | Try [another model](compare.md) |
+| `instructions` | the agent's | Try [another prompt](compare.md#try-another-prompt) |
 | `scope` | none | Finds only a dataset that matches it |
 | `signal` | none | Cancels the experiment |
 

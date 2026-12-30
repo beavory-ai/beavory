@@ -177,7 +177,7 @@ Registered with `new Beavory({ agents, evals })`. Routes start with `/api/evals`
 | POST | `/datasets/:datasetId/cases` | 201 | Body `{ id?, input, context?, toolResults?, approvals?, expected?, metadata?, scope? }`. |
 | POST | `/datasets/:datasetId/cases/from-run` | 201 | Body `{ streamId, scope? }`. |
 | GET | `/datasets/:datasetId/experiments` | 200 | Page, newest first. |
-| POST | `/datasets/:datasetId/experiments` | 201 | Body `{ model?, modelOptions?, repeat?, concurrency?, scope? }`. Starts an experiment and answers at once with it `running`. |
+| POST | `/datasets/:datasetId/experiments` | 201 | Body `{ model?, modelOptions?, instructions?, repeat?, concurrency?, scope? }`. Starts an experiment and answers at once with it `running`. |
 | GET | `/cases/:caseId` | 200 | |
 | PATCH | `/cases/:caseId` | 200 | Body: the fields to change, `scope?`. |
 | DELETE | `/cases/:caseId` | 204 | |

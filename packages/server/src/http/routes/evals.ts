@@ -24,7 +24,7 @@ export const CASE_UPDATE_FIELDS = ["input", "context", "toolResults", "approvals
 export const CASE_CREATE_FIELDS = ["id", ...CASE_UPDATE_FIELDS] as const satisfies readonly (keyof CreateEvalCase)[];
 /** The request's signal stays out: the experiment goes on after the answer, and `/cancel` stops it. */
 export const EXPERIMENT_CONTINUE_FIELDS = ["model", "concurrency", "scope"] as const satisfies readonly (keyof ContinueExperimentOptions)[];
-export const EXPERIMENT_START_FIELDS = [...EXPERIMENT_CONTINUE_FIELDS, "modelOptions", "repeat"] as const satisfies readonly (keyof RunExperimentOptions)[];
+export const EXPERIMENT_START_FIELDS = [...EXPERIMENT_CONTINUE_FIELDS, "modelOptions", "instructions", "repeat"] as const satisfies readonly (keyof RunExperimentOptions)[];
 export const FEEDBACK_FIELDS = ["streamId", "score", "comment"] as const satisfies readonly (keyof CreateFeedback)[];
 /** The `status` filter of a result list; `parity.types.test.ts` checks it names every status. */
 export const RESULT_STATUSES = ["passed", "failed", "error", "waiting"] as const satisfies readonly EvalResultStatus[];

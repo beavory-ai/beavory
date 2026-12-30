@@ -756,7 +756,7 @@ export class Agent<
     registry: RegistryLease,
   ): Promise<ExecutionOutput> {
     const output = await outputSpec(request.outputSchema);
-    if (request.kind === "input") checkOutputSupport(registry, this.withOwnAdapter(request), output, this.instructions);
+    if (request.kind === "input") checkOutputSupport(registry, this.withOwnAdapter(request), output, trialOf(request.signal)?.instructions ?? this.instructions);
     return output;
   }
   /** @internal Shared admission for Thread, Session and testing. */

@@ -66,6 +66,7 @@ console.log(experiment.status, experiment.summary);
 |---|---|
 | `datasetId` | the dataset |
 | `model`, `modelOptions` | another model than the agent's own |
+| `instructions` | another prompt than the agent's own, to try one without changing the agent |
 | `repeat` | how often each case runs, 1 by default, at most 1000. Models vary, so 3 to 5 tell more |
 | `concurrency` | how many cases run at a time, 4 by default, at most 100 |
 | `scope` | finds only a dataset that matches it. The agent runs in the dataset's own scope |

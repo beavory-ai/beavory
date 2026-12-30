@@ -253,6 +253,19 @@ it("refuses to continue when what it tests changed", async () => {
   expect(await other({}, {})).toMatchObject({ status: "running" });
 });
 
+it("continues with the instructions it was given when the agent's own change, but not with other tools", async () => {
+  const store = new MemoryEvalStore(), { evals } = await setup([call(1), call(1)], { store, more: { instructions: "Help." } });
+  const { id, agentId } = await evals.experiments.run({ datasetId: "d", instructions: "Apologise first." });
+  const other = async (more: object) => {
+    vi.resetModules();
+    const [core, { Evals: OtherEvals }, { MockModel: OtherModel }] = await Promise.all([import("@beavory/core"), import("../src/index.js"), import("@beavory/core/testing")]);
+    const agent = new core.Agent({ id: agentId, model: new OtherModel([]), instructions: "Help fast.", tools: { refund: refunding(core.createTool) }, ...more } as never);
+    return new OtherEvals({ store: store as never, agents: [agent as never] }).experiments.continue(id);
+  };
+  await expect(other({ tools: {} })).rejects.toEqual(code("EvalChanged"));
+  expect(await other({})).toMatchObject({ status: "running" });
+});
+
 it("needs an adapter again that the agent cannot find, and takes no other model", async () => {
   const { evals } = await setup([]), elsewhere = (modelId: string, scripts: MockModelScript[]) => {
     const inner = new MockModel(scripts), ref = { providerId: "elsewhere", modelId };
@@ -454,4 +467,33 @@ it("refuses an answer that another one overtook, and leaves the experiment as it
 
 it("refuses a scorer id too long for a key", () => {
   expect(() => defineScorer({ id: "x".repeat(201), score: () => 1 })).toThrow(code("InvalidConfiguration"));
+});
+
+it("tries other instructions without a change to the agent, also after a pause", async () => {
+  const { evals, agent, model } = await setup([{ text: "Own" }, call(1), { text: "Other" }, { text: "Again" }], { more: { instructions: "Help." } });
+  const sent = (index: number) => JSON.stringify(model.calls[index]!.instructions);
+  const own = await evals.experiments.run({ datasetId: "d" });
+  const { id, instructions } = await evals.experiments.run({ datasetId: "d", instructions: "Apologise first." }), [result] = (await evals.experiments.results(id)).items;
+  await evals.experiments.answer(id, { resultId: result!.id, answers: [{ tool: "refund", anyArguments: true, output: 1 }] });
+  await ended(evals, id, "completed");
+  expect(model.calls).toHaveLength(3);
+  expect(sent(0)).toContain("Help.");
+  for (const index of [1, 2]) {
+    expect(sent(index)).toContain("Apologise first.");
+    expect(sent(index)).not.toContain("Help.");
+  }
+  expect(own.instructions).toEqual(agent.getInstructions());
+  expect(instructions).toEqual({ sections: [{ id: "default", content: "Apologise first." }] });
+  expect(JSON.stringify(agent.getInstructions())).toContain("Help.");
+  // The sections of a stored experiment fit as they are.
+  await evals.experiments.run({ datasetId: "d", instructions });
+  expect(sent(3)).toContain("Apologise first.");
+  await expect(evals.experiments.compare(own.id, id)).resolves.toMatchObject({ changed: [], results: { baseline: 1, experiment: 1 } });
+});
+
+it("refuses instructions that are none before it stores an experiment", async () => {
+  const { evals } = await setup([]);
+  for (const instructions of [5, null, {}, { sections: "x" }, { sections: [{ id: "a" }] }, { sections: [{ id: "a", content: "x" }, { id: "a", content: "y" }] }])
+    await expect(evals.experiments.start({ datasetId: "d", instructions: instructions as never })).rejects.toEqual(expect.objectContaining({ code: expect.stringMatching(/^Invalid(Data|Configuration)$/) }));
+  expect((await evals.experiments.list({ datasetId: "d" })).items).toEqual([]);
 });

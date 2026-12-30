@@ -24,6 +24,8 @@ function requireGraph(storage: GraphStorage | MemoryStorage): GraphStorage {
   return storage;
 }
 
+const KEEP = () => { };
+
 /** A graph's storage: its own, else the one that was handed down, else none. */
 export class StorageChoice {
   #storage?: GraphStorage | MemoryStorage;
@@ -32,7 +34,8 @@ export class StorageChoice {
   readonly #own: boolean;
   #given = false;
   readonly #lazy = new Proxy({} as GraphStore, {
-    get: (_store, method) => async (...args: unknown[]) => {
+    // Nothing to wait for, so that an async function can return it.
+    get: (_store, method) => method === "then" ? undefined : async (...args: unknown[]) => {
       const store = await this.open();
       return Reflect.apply(Reflect.get(store, method) as (...args: unknown[]) => unknown, store, args);
     },
@@ -49,16 +52,22 @@ export class StorageChoice {
   get memory(): boolean {
     return this.#storage instanceof MemoryStorage;
   }
-  /** `given`: the developer named it, so it must not be dropped in silence. */
-  use(storage: GraphStorage | MemoryStorage, given: boolean): void {
-    if (this.#own || storage === this.#storage) return;
+  /**
+   * Checks a storage that is handed down and returns the step that takes it, so that a Beavory can check all it registers first. `given`: the
+   * developer named it, so it must not be dropped in silence.
+   */
+  use(storage: GraphStorage | MemoryStorage, given: boolean): () => void {
+    if (this.#own || storage === this.#storage) return KEEP;
     if (this.#opened || this.#given) {
-      if (!given) return;
+      if (!given) return KEEP;
       fail(INVALID_CONFIGURATION, this.#given ? "The graph already uses the storage of another Beavory"
         : "The graph already stored runs in the memory of another Beavory; give the graph `storage` itself");
     }
-    this.#set(storage);
-    this.#given = given;
+    requireGraph(storage);
+    return () => {
+      this.#set(storage);
+      this.#given = given;
+    };
   }
   #set(storage: GraphStorage | MemoryStorage): void {
     this.#part = requireGraph(storage);

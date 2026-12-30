@@ -1,6 +1,6 @@
 ---
 title: Server API
-description: The TypeScript API of @beavory/server — the Beavory runtime, the standalone host, the Fastify, Express and Hono adapters, custom adapters, authentication, errors and graph registration types.
+description: The TypeScript API of @beavory/server — the Beavory runtime, the standalone host, the Fastify, Express and Hono adapters, custom adapters, authentication, errors and graph types.
 ---
 
 # Server API
@@ -78,7 +78,7 @@ new Beavory(options: BeavoryOptions)
 | `storage` | `ServerStorage` | memory | Where every registered Controller, graph and `Evals` without a `storage` of its own keeps its data. A [`MemoryStorage`](storage.md#memorystorage), a [database storage](databases.md#storages), or your own with the methods that the registrations need: `state()`, `graph()`, `evals()`. |
 | `server` | `ServerOptions<User>` | `{}` | Hosting options, below. |
 
-You must register at least one Agent, Controller or graph. An Agent ID must be unique across `agents` and the Agents of `controllers`, and Controller and graph IDs must be unique. IDs `.` and `..` are rejected. Unknown fields, a list that is not an array, a duplicate or invalid entry, and invalid `server` options throw `BeavoryServerError` with code `InvalidConfiguration`. So does a `storage` for something that already uses another one, or that already kept data in memory.
+You must register at least one Agent, Controller or graph. An Agent ID must be unique across `agents` and the Agents of `controllers`, and Controller and graph IDs must be unique. IDs `.` and `..` are rejected. Unknown fields, a list that is not an array, a duplicate or invalid entry, and invalid `server` options throw `BeavoryServerError` with code `InvalidConfiguration`. A `storage` that something cannot use throws the `BeavoryError` of `@beavory/core` with the same code: it lacks the part, or what it is for already uses another storage or already kept data in memory. A constructor that throws leaves everything as it was, so you can correct the options and try again.
 
 `ServerOptions<User>`:
 
@@ -160,7 +160,7 @@ It resolves to a `SelfHost`:
 | `url` | `string` | The address Fastify listens on, for example `"http://127.0.0.1:4117"`. |
 | `shutdown()` | `() => Promise<void>` | Ends open SSE streams, closes the Fastify app and calls `beavory.shutdown()`. Repeated calls share one promise. If cleanup steps fail, it rejects with an `AggregateError`. |
 
-`listen()` runs once per instance. A second call rejects with `AlreadyListening`. An invalid port or hostname rejects with `InvalidConfiguration`, and a shut-down instance with `Disposed`. If starting fails, for example because the port is in use, it rejects with the original error and closes only what it opened, so you can call it again. Use an [adapter](#beavoryserver) to serve the runtime inside an app you already have.
+`listen()` runs once per instance. A second call rejects with `AlreadyListening`. It also rejects when a Controller cannot initialize or when the graph or evals part of the storage cannot open, for example because a table name is taken. An invalid port or hostname rejects with `InvalidConfiguration`, and a shut-down instance with `Disposed`. If starting fails, for example because the port is in use, it rejects with the original error and closes only what it opened, so you can call it again. Use an [adapter](#beavoryserver) to serve the runtime inside an app you already have.
 
 #### shutdown()
 
@@ -168,7 +168,7 @@ It resolves to a `SelfHost`:
 shutdown(): Promise<void>
 ```
 
-Disposes the runtime. It stops running experiments, which can continue later, cancels running graph runs and waits until each is stored as cancelled, ends state streams, disposes every registered Controller and calls `shutdown()` on every independent Agent. Repeated calls share one promise. If disposal fails, it rejects with an `AggregateError`. Shut down hosts and adapters first. Graph stores, eval stores and database clients stay yours: close them after this resolves.
+Disposes the runtime. It stops running experiments, which can continue later, cancels running graph runs and waits until each is stored as cancelled, ends state streams, disposes every registered Controller and calls `shutdown()` on every independent Agent. Repeated calls share one promise. If disposal fails, it rejects with an `AggregateError`. Shut down hosts and adapters first. Your database connections stay yours: close them after this resolves.
 
 Session handles and their live state are held in the process that serves them. With several processes or replicas, route every request for one Session, including `/state/stream`, to the same process (sticky routing by Session ID). Processes share only what is persisted in storage.
 
@@ -214,7 +214,7 @@ Express and Hono extend [`BeavoryServerAdapter`](#beavoryserveradapter); their h
 init(): Promise<void>
 ```
 
-Waits for the runtime's Controllers to initialize, then registers the routes. Call it before the app starts serving; for Fastify, before the app is ready. Repeated calls share one promise. If initialization fails, the adapter shuts itself down and the promise rejects. After `shutdown()` it rejects with `Disposed`.
+Waits for the runtime's Controllers to initialize and for the graph and evals parts of the storage to open, then registers the routes. Call it before the app starts serving; for Fastify, before the app is ready. Repeated calls share one promise. If initialization fails, the adapter shuts itself down and the promise rejects. After `shutdown()` it rejects with `Disposed`.
 
 ### shutdown()
 

@@ -148,7 +148,7 @@ await new BeavoryServer({ app, beavory, prefix: "/beavory" }).init();
 `app.close()` runs the adapter's `shutdown()` through a Fastify `preClose` hook: Beavory's SSE streams end, and Beavory routes answer 503 `Disposed` from then on. Fastify then closes the server and runs your `onClose` hooks. After that:
 
 1. `await beavory.shutdown()` cancels graph runs still in progress, disposes Controllers and shuts down Agents.
-2. Close your own database connections and graph stores.
+2. Close your own database connections.
 
 You can also call `server.shutdown()` yourself to stop serving Beavory while your app keeps running; Beavory paths then answer 503. A shut-down adapter cannot be initialized again: create a new one.
 

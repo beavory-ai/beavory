@@ -5,6 +5,10 @@ const COMMIT_CONFLICT = "CommitConflict";
 const UNIQUE_VIOLATIONS: readonly (string | undefined)[] = ["SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY"];
 const KEY_EXISTS = "Storage key already exists";
 
+/**
+ * Every write runs in one, also a single statement: inside a transaction that the application holds open on this connection, `BEGIN` fails,
+ * where the statement alone would be told as stored and then lost with a rollback.
+ */
 export function transaction<T>(db: Database, action: () => T, mode: "read" | "write" = "write"): T {
   db.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
   try {

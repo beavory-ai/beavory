@@ -182,9 +182,9 @@ The first argument of `run()` and `stream()` is the run input, `{ resume }` or `
 | Argument | Meaning |
 | --- | --- |
 | `GraphInput` | A new run. Parsed by the composed state schema: strict, so a field the state does not have is rejected. Rejected input is `InvalidData` with `details.target` `"input"`. |
-| `{ resume: { runId, answers } }` | Continues a stored suspended run. Needs the `store` option. |
-| `{ resume: { checkpoint, answers } }` | Continues a run from the checkpoint of its suspended outcome. Not stored: a `store` option rejects with `InvalidConfiguration`. |
-| `{ recover: { runId } }` | Retries a stored `failed` run, or continues a `running` run whose writer stopped; see [Recover a failed or crashed run](#recover-a-failed-or-crashed-run). Needs the `store` option. |
+| `{ resume: { runId, answers } }` | Continues a stored suspended run. Needs a graph with storage. |
+| `{ resume: { checkpoint, answers } }` | Continues a run from the checkpoint of its suspended outcome. Not stored: a graph with storage rejects with `InvalidConfiguration`. |
+| `{ recover: { runId } }` | Retries a stored `failed` run, or continues a `running` run whose writer stopped; see [Recover a failed or crashed run](#recover-a-failed-or-crashed-run). Needs a graph with storage. |
 
 ```ts
 type GraphResumeTarget = ({ runId: string } | { checkpoint: GraphCheckpoint }) & { answers: readonly GraphAnswer[] };
@@ -213,7 +213,7 @@ if (run?.status === "failed" || crashed) {
 | The old writer | A recover claims the run, so the old writer's next renew or step write conflicts. It aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict`. |
 | Renewals that keep failing | A renew that fails without a conflict, for example while the database is down, is retried every 5 seconds. A writer that still holds no renewed lease 10 seconds before its lease expires stops itself the same way: it aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict` ("lost its lease"), with the last renew error as `cause`. The run stays `running` until a recover after the lease expires. |
 | A write whose answer was lost | A renew, step or finish write that fails without a conflict may still have committed. The writer reads the run back with `get`: if it holds the version that write would have produced and the writer's lease is still more than 10 seconds from expiring, the writer takes it as written and goes on (a recover's claim produces that version too, but only after the lease expired); if it still holds the old version, the write failed as reported; if another writer changed it, this writer stops with `GraphRunConflict`. When the read fails too, a step or finish write fails as reported and a renew is retried as above. |
-| Input | `{ recover: { runId } }` with any other key, beside it or inside it, rejects with `InvalidConfiguration`, and so do the `runId` option and a missing `store`. No state field can be named `recover`. |
+| Input | `{ recover: { runId } }` with any other key, beside it or inside it, rejects with `InvalidConfiguration`, and so do the `runId` option and a graph without storage. No state field can be named `recover`. |
 | A dropped stream | A `stream()` you stop reading without finishing the loop or calling `return()` never ends, so its heartbeat keeps the lease until the process exits. Leave a `for await` loop with `break`, or call `return()`, and the run goes on to its end. |
 
 A recover compares the stored lease, written from the old writer's clock, with its own clock, so the two machines' clocks must agree within 10 seconds (the margin by which a writer that cannot renew stops early), or the two writers can overlap. A process paused for longer than the lease can be recovered while its node still runs: the node is aborted and fenced at its next write, but what it did until then can happen twice. Make such nodes idempotent.
@@ -293,7 +293,7 @@ What `run()` resolves with, and the `outcome` of the last event of `stream()`:
 | Invalid wiring, or `maxSteps` that is not a positive integer | `GraphInvalid` |
 | Input the state schema rejects | `InvalidData`, `details.target` `"input"` |
 | A context the `contextSchema` rejects | `InvalidData`, `details.target` `"context"` |
-| Invalid options: `runId` or `scope` without `store`, `context` without `contextSchema`, a malformed resume target, `runId` on a resume, a checkpoint resume with `store`, a resume by `runId` without `store` | `InvalidConfiguration` |
+| Invalid options: `runId` or `scope` on a graph without storage, `context` without `contextSchema`, a malformed resume target, `runId` on a resume, a checkpoint resume on a graph with storage, a resume by `runId` on one without | `InvalidConfiguration` |
 | A rejected resume | See [Answers](#answers) |
 | A `signal` already aborted | core's `Cancelled`; nothing is created or claimed |
 | The store fails | The store's error. Before `graph.started` when it cannot create or claim the run; after it when a step write fails, or the store refuses the outcome even as `failed` |

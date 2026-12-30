@@ -298,8 +298,8 @@ khả năng lưu state.
 
 - Core quản lý logical schema, state mutations/revisions, commit boundaries,
   checkpoint, serialize/restore, query/filter và fork theo public contracts.
-- Storage backend plugin chỉ triển khai nơi lưu dữ liệu: SQLite, PostgreSQL,
-  MongoDB, file hoặc backend của application. Plugin thực hiện I/O và các
+- Storage chỉ triển khai nơi lưu dữ liệu: SQLite, PostgreSQL,
+  MongoDB, file hoặc backend của application. Storage thực hiện I/O và các
   primitives nhất quán mà core yêu cầu; không tự định nghĩa lifecycle lưu
   state, checkpoint hay cách khôi phục Thread.
 - Backend trong bộ nhớ có sẵn mặc định. Không đăng ký backend khác thì vẫn

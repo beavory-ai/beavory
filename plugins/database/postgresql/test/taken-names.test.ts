@@ -22,7 +22,7 @@ const open = {
   vector: (pool: Pool, schema: string): Promise<unknown> => new PostgresqlVectorStore({ pool, schema, embedding }).info(),
 };
 type Kind = keyof typeof open;
-const COLLECTION = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 40);
+const COLLECTION = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 24);
 
 const { newPool, newSchema } = testDatabase();
 /** An application's schema, holding what `sql` creates. */

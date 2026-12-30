@@ -63,6 +63,16 @@ it("a storage that cannot be used is refused when the Beavory is made", async ()
   expect(() => new Beavory({ storage: storageOf().storage, graphs: [graph] })).toThrow(invalid);
 });
 
+it("a Beavory that is refused has given its storage to nobody", async () => {
+  const { storage } = storageOf(), started = new Controller({ id: "running", agent: agentOf() }), fresh = new Controller({ id: "fresh", agent: agentOf() }), graph = graphOf();
+  await started.initialize();
+  expect(() => new Beavory({ storage: storageOf().storage, controllers: [fresh, started], graphs: [graph] })).toThrow(invalid);
+  const { state } = storageOf().storage;
+  expect(() => new Beavory({ storage: { state }, controllers: [fresh], graphs: [graph] })).toThrow(invalid);
+  await new Beavory({ storage, controllers: [fresh], graphs: [graph] }).shutdown();
+  await started.dispose();
+});
+
 it("a part that cannot be opened fails the start", async () => {
   const taken = new Error("Table graph_runs is taken"), beavory = new Beavory({ storage: { graph: async () => { throw taken; } }, graphs: [graphOf()] });
   await expect(runtimeFor(beavory).ready()).rejects.toBe(taken);

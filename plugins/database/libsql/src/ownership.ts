@@ -75,9 +75,9 @@ export function createOwnership(db: Database): OwnershipPort {
         return { ...lease, expiresAt: new Date(expires).toISOString() };
       }),
     release: async (lease) => {
-      db.prepare(
+      transaction(db, () => db.prepare(
         `UPDATE ${db.prefix}leases SET expires_at=0 WHERE thread_id=? AND owner_token=? AND fencing_token=?`,
-      ).run(lease.threadId, lease.ownerToken, lease.fencingToken);
+      ).run(lease.threadId, lease.ownerToken, lease.fencingToken));
     },
   };
 }

@@ -24,6 +24,8 @@ function requireEvals(storage: EvalStorage | MemoryStorage): EvalStorage {
   return storage;
 }
 
+const KEEP = () => { };
+
 /** The storage of an Evals: its own, else the one that was handed down, else memory. */
 export class StorageChoice {
   #storage?: EvalStorage | MemoryStorage;
@@ -34,7 +36,8 @@ export class StorageChoice {
   #used = false;
   /** Opened at its first call. */
   readonly store = new Proxy({} as EvalStore, {
-    get: (_store, method) => async (...args: unknown[]) => {
+    // Nothing to wait for, so that an async function can return it.
+    get: (_store, method) => method === "then" ? undefined : async (...args: unknown[]) => {
       const store = await this.open();
       return Reflect.apply(Reflect.get(store, method) as (...args: unknown[]) => unknown, store, args);
     },
@@ -43,16 +46,22 @@ export class StorageChoice {
     this.#own = own !== undefined;
     if (this.#own) this.#set(own!);
   }
-  /** `given`: the developer named it, so it must not be dropped in silence. */
-  use(storage: EvalStorage | MemoryStorage, given: boolean): void {
-    if (this.#own || storage === this.#storage) return;
+  /**
+   * Checks a storage that is handed down and returns the step that takes it, so that a Beavory can check all it registers first. `given`: the
+   * developer named it, so it must not be dropped in silence.
+   */
+  use(storage: EvalStorage | MemoryStorage, given: boolean): () => void {
+    if (this.#own || storage === this.#storage) return KEEP;
     if (this.#used || this.#given) {
-      if (!given) return;
+      if (!given) return KEEP;
       fail(INVALID_CONFIGURATION, this.#given ? "Evals already uses the storage of another Beavory"
         : "Evals was used before it got a storage and keeps its data in memory; give it `storage` itself");
     }
-    this.#set(storage);
-    this.#given = given;
+    requireEvals(storage);
+    return () => {
+      this.#set(storage);
+      this.#given = given;
+    };
   }
   #set(storage: EvalStorage | MemoryStorage): void {
     this.#part = requireEvals(storage);
@@ -61,6 +70,10 @@ export class StorageChoice {
   open(): Promise<EvalStore> {
     this.#used = true;
     if (!this.#part) this.#set(new MemoryStorage());
-    return this.#opened ??= this.#part!.evals().catch((error) => { this.#opened = undefined; throw error; });
+    return this.#opened ??= (async () => {
+      const store = await this.#part!.evals();
+      if (typeof store?.getDataset !== "function") fail(INVALID_CONFIGURATION, "The evals() part of a storage must be an EvalStore");
+      return store;
+    })().catch((error) => { this.#opened = undefined; throw error; });
   }
 }

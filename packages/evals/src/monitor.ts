@@ -92,6 +92,9 @@ export class MonitorPass {
   /** Runs this pass or an earlier one is done with. */
   readonly #handled: { id: string; at: string }[];
   readonly #walks = new Map<string, never>();
+  /** Runs that still waited when this pass looked at them. */
+  readonly #waiting = new Set<string>();
+  #oldChecks = MAX_OLD_CHECKS;
   #taken = 0;
   #scored = 0;
   #errors = 0;
@@ -138,8 +141,7 @@ export class MonitorPass {
 
   async #work(): Promise<void> {
     const old = new Date(Date.now() - OLD_WAITING_MS).toISOString();
-    let checks = MAX_OLD_CHECKS;
-    const work = [...this.#pending.values()].filter(({ waitsFor, at }) => !waitsFor || at > old || checks-- > 0).values();
+    const work = [...this.#pending.values()].filter(({ id, waitsFor, at }) => !waitsFor || !this.#waiting.has(id) && (at > old || this.#oldChecks-- > 0)).values();
     const worker = async () => {
       for (const run of work) {
         this.#signal.throwIfAborted();
@@ -192,7 +194,10 @@ export class MonitorPass {
       // To the end, so that the old ones take turns.
       if (waitsFor) this.#pending.delete(run.id);
       this.#pending.set(run.id, run);
-      if (waitsFor) return;
+      if (waitsFor) {
+        this.#waiting.add(run.id);
+        return;
+      }
     }
     if (this.#taken >= limit) return;
     this.#taken++;

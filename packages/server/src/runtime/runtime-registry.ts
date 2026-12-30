@@ -6,8 +6,8 @@ import type { BeavoryOptions, ServerEvals, ServerGraph, ServerStorage } from "..
 /** What Controllers, graphs and evals choose their storage with, as in core. */
 const STORAGE = Symbol.for("beavory.storage");
 interface StorageChoice {
-  /** `given`: the developer named it, so whoever cannot use it must refuse it. */
-  use(storage: ServerStorage, given: boolean): void;
+  /** Refuses a storage it cannot use, or returns the step that takes it. `given`: the developer named it. */
+  use(storage: ServerStorage, given: boolean): () => void;
   open(): Promise<unknown>;
 }
 const storageChoice = (owner: object) => (owner as { [STORAGE]?: StorageChoice })[STORAGE];
@@ -68,7 +68,9 @@ export class RuntimeRegistry {
     const { storage } = options;
     if (storage !== undefined && (!storage || typeof storage !== "object")) invalid("Expected a storage object");
     const shared = storage ?? new MemoryStorage();
-    for (const owner of [...controllers, ...this.graphs.values(), ...evals ? [evals] : []]) storageChoice(owner)!.use(shared, storage !== undefined);
+    // All are checked before one takes it: a refused Beavory must leave them free for the next one.
+    const take = [...controllers, ...this.graphs.values(), ...evals ? [evals] : []].map(owner => storageChoice(owner)!.use(shared, storage !== undefined));
+    for (const step of take) step();
   }
 
   /** Before the first request, so that a table name the application already took is known at the start. A Controller opens its own. */

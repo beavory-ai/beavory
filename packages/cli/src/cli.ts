@@ -30,7 +30,7 @@ http://127.0.0.1:4117. It does not start your project. A --host other than this
 machine needs server.auth on the Beavory server.
 
 graph runs the graphs registered in src/index.ts in-process: Agent nodes spend
-real tokens. resume, recover and runs need a persistent graph store. A failed run
+real tokens. resume, recover and runs need a storage on disk. A failed run
 exits 1. recover continues a crashed run once its lease expires.
 resume answers every pending interrupt: --answer goes to the only one (which
 --interrupt may name); with several, pass one object keyed by interrupt id.

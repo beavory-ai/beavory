@@ -37,8 +37,8 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
   return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
-      const result = db.prepare(`INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
-        .run(run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run));
+      const result = transaction(db, () => db.prepare(`INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
+        .run(run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run)));
       return result.changes ? run : graphRunAlreadyExists(run.runId);
     },
     claim: async (graphId, runId, version, query) =>

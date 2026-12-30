@@ -36,7 +36,7 @@ Every class below takes the options of its database.
 | | `namespace` | `string` | none | Prefix of the table names: `"app"` gives `app_threads`. |
 | `PostgresqlStorageOptions` | `pool` (required) | `pg` `Pool` | | Your pool. |
 | | `schema` | `string` | `"public"` | The PostgreSQL schema that holds the tables. A missing one is created. |
-| | `namespace` | `string` | none | Prefix of the table and index names. No name may exceed 63 bytes with it. |
+| | `namespace` | `string` | none | Prefix of the table and index names: `"app"` gives `app_threads`. At most 29 characters, because PostgreSQL cuts names after 63 bytes. |
 | `MongoDBStorageOptions` | `database` (required) | `mongodb` `Db` | | Your database, on a deployment with transactions. |
 | | `namespace` | `string` | none | Prefix of the collection names: `"app"` gives `app_threads`. |
 

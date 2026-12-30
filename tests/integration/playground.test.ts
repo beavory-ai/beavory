@@ -218,6 +218,8 @@ test("the approval alert of another page runs the tool once and tells a second p
   expect(existsSync(effect)).toBe(false);
   // This second person does not learn by itself that the run went on.
   await other.route(/status=suspended/, route => route.abort());
+  // The first one that fails tells that no earlier question is still on its way.
+  await other.waitForEvent("requestfailed");
   await page.getByRole("button", { name: "Dashboard", exact: true }).click();
   await page.getByRole("button", { name: "Review" }).click();
   await page.getByRole("dialog", { name: "Waiting for you" }).getByRole("button", { name: "Approve" }).click();

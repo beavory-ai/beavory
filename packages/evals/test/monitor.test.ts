@@ -426,8 +426,10 @@ it("looks at no run twice in one pass", async () => {
   const { id, version } = (await store.claimMonitor({ agentId: agent.id, scope: {}, since: PAST }))!, at = new Date().toISOString();
   // Six wait and most of them have left the sample since, so the pass gets through them and lists again.
   await store.finishMonitor(id, version, { scannedTo: PAST, recent: [], pending: runs.slice(0, 6).map((run) => ({ id: run, at, tries: 0, scorers: null, waitsFor: null })) });
-  const kept = runs.filter((run) => createHash("sha256").update(run).digest().readUInt32BE() < 0.4 * 2 ** 32);
-  const pass = await run({ scorers: ["skips"], limit: 5, sample: 0.4 });
+  // Four of the six are left, whatever their ids are.
+  const place = (run: string) => createHash("sha256").update(run).digest().readUInt32BE() / 2 ** 32, sample = runs.slice(0, 6).map(place).sort((a, b) => a - b)[4]!;
+  const kept = runs.filter((run) => place(run) < sample);
+  const pass = await run({ scorers: ["skips"], limit: 5, sample });
   expect(new Set(asked).size).toBe(asked.length);
   expect(pass).toEqual({ scored: Math.min(5, kept.length), errors: 0, remaining: Math.max(0, kept.length - 5) });
 });
@@ -490,6 +492,22 @@ it("looks at only some of the runs that have waited for long", async () => {
     expect(looked).toHaveBeenCalledTimes(pass * 100);
   }
   expect(new Set(looked.mock.calls.map(([streamId]) => streamId)).size).toBe(250);
+});
+
+it("looks once at a waiting run, and at 100 old ones, also in a pass that lists after its backlog", async () => {
+  const { agent, run, store } = await setup([]), trial = trialAgent(agent);
+  const { id, version } = (await store.claimMonitor({ agentId: agent.id, scope: {}, since: PAST }))!, old = new Date(Date.parse(PAST) - HOUR).toISOString(), now = new Date().toISOString();
+  // By its id a run is in a sample of a half or not.
+  const names = (prefix: string, count: number, kept: boolean) => Array.from({ length: 2000 }, (_, n) => `${prefix}${n}`).filter((id) => createHash("sha256").update(id).digest().readUInt32BE() < 2 ** 31 === kept).slice(0, count);
+  const [young] = names("young", 1, true);
+  const waiting = (id: string, at: string) => ({ id, at, tries: 0, scorers: null, waitsFor: "end" as const }), ready = (id: string) => ({ ...waiting(id, now), waitsFor: null });
+  // Two are ready, more than the limit, and have left the sample, so the pass has room to list again.
+  await store.finishMonitor(id, version, { scannedTo: PAST, recent: [], pending: [...names("gone", 2, false).map(ready), waiting(young!, now), ...names("r", 250, true).map((id) => waiting(id, old))] });
+  const looked = vi.spyOn(trial, "run").mockResolvedValue({ status: "suspended", startedAt: now } as never);
+  await run({ limit: 1, sample: 0.5 });
+  const asked = looked.mock.calls.map(([id]) => id);
+  expect(asked.filter((id) => id === young)).toHaveLength(1);
+  expect(asked.filter((id) => /^r\d/.test(id))).toHaveLength(100);
 });
 
 it("applies a smaller sample to runs that wait for a pass too", async () => {

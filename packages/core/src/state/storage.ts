@@ -25,6 +25,7 @@ export class MemoryStorage implements AgentStorage {
   }
 }
 
+const KEEP = () => { };
 /** The storage of a Controller: its own, else the one that was handed down, else memory. */
 export class StorageChoice {
   #storage?: AgentStorage;
@@ -35,20 +36,28 @@ export class StorageChoice {
     this.#own = own !== undefined;
     if (this.#own) this.#storage = requireState(own!);
   }
-  /** `given`: the developer named it, so it must not be dropped in silence. */
-  use(storage: AgentStorage, given: boolean): void {
-    if (this.#own || storage === this.#storage) return;
+  /**
+   * Checks a storage that is handed down and returns the step that takes it, so that a Beavory can check all it registers first. `given`: the
+   * developer named it, so it must not be dropped in silence.
+   */
+  use(storage: AgentStorage, given: boolean): () => void {
+    if (this.#own || storage === this.#storage) return KEEP;
     if (this.#opened || this.#given) {
-      if (!given) return;
+      if (!given) return KEEP;
       fail("InvalidConfiguration", this.#given ? "The Controller already uses the storage of another Beavory"
         : "The Controller was initialized before it got a storage and keeps its state in memory; give it `storage` itself, or let Beavory initialize it");
     }
-    this.#storage = requireState(storage);
-    this.#given = given;
+    requireState(storage);
+    return () => {
+      this.#storage = storage;
+      this.#given = given;
+    };
   }
-  open(): Promise<StorageBackend> {
+  async open(): Promise<StorageBackend> {
     this.#opened = true;
-    return (this.#storage ??= new MemoryStorage()).state();
+    const backend = await (this.#storage ??= new MemoryStorage()).state();
+    if (typeof backend?.commits?.commit !== "function") fail("InvalidConfiguration", "The state() part of a storage must be a StorageBackend");
+    return backend;
   }
 }
 function requireState(storage: AgentStorage): AgentStorage {

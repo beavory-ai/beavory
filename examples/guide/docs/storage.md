@@ -103,9 +103,9 @@ To tell its tables apart from yours, give them a prefix with `namespace`, or a P
 
 - **A name you already use is never touched.** When your database has, for example, its own `sessions` table, opening the storage fails with `InvalidConfiguration` before anything is created. The message names the table and the option to set.
 - **Choose before you store data.** Changing `namespace` or `schema` later starts with empty tables; the old ones stay where they are.
-- **PostgreSQL rights.** The database user needs the right to create tables in the schema. Since PostgreSQL 15 only the database owner has it in `public`. With `schema`, a missing schema is created, which needs `CREATE` on the database. PostgreSQL limits a name to 63 bytes, so a long `namespace` is refused.
+- **PostgreSQL rights.** The database user needs the right to create tables in the schema. Since PostgreSQL 15 only the database owner has it in `public`. With `schema`, a missing schema is created, which needs `CREATE` on the database. PostgreSQL limits a name to 63 bytes, so a `namespace` may have at most 29 characters.
 - **Migration tools.** Beavory creates its own tables. A tool that compares your database with your models, such as Prisma or Drizzle, may offer to drop tables it does not know. Exclude Beavory's tables there; a `schema` or `namespace` of their own makes that one rule.
-- **Transactions.** Your writes and Beavory's are separate transactions, also on one connection. If your write must match an answer, write it from a [tool](agents/tools.md) and make it safe to repeat.
+- **Transactions.** Your writes and Beavory's are separate transactions. On libSQL they share your one connection, so do not `await` anything while you hold a transaction open: a write of Beavory in that time fails with `cannot start a transaction within a transaction`. Finish the transaction first, or use a second connection. If your write must match an answer, write it from a [tool](agents/tools.md) and make it safe to repeat.
 
 ### Register record schemas
 

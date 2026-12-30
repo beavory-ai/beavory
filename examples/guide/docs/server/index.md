@@ -310,7 +310,7 @@ Shut down in this order, so no request reaches a runtime that is already gone:
 1. Stop the HTTP side: `server.shutdown()` from `listen()` or from an adapter, or `app.close()` for the Fastify adapter. Open SSE streams end, and later Beavory requests answer 503 `Disposed`.
 2. Close your own listener, if you have one.
 3. `await beavory.shutdown()`. It cancels graph runs still in progress and stores them as `cancelled`, disposes each Controller and shuts down each independent Agent. The standalone host's `server.shutdown()` does this step for you.
-4. Close your own database connections and graph stores. Beavory never closes them.
+4. Close your own database connections. Beavory never closes them.
 
 ## Related
 

@@ -23,8 +23,6 @@ const KIND_NAME: Record<string, string> = {
   r: "table", p: "partitioned table", f: "foreign table", v: "view", m: "materialized view",
   i: "index", I: "partitioned index", S: "sequence", c: "composite type", type: "type",
 };
-/** PostgreSQL cuts a longer name without an error. */
-const MAX_NAME_BYTES = 63;
 const TABLE_KIND = "r";
 const INDEX_KIND = "i";
 
@@ -108,8 +106,6 @@ interface DatabaseObject { name: string; kind: string; indexed: string | null; c
 async function readObjects(client: PoolClient, db: Database, tables: readonly Table[]): Promise<Map<string, DatabaseObject>> {
   const names = tables.map(({ name }) => db.prefix + name);
   const all = [...names, ...tables.flatMap(({ name, indexes = [] }) => indexes.map((index) => `${db.prefix}${name}_${index.name}`))];
-  const long = all.find((name) => name.length > MAX_NAME_BYTES);
-  if (long) fail(INVALID_CONFIGURATION, `The namespace is too long: PostgreSQL cuts names after ${MAX_NAME_BYTES} bytes, and "${long}" has ${long.length}`);
   const { rows } = await client.query(`SELECT c.relname::text AS name,c.relkind::text AS kind,
       (SELECT t.relname::text FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class t ON t.oid=i.indrelid WHERE i.indexrelid=c.oid) AS indexed,
       (SELECT array_agg(a.attname||' '||t.typname ORDER BY a.attnum) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid=a.atttypid

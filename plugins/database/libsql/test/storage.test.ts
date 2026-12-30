@@ -55,6 +55,27 @@ it("opens a part once for everyone and again after a failed opening", async () =
   await expect(retried.state()).resolves.toBeDefined();
 });
 
+it("refuses every write while the application holds a transaction open, instead of losing it with a rollback", async () => {
+  const database = createTestDatabase(":memory:"), storage = new LibsqlStorage({ database });
+  const state = await storage.state(), graphs = await storage.graph(), evals = await storage.evals(), lease = await state.ownership.acquire({ threadId: "t", ownerToken: "o", ttlMs: 60_000 });
+  database.exec("BEGIN");
+  for (const write of [
+    () => state.records.append({ namespace: "n", id: "r", data: {} }), () => state.ownership.release(lease),
+    () => graphs.create({ graphId: "g", runId: "r", input: {} }), () => evals.createDataset({ id: "d", agentId: "a" } as never),
+  ]) await expect(write()).rejects.toThrow(/transaction/);
+  database.exec("ROLLBACK");
+  expect(await state.records.append({ namespace: "n", id: "r", data: {} })).toMatchObject({ id: "r" });
+});
+
+it("two Controllers share it, and one that is disposed leaves it open for the other", async () => {
+  const storage = new LibsqlStorage({ database: createTestDatabase(":memory:") });
+  const [first, second] = ["one", "two"].map((id) => new Controller({ id: `share-${id}`, agent: new Agent({ id: `share-${id}`, model: new MockModel([{ text: "hello" }]) }), storage }));
+  await Promise.all([first!.initialize(), second!.initialize()]);
+  await first!.dispose();
+  await expect(second!.agent.generate("Hi")).resolves.toMatchObject({ status: "completed" });
+  await second!.dispose();
+});
+
 it("refuses a wrong connection or namespace where it is written", () => {
   expect(() => new LibsqlStorage({ database: {} as never })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   expect(() => new LibsqlStorage({ database: createTestDatabase(":memory:"), namespace: "No" })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));

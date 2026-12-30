@@ -27,8 +27,8 @@ it.skipIf(!connectionString)("names tables and indexes without a beavory prefix,
     const { rows } = await pool.query("SELECT relname FROM pg_class WHERE relnamespace=$1::regnamespace", [`"${schema}"`]);
     const names = rows.map((row) => row.relname as string);
     expect(names).toEqual(expect.arrayContaining(["sessions", "sessions_page", "eval_cases", "graph_runs", "graph_runs_page", "vector_collections"]));
-    expect(names.filter((name) => /^v_[0-9a-f]{40}$/.test(name))).toHaveLength(2);
-    expect(names.filter((name) => /^v_[0-9a-f]{40}_cos$/.test(name))).toHaveLength(2);
+    expect(names.filter((name) => /^v_[0-9a-f]{24}$/.test(name))).toHaveLength(2);
+    expect(names.filter((name) => /^v_[0-9a-f]{24}_cos$/.test(name))).toHaveLength(2);
     expect(names.filter((name) => /beavory/i.test(name))).toEqual([]);
     expect(names.filter((name) => Buffer.byteLength(name) >= MAX_IDENTIFIER_BYTES)).toEqual([]);
   } finally {

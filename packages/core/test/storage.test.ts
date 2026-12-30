@@ -67,18 +67,22 @@ it("takes the storage of its Beavory unless it has its own", async () => {
     return "memory";
   };
   const withOwn = new Controller({ id: "a", agent: agentOf(), storage: own }), without = new Controller({ id: "b", agent: agentOf() }), alone = new Controller({ id: "c", agent: agentOf() });
-  withOwn[STORAGE].use(handed, true);
-  without[STORAGE].use(handed, true);
-  without[STORAGE].use(handed, true);
+  withOwn[STORAGE].use(handed, true)();
+  without[STORAGE].use(handed, true)();
+  without[STORAGE].use(handed, true)();
   expect(() => without[STORAGE].use(other, true)).toThrow(invalid);
-  without[STORAGE].use(other, false);
+  without[STORAGE].use(other, false)();
   expect([await opened(withOwn), await opened(without), await opened(alone)]).toEqual(["own", "handed", "memory"]);
+});
+
+it("refuses a storage whose state() gives no backend", async () => {
+  for (const [id, part] of Object.entries({ nothing: undefined, empty: {} })) await expect(new Controller({ id, agent: agentOf(), storage: { state: async () => part as never } }).initialize()).rejects.toMatchObject({ code: "InvalidConfiguration" });
 });
 
 it("refuses a storage that comes after it started in memory", async () => {
   const controller = new Controller({ id: "early", agent: agentOf() });
   await controller.initialize();
   expect(() => controller[STORAGE].use(new MemoryStorage(), true)).toThrow(invalid);
-  controller[STORAGE].use(new MemoryStorage(), false);
+  controller[STORAGE].use(new MemoryStorage(), false)();
   await controller.dispose();
 });

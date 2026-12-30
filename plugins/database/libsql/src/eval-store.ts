@@ -64,7 +64,7 @@ export async function createLibsqlEvalStore(options: LibsqlStorageOptions): Prom
   return guardClosed<EvalStore>({
     createDataset: async (input) => {
       const row = prepareEvalDataset(input);
-      const { changes } = db.prepare(`INSERT INTO ${datasets}(id,agent_id,created_at,body) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`).run(row.id, row.agentId, row.createdAt, canonicalJson(row));
+      const { changes } = transaction(db, () => db.prepare(`INSERT INTO ${datasets}(id,agent_id,created_at,body) VALUES(?,?,?,?) ON CONFLICT DO NOTHING`).run(row.id, row.agentId, row.createdAt, canonicalJson(row)));
       return changes ? row : evalAlreadyExists(row.id);
     },
     getDataset: async (id, query) => find<EvalDataset>(datasets, id, query),

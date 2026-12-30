@@ -48,16 +48,21 @@ it("takes the storage of its Beavory unless it has its own", async () => {
   const [own, handed, other, implicit] = Array.from({ length: 4 }, () => new MemoryGraphStore()) as [MemoryGraphStore, MemoryGraphStore, MemoryGraphStore, MemoryGraphStore];
   const [handedStorage, otherStorage] = [{ graph: async () => handed }, { graph: async () => other }];
   const withOwn = linear({ graph: async () => own }), without = linear(), early = linear();
-  withOwn[STORAGE].use(handedStorage, true);
-  without[STORAGE].use({ graph: async () => implicit }, false);
-  without[STORAGE].use(handedStorage, true);
-  without[STORAGE].use(handedStorage, true);
+  withOwn[STORAGE].use(handedStorage, true)();
+  without[STORAGE].use({ graph: async () => implicit }, false)();
+  without[STORAGE].use(handedStorage, true)();
+  without[STORAGE].use(handedStorage, true)();
   expect(() => without[STORAGE].use(otherStorage, true)).toThrow(invalid(/another Beavory/));
-  without[STORAGE].use(otherStorage, false);
+  without[STORAGE].use(otherStorage, false)();
   for (const graph of [withOwn, without]) await graph.run({}, { runId: "r" });
   expect(await Promise.all([own, handed, other, implicit].map(async (store) => (await store.list({ graphId: "linear" })).items.length))).toEqual([1, 1, 0, 0]);
   // What it stored in memory must not disappear from view.
-  early[STORAGE].use({ graph: async () => implicit }, false);
+  early[STORAGE].use({ graph: async () => implicit }, false)();
   await early.run({});
   expect(() => early[STORAGE].use(handedStorage, true)).toThrow(invalid(/memory/));
+});
+
+it("gives a store that can be returned from an async function", async () => {
+  const graph = new Graph({ id: "g", state: {}, storage: new MemoryStorage() }), store = graph[STORAGE].store!;
+  expect(await (async () => store)()).toBe(store);
 });

@@ -116,8 +116,7 @@ call automatically. Tools can also be registered by plugins.
 | `Session`    | Queued follow-ups, subscriptions, model selection and thread selection |
 | `Thread`     | Conversation history, checkpoints, forks and execution records         |
 
-Plugins can register tools, model providers, storage backends and custom
-capabilities, and participate through typed hooks. Skills, long-term memory,
+Plugins can register tools, model providers and custom capabilities, and participate through typed hooks. Skills, long-term memory,
 commands, compaction and delegation strategies can be implemented with these
 extension APIs to suit your application.
 

@@ -313,7 +313,7 @@ The handler depends on what kind of event you chose. For an event that transform
 
 `--type hook` without `--event` stops with `Hook plugins require --event <event>.`, an unknown event with `Unsupported hook event: <event>.`, and `--event` on another type with `--event is only supported for hook plugins.`. [Events and hooks](../reference/events-and-hooks.md) lists every event; [Plugins and hooks](../plugins/plugins-and-hooks/index.md) explains what a hook can return.
 
-The comment in each template is a reminder: resources the plugin creates itself, such as a timer or a file handle, should be released with `beavory.defer()`. Objects you pass into the constructor, such as a storage backend, stay yours to close.
+The comment in each template is a reminder: resources the plugin creates itself, such as a timer or a file handle, should be released with `beavory.defer()`. Objects you pass into the constructor, such as a database client, stay yours to close.
 
 ### Graphs
 

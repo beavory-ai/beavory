@@ -32,7 +32,7 @@ connection strings, TLS, and other native driver settings when creating the pool
 The configured role needs permission to create the tables and indexes, and the schema if it does not exist,
 and to read and write them. Opening creates only what is missing and otherwise sends
 no DDL, so it does not block running commits, and a role that may only use the tables
-can open storage that another role created. Schema names and namespaces must match `[a-zA-Z_][a-zA-Z0-9_]{0,62}`, and a namespace must be short enough that no table or index name passes 63 bytes.
+can open storage that another role created. Schema names and namespaces must match `[a-zA-Z_][a-zA-Z0-9_]*`. A schema name has at most 63 characters and a namespace at most 29, because PostgreSQL cuts names after 63 bytes.
 Use a separate schema or namespace per environment that shares a database. All
 processes that share data must use the same database, schema and namespace.
 

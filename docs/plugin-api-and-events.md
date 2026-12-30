@@ -607,7 +607,7 @@ Beavory không yêu cầu plugin tự tạo payload theo từng provider.
 ứng dụng thêm PluginManager, gọi load rồi truyền instances vào Controller hoặc
 attach từng instance khi Controller ready. Plugin có sẵn không cần Manager.
 Detach ngăn execution mới dùng plugin; execution đã capture giữ tài nguyên tới
-khi release. Storage plugin không được detach lúc Controller ready.
+khi release.
 
 ```ts
 import { resolve } from "node:path";

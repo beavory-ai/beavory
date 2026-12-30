@@ -179,7 +179,7 @@ export class ToolLogPlugin implements Plugin {
 }
 ```
 
-A hook is a function Beavory calls at a named point of a run. Depending on the point, it watches (`tool.start`), changes what passes through (`context.prepare` can add to the instructions of every model request) or decides what happens next (`tool.before` can skip a tool call or stop the run). The logger, the storage backends, OpenTelemetry tracing, workspace tools and Code Mode are all plugins. See [Plugins and hooks](../plugins/plugins-and-hooks/index.md).
+A hook is a function Beavory calls at a named point of a run. Depending on the point, it watches (`tool.start`), changes what passes through (`context.prepare` can add to the instructions of every model request) or decides what happens next (`tool.before` can skip a tool call or stop the run). The logger, OpenTelemetry tracing, workspace tools and Code Mode are all plugins. See [Plugins and hooks](../plugins/plugins-and-hooks/index.md).
 
 ### Graphs
 

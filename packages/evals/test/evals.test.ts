@@ -3,7 +3,8 @@ import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { CodeModePlugin } from "@beavory/code-mode";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineScorer, Evals, judge, MemoryEvalStore, type EvalExperiment, type EvalsOptions } from "../src/index.js";
+import { defineScorer, Evals, judge, type EvalExperiment, type EvalsOptions } from "../src/index.js";
+import { MemoryEvalStore } from "../src/memory-store.js";
 import * as entry from "../src/index.js";
 import { EVAL_LEASE_MS } from "../src/store-state.js";
 
@@ -16,9 +17,9 @@ const agentOf = (scripts: MockModelScript[], more: object = {}) => {
   return { model, agent: new Agent({ id: `support-${++ids}`, model, tools: { refund: refunding() }, ...more }) as Agent<any, any, any> };
 };
 /** Evals with a dataset "d" of `cases` cases "c0", "c1"… */
-async function setup(scripts: MockModelScript[], { cases = 1, more = {}, scorerIds = [], scope, ...options }: Partial<EvalsOptions> & { cases?: number; more?: object; scorerIds?: string[]; scope?: Record<string, string> } = {}) {
-  const { agent, model } = agentOf(scripts, more), store = options.store ?? new MemoryEvalStore();
-  const evals = new Evals({ store, agents: [agent], ...options });
+async function setup(scripts: MockModelScript[], { cases = 1, more = {}, scorerIds = [], scope, store: given, ...options }: Partial<EvalsOptions> & { store?: MemoryEvalStore; cases?: number; more?: object; scorerIds?: string[]; scope?: Record<string, string> } = {}) {
+  const { agent, model } = agentOf(scripts, more), store = given ?? new MemoryEvalStore();
+  const evals = new Evals({ storage: { evals: async () => store }, agents: [agent], ...options });
   await evals.datasets.create({ id: "d", agentId: agent.id, scorers: scorerIds, scope });
   for (let i = 0; i < cases; i++) await evals.cases.create({ id: `c${i}`, datasetId: "d", input: `Case ${i}` });
   return { evals, store, agent, model };
@@ -80,7 +81,7 @@ it("close waits for a start or continue in progress, so that nothing stays runni
   const { id } = await starting;
   expect(await store.getExperiment(id)).toMatchObject({ status: "failed", error: { code: "Disposed" }, leaseExpiresAt: null });
 
-  const next = new Evals({ store, agents: [agent] }), claiming = gate(store, "claimExperiment"), continuing = next.experiments.continue(id);
+  const next = new Evals({ storage: { evals: async () => store }, agents: [agent] }), claiming = gate(store, "claimExperiment"), continuing = next.experiments.continue(id);
   await claiming.reached;
   const ending = next.close();
   claiming.open();
@@ -151,7 +152,7 @@ it("continues after a crash with only what has no result", async () => {
     expect(await store.getExperiment(id)).toMatchObject({ status: "running", summary: { passed: 2 } });
     store.saves = -10;
     // The next process.
-    const next = new Evals({ store, agents: [agent] });
+    const next = new Evals({ storage: { evals: async () => store }, agents: [agent] });
     await expect(next.experiments.continue(id)).rejects.toEqual(code("EvalConflict"));
     vi.setSystemTime(Date.now() + EVAL_LEASE_MS + 1);
     await next.experiments.continue(id, { concurrency: 1 });
@@ -211,7 +212,7 @@ it("does not let a second process take a running experiment, and leaves the case
   const { evals, store, agent } = await setup([call(1), { gate: new Promise(() => { }) }], { cases: 2 });
   const { id } = await evals.experiments.start({ datasetId: "d", concurrency: 1 });
   await vi.waitFor(async () => expect((await evals.experiments.get(id))!.summary.waiting).toBe(1));
-  const other = new Evals({ store, agents: [agent] }), [result] = (await other.experiments.results(id)).items;
+  const other = new Evals({ storage: { evals: async () => store }, agents: [agent] }), [result] = (await other.experiments.results(id)).items;
   for (const take of [
     () => other.experiments.continue(id), () => other.experiments.cancel(id),
     () => other.experiments.answer(id, { resultId: result!.id, answers: [{ tool: "refund", anyArguments: true, output: 1 }] }),
@@ -228,7 +229,7 @@ it("stops with close, for the next process to continue", async () => {
   await evals.close();
   expect(await store.getExperiment(id)).toMatchObject({ status: "failed", error: { code: "Disposed" } });
   await expect(evals.experiments.start({ datasetId: "d" })).rejects.toEqual(code("Disposed"));
-  const next = new Evals({ store, agents: [agent] });
+  const next = new Evals({ storage: { evals: async () => store }, agents: [agent] });
   await next.experiments.continue(id);
   await ended(next, id, "completed");
 });
@@ -243,7 +244,7 @@ it("refuses to continue when what it tests changed", async () => {
     vi.resetModules();
     const [core, { Evals: OtherEvals }, { MockModel: OtherModel }] = await Promise.all([import("@beavory/core"), import("../src/index.js"), import("@beavory/core/testing")]);
     const agent = new core.Agent({ ...same, model: new OtherModel([]), instructions: "Help.", tools: { refund: refunding(core.createTool) }, ...more } as never);
-    return new OtherEvals({ store: store as never, agents: [agent as never], scorers: [scorer("Polite")] as never, ...options }).experiments.continue(id);
+    return new OtherEvals({ storage: { evals: async () => store as never }, agents: [agent as never], scorers: [scorer("Polite")] as never, ...options }).experiments.continue(id);
   };
   await expect(other({ instructions: "Help fast." }, {})).rejects.toEqual(code("EvalChanged"));
   await expect(other({ tools: {} }, {})).rejects.toEqual(code("EvalChanged"));
@@ -260,7 +261,7 @@ it("continues with the instructions it was given when the agent's own change, bu
     vi.resetModules();
     const [core, { Evals: OtherEvals }, { MockModel: OtherModel }] = await Promise.all([import("@beavory/core"), import("../src/index.js"), import("@beavory/core/testing")]);
     const agent = new core.Agent({ id: agentId, model: new OtherModel([]), instructions: "Help fast.", tools: { refund: refunding(core.createTool) }, ...more } as never);
-    return new OtherEvals({ store: store as never, agents: [agent as never] }).experiments.continue(id);
+    return new OtherEvals({ storage: { evals: async () => store as never }, agents: [agent as never] }).experiments.continue(id);
   };
   await expect(other({ tools: {} })).rejects.toEqual(code("EvalChanged"));
   expect(await other({})).toMatchObject({ status: "running" });
@@ -290,16 +291,16 @@ it("runs with another model and its options", async () => {
 it("refuses a wrong setup in the constructor", () => {
   const { agent } = agentOf([]), store = new MemoryEvalStore(), scorer = defineScorer({ id: "a", score: () => 1 });
   for (const options of [
-    { agents: [] }, { agents: [agent, agent] }, { realTools: { other: ["refund"] } }, { scorers: [scorer, scorer] }, { store: undefined },
+    { agents: [] }, { agents: [agent, agent] }, { realTools: { other: ["refund"] } }, { scorers: [scorer, scorer] }, { storage: {} },
     { agents: [{ id: "old", generate: () => { } }] },
   ])
-    expect(() => new Evals({ store, agents: [agent], ...options } as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+    expect(() => new Evals({ storage: { evals: async () => store }, agents: [agent], ...options } as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
 it("refuses an unknown real tool or scorer and an empty dataset before any model call", async () => {
   const { evals, store, agent, model } = await setup(hello(3));
   for (const options of [{ repeat: 0 }, { concurrency: 1.5 }]) await expect(evals.experiments.start({ datasetId: "d", ...options })).rejects.toEqual(code("InvalidConfiguration"));
-  await expect(new Evals({ store, agents: [agent], realTools: { [agent.id]: ["refnd"] } }).experiments.start({ datasetId: "d" })).rejects.toThrow("refnd");
+  await expect(new Evals({ storage: { evals: async () => store }, agents: [agent], realTools: { [agent.id]: ["refnd"] } }).experiments.start({ datasetId: "d" })).rejects.toThrow("refnd");
   await evals.datasets.update("d", { scorers: ["polite"] });
   await expect(evals.experiments.start({ datasetId: "d" })).rejects.toThrow("polite");
   await evals.datasets.update("d", { scorers: [] });
@@ -314,7 +315,7 @@ it("knows the tools of plugins and the paths of Code Mode", async () => {
   const { agent } = agentOf(hello(1), { tools: {} }), store = new MemoryEvalStore();
   const controller = new Controller({ id: `desk-${ids}`, agent, plugins: [new CodeModePlugin({ tools: { shop: [refunding()] } })] });
   await controller.initialize();
-  const evals = new Evals({ store, agents: [agent], realTools: { [agent.id]: ["shop.refund"] } });
+  const evals = new Evals({ storage: { evals: async () => store }, agents: [agent], realTools: { [agent.id]: ["shop.refund"] } });
   await evals.datasets.create({ id: "d", agentId: agent.id });
   await evals.cases.create({ datasetId: "d", input: "Hi" });
   expect(await evals.experiments.run({ datasetId: "d" })).toMatchObject({ tools: ["codemode"], realTools: ["shop.refund"], summary: { passed: 1 } });

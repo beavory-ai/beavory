@@ -3,7 +3,6 @@ import type {
 } from "@beavory/core";
 import type { AgentRunUpdate } from "./agent-runs.js";
 import type { CHECKPOINT_VERSION } from "./engine.js";
-import type { GraphStore } from "./store.js";
 
 export const GRAPH_EVENT = {
   STARTED: "graph.started",
@@ -122,11 +121,9 @@ export type GraphEventShape<State, Update, Progress extends { node: string }, In
 
 /** The second argument of `run` and `stream`. `Context` is what `context` takes: the contextSchema input. */
 export interface GraphCallOptions<Context = unknown> {
-  /** Stores the run, its steps and its outcome; a resume by `runId` reads the run from it. */
-  store?: GraphStore;
-  /** The new stored run's id, so a retried call does not create it twice; needs `store`. Generated otherwise. */
+  /** The new stored run's id, so a retried call does not create it twice; needs a graph with `storage`. Generated otherwise. */
   runId?: string;
-  /** The stored run's scope; needs `store`. */
+  /** The stored run's scope; needs a graph with `storage`. */
   scope?: Scope;
   /** Parsed by the graph's contextSchema (InvalidData, target `context`); a graph without one takes none (InvalidConfiguration). */
   context?: Context;
@@ -135,6 +132,6 @@ export interface GraphCallOptions<Context = unknown> {
   maxSteps?: number;
 }
 
-/** Continues a suspended run: a stored one by `runId` (needs `store`), or one from its checkpoint. */
+/** Continues a suspended run: a stored one by `runId` (needs a graph with `storage`), or one from its checkpoint. */
 export type GraphResumeTarget<Answer = { interrupt: { id: string }; value: JsonValue }> =
   ({ runId: string } | { checkpoint: GraphCheckpoint }) & { answers: readonly Answer[] };

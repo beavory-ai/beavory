@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { DEFAULT_CANCEL_REASON } from "@beavory/core";
-import { append, END, Graph, GRAPH_ERROR_CODE, GRAPH_STOP_REASON, last, MemoryGraphStore, reduce } from "../src/index.js";
+import { append, END, Graph, GRAPH_ERROR_CODE, GRAPH_STOP_REASON, last, reduce } from "../src/index.js";
+import { MemoryGraphStore } from "../src/memory-store.js";
+import { stored } from "./stored.js";
 import { outcomeError } from "../src/engine.js";
 
 const deferred = <T = void>() => {
@@ -112,7 +114,7 @@ describe("superstep engine", () => {
       .node("a", () => ({ c: 1 })).edge("a", "a").start("a");
     expect(await graph.run({}, { maxSteps: 3 })).toMatchObject({ status: "stopped", reason: "GraphStepLimit", state: { c: 3 }, error: null, endedAt: expect.any(String) });
     const store = new MemoryGraphStore();
-    await graph.run({}, { maxSteps: 3, store, runId: "r1" });
+    await stored(graph, store).run({}, { maxSteps: 3, runId: "r1" });
     expect(await store.get("g", "r1")).toMatchObject({ status: "stopped", reason: "GraphStepLimit", state: { c: 3 }, error: null, leaseExpiresAt: null });
     // A stop reason, as an Agent's MaxTurns, not an error code.
     expect(GRAPH_STOP_REASON).toEqual({ STEP_LIMIT: "GraphStepLimit" });
@@ -224,7 +226,7 @@ describe("superstep engine", () => {
       .node("a", async (_s, ctx) => { ctx.progress("started"); await release.promise; return { v: 1 }; })
       .node("b", ran).edge("a", "b").edge("b", END).start("a");
     const store = new MemoryGraphStore();
-    for await (const event of graph.stream({}, { store, runId: "r1" })) if (event.type === "node.progress") break;
+    for await (const event of stored(graph, store).stream({}, { runId: "r1" })) if (event.type === "node.progress") break;
     release.resolve();
     await vi.waitFor(async () => expect(await store.get("g", "r1")).toMatchObject({ status: "completed", state: { v: 2 } }));
     expect(ran).toHaveBeenCalledOnce();
@@ -238,7 +240,7 @@ describe("superstep engine", () => {
         aborted = ctx.signal.reason;
       })
       .edge("a", END).start("a");
-    for await (const event of waits.stream({}, { store, runId: "r2", signal: controller.signal })) if (event.type === "node.progress") break;
+    for await (const event of stored(waits, store).stream({}, { runId: "r2", signal: controller.signal })) if (event.type === "node.progress") break;
     expect(aborted).toBeUndefined();
     controller.abort("user left");
     await vi.waitFor(async () => expect(await store.get("w", "r2")).toMatchObject({ status: "cancelled", reason: "user left", error: null }));

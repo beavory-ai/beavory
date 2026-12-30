@@ -3,7 +3,7 @@ import { MockModel } from "@beavory/core/testing";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineScorer, Evals, judge, MemoryEvalStore } from "../src/index.js";
+import { defineScorer, Evals, judge } from "../src/index.js";
 
 /** Stands for a provider: the judge's model scores, the others refund and answer. */
 class OpenAIChat extends MockModel {
@@ -37,7 +37,7 @@ it("runs the README's sample, which is the code between the marks", async () => 
     score: ({ tools }) => tools.every((call) => call.toolName !== "refund_order" || Number(call.arguments.amount) <= 500),
   });
 
-  const evals = new Evals({ store: new MemoryEvalStore(), agents: [support], scorers: [polite, refundLimit] });
+  const evals = new Evals({ agents: [support], scorers: [polite, refundLimit] });
 
   await evals.datasets.create({ id: "refunds", agentId: "support", scorers: ["polite", "refund-limit"] });
   await evals.cases.create({

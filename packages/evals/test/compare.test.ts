@@ -3,7 +3,8 @@ import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { signFlipPValue } from "../src/compare.js";
-import { defineScorer, Evals, judge, MemoryEvalStore, type Scorer } from "../src/index.js";
+import { defineScorer, Evals, judge, type Scorer } from "../src/index.js";
+import { MemoryEvalStore } from "../src/memory-store.js";
 
 let ids = 0;
 const code = (value: string) => expect.objectContaining({ code: value });
@@ -14,7 +15,7 @@ const refund: MockModelScript = { toolCalls: [{ name: "refund", input: { order: 
 async function setup(scripts: MockModelScript[], { cases = 1, scorers = [], expected = { includes: ["ok"] } as object }: { cases?: number; scorers?: Scorer[]; expected?: object } = {}) {
   const tool = createTool({ name: "refund", description: "Refund", inputSchema: z.object({ order: z.number() }), execute: () => 1 }) as unknown as Tool;
   const agent = new Agent({ id: `compared-${++ids}`, model: new MockModel(scripts), tools: { refund: tool } }) as Agent<any, any, any>;
-  const store = new MemoryEvalStore(), evals = new Evals({ store, agents: [agent], scorers });
+  const store = new MemoryEvalStore(), evals = new Evals({ storage: { evals: async () => store }, agents: [agent], scorers });
   await evals.datasets.create({ id: "d", agentId: agent.id, scorers: scorers.map(({ id }) => id) });
   const names = Array.from({ length: cases }, (_, index) => `c${String(index).padStart(2, "0")}`);
   for (const id of names) await evals.cases.create({ id, datasetId: "d", input: id, expected });
@@ -110,7 +111,7 @@ it("gives no verdict where a judge or a min changed", async () => {
   const polite = (criteria: string) => judge({ id: "polite", model: new MockModel(times(6, { text: '{"reason":"r","score":1}' })), criteria });
   const { evals, store, agent, run } = await setup(texts(...times(18, "1")), { cases: 6, scorers: [polite("Polite"), number()], expected: {} });
   const baseline = await run(), verdicts = async (scorers: Scorer[]) => {
-    const other = new Evals({ store, agents: [agent], scorers });
+    const other = new Evals({ storage: { evals: async () => store }, agents: [agent], scorers });
     return Object.fromEntries((await evals.experiments.compare(baseline, await run(1, other))).criteria.map(({ criterion, verdict }) => [criterion, verdict]));
   };
   expect(await verdicts([polite("Very polite"), number()])).toEqual({ passed: null, polite: null, number: "unclear" });

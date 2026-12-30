@@ -3,7 +3,7 @@ import { MockModel, type MockModelScript } from "@beavory/core/testing";
 import { CodeModePlugin } from "@beavory/code-mode";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Evals, MemoryEvalStore } from "../src/index.js";
+import { Evals } from "../src/index.js";
 
 let ids = 0;
 const code = (value: string) => expect.objectContaining({ code: value });
@@ -24,7 +24,7 @@ async function setup(scripts: MockModelScript[], { act = ({ order }) => ({ refun
   const agent = new Agent({ id: `stored-${++ids}`, model, tools: { refund: tool }, ...more }) as Agent<any, any, any>;
   const controller = new Controller({ id: `desk-${ids}`, agent, plugins: plugins(tool) });
   await controller.initialize();
-  const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent] });
+  const evals = new Evals({ agents: [agent] });
   await evals.datasets.create({ id: "d", agentId: agent.id });
   const again = async () => {
     execute.mockClear();
@@ -116,7 +116,7 @@ it("copies a run that failed, and refuses one of an agent without storage", asyn
   expect(failed!.status).toBe("failed");
   const { streamId } = failed!;
   expect(await evals.cases.createFromRun({ datasetId: "d", streamId })).toMatchObject({ input: [{ content: [{ text: "Refund it" }] }], toolResults: [] });
-  const alone = new Agent({ id: `alone-${++ids}`, model: new MockModel([DONE]) }) as Agent<any, any, any>, other = new Evals({ store: new MemoryEvalStore(), agents: [alone] });
+  const alone = new Agent({ id: `alone-${++ids}`, model: new MockModel([DONE]) }) as Agent<any, any, any>, other = new Evals({ agents: [alone] });
   await other.datasets.create({ id: "d", agentId: alone.id });
   await expect(other.cases.createFromRun({ datasetId: "d", streamId: (await alone.generate("Hi")).streamId })).rejects.toThrow("stores no runs");
   await controller.dispose();

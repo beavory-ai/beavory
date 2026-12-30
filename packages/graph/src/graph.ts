@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@beavory/core";
+import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue, type MemoryStorage } from "@beavory/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION, BeavoryGraphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, route, unstored, type Resumed, type Start } from "./engine.js";
 import {
@@ -8,6 +8,7 @@ import {
 import { interruptionKey, type NodeInterruption, type PayloadArgs, type PayloadOutput, type PayloadSchema, type Suspend } from "./interruption.js";
 import { jsonSchema } from "./json-schema.js";
 import { jsonOf, persist, storedRun } from "./persist.js";
+import { STORAGE, StorageChoice, type GraphStorage } from "./storage.js";
 import { startState, stateOf, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
 import { GRAPH_RUN_STATUS, type GraphStore } from "./store.js";
 
@@ -75,6 +76,11 @@ export interface GraphOptions<R extends StateShape, C extends ContextSchema = un
   state: R;
   /** Parses each run's `context` option; nodes read the output as `ctx.context`, and checkpoints keep it. */
   contextSchema?: C;
+  /**
+   * Stores each run, its steps and its outcome, so it can be resumed or recovered by `runId`. Without it that of the
+   * `Beavory` it is registered in; a graph with neither stores nothing.
+   */
+  storage?: GraphStorage | MemoryStorage;
 }
 /** A graph's run input: the input side of its composed state schema. */
 export type GraphInput<G> = G extends Graph<infer R, any, any, any, any> ? InputOf<R> : never;
@@ -153,6 +159,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   readonly id: Id;
   /** Type-only: what a server reads structurally, without importing this package, to type the graph over HTTP. */
   declare readonly "~types": { input: InputOf<R>; state: StateOf<R>; context: ContextInput<C>; interrupt: InterruptView<I>; answer: AnswerOf<I> };
+  /** @internal Beavory hands its storage down here. */ readonly [STORAGE]: StorageChoice;
   readonly #reducers: R;
   readonly #inputJsonSchema: JsonObject;
   readonly #contextSchema: C | undefined;
@@ -168,6 +175,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     this.id = requireId(options.id, "graph id") as Id;
     for (const key of [RESUME_KEY, RECOVER_KEY])
       if (Object.hasOwn(options.state ?? {}, key)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved state field: " + key);
+    this[STORAGE] = new StorageChoice(options.storage);
     this.#reducers = options.state;
     this.#inputJsonSchema = jsonSchema(stateSchemas(options.state).input);
     requireSchema(options.contextSchema, "contextSchema");
@@ -265,16 +273,14 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   #stream(input: unknown, options: GraphCallOptions): AsyncGenerator<EventOf<R, P, I>, void> {
     const definition = this.#validate();
     checkMaxSteps(options);
-    const { store } = options;
-    // A store without renew would fail only at its first heartbeat, minutes into the run.
-    if (store && typeof store.renew !== "function") fail(INVALID_CONFIGURATION, "The store option must be a GraphStore with renew");
+    const { store } = this[STORAGE];
     if (!store && (options.runId !== undefined || options.scope !== undefined))
-      fail(INVALID_CONFIGURATION, "runId and scope name a stored run; pass a store with them");
+      fail(INVALID_CONFIGURATION, "runId and scope name a stored run; give the graph a storage");
     checkNotAborted(options.signal);
     const recover = recoverTargetOf(input);
     if (recover) {
       if (options.runId !== undefined) fail(INVALID_CONFIGURATION, "The runId option names a new run; a recover names its run in recover.runId");
-      if (!store) fail(INVALID_CONFIGURATION, "Recovering by runId needs a store");
+      if (!store) fail(INVALID_CONFIGURATION, "Recovering by runId needs a graph with storage");
       return this.#recoverStored(store, definition, requireId(recover.runId, "run id"), options) as AsyncGenerator<EventOf<R, P, I>, void>;
     }
     const resume = resumeTargetOf(input);
@@ -289,10 +295,10 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     }
     if (options.runId !== undefined) fail(INVALID_CONFIGURATION, "The runId option names a new run; a resume names its run in resume.runId");
     if ("checkpoint" in resume) {
-      if (store) fail(INVALID_CONFIGURATION, "A checkpoint resume is not stored; resume a stored run by resume.runId");
+      if (store) fail(INVALID_CONFIGURATION, "This graph has storage; resume a stored run by resume.runId");
       return unstored(definition, this.#resumeStart(definition, resume.checkpoint, resume.answers, options), options) as AsyncGenerator<EventOf<R, P, I>, void>;
     }
-    if (!store) fail(INVALID_CONFIGURATION, "Resuming by runId needs a store");
+    if (!store) fail(INVALID_CONFIGURATION, "Resuming by runId needs a graph with storage");
     return this.#resumeStored(store, definition, requireId(resume.runId, "run id"), resume.answers, options) as AsyncGenerator<EventOf<R, P, I>, void>;
   }
 

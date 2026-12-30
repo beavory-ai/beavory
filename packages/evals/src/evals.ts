@@ -1,4 +1,4 @@
-import { BeavoryError, canonicalJson, fail, normalizeScope, type Agent, type Instruction, type JsonObject, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
+import { BeavoryError, canonicalJson, fail, normalizeScope, type Agent, type Instruction, type JsonObject, type MemoryStorage, type ModelSelection, type Page, type Scope, type StateQuery } from "@beavory/core";
 import { createHash } from "node:crypto";
 import { compareExperiments, type EvalComparison } from "./compare.js";
 import { EVAL_ERROR_CODE, evalError, INVALID_CONFIGURATION } from "./errors.js";
@@ -7,6 +7,7 @@ import { contentOfRun, trialToolOf } from "./from-run.js";
 import { createFeedback, MonitorPass, type CreateFeedback, type EvalMonitorPass, type RunMonitorOptions } from "./monitor.js";
 import { TRIAL, trialAgent } from "./run-case.js";
 import type { Scorer } from "./scorer.js";
+import { STORAGE, StorageChoice, type EvalStorage } from "./storage.js";
 import { datasetNotFound, experimentNotFound } from "./store-state.js";
 import type {
   CreateEvalCase, CreateEvalDataset, EvalCaseChanges, EvalCasesQuery, EvalDatasetChanges, EvalDatasetsQuery, EvalExperimentsQuery, EvalResultsQuery, EvalRunScoresQuery, EvalScoreDaysQuery, EvalStore,
@@ -28,7 +29,8 @@ const DISPOSED = "Disposed";
 
 type AnyAgent = Agent<any, any, any, any>;
 export interface EvalsOptions<A extends AnyAgent = AnyAgent> {
-  store: EvalStore;
+  /** Where datasets, experiments and scores are kept; without it that of the `Beavory` it is registered in, else memory. */
+  storage?: EvalStorage | MemoryStorage;
   /** The agents that datasets may test. */
   agents: readonly A[];
   scorers?: readonly Scorer[];
@@ -113,6 +115,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     /** What a user thought of a run, one per run: a second one replaces it. */
     create(feedback: CreateFeedback, query?: StateQuery): Promise<EvalRunScore>;
   };
+  /** @internal Beavory hands its storage down here. */ readonly [STORAGE]: StorageChoice;
   readonly #store: EvalStore;
   readonly #scorers = new Map<string, Scorer>();
   readonly #realTools: Readonly<Record<string, readonly string[] | undefined>>;
@@ -123,8 +126,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
   readonly #taking = new Set<Promise<unknown>>();
   #closed = false;
 
-  constructor({ store, agents, scorers = [], realTools = {} }: EvalsOptions<A>) {
-    if (!store) fail(INVALID_CONFIGURATION, "Evals needs a store");
+  constructor({ storage, agents, scorers = [], realTools = {} }: EvalsOptions<A>) {
     if (!Array.isArray(agents) || !agents.length) fail(INVALID_CONFIGURATION, "Evals needs agents");
     // An older core knows nothing of experiments and would run the tools.
     for (const agent of agents) if (!(TRIAL in agent)) fail(INVALID_CONFIGURATION, `Agent ${agent.id} comes from a version of @beavory/core that does not support evaluations`);
@@ -135,6 +137,8 @@ export class Evals<A extends AnyAgent = AnyAgent> {
       this.#scorers.set(scorer.id, scorer);
     }
     this.agents = [...agents];
+    this[STORAGE] = new StorageChoice(storage);
+    const { store } = this[STORAGE];
     this.#store = store;
     this.#realTools = structuredClone(realTools) as Record<string, readonly string[]>;
 
@@ -184,7 +188,7 @@ export class Evals<A extends AnyAgent = AnyAgent> {
     this.feedback = { create: async (feedback, query) => createFeedback(store, this.agents, parseFeedback(feedback), query?.scope) };
   }
 
-  /** Stops the experiments this process runs, which `continue` takes up again, and passes of monitors, which the next one goes on with. The store stays open: it is yours. */
+  /** Stops the experiments this process runs, which `continue` takes up again, and passes of monitors, which the next one goes on with. The storage stays open: it is yours. */
   async close(): Promise<void> {
     this.#closed = true;
     this.#stop.abort(new BeavoryError(DISPOSED, "Evals was closed during the pass; the next one goes on"));

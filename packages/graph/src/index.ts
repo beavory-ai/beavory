@@ -56,7 +56,7 @@ export {
   type GraphRunsQuery,
   type GraphStore,
 } from "./store.js";
-export { MemoryGraphStore } from "./memory-store.js";
+export type { GraphStorage } from "./storage.js";
 export { graphAgentsAfter, graphAgentsBinding, graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 export {
   claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, renewGraphRun, stepGraphRun,

@@ -4,7 +4,8 @@ import { CodeModePlugin } from "@beavory/code-mode";
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineScorer, Evals, judge, MemoryEvalStore, type EvalsOptions, type Scorer, type ScorerInput } from "../src/index.js";
+import { defineScorer, Evals, judge, type EvalsOptions, type Scorer, type ScorerInput } from "../src/index.js";
+import { MemoryEvalStore } from "../src/memory-store.js";
 import { trialAgent } from "../src/run-case.js";
 import { EVAL_LEASE_MS } from "../src/store-state.js";
 
@@ -23,7 +24,7 @@ const HOUR = 3_600_000;
 const PAST = new Date(Date.now() - HOUR).toISOString();
 
 /** An Agent with storage, and Evals whose scorer "polite" counts what it scores. */
-async function setup(scripts: MockModelScript[], { scorers = [], plugins = [asking], more = {}, ...options }: Partial<EvalsOptions> & { scorers?: Scorer[]; plugins?: Plugin[]; more?: object } = {}) {
+async function setup(scripts: MockModelScript[], { scorers = [], plugins = [asking], more = {}, store: given, ...options }: Partial<EvalsOptions> & { store?: MemoryEvalStore; scorers?: Scorer[]; plugins?: Plugin[]; more?: object } = {}) {
   const execute = vi.fn(({ order }: { order: number }) => ({ refunded: order })), model = new MockModel(scripts);
   const refund = createTool({ name: "refund", description: "Refund", inputSchema: z.object({ order: z.number() }), execute }) as unknown as Tool;
   const agent = new Agent({ id: `live-${++ids}`, model, tools: { refund }, ...more }) as Agent<any, any, any>;
@@ -31,8 +32,8 @@ async function setup(scripts: MockModelScript[], { scorers = [], plugins = [aski
   await controller.initialize();
   const seen: ScorerInput[] = [];
   const polite = defineScorer({ id: "polite", min: 0.5, score: (input) => { seen.push(input); return 1; } });
-  const store = options.store ?? new MemoryEvalStore();
-  const evals = new Evals({ store, agents: [agent], scorers: [polite, ...scorers], ...options });
+  const store = given ?? new MemoryEvalStore();
+  const evals = new Evals({ storage: { evals: async () => store }, agents: [agent], scorers: [polite, ...scorers], ...options });
   const run = (more: object = {}) => evals.monitor.run({ agentId: agent.id, scorers: ["polite"], since: PAST, ...more });
   const scores = async (query: object = {}) => (await evals.monitor.scores({ agentId: agent.id, ...query })).items;
   return { agent, controller, evals, execute, model, polite, run, scores, seen, store };
@@ -185,7 +186,7 @@ it("goes on after a crash without scoring anything twice", async () => {
 it("lets one of two passes at once do the work", async () => {
   const { agent, evals, run, seen, store, polite } = await setup(hello(5));
   for (let i = 0; i < 5; i++) await agent.generate("Hi");
-  const other = new Evals({ store, agents: [agent], scorers: [polite] });
+  const other = new Evals({ storage: { evals: async () => store }, agents: [agent], scorers: [polite] });
   const passes = await Promise.all([run(), other.monitor.run({ agentId: agent.id, scorers: ["polite"], since: PAST })]);
   expect(passes).toEqual(expect.arrayContaining([{ scored: 5, errors: 0, remaining: 0 }, { scored: 0, errors: 0, remaining: null }]));
   expect(seen).toHaveLength(5);
@@ -207,7 +208,7 @@ it("stops when closed or aborted and leaves the rest to the next pass", async ()
   await vi.waitFor(() => expect(started).toBe(2));
   await Promise.all([expect(closed).rejects.toEqual(code("Disposed")), evals.close()]);
   await expect(run()).rejects.toEqual(code("Disposed"));
-  const later = new Evals({ store, agents: [agent], scorers: [slow] });
+  const later = new Evals({ storage: { evals: async () => store }, agents: [agent], scorers: [slow] });
   expect(await later.monitor.run({ agentId: agent.id, scorers: ["slow"] })).toEqual({ scored: 2, errors: 0, remaining: 0 });
 });
 
@@ -251,7 +252,7 @@ it("refuses a pass that cannot work before it changes anything", async () => {
   for (const wrong of [{ scorers: [] }, { scorers: ["nobody"] }, { scorers: ["polite", "polite"] }, { sample: 1.1 }, { sample: Number.NaN }, { limit: 1001 }, { limit: 0 }, { concurrency: 101 }, { since: "yesterday" }, { agentId: "nobody" }])
     await expect(run(wrong), JSON.stringify(wrong)).rejects.toEqual(code("InvalidConfiguration"));
   const alone = new Agent({ id: `alone-${++ids}`, model: new MockModel([]) });
-  const evals = new Evals({ store, agents: [alone, agent], scorers: [defineScorer({ id: "polite", score: () => 1 })] });
+  const evals = new Evals({ storage: { evals: async () => store }, agents: [alone, agent], scorers: [defineScorer({ id: "polite", score: () => 1 })] });
   await expect(evals.monitor.run({ agentId: alone.id, scorers: ["polite"] })).rejects.toEqual(code("InvalidConfiguration"));
   expect(claim).not.toHaveBeenCalled();
 });
@@ -519,6 +520,6 @@ it("ends a pass that fails only when all its work ended", async () => {
 it("says that the Controller is not ready", async () => {
   const agent = new Agent({ id: `live-${++ids}`, model: new MockModel([]) });
   new Controller({ id: `live-desk-${ids}`, agent });
-  const evals = new Evals({ store: new MemoryEvalStore(), agents: [agent] });
+  const evals = new Evals({ agents: [agent] });
   await expect(evals.feedback.create({ streamId: "s", score: 1 })).rejects.toEqual(code("ControllerNotReady"));
 });

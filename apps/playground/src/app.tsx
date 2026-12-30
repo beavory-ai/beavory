@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIcon, BotIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { ActivityIcon, BotIcon, DatabaseIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
 import { Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AgentsPage, type Open } from "@/features/agents/agents-page";
 import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
+import { DatasetsPage } from "@/features/datasets/datasets-page";
 import { GraphsPage } from "@/features/graphs/graphs-page";
 import type { Settings } from "@/features/inspector/agent-panel";
 import { PluginsPage } from "@/features/plugins/plugins-page";
@@ -26,6 +27,7 @@ const PAGES = [
   ["Agents", BotIcon, { page: "agents", agentId: null, threadId: null }],
   ["Graphs", WorkflowIcon, { page: "graphs", graphId: null, runId: null }],
   ["Traces", ActivityIcon, { page: "traces" }],
+  ["Datasets", DatabaseIcon, { page: "datasets", datasetId: null, view: "cases", experimentId: null, baselineId: null }],
   ["Tools", WrenchIcon, { page: "tools" }],
   ["Plugins", PlugIcon, { page: "plugins" }],
   ["Settings", SettingsIcon, { page: "settings" }],
@@ -87,10 +89,11 @@ export function App({ connection, store }: { connection: Connection; store: Chat
                   {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
                     : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} locked={locked} show={show} />
                       : page === "traces" ? <TracesPage key={routePath(route)} client={client} store={store} agents={agents} locked={locked} filter={route.filter} show={show} />
-                        : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
-                          : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
-                            : page === "settings" ? <SettingsPage connection={connection} />
-                              : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
+                        : page === "datasets" ? <DatasetsPage client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
+                          : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
+                            : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
+                              : page === "settings" ? <SettingsPage connection={connection} />
+                                : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
                 </main>
               )}
               {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={page === "agents"} show={show}

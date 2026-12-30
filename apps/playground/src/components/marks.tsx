@@ -16,7 +16,7 @@ export function KindIcon({ kind }: { kind: Kind }) {
 
 const DONE = [CircleCheckIcon, "text-success"] as const, FAILED = [CircleXIcon, "text-destructive"] as const, WAITING = [ClockIcon, "text-warning"] as const, ENDED = [BanIcon, "text-muted-foreground"] as const;
 const STATUSES: Readonly<Record<string, readonly [typeof BanIcon, string]>> = {
-  completed: DONE, succeeded: DONE, done: DONE, failed: FAILED, denied: FAILED, interrupted: FAILED, "cut off": [UnplugIcon, "text-destructive"],
+  completed: DONE, succeeded: DONE, done: DONE, passed: DONE, failed: FAILED, error: FAILED, denied: FAILED, interrupted: FAILED, "cut off": [UnplugIcon, "text-destructive"],
   waiting: WAITING, suspended: WAITING, pending: WAITING, stopped: ENDED, cancelled: ENDED,
 };
 export const isBad = (status: string): boolean => STATUSES[status]?.[1] === "text-destructive";

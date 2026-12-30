@@ -1,6 +1,6 @@
 ---
 title: Playground
-description: "Run your own agents and graphs in the browser, change their model and context, answer approvals, and see every run on your server."
+description: "Run your own agents and graphs in the browser, change their model and context, answer approvals, test them on a dataset, and see every run on your server."
 ---
 
 # Playground
@@ -85,7 +85,7 @@ Click a node for the state it was given and the update it returned, an agent for
 
 Choose an earlier run at the top to see it on the same drawing. **Stop** cancels a run. **Continue** goes on with one that failed or was cut off, from its last finished step. When a run fails while you watch, the page marks the node if only one was at work. The server does not store which node failed, so an older run shows only that it failed.
 
-The nodes run for real. The runs are kept in the [store](graph/storage.md) you registered the graph with.
+The nodes run for real. The runs are kept in the [storage](graph/storage.md) of the graph.
 
 ## Look inside a run
 
@@ -105,6 +105,22 @@ A run is **running** while a live server holds it. After a crash it shows as **c
 | Inside a tool with [`recovery`](agents/tools.md#recover-a-tool-call) | The tool recovers as your code says, and the run goes on. |
 | Inside another tool | The run closes. The tool may or may not have done its work, so it does not run again. |
 | During a model call | The page says that the agent needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover). |
+
+With [evals](evals/index.md) on your server, an agent's run also shows its scores and two buttons for a good and a bad answer, which save [feedback](evals/monitor.md). **Add to dataset** makes a case of it.
+
+## Test an agent on a dataset
+
+The **Datasets** page needs [evals](evals/index.md) on your server. A [dataset](evals/datasets.md) is a list of questions for one agent, and an experiment asks all of them and scores the answers.
+
+1. Click **New dataset**, choose the agent and tick the scorers. The scorers are those in your code.
+2. Add cases with **New case**, or with **Add to dataset** in Traces. A case holds the question and what you expect: words the answer says or does not say, tools it calls or does not call, or a model answer for a judge.
+3. Click **Run experiment**. Change the model or the prompt to try another one: the change is only for this experiment, and your agent keeps its own.
+4. Click an experiment to see each answer with its checks, scores and reasons.
+5. Tick two experiments and click **Compare**. The older one is the baseline, and the cases that got worse come first.
+
+An experiment asks the model for real, but does not run your tools, except those you list in [`realTools`](evals/index.md#tools-that-run-for-real). When a case calls a tool without a saved result, it **needs an answer**: click it, enter what the tool gives, and click **Save and continue**. The answer is saved on the case, so the next experiment does not ask again. An approval is answered the same way.
+
+**Continue** runs what broke, is missing or still waits, and keeps the finished answers.
 
 ## Approve for the whole server
 
@@ -157,6 +173,7 @@ location / {
 | Goal | Start here |
 | --- | --- |
 | Serve your agents | [Server](server/index.md) |
+| Test your agents from code or CI | [Evals](evals/index.md) |
 | Ask for approval before a tool runs | [Suspend and resume](agents/suspend-and-resume.md) |
 | Keep chats and runs in a database | [Storage](storage.md) |
 | Build your own interface | [Client](client/index.md) |

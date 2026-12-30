@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -9,8 +9,9 @@ import { join, resolve } from "node:path";
 import Database from "libsql";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { z } from "zod";
-import { Agent } from "@beavory/core";
+import { Agent, Controller, createTool } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
+import { defineScorer, Evals } from "@beavory/evals";
 import { defineNodeInterruption, END, Graph, last } from "@beavory/graph";
 import { Beavory } from "@beavory/server";
 
@@ -57,7 +58,8 @@ async function openPage(target: string, viewport = DESKTOP): Promise<{ page: Pag
   // The next free port, which the command prints.
   const { url } = await start(CLI, ["dev", "--url", target, "--port", "0"], { BROWSER: "none" });
   const page = await browser.newPage({ viewport }), errors: string[] = [];
-  page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+  // Chrome reports by itself that a server without evals answers 404.
+  page.on("console", message => { if (message.type() === "error" && !message.location().url.endsWith("/evals/scorers")) errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(START_TIMEOUT_MS);
   await page.goto(new URL("/agents", url).href);
@@ -361,4 +363,92 @@ test("the plugins page tells what a plugin added once the agent ran, and a chose
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await background()).toBe(dark);
   expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("datasets: a run becomes a case, an experiment waits for a tool's answer, and two are compared", async context => {
+  const find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string() }), execute: () => { throw new Error("The tool must not run in an experiment"); } });
+  // The run, then an experiment that calls the tool and goes on with its saved answer, then one that says something else.
+  const model = new MockModel([{ text: "It is on its way, thank you." }, { toolCalls: [{ name: "find_order", input: { order: "7" } }] }, { text: "It is on its way, thank you." }, { text: "No idea." }]);
+  const agent = new Agent({ id: "support", model, instructions: "Be kind.", tools: { find_order: find } });
+  const evals = new Evals({ agents: [agent], scorers: [defineScorer({ id: "polite", min: 0.5, score: ({ text }) => ({ score: text.includes("thank") ? 1 : 0, reason: "Looks for thanks" }) })] });
+  const beavory = new Beavory({ controllers: [new Controller({ id: "support", agent })], evals }), host = await beavory.listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, menu = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await send(page, "Where is order 7?");
+  await page.getByText("It is on its way").waitFor();
+  await menu("Datasets");
+  await menu("New dataset");
+  const form = page.getByRole("form", { name: "New dataset" });
+  await form.getByRole("textbox", { name: "Name" }).fill("orders");
+  await form.getByRole("checkbox", { name: /^polite/ }).click();
+  await form.getByRole("button", { name: "Create" }).click();
+  await page.getByText("No cases yet.").waitFor();
+  await menu("Traces");
+  await page.getByRole("row", { name: /Where is order 7/ }).click();
+  await page.getByRole("button", { name: "Good answer" }).click();
+  await page.locator("[aria-label='Good answer'][aria-pressed=true]").waitFor();
+  await menu("Add to dataset");
+  await page.getByRole("menuitem", { name: "orders" }).click();
+  await menu("Added to orders");
+  await page.getByRole("button", { name: "Where is order 7?" }).click();
+  await page.getByRole("textbox", { name: "The answer says" }).fill("on its way");
+  await menu("Save");
+  await page.getByText("1 on the text").waitFor();
+
+  await menu("Run experiment");
+  await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "needs an answer" }).click();
+  await page.getByRole("textbox", { name: "Its result" }).fill("42");
+  await menu("Save and continue");
+  await page.getByRole("status").getByText("completed").waitFor();
+  await page.getByRole("button", { name: "passed", exact: true }).waitFor();
+  // Written as a text, so the model gets a text.
+  const { items: [answered] } = await evals.cases.list({ datasetId: "orders" });
+  expect(answered).toMatchObject({ toolResults: [{ tool: "find_order", arguments: { order: "7" }, output: "42" }] });
+
+  await menu("Run experiment");
+  await page.getByRole("textbox", { name: "Prompt" }).fill("Be short.");
+  await page.getByRole("form", { name: "Run experiment" }).getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "failed", exact: true }).click();
+  await page.getByText("Looks for thanks").waitFor();
+  await menu("Experiments");
+  await page.getByRole("row", { name: /another.*0\/1.*0\.00/ }).waitFor();
+  await page.getByRole("row", { name: /the agent's.*1\/1.*1\.00/ }).waitFor();
+  for (const box of await page.getByRole("checkbox").all()) await box.click();
+  await menu("Compare");
+  await page.getByRole("row", { name: /^worse Where is order 7\?.*on its way.*No idea/ }).waitFor();
+  const address = new URL(page.url());
+  expect(address.pathname + address.search).toMatch(/^\/datasets\/orders\/experiments\/[^/]+\?baseline=./);
+  await page.reload();
+  await page.getByRole("button", { name: "worse" }).click();
+  await page.getByText("Looks for thanks").first().waitFor();
+
+  // Someone adds a saved answer while the form of the case is open: saving the form keeps it.
+  await menu("Experiments");
+  await page.getByRole("tab", { name: /^Cases/ }).click();
+  await page.getByRole("button", { name: "Where is order 7?" }).click();
+  await page.getByRole("textbox", { name: "The answer does not say" }).fill("lost");
+  const approvals = answered!.approvals, toolResults = [...answered!.toolResults, { tool: "find_order", arguments: { order: "8" }, output: "8" }];
+  await evals.cases.update(answered!.id, { toolResults, approvals });
+  await menu("Save");
+  await vi.waitFor(async () => expect(await evals.cases.get(answered!.id)).toMatchObject({ expected: { excludes: ["lost"] }, toolResults }), { timeout: 10_000 });
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("says how to add evals to a server without them, and shows no scores in its traces", async context => {
+  const beavory = new Beavory({ controllers: [new Controller({ id: "alone", agent: new Agent({ id: "alone", model: new MockModel([{ text: "Hello" }]) }) })] }), host = await beavory.listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url);
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page } = opened;
+  await send(page, "Hi");
+  await page.getByText("Hello").waitFor();
+  await page.getByRole("button", { name: "Datasets", exact: true }).click();
+  await page.getByText("This server has no evals.").waitFor();
+  await page.getByRole("button", { name: "Traces", exact: true }).click();
+  await page.getByRole("row", { name: /Hi/ }).click();
+  await page.getByRole("button", { name: "Open the chat" }).waitFor();
+  expect(await page.getByRole("button", { name: "Add to dataset" }).count()).toBe(0);
 }, TEST_TIMEOUT_MS);

@@ -4,6 +4,7 @@ import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readRuns } from "@/features/inspector/run-panel";
+import { RunScores } from "@/features/datasets/run-scores";
 import { OwnRuns } from "@/features/graphs/own-runs";
 import { TraceView } from "@/features/inspector/trace-view";
 import { NotStored } from "@/features/system/not-stored";
@@ -47,7 +48,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
           await ("runId" in row.run ? startGraph(client, row.run, { recover: { runId: row.run.runId } }) : store.recover(agent!, row.run));
           await refresh();
         }} />}
-        {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace store={store} agent={agent!} run={row.run} show={show} />}
+        {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} show={show} />}
       </div>
     )}>
       <div className="flex flex-wrap items-center gap-2">
@@ -82,11 +83,11 @@ function Continue({ onContinue }: { onContinue: () => Promise<void> }) {
   );
 }
 
-function AgentTrace({ store, agent, run, show }: { store: ChatStore; agent: AgentInfo; run: ListedStreamData; show: Props["show"] }) {
+function AgentTrace({ client, store, agent, run, show }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo; run: ListedStreamData; show: Props["show"] }) {
   const { id, threadId } = run, [picked, setPicked] = useState<string | null>(null);
   const { value, problem } = usePolled(useCallback(() => store.read(agent, threadId, readRuns).then(runs => runs.find(({ stream }) => stream.id === id) ?? null), [store, agent, threadId, id]));
   return (
-    <Trace problem={problem} open="Open the chat" onOpen={() => show({ page: "agents", agentId: agent.id, threadId })}>
+    <Trace problem={problem} open="Open the chat" onOpen={() => show({ page: "agents", agentId: agent.id, threadId })} actions={<RunScores client={client} agentId={agent.id} streamId={id} show={show} />}>
       {value && <TraceView root={agentTrace(value)} picked={picked} onPick={setPicked} thread={read => store.read(agent, threadId, read)} />}
     </Trace>
   );
@@ -101,10 +102,10 @@ function GraphTrace({ client, run: { graphId, runId }, show }: { client: Beavory
   return <Trace problem={problem} open="Open the graph" onOpen={() => show({ page: "graphs", graphId, runId })}>{value && <TraceView root={value} picked={picked} onPick={setPicked} action={item => <OwnRuns item={item} show={show} />} />}</Trace>;
 }
 
-function Trace({ problem, open, onOpen, children }: { problem: string; open: string; onOpen: () => void; children: React.ReactNode }) {
+function Trace({ problem, open, onOpen, actions, children }: { problem: string; open: string; onOpen: () => void; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
     <>
-      <div className="flex items-center gap-2 border-b px-3 py-2"><Button variant="outline" size="xs" onClick={onOpen}>{open}</Button>{problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}</div>
+      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2"><Button variant="outline" size="xs" onClick={onOpen}>{open}</Button>{actions}{problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}</div>
       <div className="min-h-0 flex-1">{children}</div>
     </>
   );

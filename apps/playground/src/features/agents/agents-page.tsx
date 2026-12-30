@@ -19,6 +19,9 @@ import type { Connection } from "@/lib/connection";
 import { describeForm, readForm } from "@/lib/json-form";
 import { routePath, type Route } from "@/lib/route";
 
+/** The search above the chats keeps its size, so their column is never narrower than it. */
+const CHATS_WIDTH = 200, MESSAGES_MIN = 300;
+
 type DetailsTab = "agent" | "trace";
 export interface Open { agentId: string; chat: Chat; key: number }
 
@@ -123,12 +126,12 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
           </>}
         </Bar>
         <Columns id="agent" shown={beside ? ["chat", "configuration"] : ["chat"]}>
-          <Column id="chat" min={beside ? 460 : 0}>
+          <Column id="chat" min={beside ? CHATS_WIDTH + MESSAGES_MIN : 0}>
             <Lane title="Chat" heading={title} bare={!beside}>
               <Columns id="chat" shown={beside ? ["chats", "messages"] : ["messages"]}>
-                {beside && <Column id="chats" size={200} min={140}>{chatList}</Column>}
+                {beside && <Column id="chats" size={CHATS_WIDTH} min={CHATS_WIDTH}>{chatList}</Column>}
                 {beside && <Divider label="Width of the chats" />}
-                <Column id="messages" min={beside ? 300 : 0}>
+                <Column id="messages" min={beside ? MESSAGES_MIN : 0}>
                   <ChatScreen key={key} client={connection.client} active={active} agent={agent} chat={chat} store={store} options={options} settings={settings} onSettings={onSettings} onSent={() => void latest.current.refresh()}
                     onEdited={copy => show(at(copy.get().threadId), copy)}
                     onShowRun={ids => { setShown(ids); openDetails("trace"); }} />

@@ -32,7 +32,7 @@ export function ChatsPanel({ stored, problem, onNew, chats, ...list }: Props & {
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
       <Button variant="outline" size="sm" className="shrink-0 self-start" onClick={onNew}><PlusIcon />New chat</Button>
       {chats.length > 0 && (
-        <InputGroup className="shrink-0">
+        <InputGroup className="w-46 shrink-0">
           <InputGroupAddon><SearchIcon /></InputGroupAddon>
           <InputGroupInput type="search" aria-label="Search chats" placeholder="Search" value={search} onChange={event => setSearch(event.target.value)} />
         </InputGroup>

@@ -38,11 +38,12 @@ export class ServerApplication {
         requireJsonContent(method, request.headers.get(CONTENT_TYPE_HEADER));
         const input = limitBody(request);
         return await this.runtime.sessions.request(async () => {
-          const scope = this.config.auth ? await authenticate(input, this.config.auth) : undefined;
+          const param = (name: string) => routeParam(match.pathname.groups[name]);
+          const scope = this.config.auth ? await authenticate(input, this.config.auth, endpoint.path, param) : undefined;
           const result = await handleEndpoint(this.runtime, endpoint, {
             scope,
             prefix: this.config.prefix ?? "",
-            param: name => routeParam(match.pathname.groups[name]),
+            param,
             queries: () => {
               const values: Record<string, string[]> = Object.create(null);
               for (const [key, value] of url.searchParams) (values[key] ??= []).push(value);

@@ -1,8 +1,10 @@
 import { afterEach, expect, test, vi, expectTypeOf } from "vitest";
+import fastify from "fastify";
 import { Agent, Controller } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { Beavory } from "../src/index.js";
 import type { AuthProvider } from "../src/index.js";
+import { BeavoryServer as FastifyServer } from "../src/framework/fastify.js";
 import { start, startServer } from "./helpers.js";
 import { snapshotAuth } from "../src/http/access.js";
 
@@ -126,4 +128,42 @@ test("provider request-body inspection does not consume the runtime input", asyn
   });
   expect((await host.request(`/api/agents/${agent.id}/generate`, "POST", { input: "hello" })).status).toBe(200);
   expect(model.calls).toHaveLength(1);
+});
+
+test("authorize sees one spelling of a path, however the caller wrote it", async () => {
+  const seen: string[] = [], bodies: string[] = [];
+  const agents = ["reviewer", "a b/c"].map(id => new Agent({ id, model: new MockModel([]) }));
+  const beavory = () => new Beavory({
+    agents,
+    server: {
+      auth: {
+        provider: { authenticate: () => ({ id: "u" }) },
+        authorize: async ({ request }) => {
+          const { pathname, search } = new URL(request.url);
+          seen.push(pathname + search);
+          if (request.method === "POST") bodies.push(await request.text());
+          return !pathname.startsWith("/api/agents/reviewer");
+        },
+      },
+    },
+  });
+  const web = await startServer(beavory());
+  const app = fastify({ routerOptions: { caseSensitive: false, ignoreDuplicateSlashes: true, ignoreTrailingSlash: true } });
+  await new FastifyServer({ app, beavory: beavory(), prefix: "/beavory" }).init();
+  const base = await app.listen({ port: 0, host: "127.0.0.1" });
+  try {
+    for (const [url, paths] of [
+      [web.url, ["/api/agents/reviewer", "/api/agents/r%65viewer", "/api/agents/%72eviewer/tools"]],
+      [base + "/beavory", ["/api/agents/r%65viewer", "/api/%61gents/reviewer", "/API/Agents/reviewer", "/api//agents/reviewer", "/api/agents/reviewer/"]],
+    ] as const) for (const path of paths) expect((await fetch(url + path)).status, path).toBe(403);
+    const body = JSON.stringify({ input: "Hi" });
+    expect((await fetch(web.url + "/api/agents/r%65viewer/generate", { method: "POST", headers: { "content-type": "application/json" }, body })).status).toBe(403);
+    expect(bodies).toEqual([body]);
+    seen.length = 0;
+    expect((await fetch(web.url + "/api/agents/%61%20b%2fc?x=1")).status).toBeGreaterThanOrEqual(200);
+    expect(seen).toEqual(["/api/agents/a%20b%2Fc?x=1"]);
+  } finally {
+    await app.close();
+    await web.shutdown();
+  }
 });

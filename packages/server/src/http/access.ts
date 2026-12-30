@@ -15,12 +15,13 @@ export function snapshotAuth<User extends object>(auth: AuthOptions<User> | unde
   return Object.freeze({ provider, authorize: authorize?.bind(auth), scope: scope?.bind(auth) });
 }
 
-export async function authenticate(request: Request, auth: AuthOptions<any>): Promise<Scope | undefined> {
+/** `endpoint` is the matched route's path and `param` its decoded parameters. */
+export async function authenticate(request: Request, auth: AuthOptions<any>, endpoint: string, param: (name: string) => string | undefined): Promise<Scope | undefined> {
   const user: unknown = await auth.provider.authenticate(request.clone());
   if (user === null) throw new BeavoryServerError(SERVER_ERROR_CODE.UNAUTHORIZED, "Authentication required");
   if (!user || typeof user !== "object" || Array.isArray(user)) invalidResult();
   if (auth.authorize) {
-    const allowed: unknown = await auth.authorize({ user, request: request.clone() });
+    const allowed: unknown = await auth.authorize({ user, request: atPath(request.clone(), endpoint, param) });
     if (typeof allowed !== "boolean") invalidResult();
     if (!allowed) throw new BeavoryServerError(SERVER_ERROR_CODE.FORBIDDEN, "Request not permitted");
   }
@@ -30,6 +31,16 @@ export async function authenticate(request: Request, auth: AuthOptions<any>): Pr
     try { return normalizeScope(value as Scope); }
     catch { invalidResult(); }
   }
+}
+/**
+ * The request with its path as the client package writes it. Routers also match other spellings, such as `r%65viewer`
+ * for `reviewer`, which would slip past a policy that compares paths.
+ */
+function atPath(request: Request, endpoint: string, param: (name: string) => string | undefined): Request {
+  const url = new URL(request.url), pathname = endpoint.replace(/:(\w+)/g, (_, name: string) => encodeURIComponent(param(name)!));
+  if (url.pathname === pathname) return request;
+  url.pathname = pathname;
+  return new Request(url, request);
 }
 function invalidResult(): never {
   throw new BeavoryServerError(SERVER_ERROR_CODE.INVALID_AUTH_RESULT, "Invalid authentication policy result");

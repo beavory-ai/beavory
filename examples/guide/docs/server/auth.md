@@ -82,6 +82,7 @@ Then the route runs. Some details matter when you write a provider or a policy:
 
 - **The request is a copy.** Reading its body in the provider does not consume the route's body.
 - **Its URL has no prefix.** With `prefix: "/beavory"`, `new URL(request.url).pathname` is `/api/agents`, not `/beavory/api/agents`, so a policy does not depend on where Beavory is mounted.
+- **`authorize` sees one spelling of each path.** A caller can write `/api/agents/r%65viewer` for `/api/agents/reviewer`, and both reach the same Agent. `authorize` always gets the second. IDs are written as `encodeURIComponent` writes them, so an Agent `billing/eu` is `/api/agents/billing%2Feu`. A provider gets the URL as it was sent.
 - **Errors fail closed.** A provider or callback that throws, for example because a key endpoint is unreachable, answers 500 with the generic message and logs the error. The request never runs unauthenticated.
 - **The checks run on every request**, including each SSE request when it opens. Cache expensive lookups in your provider yourself.
 

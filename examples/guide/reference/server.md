@@ -318,7 +318,7 @@ interface AuthorizationContext<User> {
 For each request to a built-in route:
 
 1. Calls `provider.authenticate()`. `null` answers 401 `Unauthorized`. A value that is not a plain object answers 500 `InvalidAuthResult`.
-2. Calls `authorize()` if set. `false` answers 403 `Forbidden`; a non-boolean answers 500 `InvalidAuthResult`.
+2. Calls `authorize()` if set, with the path in one spelling: the route's, with each parameter as `encodeURIComponent` writes it. `false` answers 403 `Forbidden`; a non-boolean answers 500 `InvalidAuthResult`.
 3. Calls `scope()` if set. A result that is not a valid scope object answers 500 `InvalidAuthResult`.
 4. Merges that scope into the scope of the request. A client may add other fields, but a field that conflicts with the user's scope answers 403 `Forbidden`. Lists are filtered before pagination, and resources outside the scope answer 404.
 

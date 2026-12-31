@@ -10,7 +10,7 @@ const PRICING_BASIS = "million-tokens";
 export interface ProfileData {
   revision: string;
   fetchedAt: string;
-  providers: Record<string, { api: string | null; models: Record<string, ProfilePatch> }>;
+  providers: Record<string, { name: string | null; api: string | null; models: Record<string, ProfilePatch> }>;
 }
 /** Normalizes a models.dev `api.json` document; throws when it holds no provider. */
 export function normalizeModelsDev(
@@ -122,6 +122,7 @@ export function normalizeModelsDev(
       };
     }
     providers[providerId] = {
+      name: typeof provider.name === "string" ? provider.name : null,
       api: typeof provider.api === "string" ? provider.api : null,
       models,
     };

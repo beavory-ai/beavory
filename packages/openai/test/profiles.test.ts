@@ -21,6 +21,7 @@ const document = {
   },
   openrouter: {
     id: "openrouter",
+    name: "OpenRouter",
     api: OPENROUTER,
     models: {
       "vendor/one": {
@@ -123,6 +124,15 @@ it("fills profiles and the model list of matched endpoints after a refresh", asy
   expect(model.models().map((profile) => profile.modelId)).toEqual(["vendor/two", "vendor/one"]);
   expect(model.models()[1]).toMatchObject({ contextWindow: 222, connectionId: model.ref.connectionId });
   expect(Object.isFrozen(model.profile().capabilities)).toBe(true);
+});
+
+it("names the service of the endpoint, also for a model it does not list", async () => {
+  expect(chat(MODEL).profile().providerName).toBe("OpenAI");
+  serve();
+  await chat(MODEL).refreshProfile();
+  expect(chat("vendor/one", OPENROUTER).models().map(({ providerName }) => providerName)).toEqual(["OpenRouter", "OpenRouter"]);
+  expect(chat("vendor/new", OPENROUTER).profile()).toMatchObject({ providerName: "OpenRouter", metadata: { completeness: "unavailable" } });
+  expect(chat("llama3", LOCAL).profile().providerName).toBeNull();
 });
 
 it("says which efforts each model takes", async () => {

@@ -5,6 +5,7 @@ export function emptyProfile(ref: ModelRef): ModelProfile {
   return immutable({
     ...ref,
     name: null,
+    providerName: null,
     contextWindow: null,
     maxInputTokens: null,
     maxOutputTokens: null,
@@ -37,6 +38,7 @@ export function applyPatch(
     provenance = { ...next.metadata.provenance };
   for (const key of [
     "name",
+    "providerName",
     "contextWindow",
     "maxInputTokens",
     "maxOutputTokens",

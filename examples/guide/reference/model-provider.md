@@ -194,6 +194,7 @@ A model the Controller obtains by ID, such as `"openai/gpt-4.1"`, takes its prof
 | --- | --- | --- |
 | `providerId`, `modelId`, `connectionId?` | `string` | The model. |
 | `name` | `string \| null` | Display name. |
+| `providerName` | `string \| null` | Display name of the service that runs it, such as `OpenRouter`. `providerId` names the adapter, which can be the same for several services. |
 | `contextWindow`, `maxInputTokens`, `maxOutputTokens` | `number \| null` | Limits, when known. |
 | `capabilities` | object | `tools`, `reasoning`, `structuredOutput`, `imageInput`, `audioInput`, `audioOutput`, each `boolean \| null`. |
 | `efforts` | `readonly string[] \| null` | The levels `session.model.setEffort()` can choose for it, lowest first. Empty when it has none. |

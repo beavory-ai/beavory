@@ -282,7 +282,7 @@ test("chooses the model and one of its efforts in the message box, from the cata
   const levels = async () => { await models.getByRole("button", { name: /^Effort: / }).hover(); await page.getByRole("menuitemradio").first().waitFor(); return page.getByRole("menuitemradio").allTextContents(); };
   const effortsOf = (id: string) => ["default", ...model.models().find(({ modelId }) => modelId === id)!.efforts!];
   await box.getByRole("button", { name: "Model: GPT-5.4, effort: default" }).click();
-  await models.getByRole("group", { name: "openai" }).getByRole("option", { name: /^GPT-5\.4 ?gpt-5\.4 Selected$/ }).getByRole("img", { name: "Selected" }).waitFor();
+  await models.getByRole("group", { name: "OpenAI", exact: true }).getByRole("option", { name: /^GPT-5\.4 ?gpt-5\.4 Selected$/ }).getByRole("img", { name: "Selected" }).waitFor();
   expect(await levels()).toEqual(effortsOf("gpt-5.4"));
   await page.keyboard.press("Escape");
   await page.getByPlaceholder("Search models").fill("nothing like it");

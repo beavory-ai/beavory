@@ -1,8 +1,9 @@
 {
   "revision": "sha256:007b2c5b7a7df5ed2bcb2c21dba96f45bab30e6ea622f34acc5c0eec9e2c5949",
-  "fetchedAt": "2026-12-31T04:23:01.363Z",
+  "fetchedAt": "2026-12-31T04:42:19.128Z",
   "providers": {
     "openai": {
+      "name": "OpenAI",
       "api": null,
       "models": {
         "gpt-5.4-mini": {

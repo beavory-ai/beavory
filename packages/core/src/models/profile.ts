@@ -20,6 +20,8 @@ export interface ProfileMetadata {
 }
 export interface ModelProfile extends ModelRef {
   name: string | null;
+  /** The display name of the service that runs it, such as "OpenRouter"; `providerId` names the adapter. */
+  providerName: string | null;
   contextWindow: number | null;
   maxInputTokens: number | null;
   maxOutputTokens: number | null;

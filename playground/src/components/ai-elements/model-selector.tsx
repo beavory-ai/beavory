@@ -16,7 +16,7 @@ interface Props {
 
 export function ModelSelector({ models, selected, onSelect, trigger, more }: Props) {
   const [open, setOpen] = useState(false), close = () => setOpen(false)
-  const providers = [...new Set(models.map(({ profile }) => profile.providerId))]
+  const providers = new Map(models.map(({ profile: { providerId, providerName } }) => [providerId, providerName ?? providerId]))
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={trigger} />
@@ -25,8 +25,8 @@ export function ModelSelector({ models, selected, onSelect, trigger, more }: Pro
           <CommandInput placeholder="Search models" />
           <CommandList>
             <CommandEmpty>No models found</CommandEmpty>
-            {providers.map(provider => (
-              <CommandGroup key={provider} heading={provider}>
+            {[...providers].map(([provider, heading]) => (
+              <CommandGroup key={provider} heading={heading}>
                 {models.filter(({ profile }) => profile.providerId === provider).map(({ id, name, profile: { modelId } }) => (
                   <CommandItem key={id} value={id} keywords={[name]} onSelect={() => { onSelect(id); if (!more) close() }}>
                     <span className="min-w-0 flex-1 truncate">{name}{name !== modelId && <span className="block truncate text-xs text-muted-foreground">{modelId}</span>}</span>

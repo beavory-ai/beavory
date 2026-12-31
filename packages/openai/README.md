@@ -101,7 +101,7 @@ markers, history breakpoints or cache policy. Stable sections can precede changi
 sections using `order`; native cache options pass through only when configured.
 Cache hits still depend on the endpoint/model and the actual prompt prefix.
 
-Model profiles (name, context window, token limits, capabilities, effort levels and pricing) come
+Model profiles (name, name of the service, context window, token limits, capabilities, effort levels and pricing) come
 from [models.dev](https://models.dev). They are informational: the Agent never reads
 them.
 

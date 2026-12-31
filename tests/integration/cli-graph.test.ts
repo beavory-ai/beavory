@@ -6,7 +6,7 @@ import { join, resolve, sep } from "node:path";
 
 const PACKAGES: Record<string, string> = {
   "@beavory/core": "packages/core", "@beavory/server": "packages/server", "@beavory/graph": "packages/graph",
-  "@beavory/libsql": "plugins/database/libsql", "libsql": "plugins/database/libsql/node_modules/libsql",
+  "@beavory/libsql": "packages/libsql", "libsql": "packages/libsql/node_modules/libsql",
   "zod": "packages/graph/node_modules/zod",
 };
 let root: string;

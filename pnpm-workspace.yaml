@@ -2,7 +2,6 @@ packages:
   - packages/*
   - integrations/auth/*
   - plugins/*
-  - plugins/database/*
   - tests/fixtures/apps/*
   - apps/*
 minimumReleaseAgeExclude:

@@ -28,7 +28,7 @@ async function linkSdk(project: string, backend: string) {
   if (backend === "mongodb") dependencies.push("mongodb");
   for (const name of dependencies) {
     const source = name.startsWith("@beavory/")
-      ? `${name === `@beavory/${backend}` && backend !== "memory" ? "plugins/database" : "packages"}/${name.slice(8)}`
+      ? `packages/${name.slice(8)}`
       : `node_modules/${name}`;
     const target = join(project, "node_modules", name);
     await mkdir(dirname(target), { recursive: true });

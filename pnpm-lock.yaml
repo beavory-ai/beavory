@@ -25,13 +25,13 @@ importers:
         version: link:packages/graph
       '@beavory/libsql':
         specifier: workspace:*
-        version: link:plugins/database/libsql
+        version: link:packages/libsql
       '@beavory/logger':
         specifier: workspace:*
         version: link:plugins/logger
       '@beavory/mongodb':
         specifier: workspace:*
-        version: link:plugins/database/mongodb
+        version: link:packages/mongodb
       '@beavory/openai':
         specifier: workspace:*
         version: link:packages/openai
@@ -40,7 +40,7 @@ importers:
         version: link:packages/opentelemetry
       '@beavory/postgresql':
         specifier: workspace:*
-        version: link:plugins/database/postgresql
+        version: link:packages/postgresql
       '@beavory/rag':
         specifier: workspace:*
         version: link:packages/rag
@@ -236,16 +236,16 @@ importers:
         version: link:../graph
       '@beavory/libsql':
         specifier: workspace:*
-        version: link:../../plugins/database/libsql
+        version: link:../libsql
       '@beavory/mongodb':
         specifier: workspace:*
-        version: link:../../plugins/database/mongodb
+        version: link:../mongodb
       '@beavory/openai':
         specifier: workspace:*
         version: link:../openai
       '@beavory/postgresql':
         specifier: workspace:*
-        version: link:../../plugins/database/postgresql
+        version: link:../postgresql
       '@beavory/server':
         specifier: workspace:*
         version: link:../server
@@ -291,6 +291,48 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/libsql:
+    devDependencies:
+      '@beavory/core':
+        specifier: workspace:*
+        version: link:../core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../evals
+      '@beavory/graph':
+        specifier: workspace:*
+        version: link:../graph
+      '@beavory/rag':
+        specifier: workspace:*
+        version: link:../rag
+      libsql:
+        specifier: 0.5.29
+        version: 0.5.29
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/mongodb:
+    devDependencies:
+      '@beavory/core':
+        specifier: workspace:*
+        version: link:../core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../evals
+      '@beavory/graph':
+        specifier: workspace:*
+        version: link:../graph
+      '@beavory/rag':
+        specifier: workspace:*
+        version: link:../rag
+      mongodb:
+        specifier: ^6.21.0
+        version: 6.21.0(socks@2.8.11)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/openai:
     dependencies:
       openai:
@@ -322,6 +364,30 @@ importers:
       '@beavory/core':
         specifier: workspace:*
         version: link:../core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/postgresql:
+    devDependencies:
+      '@beavory/core':
+        specifier: workspace:*
+        version: link:../core
+      '@beavory/evals':
+        specifier: workspace:*
+        version: link:../evals
+      '@beavory/graph':
+        specifier: workspace:*
+        version: link:../graph
+      '@beavory/rag':
+        specifier: workspace:*
+        version: link:../rag
+      '@types/pg':
+        specifier: ^8.15.5
+        version: 8.15.5
+      pg:
+        specifier: ^8.16.3
+        version: 8.16.3
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -415,72 +481,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
-  plugins/database/libsql:
-    devDependencies:
-      '@beavory/core':
-        specifier: workspace:*
-        version: link:../../../packages/core
-      '@beavory/evals':
-        specifier: workspace:*
-        version: link:../../../packages/evals
-      '@beavory/graph':
-        specifier: workspace:*
-        version: link:../../../packages/graph
-      '@beavory/rag':
-        specifier: workspace:*
-        version: link:../../../packages/rag
-      libsql:
-        specifier: 0.5.29
-        version: 0.5.29
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-
-  plugins/database/mongodb:
-    devDependencies:
-      '@beavory/core':
-        specifier: workspace:*
-        version: link:../../../packages/core
-      '@beavory/evals':
-        specifier: workspace:*
-        version: link:../../../packages/evals
-      '@beavory/graph':
-        specifier: workspace:*
-        version: link:../../../packages/graph
-      '@beavory/rag':
-        specifier: workspace:*
-        version: link:../../../packages/rag
-      mongodb:
-        specifier: ^6.21.0
-        version: 6.21.0(socks@2.8.11)
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-
-  plugins/database/postgresql:
-    devDependencies:
-      '@beavory/core':
-        specifier: workspace:*
-        version: link:../../../packages/core
-      '@beavory/evals':
-        specifier: workspace:*
-        version: link:../../../packages/evals
-      '@beavory/graph':
-        specifier: workspace:*
-        version: link:../../../packages/graph
-      '@beavory/rag':
-        specifier: workspace:*
-        version: link:../../../packages/rag
-      '@types/pg':
-        specifier: ^8.15.5
-        version: 8.15.5
-      pg:
-        specifier: ^8.16.3
-        version: 8.16.3
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-
   plugins/logger:
     devDependencies:
       '@beavory/core':
@@ -506,7 +506,7 @@ importers:
         version: link:../../../../packages/core
       '@beavory/libsql':
         specifier: workspace:*
-        version: link:../../../../plugins/database/libsql
+        version: link:../../../../packages/libsql
       '@beavory/openai':
         specifier: workspace:*
         version: link:../../../../packages/openai
@@ -530,7 +530,7 @@ importers:
         version: link:../../../../packages/core
       '@beavory/libsql':
         specifier: workspace:*
-        version: link:../../../../plugins/database/libsql
+        version: link:../../../../packages/libsql
       '@beavory/server':
         specifier: workspace:*
         version: link:../../../../packages/server

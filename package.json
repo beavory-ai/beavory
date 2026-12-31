@@ -10,14 +10,14 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "build:release": "pnpm --filter \"./packages/*\" --filter \"./integrations/auth/*\" --filter \"./plugins/*\" --filter \"./plugins/database/*\" -r pack --pack-destination dist/release",
+    "build:release": "pnpm --filter \"./packages/*\" --filter \"./integrations/auth/*\" --filter \"./plugins/*\" -r pack --pack-destination dist/release",
     "typecheck": "tsc --noEmit -p tsconfig.tests.json && tsc --noEmit -p apps/playground/tsconfig.json",
     "test": "vitest run --configLoader native --pool forks --exclude \"tests/integration/**\"",
     "test:integration": "vitest run --configLoader native --pool forks tests/integration",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "format": "node scripts/format.mjs",
     "models:update": "node scripts/update-model-profiles.mjs",
-    "test:storage": "node --env-file-if-exists=.env.storage node_modules/vitest/vitest.mjs run plugins/database/postgresql/test plugins/database/mongodb/test --configLoader native --pool threads",
+    "test:storage": "node --env-file-if-exists=.env.storage node_modules/vitest/vitest.mjs run packages/postgresql/test packages/mongodb/test --configLoader native --pool threads",
     "test:live": "node --env-file-if-exists=.env.live node_modules/vitest/vitest.mjs run --mode live --configLoader native --pool forks"
   },
   "devDependencies": {

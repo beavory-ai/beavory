@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -22,6 +22,10 @@ const LEASE_TIMEOUT_MS = 45_000;
 const PHONE = { width: 375, height: 740 }, DESKTOP = { width: 1440, height: 900 };
 /** How often the node of a long run runs. */
 const LOOPS = 8;
+
+/** A busy machine can take long to start Chrome the first time, which must not count for the first test. */
+const FIRST_CHROME_TIMEOUT_MS = 180_000;
+beforeAll(async () => { await (await chromium.launch({ channel: "chrome" }).catch(() => undefined))?.close(); }, FIRST_CHROME_TIMEOUT_MS);
 
 const cleanup: (() => unknown)[] = [];
 afterEach(async () => { for (const step of cleanup.splice(0).reverse()) await step(); }, START_TIMEOUT_MS);
@@ -91,12 +95,15 @@ test("approve after the server crashed and restarted, without reloading: the too
   await page.getByText("Trying again").waitFor({ state: "hidden" });
   errors.length = 0;
   // The lost server may have died with the chat in its hands, which the page says until that ends.
-  const database = new Database(join(folder, "db"));
-  database.prepare("UPDATE leases SET owner_token = 'lost', expires_at = ?").run(Date.now() + 3_000);
-  database.close();
+  const holdUntil = (time: number) => {
+    const database = new Database(join(folder, "db"));
+    database.prepare("UPDATE leases SET owner_token = 'lost', expires_at = ?").run(time);
+    database.close();
+  };
+  holdUntil(Date.now() + TEST_TIMEOUT_MS);
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("Look again in a moment").waitFor();
-  await page.waitForTimeout(3_000);
+  holdUntil(0);
   errors.length = 0;
   await page.getByRole("button", { name: "Approve" }).click();
   await page.getByText("server fixture answer").waitFor();

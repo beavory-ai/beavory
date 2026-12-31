@@ -10,7 +10,8 @@ import { pathToFileURL } from "node:url";
 import { realpathSync } from "node:fs";
 const execute = promisify(execFile);
 const COMMAND_TIMEOUT_MS = 60000;
-const INSTALLED_CLI_TIMEOUT_MS = 180000;
+/** Packing and installing with npm took 39 to over 60 seconds on GitHub's Windows machines. */
+const INSTALL_TIMEOUT_MS = 180000;
 const DEBUG_LOG_TAIL_LINES = 80;
 
 it("installs packed libSQL without its optional driver or RAG peers", async () => {
@@ -22,7 +23,7 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     await writeFile(join(host, "package.json"), JSON.stringify({ private: true, type: "module" }));
     const tarballs: string[] = [];
     // npm crashes placing a folder-linked peer (zod) while resolving peer sets, so pack it too.
-    for (const directory of ["packages/core", "plugins/database/libsql", realpathSync(resolve("node_modules/zod"))]) {
+    for (const directory of ["packages/core", "packages/libsql", realpathSync(resolve("node_modules/zod"))]) {
       const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", packs], resolve(directory), cache);
       tarballs.push(resolve(packs, JSON.parse(packed.stdout).filename));
     }
@@ -45,7 +46,7 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     expect(installed.peerDependenciesMeta.libsql.optional).toBe(true);
     // Supply the chosen native driver locally so the consumer test stays offline.
     await command("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
-      realpathSync(resolve("plugins/database/libsql/node_modules/libsql"))], host, cache);
+      realpathSync(resolve("packages/libsql/node_modules/libsql"))], host, cache);
     await writeFile(join(host, "main.mjs"), `
       import assert from 'node:assert/strict';
       import {BeavoryError} from '@beavory/core';
@@ -81,7 +82,7 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-}, 60000);
+}, INSTALL_TIMEOUT_MS);
 async function command(
   name: "npm" | "pnpm",
   args: string[],
@@ -325,7 +326,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
       retryDelay: 100,
     });
   }
-}, INSTALLED_CLI_TIMEOUT_MS);
+}, INSTALL_TIMEOUT_MS);
 it("loads the independently packed logger using the host SDK without installing core in the plugin environment", async () => {
   const root = await mkdtemp(join(tmpdir(), "beavory logger "));
   try {

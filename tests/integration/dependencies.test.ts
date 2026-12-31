@@ -1,10 +1,9 @@
 import { expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 
-const DATABASE_PACKAGES = ["libsql", "postgresql", "mongodb"];
 const manifest = (
   name: string,
-  directory = DATABASE_PACKAGES.includes(name) ? "plugins/database" : "packages",
+  directory = "packages",
 ) => JSON.parse(readFileSync(new URL(`../../${directory}/${name}/package.json`, import.meta.url), "utf8"));
 const EXTENSIONS = ["openai", "libsql", "postgresql", "mongodb", "opentelemetry", "rag", "typesafe", "server"];
 

@@ -41,9 +41,9 @@
         "./packages/core/src/testing/index.ts"
       ],
       "@beavory/libsql": [
-        "./plugins/database/libsql/src/index.ts"
+        "./packages/libsql/src/index.ts"
       ],
-      "@beavory/libsql/vector": ["./plugins/database/libsql/src/vector.ts"],
+      "@beavory/libsql/vector": ["./packages/libsql/src/vector.ts"],
       "@beavory/openai": [
         "./packages/openai/src/index.ts"
       ],
@@ -51,13 +51,13 @@
         "./packages/core/src/testing/storage-conformance.ts"
       ],
       "@beavory/postgresql": [
-        "./plugins/database/postgresql/src/index.ts"
+        "./packages/postgresql/src/index.ts"
       ],
-      "@beavory/postgresql/vector": ["./plugins/database/postgresql/src/vector.ts"],
+      "@beavory/postgresql/vector": ["./packages/postgresql/src/vector.ts"],
       "@beavory/mongodb": [
-        "./plugins/database/mongodb/src/index.ts"
+        "./packages/mongodb/src/index.ts"
       ],
-      "@beavory/mongodb/vector": ["./plugins/database/mongodb/src/vector.ts"]
+      "@beavory/mongodb/vector": ["./packages/mongodb/src/vector.ts"]
     }
   },
   "include": [
@@ -67,8 +67,6 @@
     "integrations/auth/*/test/**/*.ts",
     "plugins/*/src/**/*.ts",
     "plugins/*/test/**/*.ts",
-    "plugins/database/*/src/**/*.ts",
-    "plugins/database/*/test/**/*.ts",
     "tests/**/*.ts",
     "examples/**/*.ts",
     "vitest.config.ts"

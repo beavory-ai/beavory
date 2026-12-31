@@ -33,14 +33,14 @@ export default defineConfig(({ mode }) => ({
       { find: "@beavory/core/tool", replacement: path("./packages/core/src/tools/index.ts") },
       { find: "@beavory/core/plugin", replacement: path("./packages/core/src/plugins/node/index.ts") },
       { find: "@beavory/core", replacement: path("./packages/core/src/index.ts") },
-      { find: "@beavory/libsql/vector", replacement: path("./plugins/database/libsql/src/vector.ts") },
-      { find: "@beavory/libsql", replacement: path("./plugins/database/libsql/src/index.ts") },
-      { find: "@beavory/postgresql/vector", replacement: path("./plugins/database/postgresql/src/vector.ts") },
-      { find: "@beavory/postgresql", replacement: path("./plugins/database/postgresql/src/index.ts") },
-      { find: "@beavory/mongodb/vector", replacement: path("./plugins/database/mongodb/src/vector.ts") },
-      { find: "@beavory/mongodb", replacement: path("./plugins/database/mongodb/src/index.ts") },
+      { find: "@beavory/libsql/vector", replacement: path("./packages/libsql/src/vector.ts") },
+      { find: "@beavory/libsql", replacement: path("./packages/libsql/src/index.ts") },
+      { find: "@beavory/postgresql/vector", replacement: path("./packages/postgresql/src/vector.ts") },
+      { find: "@beavory/postgresql", replacement: path("./packages/postgresql/src/index.ts") },
+      { find: "@beavory/mongodb/vector", replacement: path("./packages/mongodb/src/vector.ts") },
+      { find: "@beavory/mongodb", replacement: path("./packages/mongodb/src/index.ts") },
       { find: "@beavory/openai", replacement: path("./packages/openai/src/index.ts") },
     ]
   },
-  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
+  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
 }));

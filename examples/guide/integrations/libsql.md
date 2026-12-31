@@ -1,9 +1,9 @@
 ---
 title: libSQL
 description: Store state, checkpoints, records, graph runs and vectors in SQLite or libSQL with @beavory/libsql.
-readme: plugins/database/libsql/README.md
+readme: packages/libsql/README.md
 ---
 
 # libSQL
 
-The [`@beavory/libsql` README](../../../plugins/database/libsql/README.md) documents this integration.
+The [`@beavory/libsql` README](../../../packages/libsql/README.md) documents this integration.

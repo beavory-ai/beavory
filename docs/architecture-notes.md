@@ -306,7 +306,7 @@ khả năng lưu state.
   dùng cùng chức năng storage; dữ liệu trong bộ nhớ không tồn tại qua restart.
 - Storage nằm trong đường commit của core, không được ghép bằng event
   observers để tạo ra tính năng persistence. Application thao tác qua SDK/
-  Session; backend plugin thực hiện contracts phía sau.
+  Session; backend thực hiện contracts phía sau.
 
 Checkpoint schema, failure policy và signatures cụ thể vẫn cần chốt. Ranh
 giới trách nhiệm core/backend ở trên là quyết định đã xác nhận.
@@ -328,7 +328,7 @@ khi đáp ứng contract recovery.
 - Tool có tác động bên ngoài cần idempotency hoặc reconciliation khi kết quả
   chưa xác định sau crash. Checkpoint không tự bảo đảm exactly-once cho
   hệ thống bên ngoài; không replay tool một cách mù quáng.
-- Backend plugin chỉ cung cấp nơi lưu và consistency primitives. Khả năng
+- Backend chỉ cung cấp nơi lưu và consistency primitives. Khả năng
   tiếp tục qua restart cần backend lưu bền vững; memory backend có cùng
   APIs nhưng không giữ dữ liệu sau khi process kết thúc.
 
@@ -370,7 +370,7 @@ tokens, cache usage, timing, status và errors khi có. Usage được ghi ở t
 model attempt rồi tổng hợp lên turn/stream/thread với quy tắc tránh đếm trùng.
 
 Core tạo execution records, chuẩn hóa usage theo model contract và quản lý
-lưu/khôi phục dữ liệu qua storage có sẵn. Backend plugin chỉ chọn nơi lưu;
+lưu/khôi phục dữ liệu qua storage có sẵn. Backend chỉ chọn nơi lưu;
 telemetry plugin như Langfuse export dữ liệu ra hệ thống bên ngoài. Khả năng
 biết execution history và usage không phụ thuộc việc cài telemetry plugin.
 
@@ -499,7 +499,7 @@ Quyết định cuối: Agent có model mặc định, generate/stream dùng cù
 Session có subscribe/followUp/abort và resume/recover; không cần send/stream
 public. Thread selection dùng session.thread.switch. Agent và Controller
 phải có id dev định danh; Session không có id public. Storage/checkpoints
-là trách nhiệm có sẵn; backend plugin chỉ chọn nơi lưu.
+là trách nhiệm có sẵn; backend chỉ chọn nơi lưu.
 
 Skills, memory dài hạn, slash commands và subagents thuộc plugins. Dev chọn
 nguồn skills/memory, hành vi command, process/remote/fork/fresh và scheduling/

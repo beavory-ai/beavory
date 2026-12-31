@@ -37,6 +37,8 @@ export interface CommitBatch {
   messages: { keep: number; append: readonly MessageData[]; openToolCalls: boolean };
   records: readonly RecordEntry[];
   lineage?: { parentThreadId: string; sourceCheckpointId: string };
+  /** Sent with the commit that creates a Thread; the Thread keeps it. */
+  agentId?: string;
   deleteThread?: boolean;
 }
 export interface CommitReceipt {
@@ -51,7 +53,8 @@ export interface ThreadStore {
     id: string,
     options?: { includeDeleted?: boolean },
   ): Promise<ThreadInfo | null>;
-  page(query: StateQuery & PageOptions): Promise<Page<ThreadInfo>>;
+  /** With `agentId`, only the Threads of that Agent. */
+  page(query: StateQuery & PageOptions & { agentId?: string }): Promise<Page<ThreadInfo>>;
   list(query?: StateQuery): Promise<readonly ThreadInfo[]>;
 }
 export interface ExecutionStore {

@@ -69,14 +69,14 @@ Every read that takes a `StateQuery` (`{ scope?: Scope }`) must return only rows
 
 ```ts
 get(id: string, options?: { includeDeleted?: boolean }): Promise<ThreadInfo | null>
-page(query: StateQuery & PageOptions): Promise<Page<ThreadInfo>>
+page(query: StateQuery & PageOptions & { agentId?: string }): Promise<Page<ThreadInfo>>
 list(query?: StateQuery): Promise<readonly ThreadInfo[]>
 purge(id: string, query?: StateQuery): Promise<void>
 ```
 
-Only `get` takes `includeDeleted`; `page` and `list` always skip soft-deleted Threads. `page` and `list` return Threads in `query.scope` ordered by `createdAt`, then `id`, both by code point. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
+Only `get` takes `includeDeleted`; `page` and `list` always skip soft-deleted Threads. `page` and `list` return Threads in `query.scope` ordered by `createdAt`, then `id`, both by code point. With `agentId`, `page` returns only the Threads of that Agent. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
 
-`ThreadInfo` has `id`, `scope`, `metadata`, `revision`, `currentCheckpointId`, `activeStreamId`, `createdAt`, `updatedAt`, `parentThreadId`, `sourceCheckpointId` and `deleted`.
+`ThreadInfo` has `id`, `agentId`, `scope`, `metadata`, `revision`, `currentCheckpointId`, `activeStreamId`, `createdAt`, `updatedAt`, `parentThreadId`, `sourceCheckpointId` and `deleted`. `agentId` is the Agent that created or forked the Thread, or `null` when its first commit named none.
 
 ### CheckpointStore
 
@@ -119,6 +119,7 @@ lookupCommit(commitId: string): Promise<CommitReceipt | null>
 | `messages` | The change of the history, `{ keep, append, openToolCalls }`: the new checkpoint has the first `keep` messages of its parent, then `append`. `openToolCalls` is `true` when that whole history leaves a tool call without a result. A new Thread and a fork use `keep: 0`. Reading a checkpoint returns the full history. |
 | `records` | Execution records to add or replace. Two entries with the same `kind` and `id` throw `InvalidData` (`details.target` `"record"`, one `records.<index>.id` issue per later duplicate) before anything is written. |
 | `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
+| `agentId` | On the commit that creates the Thread: its Agent. Later commits leave it out and the Thread keeps the first value. |
 | `deleteThread` | `true` soft-deletes the Thread. |
 
 `commit` returns `{ commitId, threadId, revision, checkpointId }`. After an error other than `CommitConflict`, Beavory calls `lookupCommit` to find a commit whose answer was lost.

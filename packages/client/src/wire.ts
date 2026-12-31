@@ -294,6 +294,7 @@ export interface ModelConnectionDescriptor {
 
 export interface ThreadInfo {
   id: string;
+  agentId: string | null;
   scope: Scope;
   metadata: JsonObject;
   revision: number;

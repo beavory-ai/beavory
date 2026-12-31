@@ -488,7 +488,7 @@ Route: `POST /threads`.
 thread.list(options?: ScopedPageOptions): Promise<Page<ThreadData>>
 ```
 
-The Threads in the Session's scope, one page at a time.
+The Threads in the Session's scope that its Agent created or forked, one page at a time.
 
 Route: `GET /threads`.
 

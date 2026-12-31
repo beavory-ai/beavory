@@ -608,6 +608,7 @@ export function storageConformance(
           "no records": { records: [] },
           "record data": { records: [streamRecord("t1", "s1", "completed")] },
           lineage: { lineage: { parentThreadId: "t1", sourceCheckpointId: "cp-t1" } },
+          agentId: { agentId: "other" },
           deleteThread: { deleteThread: true },
           keep: { messages: { keep: 0, append: [], openToolCalls: false } },
           append: { messages: { keep: 1, append: [human("new", "m2")], openToolCalls: false } },
@@ -1164,6 +1165,36 @@ export function storageConformance(
           await expect(backend.threads.page({ scope, limit })).rejects.toMatchObject({ code: "InvalidConfiguration" });
         expect(await backend.threads.get("thread-deleted")).toBeNull();
         expect(await backend.threads.get("thread-deleted", { includeDeleted: true })).toMatchObject({ id: "thread-deleted", deleted: true });
+      } finally { await backend.close(); }
+    });
+    it("keeps the Agent of a Thread and pages by it", async () => {
+      const backend = await factory();
+      try {
+        const threads = new ThreadService(backend), scope = { userId: "u" }, none = { items: [], nextCursor: null };
+        const create = (id: string, agentId?: string, userId = "u") => threads.create({ id, scope: { userId } }, { agentId });
+        expect(await create("a1", "a")).toMatchObject({ agentId: "a" });
+        expect(await create("free")).toMatchObject({ agentId: null });
+        await create("b1", "b");
+        await create("a2", "a");
+        await create("a-other", "a", "other");
+        const ids = async (query: Parameters<typeof backend.threads.page>[0]) =>
+          (await backend.threads.page(query)).items.map((thread) => thread.id).sort(compareOrdinal);
+        expect(await ids({ agentId: "a" })).toEqual(["a-other", "a1", "a2"]);
+        expect(await ids({ agentId: "a", scope })).toEqual(["a1", "a2"]);
+        expect(await ids({ scope })).toEqual(["a1", "a2", "b1", "free"]);
+        const first = await backend.threads.page({ agentId: "a", limit: 1 });
+        expect((await backend.threads.page({ agentId: "a", limit: 5, cursor: first.nextCursor! })).items).toHaveLength(2);
+        for (const query of [{ agentId: "b" }, {}])
+          await expect(backend.threads.page({ ...query, cursor: first.nextCursor! })).rejects.toMatchObject({ code: "InvalidCursor" });
+        for (const agentId of ["missing", "a\u0000b", "a\ud800b"]) expect(await backend.threads.page({ agentId })).toEqual(none);
+        // Later commits keep it, and a deleted Thread leaves the list.
+        await threads.rename("a1", "named");
+        expect(await backend.threads.get("a1")).toMatchObject({ agentId: "a", metadata: { title: "named" } });
+        await threads.delete("a1");
+        expect(await ids({ agentId: "a", scope })).toEqual(["a2"]);
+        // A fork belongs to the Agent that made it, by default the source's.
+        expect(await new ForkService(backend).fork("a2")).toMatchObject({ agentId: "a", parentThreadId: "a2" });
+        expect(await new ForkService(backend, [], "b").fork("a2")).toMatchObject({ agentId: "b", parentThreadId: "a2" });
       } finally { await backend.close(); }
     });
     it("lists an Agent's executions across Threads, newest first", async () => {

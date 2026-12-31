@@ -212,9 +212,9 @@ export async function createMongoDBBackend(
       page: (query) =>
         mongoPage<ThreadInfo>(
           threads,
-          { deleted: false, ...scopeFilter(query.scope) },
+          { ...(query.agentId === undefined ? {} : { agentId: query.agentId }), deleted: false, ...scopeFilter(query.scope) },
           query,
-          canonicalJson(query.scope ?? {}),
+          canonicalJson({ agentId: query.agentId ?? null, scope: query.scope ?? {} }),
         ),
       purge: async (id, query = {}) => {
         // Every stored Thread already has a lease document; a missing one fails ThreadNotFound below.
@@ -511,6 +511,7 @@ export async function createMongoDBBackend(
               {
                 _id: info.id,
                 id: info.id,
+                agentId: info.agentId,
                 deleted: info.deleted,
                 scopeTokens: scopeTokens(info.scope),
                 sortDate: info.createdAt,

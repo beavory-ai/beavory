@@ -102,7 +102,7 @@ export function callAgent(
           next: (kind) =>
             kind === "thread" ? threadId : agent.ids.next(kind),
         })
-          .create({ scope })
+          .create({ scope }, { agentId: agent.id })
           .then(() => { });
     const stream = agent.admit(
       {

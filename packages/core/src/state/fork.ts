@@ -27,6 +27,7 @@ export class ForkService {
   constructor(
     private readonly backend: StorageBackend,
     private readonly definitions: readonly PluginStateDefinition<any>[] = [],
+    private readonly agentId?: string,
   ) { }
   async fork(
     sourceId: string,
@@ -92,6 +93,7 @@ export class ForkService {
         metadata: { ...cp.state.metadata, ...options.metadata },
       },
       {
+        agentId: this.agentId ?? source.agentId ?? undefined,
         pluginStates: states,
         lineage: { parentThreadId: sourceId, sourceCheckpointId: cp.id },
       },

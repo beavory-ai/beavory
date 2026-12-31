@@ -245,10 +245,10 @@ export function createMemoryBackend(
         guard();
         return pageRows(
           [...heads.values()].filter(
-            (h) => !h.deleted && matchesScope(h.scope, query.scope),
+            (h) => !h.deleted && (query.agentId === undefined || h.agentId === query.agentId) && matchesScope(h.scope, query.scope),
           ),
           query,
-          canonicalJson(query.scope ?? {}),
+          canonicalJson({ agentId: query.agentId ?? null, scope: query.scope ?? {} }),
         );
       },
       get: async (id, options) => {

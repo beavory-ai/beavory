@@ -333,7 +333,7 @@ The selected Thread ID.
 thread.list(options?: PageOptions): Promise<Page<ThreadInfo>>
 ```
 
-Threads in scope. Accepts `limit` and `cursor`.
+Threads in scope that this Agent created or forked. Accepts `limit` and `cursor`.
 
 ### thread.rename()
 

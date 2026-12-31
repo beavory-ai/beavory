@@ -73,7 +73,7 @@ export async function prepareThread(
   const info = await new ThreadService(controller.backend).create({
     ...prepared,
     ...(id !== undefined ? { id } : {}),
-  });
+  }, { agentId: controller.agent.id });
   if (!session)
     await counted(threadHooks.started, () => dispatchStarted(controller, info));
   return info;
@@ -105,7 +105,7 @@ export function listThreads(
   query: StateQuery & PageOptions = {},
 ) {
   controller.requireReady();
-  return controller.queries.listThreads(query);
+  return controller.queries.listThreads({ ...query, agentId: controller.agent.id });
 }
 
 export async function deleteThread(
@@ -229,7 +229,7 @@ export async function forkThread<A extends Agent<any, any, any>>(
     .filter((r) => r.kind === "state")
     .map((r) => r.value as PluginStateDefinition<any>);
   // Like prepareThread, a supplied id wins; the prepared metadata replaces the supplied one.
-  const info = await new ForkService(controller.backend, defs).fork(id, {
+  const info = await new ForkService(controller.backend, defs, controller.agent.id).fork(id, {
     ...options,
     id: options.id ?? prepared.id,
     metadata: prepared.metadata,

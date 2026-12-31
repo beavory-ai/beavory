@@ -26,8 +26,8 @@ type StateName = "threads" | "checkpoints" | "versions" | "sessions" | "owned" |
 const STATE: Record<StateName, CollectionSchema> = {
   threads: {
     name: "threads", indexes: [
-      { key: { deleted: 1, sortDate: 1, id: 1 } },
-      { key: { scopeTokens: 1, deleted: 1, sortDate: 1, id: 1 } },
+      { key: { agentId: 1, deleted: 1, sortDate: 1, id: 1 } },
+      { key: { agentId: 1, scopeTokens: 1, deleted: 1, sortDate: 1, id: 1 } },
       { key: { parentThreadId: 1 } },
       { key: { sourceCheckpointId: 1 } },
     ],

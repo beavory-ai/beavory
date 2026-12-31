@@ -48,6 +48,7 @@ export class ThreadService {
   async create(
     options: CreateThreadOptions = {},
     internal?: {
+      agentId?: string;
       pluginStates?: readonly PluginStateSnapshot[];
       lineage?: { parentThreadId: string; sourceCheckpointId: string };
     },
@@ -113,6 +114,7 @@ export class ThreadService {
           messages: historyChange([], inputMessages(options.messages ?? []), cause),
           records: [],
           ...(internal?.lineage ? { lineage: internal.lineage } : {}),
+          ...(internal?.agentId !== undefined ? { agentId: internal.agentId } : {}),
         },
         lease,
       ).catch((error: unknown) => conflict(error));

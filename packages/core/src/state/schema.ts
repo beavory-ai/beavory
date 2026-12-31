@@ -137,6 +137,8 @@ export interface Checkpoint {
 }
 export interface ThreadInfo {
   id: string;
+  /** The Agent that created or forked the Thread; `null` when a backend's Thread was written without one. */
+  agentId: string | null;
   scope: Scope;
   metadata: JsonObject;
   revision: number;

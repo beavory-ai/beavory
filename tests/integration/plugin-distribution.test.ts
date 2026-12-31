@@ -196,7 +196,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
    const manager=new PluginManager({directory:resolve('.beavory'),hostUrl:import.meta.url});let controller;
    try{if(process.argv[2]==='plugins'){console.log(JSON.stringify(await manager.discover()));}
    else{const provider=new MockModel([{text:'fixture answer'}]);
-    const agent=new Agent({id:'packed',model:{providerId:'mock',modelId:'test'}});
+    const agent=new Agent({id:'packed',model:{providerId:'mock',modelId:'mock-model'}});
     const userPlugins=await manager.load();
     controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(beavory){beavory.models.register({id:'mock',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
     console.log(JSON.stringify({status:result.status,output:result.messages.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
@@ -390,7 +390,7 @@ it("loads the independently packed logger using the host SDK without installing 
    try{
     const [logger]=await manager.load();assert.equal(logger.id,'logger');
     const provider=new MockModel([{text:'logger works'}]);
-    const agent=new Agent({id:'logger-host',model:{providerId:'mock',modelId:'test'}});
+    const agent=new Agent({id:'logger-host',model:{providerId:'mock',modelId:'mock-model'}});
     controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(beavory){beavory.models.register({id:'mock',create:()=>provider});}}]});await controller.initialize();
     const result=await agent.generate(new HumanMessage('hello'));
     assert.equal(result.status,'completed');assert.equal(result.messages[0].content[0].text,'logger works');

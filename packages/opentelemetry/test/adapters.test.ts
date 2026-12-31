@@ -196,7 +196,7 @@ it("exports one shared trace through all three adapters without mixing their map
     expect(
       read(generation.attributes, "gen_ai.usage.cache_read.input_tokens"),
     ).toBe(40);
-    expect(read(generation.attributes, "gen_ai.request.model")).toBe("test");
+    expect(read(generation.attributes, "gen_ai.request.model")).toBe("mock-model");
     expect(read(generation.attributes, "gen_ai.operation.name")).toBe("chat");
     expect(
       JSON.parse(

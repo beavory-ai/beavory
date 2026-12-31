@@ -42,7 +42,7 @@ it.each([undefined, false, true])("exports completed spans with realtime=%s whil
     if (realtime) {
       await vi.waitFor(() => {
         for (const spans of destinations) {
-          expect(spans.map((span) => span.name)).toEqual(["test"]);
+          expect(spans.map((span) => span.name)).toEqual(["mock-model"]);
           expect(spans.every((span) => span.ended)).toBe(true);
         }
       }, { timeout: 500, interval: 10 });
@@ -61,7 +61,7 @@ it.each([undefined, false, true])("exports completed spans with realtime=%s whil
     }
   }
   for (const spans of destinations) {
-    expect(spans.filter((span) => span.name === "test")).toHaveLength(2);
+    expect(spans.filter((span) => span.name === "mock-model")).toHaveLength(2);
     expect(spans.some((span) => span.name === "wait")).toBe(true);
     expect(spans.some((span) => span.name === "test-agent")).toBe(true);
     expect(new Set(spans.map((span) => span.spanContext().spanId)).size).toBe(spans.length);

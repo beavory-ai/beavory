@@ -86,7 +86,7 @@ it("covers plugin tools, runs plugin hooks and leaves the Controller's storage a
 
 it("says which model a selection runs as, or that nothing can run it", () => {
   const { model } = (new Agent({ id: unique("support"), model: new MockModel([]) }) as unknown as Record<symbol, TrialAgent>)[TRIAL]!;
-  expect([model(), model("other")]).toMatchObject([{ providerId: "mock", modelId: "test" }, { providerId: "mock", modelId: "other" }]);
+  expect([model(), model("other")]).toMatchObject([{ providerId: "mock", modelId: "mock-model" }, { providerId: "mock", modelId: "other" }]);
   expect(() => model({ providerId: "elsewhere", modelId: "x" })).toThrow(expect.objectContaining({ code: "MissingProvider" }));
 });
 

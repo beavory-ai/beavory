@@ -14,7 +14,7 @@ import { normalizeUsage, tokenMetrics, type TokenCounts } from "../trace/usage.j
 import { BeavoryError } from "../errors.js";
 
 const MOCK_PROVIDER_ID = "mock";
-const MOCK_MODEL_ID = "test";
+const MOCK_MODEL_ID = "mock-model";
 const TOOL_CALL_FINISH = "tool_calls";
 const STOP_FINISH = "stop";
 const ERROR_CODE = {

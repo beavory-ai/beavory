@@ -74,7 +74,7 @@ it("recovers SQLite tool results committed before their messages without repeati
       kind: "input",
       threadId: thread.id,
       input: [MessageCodec.encode(new HumanMessage("work"))],
-      model: { providerId: "mock", modelId: "test" },
+      model: { providerId: "mock", modelId: "mock-model" },
     });
     await expect(harness.collect(stream)).rejects.toMatchObject({
       code: "StorageUnavailable",

@@ -65,7 +65,7 @@ it("loads built core without product startup I/O and runs the public APIs", () =
   assert.equal(typeof FileTransport,'function');assert.equal(typeof ConsoleTransport,'function');assert.equal(logGroup.thread,'thread');
   const telemetry=await import('@beavory/opentelemetry');assert.deepEqual(Object.keys(telemetry).sort(),['LaminarAdapter','LangfuseAdapter','OTLPAdapter','OpenTelemetryPlugin','TRACE_ATTRIBUTE']);assert.equal(telemetry.TRACE_ATTRIBUTE.INPUT,'beavory.input');assert.equal(new telemetry.OpenTelemetryPlugin({adapters:[new telemetry.OTLPAdapter()]}).id,'opentelemetry');
   const logger=new LoggerPlugin({transports:[{write:entry=>{logs.push(entry);}}]});assert.ok(logger instanceof LoggerPlugin);assert.ok(!('write' in logger));
-  const agent=new Agent({id:'consumer',model:{providerId:'mock',modelId:'test'}});
+  const agent=new Agent({id:'consumer',model:{providerId:'mock',modelId:'mock-model'}});
   const controller=new Controller({id:'consumer-runtime',agent,plugins:[logger,{id:'fixture',setup(beavory){beavory.models.register({id:'mock',create:()=>provider});}}]});
   await controller.initialize();
   try{const result=await agent.generate(new HumanMessage('hello'));assert.equal(result.status,'completed');assert.equal(result.messages[0].content[0].text,'built answer');assert.ok(logs.some(entry=>entry.type===streamHooks.end));}finally{await controller.dispose();}

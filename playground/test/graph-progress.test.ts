@@ -54,11 +54,11 @@ it("shows what the agent of a node did, live and from storage, with the messages
     let live = NO_RUN;
     const during = new Set<string>();
     for await (const event of stream) { live = followed(live, event); if (live.nodes.get("write")?.status === "running") during.add(graphTrace("article", live).children[0]!.children[0]?.children.map(({ name }) => name).join() ?? ""); }
-    expect([...during]).toContain("test,search");
+    expect([...during]).toContain("mock-model,search");
     const run = client.runs.get(stream.runId), stored = storedProgress(await run.info(), (await run.steps()).items, (await run.agents()).items);
     expect(stored.agents).toEqual(live.agents.map(agent => ({ ...agent, graphId: "article", runId: stream.runId })));
     const [work] = graphTrace("article", stored).children[0]!.children, calls = work!.children;
-    expect(calls.map(({ name, status }) => [name, status])).toEqual([["test", "succeeded"], ["search", "succeeded"], ["test", "succeeded"]]);
+    expect(calls.map(({ name, status }) => [name, status])).toEqual([["mock-model", "succeeded"], ["search", "succeeded"], ["mock-model", "succeeded"]]);
     const given = calls.flatMap(({ source }) => source.kind === "model" ? [recordedModelRequest(source.run, source.record)!] : []);
     expect(given.map(({ messages }) => messages.map(({ role }) => role))).toEqual([["user"], ["user", "assistant", "tool"]]);
     expect(given[0]).toMatchObject({ instructions: [{ from: "agent", content: "Write." }], tools: [{ name: "search" }] });

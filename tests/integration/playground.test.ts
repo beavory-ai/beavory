@@ -444,10 +444,10 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await step("ask legal").getByText("Update").waitFor();
   await step("publish").getByText("GraphNodeFailed").waitFor();
   // The agent works inside its node.
-  await page.getByRole("button", { name: "test, succeeded" }).click();
+  await page.getByRole("button", { name: "mock-model, succeeded" }).click();
   await page.getByRole("region", { name: "What the model saw" }).getByText("Be exact.").waitFor();
   await details.getByRole("tab", { name: "Trace" }).click();
-  expect(await details.getByRole("navigation", { name: "Steps" }).locator("[aria-current]").textContent()).toContain("test");
+  expect(await details.getByRole("navigation", { name: "Steps" }).locator("[aria-current]").textContent()).toContain("mock-model");
   await page.reload();
   await page.getByText("The server does not say which node failed.").waitFor();
   await page.getByRole("button", { name: "ask legal, done" }).click();
@@ -480,7 +480,7 @@ test("a click in the drawing goes to that step of a long run, as often as it is 
   await page.goto(new URL("/graphs/loop", page.url()).href);
   await page.getByRole("textbox", { name: "n", exact: true }).or(page.getByRole("spinbutton", { name: "n", exact: true })).fill("0");
   await page.getByRole("button", { name: "Run", exact: true }).click();
-  const count = page.getByRole("button", { name: `count, ran ${LOOPS} times, done` }), call = page.getByRole("group", { name: "Agent checker" }).getByRole("button", { name: "test, succeeded" });
+  const count = page.getByRole("button", { name: `count, ran ${LOOPS} times, done` }), call = page.getByRole("group", { name: "Agent checker" }).getByRole("button", { name: "mock-model, succeeded" });
   await count.waitFor();
   const lastTime = steps.getByRole("listitem", { name: `count, time ${LOOPS} of ${LOOPS}` });
   /** How far below the top of the list something is. */
@@ -494,7 +494,7 @@ test("a click in the drawing goes to that step of a long run, as often as it is 
   }
   expect(await lastTime.getAttribute("aria-current")).toBe("true");
   // A call opens with what it was given in view, again after a person closed it.
-  const work = lastTime.getByRole("button", { name: /^test/ }), given = lastTime.getByRole("region", { name: "What the model saw" });
+  const work = lastTime.getByRole("button", { name: /^mock-model/ }), given = lastTime.getByRole("region", { name: "What the model saw" });
   await call.click();
   await given.waitFor();
   await expect.poll(() => seen(given)).toBe(true);

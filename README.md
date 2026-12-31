@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs\assets\beavory.png" alt="Beavory" width="150" />
+<img src="docs/assets/beavory.svg" alt="Beavory" width="120" />
 
 <h1>Beavory</h1>
 

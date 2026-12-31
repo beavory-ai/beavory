@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <g fill="#FFCC00" fill-rule="evenodd">
+    <path d="M16 54A14 14 0 0 1 2 40V30A14 14 0 0 1 16 44Z"/>
+    <path d="M22 54V36Q22 26 34 22Q34 10 46 10V16A16 16 0 0 1 62 32Q62 36 56 36V44H48V36H44A8 8 0 0 1 36 28V40Q36 50 46 54Z"/>
+  </g>
+</svg>

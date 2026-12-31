@@ -11,6 +11,8 @@
       "@beavory/client": ["../../packages/client/src/index.ts"],
       "@beavory/core": ["../../packages/core/src/index.ts"],
       "@beavory/core/testing": ["../../packages/core/src/testing/index.ts"],
+      "@beavory/evals": ["../../packages/evals/src/index.ts"],
+      "@beavory/graph": ["../../packages/graph/src/index.ts"],
       "@beavory/server": ["../../packages/server/src/index.ts"]
     }
   },

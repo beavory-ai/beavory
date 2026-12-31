@@ -1,5 +1,5 @@
 import type {
-  StartInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, StateTool, EventContext,
+  StartInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, StateTool, EventContext, EventKind,
   StreamOutcome, SessionModelInfo, SessionRecord, ThreadInfo, StreamLimits,
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
@@ -127,6 +127,18 @@ export interface ToolInfo {
   payloadJsonSchema?: JsonObject;
   /** `{}` when the tool takes no response. */
   responseJsonSchema: JsonObject;
+}
+/** A plugin of the Agent's Controller. */
+export interface PluginInfo {
+  id: string;
+  version: number;
+  /** `false` once it was detached over HTTP. */
+  attached: boolean;
+  tools: ToolInfo[];
+  /** A `"notification"` hook only watches; the others can change or stop a run. */
+  hooks: { event: string; kind: EventKind }[];
+  /** All it registered, its tools included. */
+  capabilities: { kind: string; id: string }[];
 }
 export type ModelInfo = Serialized<SessionModelInfo> & { options?: JsonObject };
 /** Each registered tool's state, narrowed by `toolName`. */

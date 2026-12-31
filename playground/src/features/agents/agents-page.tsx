@@ -15,6 +15,7 @@ import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePolled } from "@/hooks/use-polled";
 import { usePicked, useStore } from "@/hooks/use-store";
+import { stillThere } from "@/lib/agent-tools";
 import { errorOf, isRunning, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
 import type { Connection } from "@/lib/connection";
 import { describeForm, readForm } from "@/lib/json-form";
@@ -112,14 +113,14 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   const [actions] = useState(() => ({
     onOpen: (id: string) => latest.current.open(id), onRename: (id: string, title: string) => latest.current.rename(id, title), onFork: (id: string) => latest.current.fork(id), onPin: (id: string, on: boolean) => latest.current.pin(id, on), onRemove: (id: string) => latest.current.remove(id),
   }));
-  const options = (): SendOptions => {
+  const options = async (): Promise<SendOptions> => {
     const form = agent.contextJsonSchema && describeForm(agent.contextJsonSchema), profile = settings.model?.profile;
     try {
-      const context = form ? readForm(form, settings.context) : undefined;
+      const context = form ? readForm(form, settings.context) : undefined, disabledTools = await stillThere(connection.client, agent, settings.disabledTools);
       return {
         ...(profile ? { model: { providerId: profile.providerId, modelId: profile.modelId } } : {}),
         ...(settings.effort ? { modelOptions: settings.effort.options } : {}),
-        ...(settings.disabledTools.length ? { disabledTools: settings.disabledTools } : {}),
+        ...(disabledTools.length ? { disabledTools } : {}),
         ...(context === undefined ? {} : { context: context as SendOptions["context"] }),
       };
     } catch (error) {
@@ -140,7 +141,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
     <Tabs value={tab} onValueChange={value => setTab(value as DetailsTab)} className="h-full min-h-0 flex-1 gap-0">
       <div className="flex h-11 shrink-0 items-center border-b px-3"><TabsList><TabsTrigger value="agent" className="px-3">Agent</TabsTrigger><TabsTrigger value="trace" className="px-3">Trace</TabsTrigger></TabsList></div>
       <TabsContent value="agent" className="min-h-0 overflow-y-auto p-3">
-        <div className="max-w-2xl"><AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
+        <div className="max-w-2xl"><AgentPanel client={connection.client} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
       </TabsContent>
       <TabsContent value="trace" keepMounted={traced.current} className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} visible={tab === "trace"} /></TabsContent>
     </Tabs>

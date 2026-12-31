@@ -8,7 +8,7 @@ import { parseOutput, wireOptions } from "../output.js";
 import type { z } from "zod";
 import type { Scope } from "../wire.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
-import type { AgentInfo, ToolInfo, ExecutionListOptions, ListedStreamData, StreamData, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
+import type { AgentInfo, ToolInfo, PluginInfo, ExecutionListOptions, ListedStreamData, StreamData, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** `A` is the registered Agent's types (see `Register`); JSON without a registration. */
 export class AgentClient<A extends AgentTypes = UntypedAgent> {
@@ -73,6 +73,16 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       const { signal, ...query } = options;
       return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.SESSIONS], { signal, query });
     },
+  };
+  /** The plugins of the Agent's Controller; the server answers 404 SessionsNotSupported without one. */
+  readonly plugins = {
+    list: (options?: RequestOptions): Promise<readonly PluginInfo[]> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.PLUGINS], options),
+    /** Puts back a plugin that `detach` took off, for every caller of the Agent. */
+    attach: (id: string, options?: RequestOptions): Promise<void> =>
+      this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.PLUGINS, id, RESOURCE.ATTACH], { ...options, body: {} }),
+    /** Takes a plugin off, for every caller of the Agent, until `attach` or a restart of the server. */
+    detach: (id: string, options?: RequestOptions): Promise<void> =>
+      this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.PLUGINS, id, RESOURCE.DETACH], { ...options, body: {} }),
   };
   readonly records = {
     append: (input: AppendRecordInput, options?: RequestOptions): Promise<RecordData> => {

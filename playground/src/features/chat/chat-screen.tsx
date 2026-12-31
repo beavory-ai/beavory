@@ -38,7 +38,7 @@ interface Props {
   chat: Chat;
   store: ChatStore;
   /** What the next run uses instead of the agent's own; throws when a value is missing or wrong. */
-  options: () => SendOptions;
+  options: () => Promise<SendOptions>;
   settings: Settings;
   onSettings: (settings: Partial<Settings>) => void;
   onEdited: (copy: Chat) => void;
@@ -79,7 +79,7 @@ export function ChatScreen({ client, active, agent, chat, store, options, settin
     setEditProblem("");
     try { await chat.answer(...given); } catch (problem) { setEditProblem(problemOf(problem)); }
   };
-  const edit = (messageId: string, text: string) => copy(() => store.editAndSend(agent, chat, messageId, userMessage(text, []), options()));
+  const edit = (messageId: string, text: string) => copy(async () => store.editAndSend(agent, chat, messageId, userMessage(text, []), await options()));
   if (connection === "closed" && error) return (
     <div className="grid flex-1 place-items-center p-6 text-center text-sm">
       <p role="alert">This chat is not on the server any more.<br /><span className="text-muted-foreground">{error.message}</span></p>
@@ -99,7 +99,7 @@ export function ChatScreen({ client, active, agent, chat, store, options, settin
                     {entry.kind === "user"
                       ? <UserMessage entry={entry} onEdit={stored && entry.parts.every(part => part.type === "text") ? text => edit(entry.id, text) : undefined} />
                       : <AnswerMessage entry={entry} running={running && entry === entries.at(-1)} onShowRun={stored ? () => onShowRun(entry.messageIds) : undefined}
-                        onAgain={stored && asked?.kind === "user" ? () => copy(() => store.editAndSend(agent, chat, asked.id, { ...userMessage("", []), content: asked.parts } as MessageData, options())).catch(() => { }) : undefined}
+                        onAgain={stored && asked?.kind === "user" ? () => copy(async () => store.editAndSend(agent, chat, asked.id, { ...userMessage("", []), content: asked.parts } as MessageData, await options())).catch(() => { }) : undefined}
                         run={run && <>{hasEvals && active && <RunFeedback client={client} agentId={agent.id} streamId={run.id} />}<time dateTime={run.startedAt} className="ml-1">{time(run.startedAt)}</time></>} />}
                   </MessageScrollerItem>
                   {stored && entry.kind === "answer" && entry !== entries.at(-1) && (
@@ -122,7 +122,7 @@ export function ChatScreen({ client, active, agent, chat, store, options, settin
       </MessageScrollerProvider>
       <div className="mx-auto w-full max-w-3xl px-4 pb-4">
         <Composer running={running}
-          onSend={async (text, files) => { await chat.send(userMessage(text, files), options()); onSent(); }} onStop={() => chat.stop()}
+          onSend={async (text, files) => { await chat.send(userMessage(text, files), await options()); onSent(); }} onStop={() => chat.stop()}
           controls={attempt => <ModelPicker store={store} agent={agent} settings={settings} onSettings={onSettings} attempt={attempt} />}>
           {connection === "reconnecting" && <p role="status" className="text-xs text-muted-foreground">Reconnecting to the server</p>}
           {!!state?.queuedInputs && <p role="status" className="text-xs text-muted-foreground">Queued: {state.queuedInputs}. Sent when the agent is free.</p>}

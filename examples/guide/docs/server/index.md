@@ -231,7 +231,7 @@ Every error answers with a JSON envelope:
     "source": "beavory",
     "name": "BeavoryServerError",
     "code": "SessionsNotSupported",
-    "message": "Agent assistant is not registered through a Controller, so it has no sessions or records",
+    "message": "Agent assistant is not registered through a Controller, so it has no sessions, records or plugins",
     "retryable": false
   }
 }

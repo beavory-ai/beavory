@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type {
   AnyEvent,
+  EventKind,
   EventEnvelope,
   PayloadOf,
   ResultOf,
@@ -115,6 +116,14 @@ export interface PluginContext {
   readonly registry: {
     register<K extends string>(kind: K, id: string, value: CapabilityOf<K>, version?: number): void;
   };
+}
+/** A plugin on a Controller, with what its `setup()` registered. */
+export interface AttachedPlugin {
+  readonly plugin: Plugin;
+  /** Its tools, interruptions, state and so on, each with its kind. */
+  readonly capabilities: readonly { readonly kind: string; readonly id: string; readonly value: unknown }[];
+  /** The events it hooks into, each once. A `"notification"` only watches; the others can change or stop a run. */
+  readonly hooks: readonly { readonly event: string; readonly kind: EventKind }[];
 }
 /** Instance contract implemented by built-in and user-defined plugin classes. */
 export interface Plugin {

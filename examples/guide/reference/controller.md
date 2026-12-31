@@ -56,7 +56,7 @@ new Controller(options: { id: string; agent: Agent; storage?: AgentStorage; plug
 | --- | --- | --- |
 | `id` | `string` | The Controller ID. |
 | `agent` | `Agent` | The owned Agent. |
-| `plugins` | `{ attach, detach }` | Runtime plugin management. See below. |
+| `plugins` | `{ list, attach, detach }` | Runtime plugin management. See below. |
 
 ## Methods
 
@@ -127,6 +127,20 @@ listStreams(query?: { status?: StreamStatus; scope?: Scope; limit?: number; curs
 Lists this Agent's executions on every Thread that is not deleted, newest first, as `{ items, nextCursor }`. `limit` defaults to 50 and must be between 1 and 200 (`InvalidConfiguration`). A cursor belongs to its `status` and `scope`; with others it is `InvalidCursor`.
 
 Each item is a `StreamRecord` with `owned`: whether a live process holds the Thread. After a crash an execution stays `"running"` in storage. When it is not `owned`, continue it with [`session.recover()`](session.md#recover).
+
+### plugins.list()
+
+```ts
+plugins.list(): readonly AttachedPlugin[]
+```
+
+The attached plugins, in the order their hooks run. Each `AttachedPlugin` has:
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `plugin` | `Plugin` | The instance you passed. |
+| `capabilities` | `readonly { kind: string; id: string; value: unknown }[]` | What its `setup()` registered: `kind` is `"tool"`, `"interruption"`, `"state"`, `"record"` and so on, and `value` the registered object, such as the `Tool`. |
+| `hooks` | `readonly { event: string; kind: EventKind }[]` | The events it hooks into, each once, with the [kind](plugin.md#hook-kinds) of the event. |
 
 ### plugins.attach()
 

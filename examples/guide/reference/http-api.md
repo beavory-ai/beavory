@@ -16,6 +16,9 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `/api/agents` | 200 | Agent descriptors `{ id, model, instructions, limits, contextJsonSchema, links }`. `contextJsonSchema` is the JSON Schema of the `context` the Agent takes, `null` without a `contextSchema`; `links.sessions` appears only for agents with a Controller. |
 | GET | `/api/agents/:agentId` | 200 | One descriptor. |
 | GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputJsonSchema, outputJsonSchema?, progressJsonSchema?, contextJsonSchema?, payloadJsonSchema?, responseJsonSchema }` per tool; the optional schemas appear only when the tool declares them, and `responseJsonSchema` is `{}` for a tool that takes no response. |
+| GET | `/api/agents/:agentId/plugins` | 200 | The plugins of the Agent's Controller: `{ id, version, attached, tools, hooks, capabilities }` each, with `tools` as above, `hooks` as `{ event, kind }` and `capabilities` as `{ kind, id }`. Attached ones first, in the order their hooks run. 404 `SessionsNotSupported` without a Controller. |
+| POST | `/api/agents/:agentId/plugins/:pluginId/detach` | 204 | Takes the plugin off for every caller, from the next run, until it is attached again or the server restarts. 403 `Forbidden` unless [`managePlugins`](server.md#constructor) allows it. 204 also when it is off already. |
+| POST | `/api/agents/:agentId/plugins/:pluginId/attach` | 204 | Puts back a plugin that `detach` took off, after the others. |
 | POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`, `{ resume, options? }` or `{ recover, options? }`. Returns the outcome. |
 | POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. Headers `beavory-stream-id` and `beavory-thread-id` name the execution before the first event. |
 | POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, scope?, persist?, tagName?, attributes?, metadata? }`. |

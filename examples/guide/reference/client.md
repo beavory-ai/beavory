@@ -131,6 +131,20 @@ The Agent's tools, each with its `name`, `description` and JSON Schemas (`ToolIn
 
 Route: `GET /tools`.
 
+### plugins
+
+```ts
+plugins.list(options?: RequestOptions): Promise<readonly PluginInfo[]>
+plugins.attach(id: string, options?: RequestOptions): Promise<void>
+plugins.detach(id: string, options?: RequestOptions): Promise<void>
+```
+
+The plugins of the Agent's Controller. A `PluginInfo` has the plugin's `id`, `version`, `attached`, its `tools` (`ToolInfo`), its `hooks` (`{ event, kind }`) and all its `capabilities` (`{ kind, id }`).
+
+`detach` takes a plugin off for everyone who uses the Agent, from the next run, until `attach` or a restart of the server; it stays in the list with `attached: false`. The server answers 403 `Forbidden` unless it [lets callers do this](server.md#constructor), and 404 `SessionsNotSupported` for an Agent without a Controller.
+
+Routes: `GET /plugins`, `POST /plugins/:pluginId/attach`, `POST /plugins/:pluginId/detach`.
+
 ### listStreams()
 
 ```ts

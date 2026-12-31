@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { EndpointRouter } from "../src/http/endpoint.js";
 import { ErrorView } from "../src/http/error-view.js";
 import { registerAgents } from "../src/http/routes/agents.js";
+import { registerPlugins } from "../src/http/routes/plugins.js";
 import { registerSessions } from "../src/http/routes/sessions.js";
 import { registerThreads } from "../src/http/routes/threads.js";
 import { registerRecords } from "../src/http/routes/records.js";
@@ -17,6 +18,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const app = new EndpointRouter(), errors = new ErrorView();
   const unused = (): never => { throw Error("Registration must not read runtimes"); };
   registerAgents(app, unused, new ThreadStateHub(), errors); registerSessions(app, unused, unused, errors);
+  registerPlugins(app, unused, { list: unused, attach: unused, detach: unused });
   registerThreads(app, unused, unused, errors); registerRecords(app, unused);
   registerState(app, unused, unused, new ThreadStateHub(), errors);
   registerGraphs(app, unused, { track: unused, abortGraphRun: unused }, errors);
@@ -27,7 +29,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const d = "/api/evals/datasets/:datasetId", x = "/api/evals/experiments/:experimentId";
   const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
-    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, `GET ${a}/streams`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
+    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, `GET ${a}/streams`, `GET ${a}/plugins`, `POST ${a}/plugins/:pluginId/attach`, `POST ${a}/plugins/:pluginId/detach`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
     `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
     ...["dispose", "follow-up", "resume", "recover", "signals", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
     ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),

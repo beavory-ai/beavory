@@ -117,8 +117,8 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
                           : page === "experiments" ? <ExperimentsPage client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
                             : page === "scorers" ? <ScorersPage client={client} show={show} />
                               : page === "monitor" ? <MonitorPage client={client} agents={agents} filter={route.filter} locked={locked} show={show} />
-                                : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
-                                  : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
+                                : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} agents={agents} /></div>
+                                  : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} agents={agents} /></div>
                                     : page === "settings" ? <SettingsPage connection={connection} />
                                       : page !== "agents" || missing ? null
                                         : route.agentId === null ? <AgentList client={client} agents={agents} onOpen={agentId => show({ page: "agents", agentId, threadId: open?.agentId === agentId ? open.chat.get().threadId : null })} />

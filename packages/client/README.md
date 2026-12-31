@@ -37,7 +37,7 @@ Each direct Agent call with new input starts its own execution with a new Thread
 | Resource | Methods |
 | --- | --- |
 | Client | listAgents, getAgent, listGraphs, getGraph, evals |
-| Agent | info, listTools, generate, stream, sendSignal, abort; sessions.create/get/list; records.append/get/list |
+| Agent | info, listTools, generate, stream, sendSignal, abort; plugins.list/attach/detach; sessions.create/get/list; records.append/get/list |
 | Session | info, dispose, followUp, resume, recover, sendSignal, abort; queue.count/isEmpty; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
 | Graph | info, run, stream; runs.get/list |

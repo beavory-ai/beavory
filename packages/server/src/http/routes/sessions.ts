@@ -22,12 +22,12 @@ export const SESSION_PATH = SESSIONS_PATH + "/:sessionId";
 export const SESSION_CREATE_FIELDS = ["id", "scope", "model", "metadata", "threadId"] as const satisfies readonly (keyof SessionOptions)[];
 export const SESSION_SIGNAL_FIELDS = ["content", "persist", "tagName", "attributes", "metadata"] as const satisfies readonly (keyof Parameters<Session["sendSignal"]>[0])[];
 
-/** Sessions and records belong to the Controller that owns the Agent in the route. */
+/** Sessions, records and plugins belong to the Controller that owns the Agent in the route. */
 export function controllerId(runtimes: RuntimeRegistry, c: EndpointRequest): string {
   const agentId = required(runtimes.agents.get(c.param(ROUTE_PARAM.AGENT_ID)!)).id;
   const id = runtimes.agentControllers.get(agentId);
   if (id === undefined) throw new BeavoryServerError(SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
-    "Agent " + agentId + " is not registered through a Controller, so it has no sessions or records");
+    "Agent " + agentId + " is not registered through a Controller, so it has no sessions, records or plugins");
   return id;
 }
 

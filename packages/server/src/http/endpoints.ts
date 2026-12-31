@@ -3,6 +3,7 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { HTTP_ERROR_CODE, ROUTE_PARAM } from "./protocol.js";
 import { registerAgents } from "./routes/agents.js";
 import { controllerId, registerSessions } from "./routes/sessions.js";
+import { registerPlugins } from "./routes/plugins.js";
 import { registerThreads } from "./routes/threads.js";
 import { registerRecords } from "./routes/records.js";
 import { registerState } from "./routes/state.js";
@@ -13,6 +14,7 @@ import { EndpointRouter, type Endpoint, type EndpointRequest, type EndpointResul
 export function endpoints(runtime: RuntimeContext): readonly Endpoint[] {
   const router = new EndpointRouter(), { errors } = runtime;
   registerAgents(router, () => runtime.registry, runtime.hub, errors);
+  registerPlugins(router, () => runtime.registry, runtime.plugins);
   registerSessions(router, () => runtime.registry, () => runtime.sessions, errors);
   registerThreads(router, () => runtime.registry, () => runtime.sessions, errors);
   registerRecords(router, () => runtime.registry);

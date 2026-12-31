@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
-import type { AgentInfo, BeavoryClient, JsonObject, ToolInfo } from "@beavory/client";
+import { useCallback, useState } from "react";
+import type { AgentInfo, BeavoryClient, JsonObject } from "@beavory/client";
 import { KindBadge, KindIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Code, ViewChoice, type DataView } from "@/features/chat/code";
-import { usePlugins } from "@/hooks/use-plugins";
-import { errorOf, type ChatStore } from "@/lib/chat-store";
+import { usePolled } from "@/hooks/use-polled";
+import { toolsOf, type AgentTool } from "@/lib/agent-tools";
 import { json } from "@/lib/format";
 import { schemaFields } from "@/lib/schema-fields";
 
@@ -18,19 +18,16 @@ const PARTS = [
 ] as const;
 const ALWAYS_SHOWN: readonly string[] = ["Input", "Output"];
 
-interface Source { client: BeavoryClient; store: ChatStore; agent: AgentInfo }
-/** A plugin's tool, of which the server tells no more. */
-interface AddedTool { name: string; plugin: string }
+interface Source { client: BeavoryClient; agent: AgentInfo; /** Another number reads the tools again. */ changes?: number }
 
 /** The tools of every agent on the server. */
-export function ToolsPage({ client, store, agents }: { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[] }) {
+export function ToolsPage({ client, agents }: { client: BeavoryClient; agents: readonly AgentInfo[] }) {
   return (
     <div className="flex w-full flex-col gap-6 p-4 text-sm">
-      <p className="text-muted-foreground">What each agent on this server can call. The server does not list the tools of plugins, so those come from the agent's newest run, by name only.</p>
       {agents.map(agent => (
         <section key={agent.id} className="flex min-w-0 flex-col gap-2">
           <h3 className="flex items-center gap-2 font-medium"><KindIcon kind="agent" />{agent.id}</h3>
-          <ToolTable client={client} store={store} agent={agent} />
+          <ToolTable client={client} agent={agent} />
         </section>
       ))}
     </div>
@@ -40,7 +37,7 @@ export function ToolsPage({ client, store, agents }: { client: BeavoryClient; st
 /** Each tool in a row; its name opens the whole of it. */
 export function ToolTable(source: Source) {
   return (
-    <Tools {...source}>{(tools, open, added) => (
+    <Tools {...source}>{(tools, open) => (
       <div className="bleed">
         <Table className="min-w-3xl table-fixed">
           <TableHeader>
@@ -50,15 +47,9 @@ export function ToolTable(source: Source) {
             {tools.map(tool => (
               <TableRow key={tool.name} className="[&>td]:align-top [&>td]:whitespace-normal">
                 <TableCell><span className="flex gap-2"><KindIcon kind="tool" /><Button variant="link" size="xs" className="h-auto max-w-full p-0 text-left font-mono whitespace-normal wrap-anywhere" onClick={() => open(tool)}>{tool.name}</Button></span></TableCell>
-                <TableCell><p className="line-clamp-4 wrap-anywhere">{tool.description}</p></TableCell>
+                <TableCell><p className="line-clamp-4 wrap-anywhere">{tool.description}</p><FromPlugin tool={tool} /></TableCell>
                 <TableCell><Fields schema={tool.inputJsonSchema} /></TableCell>
                 <TableCell><Fields schema={tool.outputJsonSchema} /></TableCell>
-              </TableRow>
-            ))}
-            {added.map(({ name, plugin }) => (
-              <TableRow key={name} className="[&>td]:align-top [&>td]:whitespace-normal">
-                <TableCell className="font-mono text-xs wrap-anywhere"><span className="flex gap-2"><KindIcon kind="tool" />{name}</span></TableCell>
-                <TableCell colSpan={3} className="text-muted-foreground">Added by the plugin <code className="font-mono">{plugin}</code></TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -73,27 +64,24 @@ interface Choice { disabled: readonly string[]; onDisabled: (names: readonly str
 
 /** Only the names, for a side column: a description can be long. A tool's drawer turns it off and on. */
 export function ToolBadges({ disabled, onDisabled, ...source }: Source & Choice) {
-  const badge = (tool: ToolInfo | AddedTool, open: (tool: ToolInfo | AddedTool) => void) => <li key={tool.name} className="min-w-0"><KindBadge kind="tool" name={tool.name} off={disabled.includes(tool.name)} onClick={() => open(tool)} /></li>;
   return (
-    <Tools {...source} choice={{ disabled, onDisabled }}>{(tools, open, added) => (
+    <Tools {...source} choice={{ disabled, onDisabled }}>{(tools, open) => (
       <ul className="flex flex-wrap gap-1.5">
-        {[...tools, ...added].map(tool => badge(tool, open))}
+        {tools.map(tool => <li key={tool.name} className="min-w-0"><KindBadge kind="tool" name={tool.name} off={disabled.includes(tool.name)} onClick={() => open(tool)} /></li>)}
       </ul>
     )}</Tools>
   );
 }
 
-function Tools({ client, store, agent, choice, children }: Source & { choice?: Choice; children: (tools: readonly ToolInfo[], open: (tool: ToolInfo | AddedTool) => void, added: readonly AddedTool[]) => React.ReactNode }) {
-  const { tools, problem } = useTools(client, agent), found = usePlugins(client, store, agent).value?.plugins ?? [];
-  const added = found.flatMap(plugin => plugin.tools.map(name => ({ name, plugin: plugin.id })));
+function Tools({ client, agent, changes, choice, children }: Source & { choice?: Choice; children: (tools: readonly AgentTool[], open: (tool: AgentTool) => void) => React.ReactNode }) {
+  const { value: tools, problem } = usePolled(useCallback(() => toolsOf(client, agent), [client, agent, changes]));
   // The tool stays while its drawer slides out.
-  const [shown, setShown] = useState<ToolInfo | AddedTool | null>(null), [open, setOpen] = useState(false);
-  if (problem) return <p role="alert" className="text-destructive">{problem}</p>;
-  if (!tools) return null;
-  if (!tools.length && !added.length) return <p className="text-muted-foreground">This agent has no tools of its own.</p>;
+  const [shown, setShown] = useState<AgentTool | null>(null), [open, setOpen] = useState(false);
+  if (!tools) return problem ? <p role="alert" className="text-destructive">{problem}</p> : null;
+  if (!tools.length) return <p className="text-muted-foreground">This agent has no tools.</p>;
   return (
     <>
-      {children(tools, tool => { setShown(tool); setOpen(true); }, added)}
+      {children(tools, tool => { setShown(tool); setOpen(true); })}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="gap-0 data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
           {shown && <ToolDetails key={shown.name} tool={shown} choice={choice} />}
@@ -103,16 +91,17 @@ function Tools({ client, store, agent, choice, children }: Source & { choice?: C
   );
 }
 
-function ToolDetails({ tool, choice }: { tool: ToolInfo | AddedTool; choice?: Choice }) {
-  const [view, setView] = useState<DataView>("Pretty"), declared = "plugin" in tool ? null : tool;
+function ToolDetails({ tool, choice }: { tool: AgentTool; choice?: Choice }) {
+  const [view, setView] = useState<DataView>("Pretty"), { plugin: _, ...declared } = tool;
   return (
     <>
       <SheetHeader className="gap-1.5 px-5 pt-5 pr-14 pb-4">
         <SheetTitle className="flex items-center gap-2 font-mono text-base font-semibold wrap-anywhere"><KindIcon kind="tool" />{tool.name}</SheetTitle>
-        <SheetDescription className="whitespace-pre-wrap wrap-anywhere">{"plugin" in tool ? <>Added by the plugin <code className="font-mono">{tool.plugin}</code></> : tool.description}</SheetDescription>
+        <SheetDescription className="whitespace-pre-wrap wrap-anywhere">{tool.description}</SheetDescription>
+        <FromPlugin tool={tool} />
       </SheetHeader>
       <div className="flex min-h-10 shrink-0 items-center border-b px-5 pb-3">
-        {declared && <ViewChoice of={tool.name} view={view} onView={setView} />}
+        <ViewChoice of={tool.name} view={view} onView={setView} />
         {choice && (
           <label className="ml-auto flex items-center gap-2">
             Enabled
@@ -120,7 +109,7 @@ function ToolDetails({ tool, choice }: { tool: ToolInfo | AddedTool; choice?: Ch
           </label>
         )}
       </div>
-      {declared && <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {view === "JSON"
           ? <div className="p-5"><Code tall title="JSON" language="json" value={json(declared)} /></div>
           : PARTS.map(([title, key]) => {
@@ -128,7 +117,7 @@ function ToolDetails({ tool, choice }: { tool: ToolInfo | AddedTool; choice?: Ch
             const schema = declared[key], given = schema && Object.keys(schema).length > 0;
             return (given || ALWAYS_SHOWN.includes(title)) && <SchemaTable key={key} title={title} schema={given ? schema : undefined} />;
           })}
-      </div>}
+      </div>
     </>
   );
 }
@@ -175,13 +164,5 @@ function Fields({ schema }: { schema: JsonObject | undefined }) {
     </ul>
   );
 }
-function useTools(client: BeavoryClient, agent: AgentInfo): { tools: readonly ToolInfo[] | null; problem: string } {
-  const [tools, setTools] = useState<readonly ToolInfo[] | null>(null), [problem, setProblem] = useState("");
-  useEffect(() => {
-    let current = true;
-    setTools(null); setProblem("");
-    client.getAgent(agent.id).listTools().then(list => { if (current) setTools(list); }, error => { if (current) setProblem(errorOf(error).message); });
-    return () => { current = false; };
-  }, [client, agent]);
-  return { tools, problem };
-}
+
+const FromPlugin = ({ tool }: { tool: AgentTool }) => tool.plugin !== undefined && <p className="text-xs text-muted-foreground">Added by the plugin <code className="font-mono">{tool.plugin}</code></p>;

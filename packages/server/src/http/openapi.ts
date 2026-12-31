@@ -62,6 +62,10 @@ const tool = shape({
   name: string, description: string, inputJsonSchema: object, outputJsonSchema: object, progressJsonSchema: object,
   contextJsonSchema: object, payloadJsonSchema: object, responseJsonSchema: object,
 }, ["name", "description", "inputJsonSchema", "responseJsonSchema"]);
+const plugin = shape({
+  id: string, version: positiveInteger, attached: { type: "boolean" }, tools: array(tool),
+  hooks: array(shape({ event: string, kind: string }, ["event", "kind"])), capabilities: array(shape({ kind: string, id: string }, ["kind", "id"])),
+}, ["id", "version", "attached", "tools", "hooks", "capabilities"]);
 const agent = { type: "object", properties: { id: string, model: ref("ModelRef"), contextJsonSchema: nullableObject, links: object }, required: ["id", "model", "contextJsonSchema", "links"], additionalProperties: true };
 /** Ids sent before the first event, percent-encoded. */
 const idHeader = (description: string): Schema => ({ description, schema: string });
@@ -140,13 +144,14 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
   if (path.endsWith("/state/stream") || /\/agents\/:agentId\/stream$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
-  if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(dispose|abort|signals)$/.test(path)) return { status: 204 };
+  if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(dispose|abort|signals|attach|detach)$/.test(path)) return { status: 204 };
   if (method === "POST" && /\/(follow-up|resume|recover)$/.test(path)) return { status: 202, schema: ref("ExecutionReceipt") };
   if (method === "POST") return { status: /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
   if (path.endsWith("/state")) return { status: 200, schema: ref("State") };
   if (path === "/api/agents") return { status: 200, schema: array(agent) };
   if (path === "/api/agents/:agentId") return { status: 200, schema: agent };
   if (path.endsWith("/tools")) return { status: 200, schema: array(tool) };
+  if (path.endsWith("/plugins")) return { status: 200, schema: array(plugin) };
   if (path === "/api/graphs" || path === EVAL_SCORES + "/summary" || path === EVAL_SCORERS || path.endsWith("/models")) return { status: 200, schema: array(object) };
   if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps|runs\/:runId\/agents|datasets|cases|experiments|results|evals\/scores)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };

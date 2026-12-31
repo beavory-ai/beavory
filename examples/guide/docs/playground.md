@@ -45,11 +45,15 @@ The tab **Agent** holds what the next run uses:
 
 - **Agent**: choose another one here.
 - **Context**: the fields of the agent's `contextSchema`.
-- **Instructions**, **tools**, **plugins** and **limits** of the agent, to read. Change them in your code.
+- **Tools**: click one to read it, or to turn it off for the messages you send. An off tool is yellow.
+- **Plugins**: click one to see what it does, or to turn it off for everyone.
+- **Instructions** and **limits** of the agent, to read. Change them in your code.
 
-The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that plugins add are listed by name, with their plugin.
+The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that plugins add name their plugin.
 
-The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index.md) adds to an agent: its tools and the events it hooks into. Click a plugin to see which hooks can change or stop a run, which only watch, and what the plugin can ask a person. The page reads this from the agent's newest run, so run the agent once first, and again after you change its plugins. A plugin that only stores records is not listed. Add or remove plugins in your code.
+The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index.md) adds to an agent: its tools and the events it hooks into. Click a plugin to see which hooks can change or stop a run, which only watch, and what the plugin can ask a person. Add or remove plugins in your code.
+
+The switch **Enabled** in a plugin takes it off the running agent and puts it back. Unlike a tool, it changes the agent for everyone who uses it, so the page asks first: with an approval plugin off, refunds run without a question. New runs go without the plugin, and a run that waits for an answer may not go on until the plugin is back. A restart of the server turns every plugin on again. A server with sign-in refuses the switch unless you [allow it](server/auth.md#who-may-turn-plugins-off).
 
 **Settings** has the theme of the page: the one of your device, light or dark.
 

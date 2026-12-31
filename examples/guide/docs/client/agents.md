@@ -34,6 +34,8 @@ The outcome's `status` is `completed` for a normal answer. It can also be `stopp
 
 `agent.info()` returns the Agent's descriptor, with `contextJsonSchema`, the JSON Schema of the `context` it takes (`null` without a `contextSchema`). `agent.listTools()` returns its tools with their JSON Schemas, for example to show them in a UI: `inputJsonSchema` and `responseJsonSchema` always, and `outputJsonSchema`, `progressJsonSchema`, `contextJsonSchema` and `payloadJsonSchema` when the tool declares them.
 
+`agent.plugins.list()` returns the plugins of the Agent's Controller, with the tools each adds and the events it hooks into. `agent.plugins.detach(id)` takes one off for everyone who uses the Agent and `agent.plugins.attach(id)` puts it back, when the server [allows it](../server/auth.md#who-may-turn-plugins-off).
+
 ## Stream an Agent run
 
 `stream()` opens an SSE response and yields a state snapshot for each change:

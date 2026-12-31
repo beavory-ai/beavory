@@ -31,9 +31,10 @@ export class Beavory<
     for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
     const config = options.server ?? {};
-    fields(config, ["prefix", "openapiPath", "auth", "exposeErrors", "fastifyOptions", "configure"]);
+    fields(config, ["prefix", "openapiPath", "auth", "exposeErrors", "managePlugins", "fastifyOptions", "configure"]);
     const auth = snapshotAuth(config.auth);
-    if (config.exposeErrors !== undefined && typeof config.exposeErrors !== "boolean") invalid("Expected server.exposeErrors to be a boolean");
+    for (const name of ["exposeErrors", "managePlugins"] as const)
+      if (config[name] !== undefined && typeof config[name] !== "boolean") invalid(`Expected server.${name} to be a boolean`);
     if (config.configure !== undefined && typeof config.configure !== "function") invalid("Expected server.configure to be a function");
     if (config.fastifyOptions !== undefined && (!config.fastifyOptions || typeof config.fastifyOptions !== "object" || Array.isArray(config.fastifyOptions)))
       invalid("Expected server.fastifyOptions to be an object");

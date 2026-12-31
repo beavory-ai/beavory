@@ -155,6 +155,8 @@ export interface InterruptRecord {
   revision: number;
 }
 
+export type EventKind = "notification" | "transformation" | "decision" | "barrier";
+
 export interface EventContext {
   controllerId?: string;
   agentId?: string;

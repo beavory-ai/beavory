@@ -22,6 +22,9 @@ test("handles are local and all runtime methods map to the existing routes", asy
   const cases: [() => Promise<unknown>, string, string, unknown?][] = [
     [() => client.listAgents(), "GET", "/api/agents"],
     [() => agent.info(), "GET", A], [() => agent.listTools(), "GET", A + "/tools"],
+    [() => agent.plugins.list(), "GET", A + "/plugins"],
+    [() => agent.plugins.attach("team:guard"), "POST", A + "/plugins/team%3Aguard/attach", {}],
+    [() => agent.plugins.detach("team:guard"), "POST", A + "/plugins/team%3Aguard/detach", {}],
     [() => agent.generate("hi", { model: "m" }), "POST", A + "/generate", { input: "hi", options: { model: "m" } }],
     [() => agent.generate("hi", { outputSchema: count }), "POST", A + "/generate", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
     [() => agent.stream("hi", { outputSchema: count }).catch(() => undefined), "POST", A + "/stream", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],

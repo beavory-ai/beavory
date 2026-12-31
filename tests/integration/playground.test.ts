@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import Database from "libsql";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { z } from "zod";
-import { Agent, Controller, createTool, MemoryStorage } from "@beavory/core";
+import { Agent, Controller, createTool, MemoryStorage, tool, type PluginContext } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { defineScorer, Evals } from "@beavory/evals";
 import { defineNodeInterruption, END, Graph, last } from "@beavory/graph";
@@ -217,7 +217,7 @@ test("another page of the menu keeps the draft", async context => {
   const { page, errors } = opened;
   await composer(page).fill("half a message");
   await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await page.getByText("This agent has no tools of its own.").first().waitFor();
+  await page.getByText("This agent has no tools.").first().waitFor();
   expect(new URL(page.url()).pathname).toBe("/tools");
   expect(await composer(page).isVisible()).toBe(false);
   await page.goBack();
@@ -564,24 +564,18 @@ test("a model call in the trace opens what the model was given", async context =
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
-test("the plugins page tells what a plugin added once the agent ran, and a chosen theme stays", async context => {
+test("the plugins page tells what a plugin adds before the agent ran, and a chosen theme stays", async context => {
   const folder = await directory();
   const server = await start(SERVER, [], { BEAVORY_FIXTURE_DB: join(folder, "db"), BEAVORY_FIXTURE_EFFECT: join(folder, "effect"), BEAVORY_FIXTURE_SUSPEND: "tool" });
   const opened = await openPage(server.url);
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened;
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
-  await page.getByRole("main").getByText("Run this agent once to see its plugins.").waitFor();
-  await page.getByRole("button", { name: "Agents", exact: true }).click();
-  await page.getByRole("row", { name: "assistant" }).click();
-  await send(page, "Do the work");
-  await page.getByRole("button", { name: "Approve" }).waitFor();
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await page.getByRole("row", { name: "work Added by the plugin approval" }).waitFor();
-  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByRole("button", { name: "approval", exact: true }).click();
   await page.getByRole("dialog", { name: "approval" }).getByText("tool.before").waitFor();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page.getByRole("row", { name: "work Persist one effect Added by the plugin approval" }).waitFor();
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor), light = await background();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const choose = async (name: string) => { await page.getByRole("combobox", { name: "Theme" }).click(); await page.getByRole("option", { name }).click(); };
@@ -739,6 +733,51 @@ test("a tool that is switched off is not given to the model until it is on again
   await send(page, "Two");
   await page.getByText("Second.").waitFor();
   expect(model.calls.map(({ tools }) => tools.map(({ name }) => name))).toEqual([["find_order"], ["find_order", "refund_order"]]);
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("a plugin that is turned off no longer acts and takes its tools with it, until it is on again", async context => {
+  const work = (name: string) => createTool({ name, description: name, inputSchema: z.object({}), execute: () => null });
+  const model = new MockModel([{ text: "First." }, { text: "Second." }]);
+  const guard = { id: "guard", setup(plugin: PluginContext) { plugin.tools.register(work("check")); plugin.hook(tool.before, () => { }); } };
+  const agent = new Agent({ id: "store", model, tools: { find_order: work("find_order") } });
+  const host = await new Beavory({ controllers: [new Controller({ id: "store", agent, plugins: [guard] })] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/store");
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, badge = page.getByRole("button", { name: "guard", exact: true }), check = page.getByRole("button", { name: "check", exact: true });
+  const close = async (name: string) => { await page.keyboard.press("Escape"); await page.getByRole("dialog", { name }).waitFor({ state: "hidden" }); };
+  // Its tool is off for the next messages, which the server would refuse once the tool is gone.
+  await check.click();
+  await page.getByRole("dialog", { name: "check" }).getByRole("switch", { name: "Enabled" }).click();
+  await close("check");
+  await badge.click();
+  const drawer = page.getByRole("dialog", { name: "guard", exact: true }), enabled = drawer.getByRole("switch", { name: "Enabled" });
+  const confirm = page.getByRole("alertdialog", { name: "Turn off guard for everyone?" });
+  await enabled.click();
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await confirm.waitFor({ state: "hidden" });
+  expect(await enabled.getAttribute("aria-checked")).toBe("true");
+  await enabled.click();
+  await confirm.getByRole("button", { name: "Turn off" }).click();
+  await expect.poll(() => enabled.getAttribute("aria-checked")).toBe("false");
+  await confirm.waitFor({ state: "hidden" });
+  await close("guard");
+  await check.waitFor({ state: "detached" });
+  expect(await badge.getAttribute("title")).toBe("Off");
+  await send(page, "One");
+  await page.getByText("First.").waitFor();
+  await badge.click();
+  await enabled.click();
+  await expect.poll(() => enabled.getAttribute("aria-checked")).toBe("true");
+  await close("guard");
+  await check.waitFor();
+  await check.click();
+  await page.getByRole("dialog", { name: "check" }).getByRole("switch", { name: "Enabled" }).click();
+  await close("check");
+  await send(page, "Two");
+  await page.getByText("Second.").waitFor();
+  expect(model.calls.map(({ tools }) => tools.map(({ name }) => name))).toEqual([["find_order"], ["find_order", "check"]]);
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 

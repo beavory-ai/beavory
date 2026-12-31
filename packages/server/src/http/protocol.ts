@@ -60,6 +60,7 @@ export const ROUTE_PARAM = {
   GRAPH_ID: "graphId",
   RUN_ID: "runId",
   CALL_ID: "callId",
+  PLUGIN_ID: "pluginId",
   DATASET_ID: "datasetId",
   CASE_ID: "caseId",
   EXPERIMENT_ID: "experimentId",

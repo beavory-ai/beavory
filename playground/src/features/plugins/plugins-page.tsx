@@ -70,7 +70,7 @@ function Plugins({ client, agent, onChanged, children }: Source & { children: (p
     <>
       {children(plugins, id => { setId(id); setOpen(true); })}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="gap-0 data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
+        <SheetContent className="gap-0">
           {shown && <PluginDetails key={shown.id} plugin={shown} agentId={agent.id} onSwitch={async on => {
             const all = client.getAgent(agent.id).plugins;
             await (on ? all.attach(shown.id) : all.detach(shown.id));
@@ -102,11 +102,11 @@ function PluginDetails({ plugin, agentId, onSwitch }: { plugin: PluginInfo; agen
         </label>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
-        <Part title="Tools it adds"><Names names={named("tool")} /></Part>
-        <Part title="Hooks that can change or stop the run"><Names names={acts.map(({ event }) => event)} /></Part>
-        <Part title="Hooks that only watch"><Names names={watches.map(({ event }) => event)} /></Part>
-        <Part title="Questions it can ask a person"><Names names={named("interruption")} /></Part>
-        {others.length > 0 && <Part title="Also registers"><Names names={others.map(({ kind, id }) => `${kind}: ${id.startsWith(plugin.id + ":") ? id.slice(plugin.id.length + 1) : id}`)} /></Part>}
+        <Part title="Tools it adds" names={named("tool")} />
+        <Part title="Hooks that can change or stop the run" names={acts.map(({ event }) => event)} />
+        <Part title="Hooks that only watch" names={watches.map(({ event }) => event)} />
+        <Part title="Questions it can ask a person" names={named("interruption")} />
+        <Part title="Also registers" names={others.map(({ kind, id }) => `${kind}: ${id.startsWith(plugin.id + ":") ? id.slice(plugin.id.length + 1) : id}`)} />
       </div>
       {leaving && <Confirm title={`Turn off ${plugin.id} for everyone?`} action="Turn off" onConfirm={() => onSwitch(false)} onClose={() => setLeaving(false)}
         text={`Every new run of ${agentId} goes without it, whoever starts it, until it is turned on again or the server restarts.${acts.length ? " What it checks or blocks is no longer checked or blocked." : ""} A run that waits for an answer may not go on before then.`} />}
@@ -114,8 +114,8 @@ function PluginDetails({ plugin, agentId, onSwitch }: { plugin: PluginInfo; agen
   );
 }
 
-function Part({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="flex flex-col gap-1"><h4 className="text-xs font-medium text-muted-foreground">{title}</h4>{children}</section>;
+function Part({ title, names }: { title: string; names: readonly string[] }) {
+  return names.length > 0 && <section className="flex flex-col gap-1"><h4 className="text-xs font-medium text-muted-foreground">{title}</h4><Names names={names} /></section>;
 }
 function Names({ names }: { names: readonly string[] }) {
   if (!names.length) return <span className="text-muted-foreground">None</span>;

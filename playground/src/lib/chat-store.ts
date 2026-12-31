@@ -6,6 +6,8 @@ import {
 const RETRY_MS = 1_000;
 /** How often it asks whether a run that somebody answered or continued has ended. */
 const RELEASE_MS = 5_000;
+/** How long a message sent into the running answer waits to hear that it left the queue. */
+const UNQUEUE_MS = 5_000;
 const MAX_RETRY_MS = 15_000;
 /** A browser opens at most six connections to one address, shared by all its tabs, and each followed chat holds one. */
 const MAX_FOLLOWED_CHATS = 3;
@@ -28,12 +30,16 @@ const OWN_SESSION = { createdBy: "playground" };
 export type MessageData = NonNullable<CreateThreadOptions["messages"]>[number];
 export type Interrupt = NonNullable<State["interrupt"]>;
 export interface ChatError { code: string; message: string }
+/** A message that waits behind the running answer. `joining`: it was sent into that answer, which has not read it yet. */
+export interface QueuedMessage { id: string; content: MessageData["content"]; joining: boolean }
 export interface ChatView {
   threadId: string | null;
   state: State | null;
   connection: "live" | "reconnecting" | "closed";
   /** The run is going on without this chat's Session: another window drives it, or its server was lost. */
   detached: boolean;
+  /** The oldest first. Those sent before the page was loaded again are only in `state.queuedInputs`. */
+  queue: readonly QueuedMessage[];
   /** Why the chat closed by itself; a failed action rejects instead. */
   error: ChatError | null;
 }
@@ -48,6 +54,10 @@ export interface Chat {
   /** Continues the last run after it failed or was cut off; a finished tool does not run again. */
   recover(): Promise<void>;
   stop(): Promise<void>;
+  /** Takes a waiting message back. */
+  unqueue(id: string): void;
+  /** Sends a waiting message into the running answer: the model reads it before its next request. */
+  sendNow(id: string): Promise<void>;
   /** Stops following; a run continues on the server. */
   close(): void;
   /** `null` before the first message, and always for an agent without Sessions. */
@@ -61,7 +71,7 @@ abstract class BaseChat {
   protected readonly closing = new AbortController();
   private readonly listeners = new Set<() => void>();
   constructor(protected readonly agent: AgentClient, threadId: string | null) {
-    this.view = { threadId, state: null, connection: "live", detached: false, error: null };
+    this.view = { threadId, state: null, connection: "live", detached: false, queue: [], error: null };
   }
   get(): ChatView { return this.view; }
   subscribe(listener: () => void): () => void {
@@ -95,10 +105,14 @@ class Activity {
   async wait(): Promise<void> { await this.resumed?.promise; }
 }
 
+/** `joining`: the messages there were when it was sent into the running answer. */
+interface Sent { input: MessageData; options: SendOptions; control: AbortController; joining: ReadonlySet<string> | null; received: boolean }
+
 class SessionChat extends BaseChat implements Chat {
   session: SessionClient | null = null;
   private opening: Promise<SessionClient> | undefined;
   private following = false;
+  private sent: Sent[] = [];
   constructor(agent: AgentClient, threadId: string | null, private readonly activity: Activity, private readonly memory: Memory) {
     super(agent, threadId);
     if (threadId !== null) void this.follow();
@@ -111,7 +125,61 @@ class SessionChat extends BaseChat implements Chat {
     // The page may not have heard yet that its own run ended, so the server says whether one still runs.
     if (known && (!this.view.state || isRunning(this.view.state)) && (await session.info()).idle && isRunning(await session.state.get()))
       throw new Error("This chat is being answered from another window. Send your message when that is done.");
-    await session.followUp(input, options);
+    await this.queue(session, input, options);
+  }
+  unqueue(id: string): void {
+    const message = this.take(id);
+    if (!message) return;
+    this.sent = this.sent.filter(other => other !== message);
+    this.update({ queue: this.waiting(this.view.state) });
+  }
+  async sendNow(id: string): Promise<void> {
+    const { state } = this.view, message = this.session && state && this.take(id);
+    if (!message) return;
+    message.joining = new Set(state.messages.map(({ id }) => id));
+    this.update({ queue: this.waiting(state) });
+    // Out of the queue first, or it could start on its own as well.
+    await this.until(now => now.queuedInputs < state.queuedInputs);
+    try { await this.session!.sendSignal({ content: message.input.content }); }
+    catch (error) {
+      this.sent = this.sent.filter(other => other !== message);
+      await this.queue(this.session!, message.input, message.options);
+      throw error;
+    }
+  }
+  /** Calls a waiting message back from the server. */
+  private take(id: string): Sent | undefined {
+    const shown = new Set(this.view.queue.map(({ id }) => id));
+    // The others started or were dropped with a failed run. The next count is late, and must not bring one back.
+    this.sent = this.sent.filter(({ input, received }) => shown.has(input.id) || !received);
+    const message = this.sent.find(({ input, joining }) => input.id === id && !joining);
+    message?.control.abort(STOP_REASON);
+    return message;
+  }
+  private async queue(session: SessionClient, input: MessageData, options: SendOptions): Promise<void> {
+    const message: Sent = { input, options, control: new AbortController(), joining: null, received: false };
+    this.sent.push(message);
+    try { await session.followUp(input, { ...options, signal: message.control.signal }); message.received = true; }
+    catch (error) { this.sent = this.sent.filter(other => other !== message); throw error; }
+    finally { this.update({ queue: this.waiting(this.view.state) }); }
+  }
+  /** The server tells only how many wait. They start in the order they were sent, so those are the last ones. */
+  private waiting(state: State | null): QueuedMessage[] {
+    if (!state) return [];
+    const started = new Set(state.messages.map(({ id }) => id));
+    const joining = this.sent.filter(({ joining, input }) => joining && isRunning(state)
+      && !state.messages.some(({ id, role, content }) => role === "user" && !joining.has(id) && JSON.stringify(content) === JSON.stringify(input.content)));
+    const queued = this.sent.filter(message => !message.joining && !started.has(message.input.id));
+    this.sent = [...joining, ...queued];
+    return [...joining, ...state.queuedInputs ? queued.slice(-state.queuedInputs) : []]
+      .map(({ input: { id, content }, joining }) => ({ id, content, joining: joining !== null }));
+  }
+  private async until(check: (state: State) => boolean): Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const look = () => { if (this.view.state && check(this.view.state)) resolve(); };
+    const stop = this.subscribe(look);
+    look();
+    try { await Promise.race([promise, sleep(UNQUEUE_MS, this.closing.signal)]); } finally { stop(); }
   }
   async answer(interrupt: Interrupt, value: JsonValue): Promise<void> {
     await (await this.open()).resume({ interrupt, value });
@@ -166,7 +234,7 @@ class SessionChat extends BaseChat implements Chat {
           // Asked when a run begins to show, not at each of its events.
           const detached = isRunning(state) && (running ? this.view.detached : (await session.info()).idle);
           running = isRunning(state);
-          this.update({ detached, state, threadId: state.threadId ?? this.view.threadId, connection: "live" });
+          this.update({ detached, state, queue: this.waiting(state), threadId: state.threadId ?? this.view.threadId, connection: "live" });
         }
       } catch (error) {
         if (signal.aborted) return;
@@ -200,6 +268,9 @@ class MemoryChat extends BaseChat implements Chat {
   }
   async recover(): Promise<void> { throw new Error("This agent stores no run to continue"); }
   async stop(): Promise<void> { await this.stream?.abort(STOP_REASON); }
+  /** It has no queue: a message is refused while the agent answers. */
+  unqueue(): void { }
+  async sendNow(): Promise<void> { }
   override close(): void {
     super.close();
     void this.stop().catch(() => { });

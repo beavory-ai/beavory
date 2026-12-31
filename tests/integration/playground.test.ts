@@ -736,6 +736,34 @@ test("a tool that is switched off is not given to the model until it is on again
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
+test("messages behind a running answer are shown, and one is taken back and one sent into the answer", async context => {
+  const gate = Promise.withResolvers<void>();
+  const model = new MockModel([{ text: "First.", gate: gate.promise }, { text: "Second." }]);
+  const host = await new Beavory({ controllers: [new Controller({ id: "queue", agent: new Agent({ id: "queue", model }) })] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/queue");
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, waiting = page.getByRole("list", { name: "Waiting messages" });
+  await send(page, "Plan a trip");
+  await page.getByRole("button", { name: "Stop" }).waitFor();
+  await send(page, "By train");
+  await waiting.getByText("By train").waitFor();
+  await send(page, "In March");
+  const march = waiting.getByRole("listitem").filter({ hasText: "In March" });
+  await march.waitFor();
+  await waiting.getByRole("listitem").filter({ hasText: "By train" }).getByRole("button", { name: "Cancel this message" }).click();
+  await waiting.getByText("By train").waitFor({ state: "detached" });
+  await march.getByRole("button", { name: "Send now" }).click();
+  await march.getByText("Read at the next step").waitFor();
+  gate.resolve();
+  await page.getByText("Second.").waitFor();
+  await waiting.waitFor({ state: "detached" });
+  expect(model.calls).toHaveLength(2);
+  expect(JSON.stringify(model.calls[1])).toContain("In March");
+  expect(JSON.stringify(model.calls[1])).not.toContain("By train");
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
 test("a plugin that is turned off no longer acts and takes its tools with it, until it is on again", async context => {
   const work = (name: string) => createTool({ name, description: name, inputSchema: z.object({}), execute: () => null });
   const model = new MockModel([{ text: "First." }, { text: "Second." }]);

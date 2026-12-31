@@ -83,7 +83,7 @@ function Tools({ client, agent, changes, choice, children }: Source & { choice?:
     <>
       {children(tools, tool => { setShown(tool); setOpen(true); })}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="gap-0 data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
+        <SheetContent className="gap-0 data-[side=right]:sm:max-w-md">
           {shown && <ToolDetails key={shown.name} tool={shown} choice={choice} />}
         </SheetContent>
       </Sheet>

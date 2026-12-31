@@ -43,5 +43,5 @@ export const statusName = (status: string): string => status === "suspended" ? "
 export function StatusIcon({ status, label = false }: { status: string; label?: boolean }) {
   const [Icon, color] = STATUSES[status] ?? [];
   const name = label ? { role: "img", "aria-label": statusName(status) } : { "aria-hidden": true };
-  return Icon ? <Icon {...name} className={"size-4 shrink-0 " + color} /> : <Spinner {...name} className="size-4 shrink-0 text-kind-tool" />;
+  return Icon ? <Icon {...name} className={"size-4 shrink-0 " + color} /> : <Spinner {...name} className="size-4 shrink-0 text-running" />;
 }

@@ -8,6 +8,7 @@ import { Marker, MarkerContent } from "@/components/ui/marker";
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { QueuedMessages } from "@/features/chat/queued-messages";
 import { Approval, problemOf } from "@/features/chat/approval";
 import { Composer } from "@/features/chat/composer";
 import { ModelPicker } from "@/features/chat/model-picker";
@@ -48,7 +49,7 @@ interface Props {
 }
 
 export function ChatScreen({ client, active, agent, chat, store, options, settings, onSettings, onEdited, onSent, onShowRun }: Props) {
-  const { state, connection, detached, error, threadId } = useStore(chat);
+  const { state, connection, detached, queue, error, threadId } = useStore(chat);
   const [editProblem, setEditProblem] = useState("");
   const stored = agent.links.sessions !== undefined;
   const entries = useMemo(() => state ? transcript(state) : [], [state]);
@@ -125,7 +126,11 @@ export function ChatScreen({ client, active, agent, chat, store, options, settin
           onSend={async (text, files) => { await chat.send(userMessage(text, files), await options()); onSent(); }} onStop={() => chat.stop()}
           controls={attempt => <ModelPicker store={store} agent={agent} settings={settings} onSettings={onSettings} attempt={attempt} />}>
           {connection === "reconnecting" && <p role="status" className="text-xs text-muted-foreground">Reconnecting to the server</p>}
-          {!!state?.queuedInputs && <p role="status" className="text-xs text-muted-foreground">Queued: {state.queuedInputs}. Sent when the agent is free.</p>}
+          <QueuedMessages queue={queue} count={state?.queuedInputs ?? 0} onCancel={id => chat.unqueue(id)}
+            onSendNow={running && !detached && !state?.interrupt ? async id => {
+              setEditProblem("");
+              try { await chat.sendNow(id); } catch (problem) { setEditProblem(errorOf(problem).message); }
+            } : undefined} />
         </Composer>
       </div>
     </div>

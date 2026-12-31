@@ -98,6 +98,36 @@ it("queues a message sent while the agent is running", async () => {
   await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: b", "assistant: Two"]));
 });
 
+const queued = (view: ChatView) => view.queue.map(({ content, joining }) => [content[0]?.type === "text" && content[0].text, joining]);
+
+it("shows the waiting messages, and takes one back without touching the others or the run", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, info } = await start([{ text: "One", gate: gate.promise }, { text: "Two" }]);
+  const chat = store.open(info, null);
+  for (const text of ["a", "b", "c"]) await chat.send(say(text));
+  await until(chat, view => expect(queued(view)).toEqual([["b", false], ["c", false]]));
+  chat.unqueue(chat.get().queue[0]!.id);
+  expect(queued(chat.get())).toEqual([["c", false]]);
+  await until(chat, view => expect(view.state?.queuedInputs).toBe(1));
+  gate.resolve();
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: c", "assistant: Two"]));
+  expect(chat.get().queue).toEqual([]);
+});
+
+it("sends a waiting message into the running answer, before those that wait", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { store, info, model } = await start([{ text: "One", gate: gate.promise }, { text: "Two" }, { text: "Three" }]);
+  const chat = store.open(info, null);
+  for (const text of ["a", "b", "c"]) await chat.send(say(text));
+  await until(chat, view => expect(queued(view)).toHaveLength(2));
+  await chat.sendNow(chat.get().queue[1]!.id);
+  expect(queued(chat.get())).toEqual([["c", true], ["b", false]]);
+  expect(model.calls).toHaveLength(1);
+  gate.resolve();
+  await until(chat, view => expect(texts(view)).toEqual(["user: a", "assistant: One", "user: c", "assistant: Two", "user: b", "assistant: Three"]));
+  expect(chat.get().queue).toEqual([]);
+});
+
 it("stop cancels the run", async () => {
   const { store, info } = await start([{ text: "never", gate: new Promise(() => { }) }]);
   const chat = store.open(info, null);

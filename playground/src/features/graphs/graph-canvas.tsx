@@ -10,7 +10,7 @@ import type { NodeStatus } from "@/lib/graph-progress";
 import type { TraceItem } from "@/lib/trace-tree";
 
 const STATUS_TEXT: Readonly<Record<NodeStatus, string>> = { running: "running", done: "done", waiting: "waiting for a person", failed: "failed" };
-const BORDERS: Readonly<Record<NodeStatus, string>> = { running: "border-kind-tool", done: "border-success/60", waiting: "border-warning", failed: "border-destructive" };
+const BORDERS: Readonly<Record<NodeStatus, string>> = { running: "border-running", done: "border-success/60", waiting: "border-warning", failed: "border-destructive" };
 const NODE_TYPES = { step: StepNode, dot: DotNode }, EDGE_TYPES = { aside: AsideLine };
 /** The handles of lines beside the nodes, on the right side of each. */
 const ASIDE = "aside";

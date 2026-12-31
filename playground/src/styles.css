@@ -35,6 +35,7 @@
   --color-warning: var(--warning);
   --color-kind-agent: var(--kind-agent);
   --color-kind-model: var(--kind-model);
+  --color-running: var(--running);
   --color-kind-tool: var(--kind-tool);
   --color-kind-node: var(--kind-node);
   --color-kind-plugin: var(--kind-plugin);
@@ -84,7 +85,8 @@
   --warning: light-dark(#A15C07, #FBBF24);
   --kind-agent: light-dark(#7C3AED, #A78BFA);
   --kind-model: light-dark(#C2410C, #FB923C);
-  --kind-tool: light-dark(#2563EB, #60A5FA);
+  --running: light-dark(#2563EB, #60A5FA);
+  --kind-tool: light-dark(#15803D, #4ADE80);
   --kind-node: light-dark(#0F766E, #2DD4BF);
   --kind-plugin: light-dark(#BE185D, #F472B6);
   --border: light-dark(#E6E6EA, #26262A);

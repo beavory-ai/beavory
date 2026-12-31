@@ -10,7 +10,8 @@ import { pathToFileURL } from "node:url";
 import { realpathSync } from "node:fs";
 const execute = promisify(execFile);
 const COMMAND_TIMEOUT_MS = 60000;
-const INSTALLED_CLI_TIMEOUT_MS = 180000;
+/** Packing and installing with npm took 39 to over 60 seconds on GitHub's Windows machines. */
+const INSTALL_TIMEOUT_MS = 180000;
 const DEBUG_LOG_TAIL_LINES = 80;
 
 it("installs packed libSQL without its optional driver or RAG peers", async () => {
@@ -81,7 +82,7 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
-}, 60000);
+}, INSTALL_TIMEOUT_MS);
 async function command(
   name: "npm" | "pnpm",
   args: string[],
@@ -325,7 +326,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
       retryDelay: 100,
     });
   }
-}, INSTALLED_CLI_TIMEOUT_MS);
+}, INSTALL_TIMEOUT_MS);
 it("loads the independently packed logger using the host SDK without installing core in the plugin environment", async () => {
   const root = await mkdtemp(join(tmpdir(), "beavory logger "));
   try {

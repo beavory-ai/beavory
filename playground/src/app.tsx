@@ -142,7 +142,7 @@ function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean;
   const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
     <SidebarMenuItem key={title}>
       <SidebarMenuButton tooltip={title} className="text-muted-foreground data-active:text-foreground" aria-label={route.page === "alerts" ? alerts.label : undefined} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
-      {route.page === "alerts" && alerts.text && <SidebarMenuBadge aria-hidden className="bg-primary text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">{alerts.text}</SidebarMenuBadge>}
+      {route.page === "alerts" && alerts.text && <SidebarMenuBadge aria-hidden className="bg-warning/15 text-warning peer-hover/menu-button:text-warning peer-data-active/menu-button:text-warning">{alerts.text}</SidebarMenuBadge>}
     </SidebarMenuItem>
   );
   return (

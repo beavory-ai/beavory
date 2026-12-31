@@ -37,6 +37,7 @@
   --color-kind-model: var(--kind-model);
   --color-kind-tool: var(--kind-tool);
   --color-kind-node: var(--kind-node);
+  --color-kind-plugin: var(--kind-plugin);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -85,6 +86,7 @@
   --kind-model: light-dark(#C2410C, #FB923C);
   --kind-tool: light-dark(#2563EB, #60A5FA);
   --kind-node: light-dark(#0F766E, #2DD4BF);
+  --kind-plugin: light-dark(#BE185D, #F472B6);
   --border: light-dark(#E6E6EA, #26262A);
   --input: light-dark(#D9D9DE, #333338);
   --ring: light-dark(#71717A, #8E8E96);

@@ -8,14 +8,14 @@ import { terminalOf } from "@/lib/terminal";
 import type { ToolPart } from "@/lib/transcript";
 
 const RUNNING = <LoaderIcon className="animate-spin motion-reduce:animate-none" />, WAITING = <CircleDashedIcon />;
-const DONE = <CheckIcon />, BAD = <XIcon className="text-destructive" />;
+const DONE = <CheckIcon className="text-success" />, BAD = <XIcon className="text-destructive" />;
 const STATUS: Readonly<Record<ToolPart["status"], { label: string; icon: React.ReactNode }>> = {
   none: { label: "no result", icon: WAITING },
   finished: { label: "finished", icon: DONE },
   pending: { label: "waiting", icon: WAITING },
   running: { label: "running", icon: RUNNING },
   resuming: { label: "continuing", icon: RUNNING },
-  suspended: { label: "needs an answer", icon: <HandIcon /> },
+  suspended: { label: "needs an answer", icon: <HandIcon className="text-warning" /> },
   succeeded: { label: "done", icon: DONE },
   failed: { label: "failed", icon: BAD },
   denied: { label: "denied", icon: BAD },
@@ -27,7 +27,7 @@ export function ToolStep({ tool }: { tool: ToolPart }) {
   const { label, icon } = STATUS[tool.status], terminal = terminalOf(tool);
   return (
     <Tool data-tool={tool.name}>
-      <ToolHeader name={tool.name} kind={terminal ? <TerminalIcon /> : <WrenchIcon />} status={label} icon={icon} />
+      <ToolHeader name={tool.name} kind={terminal ? <TerminalIcon className="text-kind-tool" /> : <WrenchIcon className="text-kind-tool" />} status={label} icon={icon} />
       <ToolContent>
         {terminal ? <Terminal {...terminal} isStreaming={tool.status === "running"} /> : <>
           <Json title="Input" value={tool.arguments ?? {}} />

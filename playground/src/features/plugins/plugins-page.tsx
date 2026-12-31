@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AgentInfo, BeavoryClient } from "@beavory/client";
 import { PlugIcon } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
-import { Badge } from "@/components/ui/badge";
+import { KindBadge, KindIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -21,7 +21,7 @@ export function PluginsPage({ client, store, agents }: Omit<Source, "agent"> & {
       {agents.length === 0 && <EmptyState icon={PlugIcon} title="This server has no agents" />}
       {agents.map(agent => (
         <section key={agent.id} aria-label={agent.id} className="flex min-w-0 flex-col gap-2">
-          <h3 className="font-medium">{agent.id}</h3>
+          <h3 className="flex items-center gap-2 font-medium"><KindIcon kind="agent" />{agent.id}</h3>
           <Plugins client={client} store={store} agent={agent}>{(plugins, open, at) => (
             <>
               <div className="bleed">
@@ -30,7 +30,7 @@ export function PluginsPage({ client, store, agents }: Omit<Source, "agent"> & {
                   <TableBody>
                     {plugins.map(plugin => (
                       <TableRow key={plugin.id} className="[&>td]:align-top [&>td]:whitespace-normal">
-                        <TableCell><Button variant="link" size="xs" className="h-auto max-w-full p-0 text-left font-mono whitespace-normal wrap-anywhere" onClick={() => open(plugin)}>{plugin.id}</Button></TableCell>
+                        <TableCell><span className="flex gap-2"><KindIcon kind="plugin" /><Button variant="link" size="xs" className="h-auto max-w-full p-0 text-left font-mono whitespace-normal wrap-anywhere" onClick={() => open(plugin)}>{plugin.id}</Button></span></TableCell>
                         <TableCell className="tabular-nums">{plugin.version}</TableCell>
                         <TableCell><Names names={plugin.tools} /></TableCell>
                         <TableCell><Names names={plugin.hooks.map(({ event }) => event)} /></TableCell>
@@ -54,7 +54,7 @@ export function PluginBadges(source: Source) {
     <Plugins {...source}>{(plugins, open) => (
       <ul className="flex flex-wrap gap-1.5">
         {plugins.map(plugin => (
-          <li key={plugin.id} className="min-w-0"><Badge variant="outline" className="max-w-full font-mono font-normal hover:bg-muted" render={<button type="button" onClick={() => open(plugin)} />}><span className="truncate">{plugin.id}</span></Badge></li>
+          <li key={plugin.id} className="min-w-0"><KindBadge kind="plugin" name={plugin.id} onClick={() => open(plugin)} /></li>
         ))}
       </ul>
     )}</Plugins>
@@ -77,7 +77,7 @@ function Plugins({ client, store, agent, children }: Source & { children: (plugi
         <SheetContent className="data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
           {shown && <>
             <SheetHeader className="border-b pr-12">
-              <SheetTitle className="font-mono text-sm wrap-anywhere">{shown.id}</SheetTitle>
+              <SheetTitle className="flex items-center gap-2 font-mono text-sm wrap-anywhere"><KindIcon kind="plugin" />{shown.id}</SheetTitle>
               <SheetDescription>Version {shown.version}, on {agent.id}</SheetDescription>
             </SheetHeader>
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">

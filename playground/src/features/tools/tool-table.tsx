@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentInfo, BeavoryClient, JsonObject, ToolInfo } from "@beavory/client";
-import { Badge } from "@/components/ui/badge";
+import { KindBadge, KindIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
@@ -10,7 +10,6 @@ import { usePlugins } from "@/hooks/use-plugins";
 import { errorOf, type ChatStore } from "@/lib/chat-store";
 import { json } from "@/lib/format";
 import { schemaFields } from "@/lib/schema-fields";
-import { cn } from "@/lib/utils";
 
 /** What a tool declares, in the order of its use; a tool that has no `Progress` and the like shows none. */
 const PARTS = [
@@ -30,7 +29,7 @@ export function ToolsPage({ client, store, agents }: { client: BeavoryClient; st
       <p className="text-muted-foreground">What each agent on this server can call. The server does not list the tools of plugins, so those come from the agent's newest run, by name only.</p>
       {agents.map(agent => (
         <section key={agent.id} className="flex min-w-0 flex-col gap-2">
-          <h3 className="font-medium">{agent.id}</h3>
+          <h3 className="flex items-center gap-2 font-medium"><KindIcon kind="agent" />{agent.id}</h3>
           <ToolTable client={client} store={store} agent={agent} />
         </section>
       ))}
@@ -50,7 +49,7 @@ export function ToolTable(source: Source) {
           <TableBody>
             {tools.map(tool => (
               <TableRow key={tool.name} className="[&>td]:align-top [&>td]:whitespace-normal">
-                <TableCell><Button variant="link" size="xs" className="h-auto max-w-full p-0 text-left font-mono whitespace-normal wrap-anywhere" onClick={() => open(tool)}>{tool.name}</Button></TableCell>
+                <TableCell><span className="flex gap-2"><KindIcon kind="tool" /><Button variant="link" size="xs" className="h-auto max-w-full p-0 text-left font-mono whitespace-normal wrap-anywhere" onClick={() => open(tool)}>{tool.name}</Button></span></TableCell>
                 <TableCell><p className="line-clamp-4 wrap-anywhere">{tool.description}</p></TableCell>
                 <TableCell><Fields schema={tool.inputJsonSchema} /></TableCell>
                 <TableCell><Fields schema={tool.outputJsonSchema} /></TableCell>
@@ -58,7 +57,7 @@ export function ToolTable(source: Source) {
             ))}
             {added.map(({ name, plugin }) => (
               <TableRow key={name} className="[&>td]:align-top [&>td]:whitespace-normal">
-                <TableCell className="font-mono text-xs wrap-anywhere">{name}</TableCell>
+                <TableCell className="font-mono text-xs wrap-anywhere"><span className="flex gap-2"><KindIcon kind="tool" />{name}</span></TableCell>
                 <TableCell colSpan={3} className="text-muted-foreground">Added by the plugin <code className="font-mono">{plugin}</code></TableCell>
               </TableRow>
             ))}
@@ -74,16 +73,11 @@ interface Choice { disabled: readonly string[]; onDisabled: (names: readonly str
 
 /** Only the names, for a side column: a description can be long. A tool's drawer turns it off and on. */
 export function ToolBadges({ disabled, onDisabled, ...source }: Source & Choice) {
-  const badge = (name: string, look: "outline" | "secondary", open: () => void) => (
-    <li key={name} className="min-w-0">
-      <Badge variant={look} title={disabled.includes(name) ? "Off" : undefined} className={cn("max-w-full font-mono font-normal hover:bg-muted", disabled.includes(name) && "text-muted-foreground line-through")} render={<button type="button" onClick={open} />}><span className="truncate">{name}</span></Badge>
-    </li>
-  );
+  const badge = (tool: ToolInfo | AddedTool, open: (tool: ToolInfo | AddedTool) => void) => <li key={tool.name} className="min-w-0"><KindBadge kind="tool" name={tool.name} off={disabled.includes(tool.name)} onClick={() => open(tool)} /></li>;
   return (
     <Tools {...source} choice={{ disabled, onDisabled }}>{(tools, open, added) => (
       <ul className="flex flex-wrap gap-1.5">
-        {tools.map(tool => badge(tool.name, "outline", () => open(tool)))}
-        {added.map(tool => badge(tool.name, "secondary", () => open(tool)))}
+        {[...tools, ...added].map(tool => badge(tool, open))}
       </ul>
     )}</Tools>
   );
@@ -114,7 +108,7 @@ function ToolDetails({ tool, choice }: { tool: ToolInfo | AddedTool; choice?: Ch
   return (
     <>
       <SheetHeader className="gap-1.5 px-5 pt-5 pr-14 pb-4">
-        <SheetTitle className="font-mono text-base font-semibold wrap-anywhere">{tool.name}</SheetTitle>
+        <SheetTitle className="flex items-center gap-2 font-mono text-base font-semibold wrap-anywhere"><KindIcon kind="tool" />{tool.name}</SheetTitle>
         <SheetDescription className="whitespace-pre-wrap wrap-anywhere">{"plugin" in tool ? <>Added by the plugin <code className="font-mono">{tool.plugin}</code></> : tool.description}</SheetDescription>
       </SheetHeader>
       <div className="flex min-h-10 shrink-0 items-center border-b px-5 pb-3">

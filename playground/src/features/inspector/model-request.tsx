@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ModelAttemptData, ThreadClient } from "@beavory/client";
-import { Badge } from "@/components/ui/badge";
+import { KindBadge } from "@/components/marks";
 import { Json } from "@/features/chat/code";
 import { Box, MessageBox, SystemBox } from "@/features/inspector/box";
 import { errorOf } from "@/lib/chat-store";
@@ -46,7 +46,7 @@ export function Prompt({ request: { view, why, problem }, call, run }: { request
       {tools.length > 0 && (
         <Box title="Tools" preview={tools.map(({ name }) => name).join(", ")}>
           <ul className="flex flex-wrap gap-1.5">
-            {tools.map(({ name, plugin }) => <li key={name} className="min-w-0"><Badge variant="outline" className="max-w-full font-mono font-normal"><span className="truncate">{name}</span>{plugin && <span className="truncate text-muted-foreground">{plugin}</span>}</Badge></li>)}
+            {tools.map(({ name, plugin }) => <li key={name} className="min-w-0"><KindBadge kind="tool" name={name}>{plugin && <span className="truncate text-muted-foreground">{plugin}</span>}</KindBadge></li>)}
           </ul>
         </Box>
       )}

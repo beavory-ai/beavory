@@ -3,6 +3,7 @@ import type { AgentInfo, BeavoryClient } from "@beavory/client";
 import { ActivityIcon } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
+import { KindIcon } from "@/components/marks";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RunChart } from "@/features/dashboard/run-chart";
 import { NotStored } from "@/features/system/not-stored";
@@ -42,7 +43,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
       {value && <>
         <dl className="-mx-4 grid shrink-0 grid-cols-2 gap-px border-y bg-border lg:grid-cols-4">
           <Tile label="Runs">{tokens(value.all.runs)}</Tile>
-          <Tile label="Failed or cut off" note={value.all.runs > 0 ? share.format(value.all.failed / value.all.runs) : undefined}>{tokens(value.all.failed)}</Tile>
+          <Tile label="Failed or cut off" bad={value.all.failed > 0} note={value.all.runs > 0 ? share.format(value.all.failed / value.all.runs) : undefined}>{tokens(value.all.failed)}</Tile>
           <Tile label="Median time of an agent run">{duration(value.agents.medianMs) || "–"}</Tile>
           <Tile label="Tokens of agents">{tokens(value.agents.tokens) || "–"}</Tile>
         </dl>
@@ -55,7 +56,7 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
                 <TableBody>
                   {value.sources.map(({ kind, id, totals }) => (
                     <TableRow key={kind + id} className="cursor-pointer" onClick={() => open(kind, id)}>
-                      <TableCell className="max-w-64 truncate"><button type="button" className="rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{id}</button></TableCell>
+                      <TableCell><span className="flex max-w-64 items-center gap-2"><KindIcon kind={kind === "agents" ? "agent" : "graph"} /><button type="button" className="truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{id}</button></span></TableCell>
                       <TableCell className="text-muted-foreground">{kind === "agents" ? "Agent" : "Graph"}</TableCell>
                       <TableCell className="text-right tabular-nums">{tokens(totals.runs)}</TableCell>
                       <TableCell className={"text-right tabular-nums" + (totals.failed ? " text-destructive" : "")}>{tokens(totals.failed)}</TableCell>
@@ -79,6 +80,6 @@ export function DashboardPage({ client, agents, show }: { client: BeavoryClient;
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return <section aria-label={title} className="flex min-w-0 flex-col gap-2"><h3 className="font-medium">{title}</h3>{children}</section>;
 }
-function Tile({ label, note, children }: { label: string; note?: string; children: React.ReactNode }) {
-  return <div className="flex flex-col gap-2 bg-background px-4 py-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="flex items-baseline gap-2"><span className="text-2xl font-medium tracking-tight tabular-nums">{children}</span>{note && <span className="text-muted-foreground">{note}</span>}</dd></div>;
+function Tile({ label, note, bad = false, children }: { label: string; note?: string; bad?: boolean; children: React.ReactNode }) {
+  return <div className="flex flex-col gap-2 bg-background px-4 py-3"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="flex items-baseline gap-2"><span className={"text-2xl font-medium tracking-tight tabular-nums" + (bad ? " text-destructive" : "")}>{children}</span>{note && <span className="text-muted-foreground">{note}</span>}</dd></div>;
 }

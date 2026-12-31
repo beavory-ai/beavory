@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { BotIcon } from "lucide-react";
 import type { AgentInfo, BeavoryClient } from "@beavory/client";
 import { EmptyState } from "@/components/empty-state";
-import { StatusIcon, statusName } from "@/components/marks";
+import { KindIcon, StatusIcon, statusName } from "@/components/marks";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Problem } from "@/features/evals/parts";
 import { usePolled } from "@/hooks/use-polled";
@@ -24,7 +24,7 @@ export function AgentList({ client, agents, onOpen }: { client: BeavoryClient; a
             const run = runs?.get(id), status = run && statusOf(run);
             return (
               <TableRow key={id} className="cursor-pointer" onClick={() => onOpen(id)}>
-                <TableCell><button type="button" className="max-w-64 truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{id}</button></TableCell>
+                <TableCell><span className="flex items-center gap-2"><KindIcon kind="agent" /><button type="button" className="max-w-64 truncate rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">{id}</button></span></TableCell>
                 <TableCell>{model.modelId}</TableCell>
                 <TableCell className="max-w-96 truncate text-muted-foreground">{instructions.sections.map(({ content }) => content).join(" ").trim() || "–"}</TableCell>
                 <TableCell className="text-muted-foreground">{status ? <span className="flex items-center gap-2"><StatusIcon status={status} />{statusName(status)}, {time(run.startedAt)}</span> : "–"}</TableCell>

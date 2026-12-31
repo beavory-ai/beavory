@@ -3,10 +3,10 @@ import { ListTreeIcon, PencilIcon, RefreshCwIcon } from "lucide-react";
 import { Reasoning } from "@/components/ai-elements/reasoning";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { IconAction } from "@/components/icon-action";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Json } from "@/features/chat/code";
 import { Markdown } from "@/features/chat/markdown";
 import { Media } from "@/features/chat/media";
@@ -44,15 +44,11 @@ function Actions({ text, run, onAgain, onShowRun }: { text: string } & AnswerAct
   return (
     <MessageFooter className="-ml-1.5 flex-wrap gap-0.5 px-0 font-normal">
       {text && <CodeBlockCopyButton value={text} />}
-      {onAgain && <Action label="Run again" hint="Runs the same message in a copy. This chat stays as it is." disabled={busy} onClick={() => { setBusy(true); void onAgain().finally(() => setBusy(false)); }}><RefreshCwIcon /></Action>}
-      {onShowRun && <Action label="Show trace" hint="Show trace" onClick={onShowRun}><ListTreeIcon /></Action>}
+      {onAgain && <IconAction label="Run again" hint="Runs the same message in a copy. This chat stays as it is." disabled={busy} onClick={() => { setBusy(true); void onAgain().finally(() => setBusy(false)); }}><RefreshCwIcon /></IconAction>}
+      {onShowRun && <IconAction label="Show trace" onClick={onShowRun}><ListTreeIcon /></IconAction>}
       {run}
     </MessageFooter>
   );
-}
-
-function Action({ label, hint, ...props }: { label: string; hint: string } & ComponentProps<typeof Button>) {
-  return <Tooltip><TooltipTrigger render={<Button variant="ghost" size="icon-xs" aria-label={label} {...props} />} /><TooltipContent>{hint}</TooltipContent></Tooltip>;
 }
 
 function AnswerPartView({ part }: { part: AnswerPart }) {
@@ -98,8 +94,8 @@ export function UserMessage({ entry, onEdit }: { entry: EntryOf<"user">; onEdit?
             : part.type === "data" ? <Json key={index} title="Data" value={part.data} />
               : "mediaType" in part ? <Media key={index} {...part} /> : null)}
         </div>
-        {onEdit && <Button variant="ghost" size="icon-xs" aria-label="Edit message" onClick={() => setDraft(text)}
-          className="self-center text-muted-foreground md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100"><PencilIcon /></Button>}
+        {onEdit && <IconAction label="Edit message" onClick={() => setDraft(text)}
+          className="self-center text-muted-foreground md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100"><PencilIcon /></IconAction>}
       </Message>
     </section>
   );

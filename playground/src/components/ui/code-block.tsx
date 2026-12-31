@@ -2,6 +2,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+import { IconAction } from "@/components/icon-action"
 import { Button } from "@/components/ui/button"
 import { CheckIcon, CopyIcon } from "lucide-react"
 
@@ -108,12 +109,12 @@ function CodeBlockCopyButton({
 
   return (
     <>
-      <Button
+      <IconAction
         data-slot="code-block-copy-button"
         data-copied={copied || undefined}
         variant={variant}
         size={size}
-        aria-label={copied ? "Copied" : "Copy"}
+        label={copied ? "Copied" : "Copy"}
         className={cn(className)}
         onClick={(event) => {
           onClick?.(event)
@@ -131,7 +132,7 @@ function CodeBlockCopyButton({
           <CopyIcon
           />
         )}
-      </Button>
+      </IconAction>
       <span aria-live="polite" className="sr-only">
         {copied ? "Copied" : ""}
       </span>

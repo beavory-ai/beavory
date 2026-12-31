@@ -4,7 +4,7 @@ import { DatabaseIcon } from "lucide-react";
 import { StatusIcon } from "@/components/marks";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Feedback, isByUser } from "@/features/evals/feedback";
+import { Feedback, saysMore } from "@/features/evals/feedback";
 import { Problem, useAction } from "@/features/evals/parts";
 import { usePolled } from "@/hooks/use-polled";
 import { useScorers } from "@/hooks/use-scorers";
@@ -25,7 +25,7 @@ function Scores({ client, agentId, streamId, show }: Props) {
   /** Whose reason is shown. */
   const [open, setOpen] = useState<string | null>(null);
   const given = scores?.find(({ scorer }) => scorer === null);
-  const shown = scores?.filter(score => score.scorer !== null || isByUser(given)), reasonOf = shown?.find(({ id }) => id === open);
+  const shown = scores?.filter(score => score.scorer !== null || saysMore(given)), reasonOf = shown?.find(({ id }) => id === open);
   return (
     <>
       <DropdownMenu>

@@ -587,7 +587,11 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByText("It is on its way").waitFor();
   // What people think of an answer is told under it, and is the same feedback as in the trace.
   const answers = page.getByRole("region", { name: "Agent", exact: true });
+  await answers.getByRole("button", { name: "Copy", exact: true }).hover();
+  await page.getByText("Copy", { exact: true }).waitFor();
   await answers.getByRole("button", { name: "Bad answer" }).click();
+  await page.getByRole("dialog", { name: "Bad answer" }).getByRole("textbox", { name: "Please provide details: (optional)" }).fill("It named no day");
+  await page.getByRole("button", { name: "Submit" }).click();
   await answers.locator("[aria-label='Bad answer'][aria-pressed=true]").waitFor();
   await answers.getByRole("button", { name: "Copy", exact: true }).waitFor();
   await answers.getByRole("time").waitFor();
@@ -601,7 +605,11 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await menu("Traces");
   await page.getByRole("row", { name: /Where is order 7/ }).click();
   await page.locator("[aria-label='Bad answer'][aria-pressed=true]").waitFor();
+  await page.getByRole("button", { name: /feedback 0\.00/ }).click();
+  await page.getByText("It named no day").waitFor();
   await page.getByRole("button", { name: "Good answer" }).click();
+  await page.getByRole("textbox", { name: "Please provide details: (optional)" }).fill("");
+  await page.getByRole("button", { name: "Submit" }).click();
   await page.locator("[aria-label='Good answer'][aria-pressed=true]").waitFor();
   await menu("Agents");
   await page.getByRole("row", { name: "support" }).click();
@@ -745,7 +753,7 @@ test("a long experiment shows all its results, each question gets its own answer
   const opened = await openPage(host.url, DESKTOP, "/long");
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened, menu = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  // Somebody's own words are not replaced without asking.
+  // Somebody's own words are there to keep when a thumb replaces their score.
   await send(page, "Hi");
   await page.getByText("Hello").waitFor();
   await menu("Traces");
@@ -758,7 +766,10 @@ test("a long experiment shows all its results, each question gets its own answer
   await page.getByRole("button", { name: /feedback 0\.40/ }).click();
   await page.getByText("It named the wrong order").waitFor();
   await menu("Good answer");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  const details = page.getByRole("dialog", { name: "Good answer" });
+  await details.getByText("Replaces the score 0.40.").waitFor();
+  expect(await details.getByRole("textbox").inputValue()).toBe("It named the wrong order");
+  await details.getByRole("button", { name: "Cancel" }).click();
   expect((await evals.monitor.scores({ agentId: "long", streamId })).items[0]).toMatchObject({ score: 0.4, reason: "It named the wrong order" });
 
   await menu("Experiments");

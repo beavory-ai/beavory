@@ -10,6 +10,8 @@ import type { ChatStore } from "@/lib/chat-store";
 
 /** Room for the efforts beside the list of models. */
 const EFFORTS_BESIDE = "(min-width: 640px)";
+/** Time for a slow hand to cross from the row to the efforts. */
+const EFFORTS_CLOSE_MS = 600;
 const DEFAULT_EFFORT = "default";
 
 interface Props {
@@ -34,7 +36,7 @@ export function ModelPicker({ store, agent, settings, onSettings, attempt }: Pro
     return () => { current = false; };
   }, [store, agent, stored]);
   const selected = settings.model?.id ?? `${agent.model.providerId}/${agent.model.modelId}`;
-  const name = settings.model?.name ?? agent.model.modelId, effort = settings.effort?.level ?? DEFAULT_EFFORT;
+  const name = settings.model?.name ?? models.find(({ id }) => id === selected)?.name ?? agent.model.modelId, effort = settings.effort?.level ?? DEFAULT_EFFORT;
   const setEffort = (level: string) => attempt(async () => {
     if (level === DEFAULT_EFFORT) return onSettings({ effort: null });
     setBusy(true);
@@ -53,7 +55,7 @@ export function ModelPicker({ store, agent, settings, onSettings, attempt }: Pro
       more={close => reasons && (
         <div className="border-t p-2">
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="sm" className="w-full px-2 text-sm font-normal" aria-label={"Effort: " + effort} />}>
+            <DropdownMenuTrigger openOnHover delay={0} closeDelay={EFFORTS_CLOSE_MS} render={<Button type="button" variant="ghost" size="sm" className="w-full px-2 text-sm font-normal" aria-label={"Effort: " + effort} />}>
               Effort<span className="ml-auto text-muted-foreground capitalize">{effort}</span><ChevronRightIcon className="text-muted-foreground" />
             </DropdownMenuTrigger>
             <DropdownMenuContent side={beside ? "right" : "top"} align="end" sideOffset={beside ? 12 : 4} className="w-40 rounded-2xl">

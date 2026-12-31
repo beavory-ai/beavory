@@ -300,7 +300,10 @@ export class ChatStore {
   read<T>(agent: AgentInfo, threadId: string, action: (thread: ThreadClient) => Promise<T>): Promise<T> {
     return this.withSession(agent, session => action(session.thread.get(threadId)));
   }
-  models(agent: AgentInfo): Promise<readonly ModelInfo[]> { return this.withSession(agent, session => session.model.list()); }
+  /** By the names of the catalog; a model it does not know goes by its id. */
+  async models(agent: AgentInfo): Promise<readonly ModelInfo[]> {
+    return (await this.withSession(agent, session => session.model.list())).map(model => ({ ...model, name: model.profile.name ?? model.name }));
+  }
   /** What an effort means to the provider of `model`, asked with the page's own Session: the chat's may be running. */
   effortOptions(agent: AgentInfo, model: ModelRef | null, level: string): Promise<JsonObject> {
     return this.withSession(agent, async session => {

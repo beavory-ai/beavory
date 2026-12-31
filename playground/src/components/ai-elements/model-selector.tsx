@@ -27,9 +27,9 @@ export function ModelSelector({ models, selected, onSelect, trigger, more }: Pro
             <CommandEmpty>No models found</CommandEmpty>
             {providers.map(provider => (
               <CommandGroup key={provider} heading={provider}>
-                {models.filter(({ profile }) => profile.providerId === provider).map(({ id, name }) => (
+                {models.filter(({ profile }) => profile.providerId === provider).map(({ id, name, profile: { modelId } }) => (
                   <CommandItem key={id} value={id} keywords={[name]} onSelect={() => { onSelect(id); if (!more) close() }}>
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    <span className="min-w-0 flex-1 truncate">{name}{name !== modelId && <span className="block truncate text-xs text-muted-foreground">{modelId}</span>}</span>
                     {id === selected && <CheckIcon role="img" aria-label="Selected" />}
                   </CommandItem>
                 ))}

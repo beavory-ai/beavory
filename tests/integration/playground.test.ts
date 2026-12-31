@@ -279,22 +279,22 @@ test("chooses the model and one of its efforts in the message box, from the cata
   if (!opened) return context.skip("Chrome is not installed");
   const { page } = opened;
   const box = page.locator("form").filter({ has: composer(page) }), models = page.getByRole("dialog", { name: "Choose a model" });
-  const levels = async () => { await models.getByRole("button", { name: /^Effort: / }).click(); await page.getByRole("menuitemradio").first().waitFor(); return page.getByRole("menuitemradio").allTextContents(); };
+  const levels = async () => { await models.getByRole("button", { name: /^Effort: / }).hover(); await page.getByRole("menuitemradio").first().waitFor(); return page.getByRole("menuitemradio").allTextContents(); };
   const effortsOf = (id: string) => ["default", ...model.models().find(({ modelId }) => modelId === id)!.efforts!];
-  await box.getByRole("button", { name: "Model: gpt-5.4, effort: default" }).click();
-  await models.getByRole("group", { name: "openai" }).getByRole("option", { name: "gpt-5.4 Selected", exact: true }).getByRole("img", { name: "Selected" }).waitFor();
+  await box.getByRole("button", { name: "Model: GPT-5.4, effort: default" }).click();
+  await models.getByRole("group", { name: "openai" }).getByRole("option", { name: /^GPT-5\.4 ?gpt-5\.4 Selected$/ }).getByRole("img", { name: "Selected" }).waitFor();
   expect(await levels()).toEqual(effortsOf("gpt-5.4"));
   await page.keyboard.press("Escape");
   await page.getByPlaceholder("Search models").fill("nothing like it");
   await models.getByText("No models found").waitFor();
   // Without closing the menu: another model, then one of its own efforts.
   await page.getByPlaceholder("Search models").fill("gpt-6-astra");
-  await models.getByRole("option", { name: "gpt-6-astra", exact: true }).click();
+  await models.getByRole("option", { name: /^GPT-6 Astra ?gpt-6-astra$/ }).click();
   expect(await levels()).toEqual(effortsOf("gpt-6-astra"));
   expect(effortsOf("gpt-6-astra")).not.toEqual(effortsOf("gpt-5.4"));
   await page.getByRole("menuitemradio", { name: "high", exact: true }).click();
   await models.waitFor({ state: "hidden" });
-  await box.getByRole("button", { name: "Model: gpt-6-astra, effort: high" }).waitFor();
+  await box.getByRole("button", { name: "Model: GPT-6 Astra, effort: high" }).waitFor();
   await send(page, "Hi");
   await vi.waitFor(() => expect(asked[0]).toMatchObject({ model: "gpt-6-astra", reasoning: { effort: "high" } }));
   // Nothing is known of this one, so nothing is offered.

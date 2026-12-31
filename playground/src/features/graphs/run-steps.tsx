@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
+import { explainError } from "@/lib/explain-error";
 import { isBad, KindIcon, StatusIcon, statusName } from "@/components/marks";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Json } from "@/features/chat/code";
@@ -47,7 +48,7 @@ function NodeStep({ node, time, ...shared }: Shared & { node: TraceItem; time: s
         {status && <span className={"ml-auto flex shrink-0 items-center gap-1.5 text-xs " + (isBad(status) ? "text-destructive" : "text-muted-foreground")}>{statusName(status)}<StatusIcon status={status} /></span>}
       </div>
       {node.children.length > 0 && <div className="divide-y rounded-md border">{node.children.flatMap(agent => flat(agent)).map(({ item, depth }) => <Work key={item.id} item={item} depth={depth} {...shared} />)}</div>}
-      {source.failure && <p className="wrap-anywhere text-destructive"><code>{source.failure.code}</code> {source.failure.message}</p>}
+      {source.failure && <p className="wrap-anywhere text-destructive"><code>{source.failure.code}</code> {explainError(source.failure)}</p>}
       {source.update && Object.keys(source.update).length > 0 && <Json title="Update" value={source.update} />}
     </li>
   );

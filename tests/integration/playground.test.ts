@@ -676,6 +676,23 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
+test("a model provider that refuses a call is named, with its status and what that means", async context => {
+  const fetch = async () => new Response(JSON.stringify({ error: { message: "Insufficient credits of account 7" } }), { status: 402, headers: { "content-type": "application/json" } });
+  const agent = new Agent({ id: "tutor", model: new OpenAIChat({ model: "gpt-5", apiKey: "test", fetch }) });
+  const host = await new Beavory({ controllers: [new Controller({ id: "tutor", agent })] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/tutor");
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, told = "The model provider answered 402 for gpt-5: it wants payment, so check the credits of your account there.";
+  await send(page, "Hello");
+  await page.getByRole("alert").getByText(told).waitFor();
+  await page.getByRole("tab", { name: "Trace" }).click();
+  await page.getByRole("tabpanel", { name: "Trace" }).getByText(told).waitFor();
+  await page.getByRole("button", { name: /^Alerts/ }).click();
+  await page.getByText(told).first().waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
 test("datasets: a run becomes a case, an experiment waits for a tool's answer, and two are compared", async context => {
   const find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string() }), execute: () => { throw new Error("The tool must not run in an experiment"); } });
   // The run, then an experiment that calls the tool and goes on with its saved answer, then one that says something else.

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type MouseEvent } from "react";
 import type { AgentInfo, BeavoryClient, State, StreamData } from "@beavory/client";
 import { BookmarkIcon } from "lucide-react";
+import { explainError } from "@/lib/explain-error";
 import { Hero } from "@/components/hero";
 import { Button } from "@/components/ui/button";
 import { Marker, MarkerContent } from "@/components/ui/marker";
@@ -163,8 +164,7 @@ function Outcome({ state, waiting }: { state: State; waiting: boolean }) {
     case "failed": return (
       <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
         <p className="font-medium text-destructive">The run failed{state.error && <>: <code>{state.error.code}</code></>}</p>
-        {state.error && <p className="wrap-anywhere">{state.error.message}</p>}
-        <p className="text-muted-foreground">The server's log has the details.</p>
+        {state.error && <p className="wrap-anywhere">{explainError(state.error)}</p>}
       </div>
     );
     case "stopped": return <p className="text-sm text-muted-foreground">The agent stopped: {state.reason}</p>;

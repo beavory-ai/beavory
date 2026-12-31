@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import type { StreamData } from "@beavory/client";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import { explainError } from "@/lib/explain-error";
 import { Column, Columns, Divider } from "@/components/columns";
 import { isBad, KIND_NAMES, KindIcon, StatusIcon, statusName } from "@/components/marks";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -151,7 +152,7 @@ function Trouble({ item: { source, status } }: { item: TraceItem }) {
   const reason = source.kind === "agent" ? source.run.stream.reason : source.kind === "graph" ? source.progress.run.reason : null;
   return (
     <>
-      {error && <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 wrap-anywhere text-destructive"><code>{error.code}</code> {error.message}</p>}
+      {error && <p className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 wrap-anywhere text-destructive"><code>{error.code}</code> {explainError(error)}</p>}
       {!error && status === "cancelled" && (source.kind === "agent" || source.kind === "graph") && <p className="text-muted-foreground">{whyClosed(reason)}</p>}
       {!error && status === "stopped" && reason && <p className="text-muted-foreground">It stopped: {reason}</p>}
     </>

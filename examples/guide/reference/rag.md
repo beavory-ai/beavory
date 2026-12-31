@@ -249,7 +249,7 @@ Every built-in store applies the same limits, and a store you write should too:
 
 `metadataSchema` is an optional zod schema whose output is a JSON object. The store's `Metadata` type is inferred as its output and `MetadataInput` as its input; without it both are `JsonObject`. A metadata type you write yourself must be a `type` alias or inferred from zod, because an `interface` is not assignable to `JsonObject`. `insert()` parses every content's metadata before calling the embedding model, with async refinements and transforms allowed, and stores the output. A failure saves nothing and throws `InvalidData` with `details: { target: "metadata", index, issues }`, where `index` is the content's position and `issues` lists paths and expectations, never values; output that is not an object reports `["result: expected object"]`. Stored records are not parsed again on read.
 
-Each needs `@beavory/rag` installed. Beavory never installs database extensions. See the [libSQL](../../../plugins/database/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
+Each needs `@beavory/rag` installed. Beavory never installs database extensions. See the [libSQL](../../../packages/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../packages/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../packages/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 
 ## Reranker
 

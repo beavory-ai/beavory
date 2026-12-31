@@ -41,7 +41,7 @@ const store = new MongoDBVectorStore({ database: client.db("app"), embedding, co
 | `PostgresqlVectorStore` | You already run PostgreSQL | `searchNative()`: keyword search with PostgreSQL's own `ts_rank`, no extension. Vector indexes hold up to 2000 dimensions. |
 | `MongoDBVectorStore` | You already run MongoDB with Search | `searchNative()`: keyword search with `$text`, no Search deployment. Search indexes update shortly after a write, not at once. |
 
-Beavory never installs database extensions or services. See the [PostgreSQL](../../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
+Beavory never installs database extensions or services. See the [PostgreSQL](../../../../packages/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../../packages/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 
 ### Write your own vector store
 

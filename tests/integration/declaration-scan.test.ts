@@ -6,7 +6,6 @@ const ROOT = resolve(import.meta.dirname, "../..");
 const DECLARATION_GLOBS = [
   "packages/*/dist/**/*.d.ts",
   "plugins/*/dist/**/*.d.ts",
-  "plugins/database/*/dist/**/*.d.ts",
   "integrations/auth/*/dist/**/*.d.ts",
 ];
 

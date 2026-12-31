@@ -14,7 +14,7 @@ const dependencyKinds = [
 ];
 
 function workspace(root) {
-  return ["packages", "integrations/auth", "plugins", "plugins/database"].flatMap(parent => !existsSync(join(root, parent)) ? [] : readdirSync(join(root, parent), { withFileTypes: true })
+  return ["packages", "integrations/auth", "plugins"].flatMap(parent => !existsSync(join(root, parent)) ? [] : readdirSync(join(root, parent), { withFileTypes: true })
     .filter(
       (entry) =>
         entry.isDirectory() &&

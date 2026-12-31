@@ -120,7 +120,7 @@ Counts are those of turn 30; bytes are the bound SQL parameters.
   the file to WAL themselves, which is why their two columns are the same. Beavory
   leaves the journal mode to you, and SQLite's default waits for the disk more
   often. See the
-  [libSQL README](../plugins/database/libsql/README.md#write-ahead-logging-wal).
+  [libSQL README](../packages/libsql/README.md#write-ahead-logging-wal).
 - In the WAL column Beavory and LangGraph run with `synchronous=NORMAL`: a power cut
   can lose the last commits, a crash of the process cannot. Mastra's connection read
   `synchronous=FULL` after its runs, because our harness passes its own client to

@@ -75,7 +75,6 @@ const files = [
 it.each([
   ["integrations/auth", "jwt", "auth-jwt"],
   ["plugins", "compaction", "compaction"],
-  ["plugins/database", "libsql", "libsql"],
 ])("discovers scoped packages nested under %s", (parent, leaf, name) => {
   const root = fixture();
   const directory = join(root, parent, leaf);

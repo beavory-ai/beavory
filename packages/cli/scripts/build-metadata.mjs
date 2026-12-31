@@ -4,9 +4,9 @@ import { hookKinds } from "../../core/dist/events/type.js";
 const read = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
 const core = await read("../../core/package.json");
 const openai = await read("../../openai/package.json");
-const libsql = await read("../../../plugins/database/libsql/package.json");
-const postgresql = await read("../../../plugins/database/postgresql/package.json");
-const mongodb = await read("../../../plugins/database/mongodb/package.json");
+const libsql = await read("../../libsql/package.json");
+const postgresql = await read("../../postgresql/package.json");
+const mongodb = await read("../../mongodb/package.json");
 const root = await read("../../../package.json");
 await writeFile(new URL("../dist/scaffold-metadata.json", import.meta.url), JSON.stringify({
   coreVersion: core.version,

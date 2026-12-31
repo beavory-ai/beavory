@@ -1,0 +1,78 @@
+{
+  "name": "@beavory/libsql",
+  "version": "0.1.7",
+  "license": "Apache-2.0",
+  "description": "Local libSQL persistence for Beavory state, checkpoints and indexed vector storage.",
+  "keywords": [
+    "beavory",
+    "ai-agent",
+    "sqlite",
+    "storage",
+    "persistence",
+    "checkpoints",
+    "vector-store",
+    "rag",
+    "typescript"
+  ],
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/beavory-ai/beavory.git",
+    "directory": "packages/libsql"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./vector": {
+      "types": "./dist/vector.d.ts",
+      "import": "./dist/vector.js"
+    }
+  },
+  "peerDependencies": {
+    "@beavory/core": "workspace:^",
+    "@beavory/evals": "workspace:^",
+    "@beavory/graph": "workspace:^",
+    "@beavory/rag": "workspace:^",
+    "libsql": "0.5.29",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@beavory/evals": {
+      "optional": true
+    },
+    "@beavory/graph": {
+      "optional": true
+    },
+    "@beavory/rag": {
+      "optional": true
+    },
+    "libsql": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@beavory/core": "workspace:*",
+    "@beavory/evals": "workspace:*",
+    "@beavory/graph": "workspace:*",
+    "@beavory/rag": "workspace:*",
+    "libsql": "0.5.29",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

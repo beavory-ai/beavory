@@ -20,7 +20,7 @@ Beavory is a TypeScript ESM monorepo for building CLI agents and application int
 - `packages/core/src/plugins/node/`: the Node-only `@beavory/core/plugin` entry for plugin discovery, loading and npm management. Keep runtime imports from this entry out of the main Core SDK.
 - `packages/{openai,opentelemetry}/src/`: provider adapters and tracing.
 - `plugins/<name>/`: standalone plugin packages such as `plugins/logger/`, published as `@beavory/<name>`.
-- `plugins/database/{libsql,postgresql,mongodb}/`: database backend plugins; npm package names remain `@beavory/<backend>`.
+- `packages/{libsql,postgresql,mongodb}/`: storage backends, passed to the option `storage`; they are not plugins.
 - Tests live in each package's `test/` directory. `tests/integration/` contains cross-package and process tests.
 - `integrations/auth/<provider>/`: independent authentication packages published as `@beavory/auth-<provider>`; tests live in each package's `test/` directory.
 - `tests/fixtures/apps/{cli,headless}/`: private applications exercised by integration tests.

@@ -8,8 +8,8 @@ Beavory in an application, start with the [developer guides](examples/guide/READ
 Requires Node.js >=24.22.1 and pnpm 11.5.3.
 
 Standalone plugins live in `plugins/<name>` and publish as `@beavory/<name>`.
-Database plugins live in `plugins/database/<backend>` and keep the package names
-`@beavory/libsql`, `@beavory/postgresql` and `@beavory/mongodb`.
+The storage backends `@beavory/libsql`, `@beavory/postgresql` and `@beavory/mongodb`
+are packages in `packages/<backend>`, not plugins.
 Authentication integrations live in `integrations/auth/<provider>` and publish as
 `@beavory/auth-<provider>`. Workspace discovery, builds, tests and releases include
 these packages alongside `packages/*`; integrations depend on the public server
@@ -128,7 +128,7 @@ missing, pending or unsuccessful CI run blocks publication; after CI succeeds,
 re-run the failed release workflow without moving the tag.
 
 The release workflow discovers the selected package under
-`packages/*/package.json`, `plugins/*/package.json`, `plugins/database/*/package.json` and
+`packages/*/package.json`, `plugins/*/package.json` and
 `integrations/auth/*/package.json`, validates its version, builds the workspace, and
 packs/publishes only that package. Adding a package does not require editing a
 publish list. Legacy `v*` tags no longer trigger publication.

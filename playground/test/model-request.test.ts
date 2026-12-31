@@ -17,7 +17,7 @@ it("rebuilds what each model call was given, and names the plugins that may have
       context.hook(contextHooks.prepare, ({ payload }) => { sent.push(payload); return payload; });
     },
   };
-  const model = new MockModel([{ toolCalls: [{ name: "own", input: {} }] }, { text: "one" }, { text: "two" }]);
+  const model = new MockModel([{ toolCalls: [{ name: "own", input: {} }] }, { text: "one" }, { text: "two" }, { text: "three" }]);
   const agent = new Agent({ id: "assistant", instructions: "Be short.", model, tools: { own: work("own") } });
   const host = await new Beavory({ controllers: [new Controller({ id: "main", agent, plugins: [editor] })] }).listen(0);
   try {
@@ -37,6 +37,10 @@ it("rebuilds what each model call was given, and names the plugins that may have
       expect(view?.tools).toContainEqual({ name: "own" });
       expect(view?.changedBy).toEqual(["team:editor"]);
     }
+    await session.followUp("c", { disabledTools: ["check"] });
+    await expect.poll(async () => (await client.listStreams({ status: "completed" })).items.length).toBe(3);
+    const last = (await readAll(options => thread.listModelAttempts(options))).sort((a, b) => a.contextRevision - b.contextRevision).at(-1)!;
+    expect((await readModelRequest(thread, last, "assistant"))?.tools).toEqual([{ name: "own" }]);
     expect(await readModelRequest(thread, { ...calls[0]!, turnId: "another" }, "assistant")).toBeNull();
   } finally { await host.shutdown(); }
 });

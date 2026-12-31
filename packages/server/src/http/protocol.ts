@@ -232,7 +232,7 @@ type WireCallOptionKey<T> = Exclude<keyof T, "signal" | "outputSchema"> | "outpu
  * AgentCallOptions as JSON; Sessions own `id` and `scope`, so their calls take the smaller list. `parity.types.test.ts`
  * checks each list is complete.
  */
-export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits", "outputJsonSchema"] as const satisfies readonly WireCallOptionKey<SessionCallOptions>[];
+export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits", "disabledTools", "outputJsonSchema"] as const satisfies readonly WireCallOptionKey<SessionCallOptions>[];
 export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const satisfies readonly WireCallOptionKey<AgentCallOptions>[];
 export function callOptions(options: unknown, allowed: readonly string[]): Record<string, any> {
   if (options === undefined) return {};

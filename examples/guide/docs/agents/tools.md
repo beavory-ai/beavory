@@ -501,6 +501,21 @@ for await (const event of shop.stream("Import the new supplier feed.")) {
 
 [Streaming](streaming.md) covers the other events, and how to render tool progress from snapshots instead.
 
+## Turn tools off for one run
+
+`disabledTools` takes the names of tools this run may not use. The others stay as they are, and the next run has them all again:
+
+```ts
+await agent.generate("Where is my order?", { disabledTools: ["refund_order"] });
+```
+
+- **The model does not see the tool.** If it calls it anyway, for example because it used it earlier in the same Thread, the call ends as `denied` and the tool does not run.
+- **The list is kept** when the run waits for a person, and when it is recovered after a crash. A `resume` or `recover` with its own `disabledTools` replaces it for the rest of the run; `[]` turns every tool on again. A call that was already allowed goes on.
+- **A name the Agent does not have throws `UnknownTool`**, so a misspelled name cannot leave a tool on.
+- **A plugin's tools can be named too.** Tools inside [Code Mode](#when-to-move-to-code-mode) are not separate tools of the Agent: turn off `codemode` as a whole.
+
+`session.followUp()`, `session.resume()` and `session.recover()` take the same option, and so do the [client](../client/agents.md) and HTTP. To decide for each call by its arguments, use a hook, as below.
+
 ## Run logic around tool calls
 
 Hooks let a [plugin](../../plugins/plugins-and-hooks/index.md) watch, change or block every tool call, including calls to tools you did not write. Hooks need a [Controller](../controller.md): an Agent without one runs no plugins.

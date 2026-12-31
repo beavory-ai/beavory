@@ -66,6 +66,7 @@ export type ExecutionRequest = (
   /** The spec of `outputSchema`, set at admission: a new execution stores it, a continuation must match the stored one. */
   output?: ExecutionOutput;
   limits?: Partial<StreamLimits>;
+  disabledTools?: readonly string[];
   scope?: Scope;
   signal?: AbortSignal;
   adapter?: ModelAdapter;

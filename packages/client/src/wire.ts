@@ -368,6 +368,7 @@ export interface ExecutionPosition {
   model: ModelRef;
   modelConnection?: ModelConnectionDescriptor;
   modelOptions?: JsonObject;
+  disabledTools?: readonly string[];
   baseInstructions: Instruction;
   pendingToolExecutionIds: readonly string[];
   pendingInterruptId: string | null;

@@ -211,6 +211,7 @@ Like `agent.generate()` in core, `generate()` and `stream()` take one of three i
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. With a [`Register`](#register), the Agent's `contextSchema` input. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
+| `disabledTools` | `readonly string[]` | Names of tools this run does not offer to the model and refuses, as in core. |
 | `outputSchema` | `z.ZodType` | A Zod schema the final answer must match, as in core. The client sends its output side as JSON Schema (`outputJsonSchema` on the wire), without the `default` values and without the `pattern` of a string format the server checks, such as `z.email()`'s (it checks the `format`; any other `pattern` is sent and refused), and parses a completed `output` with it, so `output` is `CallOutput<S>`: the schema's output, or `JsonValue` without a schema; a partial `output` while `stream()` runs is the JSON as sent. A completed `output` that fails the schema rejects with `InvalidResponse`; a schema JSON Schema cannot represent rejects with `InvalidConfiguration` before any request. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/agents/structured-output.md#over-http-and-the-client). |
 
 ### Cancellation
@@ -300,7 +301,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 
 `ScopedRequestOptions` is `RequestOptions` with `scope`. On every read, a Session and its Threads included, `scope` filters the Session like core `getSession(id, { scope })`: a Session outside it answers 404, and with `auth` a scope that conflicts with the user's answers 403.
 
-`SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key.
+`SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `disabledTools`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key.
 
 ### Cancel a Session call
 

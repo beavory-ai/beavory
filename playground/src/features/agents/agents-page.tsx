@@ -119,6 +119,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
       return {
         ...(profile ? { model: { providerId: profile.providerId, modelId: profile.modelId } } : {}),
         ...(settings.effort ? { modelOptions: settings.effort.options } : {}),
+        ...(settings.disabledTools.length ? { disabledTools: settings.disabledTools } : {}),
         ...(context === undefined ? {} : { context: context as SendOptions["context"] }),
       };
     } catch (error) {

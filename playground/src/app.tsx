@@ -44,7 +44,7 @@ const PAGES = [
 ] as const satisfies readonly (readonly [string, unknown, Route])[];
 /** The groups of the menu, by name; Settings lie at its foot. */
 const MENU: readonly (readonly [name: string, pages: readonly PageId[]])[] = [["", ["alerts"]], ["", ["dashboard", "agents", "graphs", "traces"]], ["Evals", ["datasets", "experiments", "scorers", "monitor"]], ["", ["tools", "plugins"]]];
-const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null };
+const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null, disabledTools: [] };
 const address = () => parseRoute(location.pathname + location.search);
 
 export const App = (props: { connection: Connection; store: ChatStore }) => <LeaveGuard><Playground {...props} /></LeaveGuard>;

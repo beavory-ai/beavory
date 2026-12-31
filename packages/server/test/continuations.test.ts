@@ -207,6 +207,22 @@ test("Session follow-up, resume and recover take call options; signals reach the
   gate.resolve();
 });
 
+test("disabledTools reaches Agent and Session runs, and a wrong list answers 400", async () => {
+  const { model, path } = await controlled([{ text: "one" }, { text: "two" }]);
+  const options = { disabledTools: ["ask"] };
+  expect((await host!.request(path + "/generate", "POST", { input: "hi", options })).data.status).toBe("completed");
+  const { data: session } = await host!.request(path + "/sessions", "POST", {});
+  const s = path + "/sessions/" + session.id;
+  await host!.request(s + "/threads", "POST", {});
+  expect((await host!.request(s + "/follow-up", "POST", { input: "hi", options })).status).toBe(202);
+  await expect.poll(async () => (await host!.request(s + "/state")).data.status).toBe("completed");
+  for (const call of model.calls) expect(call.tools.map(({ name }) => name)).not.toContain("ask");
+  for (const [disabledTools, code] of [["ask", "InvalidConfiguration"], [[1], "InvalidConfiguration"], [["aks"], "UnknownTool"]] as const)
+    for (const route of [path + "/generate", s + "/follow-up"])
+      expect(await host!.request(route, "POST", { input: "hi", options: { disabledTools } }), route).toMatchObject({ status: 400, data: { error: { code } } });
+  expect(model.calls).toHaveLength(2);
+});
+
 test("Session follow-up, resume and recover take outputJsonSchema", async () => {
   const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };

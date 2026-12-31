@@ -42,6 +42,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => session.info(), "GET", S], [() => session.dispose(), "POST", S + "/dispose", {}],
     [() => session.followUp("hi"), "POST", S + "/follow-up", { input: "hi", options: {} }],
     [() => session.followUp("hi", { context: { a: 1 }, model: "m" }), "POST", S + "/follow-up", { input: "hi", options: { context: { a: 1 }, model: "m" } }],
+    [() => session.followUp("hi", { disabledTools: ["refund"] }), "POST", S + "/follow-up", { input: "hi", options: { disabledTools: ["refund"] } }],
     [() => session.followUp("hi", { outputSchema: count }), "POST", S + "/follow-up", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
     [() => session.resume({ interrupt: { id: "i" }, value: 1 }, { outputSchema: count }), "POST", S + "/resume", { interrupt: { id: "i" }, value: 1, options: { outputJsonSchema: countJsonSchema } }],
     [() => session.recover({ streamId: "run" }, { outputSchema: count }), "POST", S + "/recover", { streamId: "run", options: { outputJsonSchema: countJsonSchema } }],

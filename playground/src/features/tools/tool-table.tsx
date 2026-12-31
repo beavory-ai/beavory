@@ -3,12 +3,14 @@ import type { AgentInfo, BeavoryClient, JsonObject, ToolInfo } from "@beavory/cl
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Code, ViewChoice, type DataView } from "@/features/chat/code";
 import { usePlugins } from "@/hooks/use-plugins";
 import { errorOf, type ChatStore } from "@/lib/chat-store";
 import { json } from "@/lib/format";
 import { schemaFields } from "@/lib/schema-fields";
+import { cn } from "@/lib/utils";
 
 /** What a tool declares, in the order of its use; a tool that has no `Progress` and the like shows none. */
 const PARTS = [
@@ -67,25 +69,31 @@ export function ToolTable(source: Source) {
   );
 }
 
-/** Only the names, for a side column: a description can be long. */
-export function ToolBadges(source: Source) {
+/** The tools of an agent that the next message leaves out. */
+interface Choice { disabled: readonly string[]; onDisabled: (names: readonly string[]) => void }
+
+/** Only the names, for a side column: a description can be long. A tool's drawer turns it off and on. */
+export function ToolBadges({ disabled, onDisabled, ...source }: Source & Choice) {
+  const badge = (name: string, look: "outline" | "secondary", open: () => void) => (
+    <li key={name} className="min-w-0">
+      <Badge variant={look} title={disabled.includes(name) ? "Off" : undefined} className={cn("max-w-full font-mono font-normal hover:bg-muted", disabled.includes(name) && "text-muted-foreground line-through")} render={<button type="button" onClick={open} />}><span className="truncate">{name}</span></Badge>
+    </li>
+  );
   return (
-    <Tools {...source}>{(tools, open, added) => (
+    <Tools {...source} choice={{ disabled, onDisabled }}>{(tools, open, added) => (
       <ul className="flex flex-wrap gap-1.5">
-        {tools.map(tool => (
-          <li key={tool.name} className="min-w-0"><Badge variant="outline" className="max-w-full font-mono font-normal hover:bg-muted" render={<button type="button" onClick={() => open(tool)} />}><span className="truncate">{tool.name}</span></Badge></li>
-        ))}
-        {added.map(({ name, plugin }) => <li key={name} className="min-w-0"><Badge variant="secondary" title={"Added by the plugin " + plugin} className="max-w-full font-mono font-normal"><span className="truncate">{name}</span></Badge></li>)}
+        {tools.map(tool => badge(tool.name, "outline", () => open(tool)))}
+        {added.map(tool => badge(tool.name, "secondary", () => open(tool)))}
       </ul>
     )}</Tools>
   );
 }
 
-function Tools({ client, store, agent, children }: Source & { children: (tools: readonly ToolInfo[], open: (tool: ToolInfo) => void, added: readonly AddedTool[]) => React.ReactNode }) {
+function Tools({ client, store, agent, choice, children }: Source & { choice?: Choice; children: (tools: readonly ToolInfo[], open: (tool: ToolInfo | AddedTool) => void, added: readonly AddedTool[]) => React.ReactNode }) {
   const { tools, problem } = useTools(client, agent), found = usePlugins(client, store, agent).value?.plugins ?? [];
   const added = found.flatMap(plugin => plugin.tools.map(name => ({ name, plugin: plugin.id })));
   // The tool stays while its drawer slides out.
-  const [shown, setShown] = useState<ToolInfo | null>(null), [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<ToolInfo | AddedTool | null>(null), [open, setOpen] = useState(false);
   if (problem) return <p role="alert" className="text-destructive">{problem}</p>;
   if (!tools) return null;
   if (!tools.length && !added.length) return <p className="text-muted-foreground">This agent has no tools of its own.</p>;
@@ -94,31 +102,39 @@ function Tools({ client, store, agent, children }: Source & { children: (tools: 
       {children(tools, tool => { setShown(tool); setOpen(true); }, added)}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent className="gap-0 data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
-          {shown && <ToolDetails key={shown.name} tool={shown} />}
+          {shown && <ToolDetails key={shown.name} tool={shown} choice={choice} />}
         </SheetContent>
       </Sheet>
     </>
   );
 }
 
-function ToolDetails({ tool }: { tool: ToolInfo }) {
-  const [view, setView] = useState<DataView>("Pretty");
+function ToolDetails({ tool, choice }: { tool: ToolInfo | AddedTool; choice?: Choice }) {
+  const [view, setView] = useState<DataView>("Pretty"), declared = "plugin" in tool ? null : tool;
   return (
     <>
       <SheetHeader className="gap-1.5 px-5 pt-5 pr-14 pb-4">
         <SheetTitle className="font-mono text-base font-semibold wrap-anywhere">{tool.name}</SheetTitle>
-        <SheetDescription className="whitespace-pre-wrap wrap-anywhere">{tool.description}</SheetDescription>
+        <SheetDescription className="whitespace-pre-wrap wrap-anywhere">{"plugin" in tool ? <>Added by the plugin <code className="font-mono">{tool.plugin}</code></> : tool.description}</SheetDescription>
       </SheetHeader>
-      <div className="flex shrink-0 border-b px-5 pb-3"><ViewChoice of={tool.name} view={view} onView={setView} /></div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-10 shrink-0 items-center border-b px-5 pb-3">
+        {declared && <ViewChoice of={tool.name} view={view} onView={setView} />}
+        {choice && (
+          <label className="ml-auto flex items-center gap-2">
+            Enabled
+            <Switch checked={!choice.disabled.includes(tool.name)} onCheckedChange={on => choice.onDisabled(on ? choice.disabled.filter(name => name !== tool.name) : [...choice.disabled, tool.name])} />
+          </label>
+        )}
+      </div>
+      {declared && <div className="min-h-0 flex-1 overflow-y-auto">
         {view === "JSON"
-          ? <div className="p-5"><Code tall title="JSON" language="json" value={json(tool)} /></div>
+          ? <div className="p-5"><Code tall title="JSON" language="json" value={json(declared)} /></div>
           : PARTS.map(([title, key]) => {
             // `{}` says that the tool takes no answer.
-            const schema = tool[key], declared = schema && Object.keys(schema).length > 0;
-            return (declared || ALWAYS_SHOWN.includes(title)) && <SchemaTable key={key} title={title} schema={declared ? schema : undefined} />;
+            const schema = declared[key], given = schema && Object.keys(schema).length > 0;
+            return (given || ALWAYS_SHOWN.includes(title)) && <SchemaTable key={key} title={title} schema={given ? schema : undefined} />;
           })}
-      </div>
+      </div>}
     </>
   );
 }

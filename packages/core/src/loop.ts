@@ -222,7 +222,7 @@ async function callModel(
   );
   const modelOptions = mergeModelOptions(adapter.options, position.modelOptions);
   if (modelOptions) position.modelOptions = modelOptions;
-  const tools = frame.registry.list("tool"),
+  const tools = frame.registry.list("tool").filter(({ name }) => !position.disabledTools?.includes(name)),
     descriptions: ToolDescription[] = tools.map((t) => ({
       name: t.name,
       description: t.description,
@@ -246,7 +246,7 @@ async function callModel(
       (description) => !tools.some((tool) => tool.name === description.name),
     )
   )
-    fail("UnknownTool", "Context includes an unregistered tool");
+    fail("UnknownTool", "Context includes an unregistered or disabled tool");
   if (
     request.model.providerId !== position.model.providerId ||
     request.model.modelId !== position.model.modelId ||

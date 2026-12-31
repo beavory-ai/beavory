@@ -714,6 +714,34 @@ test("a tool opens to what it takes and gives, as rows or as JSON", async contex
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
+test("a tool that is switched off is not given to the model until it is on again", async context => {
+  const tool = (name: string) => createTool({ name, description: name, inputSchema: z.object({}), execute: () => null });
+  const model = new MockModel([{ text: "First." }, { text: "Second." }]);
+  const agent = new Agent({ id: "shop", model, tools: { find_order: tool("find_order"), refund_order: tool("refund_order") } });
+  const host = await new Beavory({ controllers: [new Controller({ id: "shop", agent })] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/shop");
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, refund = page.getByRole("button", { name: "refund_order" });
+  const turn = async (on: boolean) => {
+    await refund.click();
+    const drawer = page.getByRole("dialog", { name: "refund_order" }), enabled = drawer.getByRole("switch", { name: "Enabled" });
+    await enabled.click();
+    await expect.poll(() => enabled.getAttribute("aria-checked")).toBe(String(on));
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({ state: "hidden" });
+    expect(await refund.getAttribute("title")).toBe(on ? null : "Off");
+  };
+  await turn(false);
+  await send(page, "One");
+  await page.getByText("First.").waitFor();
+  await turn(true);
+  await send(page, "Two");
+  await page.getByText("Second.").waitFor();
+  expect(model.calls.map(({ tools }) => tools.map(({ name }) => name))).toEqual([["find_order"], ["find_order", "refund_order"]]);
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
 test("datasets: a run becomes a case, an experiment waits for a tool's answer, and two are compared", async context => {
   const find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string() }), execute: () => { throw new Error("The tool must not run in an experiment"); } });
   // The run, then an experiment that calls the tool and goes on with its saved answer, then one that says something else.

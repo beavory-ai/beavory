@@ -43,6 +43,8 @@ export interface ExecutionOptions<Context = JsonObject, S extends z.ZodType | un
   scope?: Scope;
   context?: Context;
   limits?: Partial<StreamLimits>;
+  /** Tools this execution does not offer to the model and refuses, as in core. */
+  disabledTools?: readonly string[];
   /**
    * The final answer's schema, as in core: sent as JSON Schema within the server's limits, and a completed execution's
    * `output` is parsed with it. A continuation passes the schema its execution started with.

@@ -131,6 +131,7 @@ interface QueuedInput {
   modelOptions?: JsonObject;
   context?: JsonObject;
   limits?: Partial<StreamLimits>;
+  disabledTools?: readonly string[];
   outputSchema?: z.ZodType;
   signal?: AbortSignal;
   messages: readonly MessageData[];
@@ -757,7 +758,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
     if (!this.selection)
       fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
-    const { signal, context, outputSchema } = options;
+    const { signal, context, outputSchema, disabledTools } = options;
     const limits = validateLimits(options.limits ?? {});
     requireSchema(outputSchema, "outputSchema");
     // Rejected now so nothing is queued; the engine parses the original value again at admission.
@@ -774,6 +775,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     let queued = false;
     try {
       await this.assertCurrent();
+      if (disabledTools !== undefined) await this.agent.admitDisabledTools(disabledTools);
       // Rejected now so nothing is queued, like context; admission renders and checks it again.
       if (outputSchema) {
         const registry = this.agent.registry.capture();
@@ -813,6 +815,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         modelOptions,
         context,
         limits,
+        disabledTools,
         outputSchema,
         signal,
         messages,
@@ -882,6 +885,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         modelOptions: entry.modelOptions,
         context: entry.context,
         limits: entry.limits,
+        disabledTools: entry.disabledTools,
         outputSchema: entry.outputSchema,
         signal: entry.signal,
       },
@@ -1016,6 +1020,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       const limits = validateLimits(options.limits ?? {});
       requireSchema(options.outputSchema, "outputSchema");
       if (options.context !== undefined) admitContext(this.agent, options.context);
+      if (options.disabledTools !== undefined) await this.agent.admitDisabledTools(options.disabledTools);
       // Like an Agent continuation: given options are merged over the stored ones by the engine.
       const modelOptions = mergeModelOptions(undefined, options.modelOptions);
       this.checkSelectionChange();
@@ -1034,6 +1039,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         modelOptions,
         context: options.context,
         limits,
+        disabledTools: options.disabledTools,
         outputSchema: options.outputSchema,
         signal: options.signal,
       }, false).catch(async (error) => {

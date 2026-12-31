@@ -12,7 +12,7 @@ import { describeForm, type FormValues } from "@/lib/json-form";
 const LIMITS = [["maxTurns", "Turns"], ["maxModelAttempts", "Model calls"], ["maxToolCalls", "Tool calls"], ["outputRetries", "Output retries"]] as const;
 
 /** What the next run uses instead of the agent's own; kept per agent while the page is open. */
-export interface Settings { context: FormValues; model: ModelInfo | null; effort: { level: string; options: JsonObject } | null }
+export interface Settings { context: FormValues; model: ModelInfo | null; effort: { level: string; options: JsonObject } | null; disabledTools: readonly string[] }
 
 interface Props {
   client: BeavoryClient;
@@ -43,7 +43,7 @@ export function AgentPanel({ client, store, agents, agent, onAgent, settings, on
         {instructions.map(section => <PlainText key={section.id} title={section.id} value={section.content} />)}
       </Section>
       <Section title="Tools">
-        <ToolBadges client={client} store={store} agent={agent} />
+        <ToolBadges client={client} store={store} agent={agent} disabled={settings.disabledTools} onDisabled={disabledTools => onSettings({ disabledTools })} />
       </Section>
       <Section title="Plugins"><PluginBadges client={client} store={store} agent={agent} /></Section>
       <Section title="Limits of a run">

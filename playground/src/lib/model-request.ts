@@ -34,7 +34,7 @@ export async function readModelRequest(thread: ThreadClient, call: Pick<ModelAtt
   if (!step) return null;
   const { state, execution } = await thread.getCheckpoint(step.id);
   if (execution?.phase !== "ModelPending" || execution.streamId !== call.streamId || execution.turnId !== call.turnId) return null;
-  const { registryManifest: manifest, baseInstructions, modelOptions, output } = execution;
+  const { registryManifest: manifest, baseInstructions, modelOptions, disabledTools, output } = execution;
   const own = manifest.find(({ kind, id }) => kind === "agent" && id === agentId)?.pluginId;
   return {
     instructions: [
@@ -42,7 +42,7 @@ export async function readModelRequest(thread: ThreadClient, call: Pick<ModelAtt
       ...(state.instructions?.sections ?? []).map(({ id, content }) => ({ from: "chat" as const, id, content })),
     ],
     messages: state.messages,
-    tools: manifest.filter(({ kind }) => kind === "tool").map(({ id, pluginId }) => pluginId === own ? { name: id } : { name: id, plugin: pluginId }),
+    tools: manifest.filter(({ kind, id }) => kind === "tool" && !disabledTools?.includes(id)).map(({ id, pluginId }) => pluginId === own ? { name: id } : { name: id, plugin: pluginId }),
     options: modelOptions ?? null,
     output,
     changedBy: [...new Set(manifest.filter(({ pluginId, id }) => CHANGING_HOOKS.some(event => id.startsWith(`${pluginId}:${event}:`))).map(({ pluginId }) => pluginId))],

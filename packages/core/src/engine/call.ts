@@ -117,6 +117,7 @@ export function callAgent(
         context: options.context,
         outputSchema: options.outputSchema,
         limits: options.limits,
+        disabledTools: options.disabledTools,
         signal: options.signal,
       },
       { kind: "iterator" },

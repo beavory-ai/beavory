@@ -56,7 +56,7 @@ const schemas: Record<string, Schema> = {
 };
 
 /** AgentCallOptions as JSON (`outputJsonSchema` for `outputSchema`): Sessions own `id` and `scope`; continuations take no `id`. */
-const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object, outputJsonSchema: object };
+const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object, disabledTools: array(string), outputJsonSchema: object };
 const continuationOptions: Record<string, Schema> = { ...sessionOptions, scope: object };
 const tool = shape({
   name: string, description: string, inputJsonSchema: object, outputJsonSchema: object, progressJsonSchema: object,

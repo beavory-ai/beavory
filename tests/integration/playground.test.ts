@@ -614,7 +614,7 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await page.getByText("QLoRA is smaller").waitFor();
   await page.getByRole("tab", { name: "Trace" }).click();
   const own = page.getByRole("tabpanel", { name: "Trace" });
-  await own.getByRole("button", { name: /^Whole chat/ }).waitFor();
+  await own.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^Whole thread/ }).waitFor();
   // It opens at the latest run.
   await own.locator("[aria-current]").getByText("And QLoRA?").waitFor();
   await page.getByRole("button", { name: "Traces", exact: true }).click();
@@ -626,11 +626,7 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await read.getByRole("button", { name: /^System Be a tutor/ }).waitFor();
   expect(await read.getByRole("group").evaluateAll(all => all.map(one => one.getAttribute("aria-label")))).toEqual(["System", "User", "Assistant", "User", "Assistant"]);
   await read.getByRole("button", { name: "Assistant 7 tokens QLoRA is smaller" }).waitFor();
-  const choose = async (label: string, option: string | RegExp) => { await trace.getByRole("combobox", { name: label }).click(); await page.getByRole("option", { name: option }).click(); };
-  await choose("Part of the chat", "2. And QLoRA?");
-  expect(await steps.getByRole("button", { name: /What is LoRA/ }).count()).toBe(0);
-  await choose("Part of the chat", "Whole chat");
-  await choose("Model", "gpt-5");
+  await steps.getByRole("button", { name: "Steps of And QLoRA?" }).click();
   await steps.getByRole("button", { name: /^gpt-5/ }).last().click();
   await trace.getByRole("button", { name: "Prompt 5 tokens" }).waitFor();
   await trace.getByRole("group", { name: "Prompt" }).getByRole("button", { name: "Assistant 7 tokens LoRA is small" }).waitFor();
@@ -641,12 +637,27 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await completion.getByText("QLoRA is smaller", { exact: true }).waitFor();
   await trace.getByRole("group", { name: "View of the step" }).getByRole("button", { name: "JSON" }).click();
   await trace.getByText('"reasoning_text"').first().waitFor();
-  await page.getByRole("tab", { name: "Model calls" }).click();
+  await page.getByRole("combobox", { name: "List" }).click();
+  await page.getByRole("option", { name: "Model calls" }).click();
   await page.getByRole("row", { name: /gpt-5.*What is LoRA\?.*LoRA is small/ }).click();
   await steps.locator("[aria-current]").getByText("gpt-5").waitFor();
-  await page.getByRole("tab", { name: "Runs" }).click();
+  await page.getByRole("combobox", { name: "List" }).click();
+  await page.getByRole("option", { name: "Turns" }).click();
   await page.getByRole("row", { name: /And QLoRA\?/ }).click();
+  // A turn opens alone. Each level above is one click: the call, its turn, all turns of the thread, the threads of the agent.
   await steps.locator("[aria-current]").getByText("And QLoRA?").waitFor();
+  expect(await steps.getByRole("button", { name: /What is LoRA/ }).count()).toBe(0);
+  const level = (name: string) => trace.getByRole("navigation", { name: "Levels" }).getByRole("button", { name, exact: true });
+  await steps.getByRole("button", { name: /^gpt-5/ }).click();
+  await level("And QLoRA?").click();
+  await steps.locator("[aria-current]").getByText("And QLoRA?").waitFor();
+  await level("Whole thread").click();
+  await steps.getByRole("button", { name: /^What is LoRA/ }).waitFor();
+  await level("tutor").click();
+  await trace.waitFor({ state: "hidden" });
+  await page.getByRole("combobox", { name: "List" }).getByText("Threads").waitFor();
+  await page.getByRole("combobox", { name: "Agent" }).getByText("tutor").waitFor();
+  await row.waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 

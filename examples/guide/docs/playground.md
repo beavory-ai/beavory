@@ -90,9 +90,9 @@ The runs are kept in the [storage](graph/storage.md) of the graph.
 
 ## Look inside a run
 
-**Trace**, in the configuration, shows this chat while it runs: a tree with each message you sent, and the model and tool calls it took, each with its time and status. **Whole chat**, on top, has the whole conversation, its time and its tokens. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. **Show trace** beside an answer opens it there.
+**Trace**, in the configuration, shows this chat while it runs: a tree with each message you sent, and the model and tool calls it took, each with its time and status. **Whole thread**, on top, has the whole conversation, its time and its tokens. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. **Show trace** beside an answer opens it there.
 
-Two lists above the tree choose what it shows: the whole chat or one message with its answer, and all steps or only the calls of one model.
+The levels above the tree lead back up: from a call to its turn, to all turns of the thread, and on the Traces page to all threads of the agent. When a thread used several models, a list beside them leaves only the calls of one.
 
 A model call has a **Prompt**, with the system message, every message, the tools, the model options and the required output, and a **Completion**. Each opens to its parts, such as **Reasoning** and the answer, and shows its tokens when the provider counts them. Providers count a prompt as a whole, so its messages have no count of their own. **Pretty** has what matters to read. **JSON** has all that your database stores for the step, with the output as the provider sent it.
 
@@ -100,7 +100,14 @@ The prompt is read from the step stored before the call. When a plugin has a hoo
 
 ## See every run
 
-The **Traces** page in the menu lists all chats, those your application started too, newest first. Each is one row with its first question, its latest answer and the runs, time and tokens of the whole chat. **Runs** has every run alone, and **Model calls** every call, which you can filter by model. Filter all by agent, status and time, and click one for its steps, with the one you pick beside them. **Graphs** has the runs of your [graphs](graph/index.md), with every node, agent and call as one tree, and opens them on their drawing.
+The **Traces** page in the menu shows everything that ran, what your application started too, newest first. The first filter chooses what a row is:
+
+- **Threads**: a whole chat, with its first question, its latest answer, and its turns, time and tokens. Click it to read all of it.
+- **Turns**: one message with its answer, from every thread.
+- **Model calls**: one call to a model, from every thread, which you can filter by model.
+- **Graphs**: a run of one of your [graphs](graph/index.md), with every node, agent and call as one tree. It opens on its drawing.
+
+The other filters are the agent, the status and the time.
 
 A run is **running** while a live server holds it. After a crash it shows as **cut off** once the lost server no longer owns it, up to 30 seconds later. Click it, then **Continue**:
 

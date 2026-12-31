@@ -34,7 +34,7 @@ export function chatTrace(latestFirst: readonly Run[]): TraceItem {
   const runs = latestFirst.toReversed(), total = (values: readonly (number | null)[]) => values.every(value => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const children = runs.map(run => { const item = agentTrace(run); return { ...item, name: textOf(run.messages.get(run.stream.triggerMessageId ?? "")) || item.name }; });
   return {
-    id: CHAT, name: "Whole chat", status: children.at(-1)?.status ?? "", startedAt: children[0]?.startedAt ?? null, children, source: { kind: "chat", runs },
+    id: CHAT, name: "Whole thread", status: children.at(-1)?.status ?? "", startedAt: children[0]?.startedAt ?? null, children, source: { kind: "chat", runs },
     durationMs: total(children.map(({ durationMs }) => durationMs)), tokens: total(children.map(({ tokens }) => tokens)),
   };
 }
@@ -81,4 +81,11 @@ export function onlyModel(item: TraceItem, modelId: string): TraceItem {
     return item.source.kind === "tool" ? children : children.length ? [{ ...item, children }] : [];
   };
   return { ...item, children: item.children.flatMap(keep) };
+}
+
+/** From the top down to a step, with both; empty when it is not there. */
+export function pathTo(item: TraceItem, id: string): TraceItem[] {
+  if (item.id === id) return [item];
+  const below = item.children.map(child => pathTo(child, id)).find(path => path.length > 0);
+  return below ? [item, ...below] : [];
 }

@@ -12,7 +12,7 @@ export function RunTable({ rows, picked, onPick, texts }: { rows: readonly Row[]
       <Table>
         <TableHeader><TableRow>
           <TableHead>Status</TableHead><TableHead>Name</TableHead>{texts && <><TableHead>Input</TableHead><TableHead>Output</TableHead></>}
-          <TableHead>Started</TableHead>{ofChats && <TableHead className="text-right">Runs</TableHead>}<TableHead className="text-right">Time</TableHead>{withTokens && <TableHead className="text-right">Tokens</TableHead>}
+          <TableHead>Started</TableHead>{ofChats && <TableHead className="text-right">Turns</TableHead>}<TableHead className="text-right">Time</TableHead>{withTokens && <TableHead className="text-right">Tokens</TableHead>}
         </TableRow></TableHeader>
         <TableBody>
           {rows.map(row => {

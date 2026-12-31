@@ -7,7 +7,7 @@ const KINDS = {
   agent: [BotIcon, "bg-kind-agent/15 text-kind-agent"], graph: [WorkflowIcon, "bg-kind-node/15 text-kind-node"], node: [BoxIcon, "bg-kind-node/15 text-kind-node"],
   model: [SparklesIcon, "bg-kind-model/15 text-kind-model"], tool: [WrenchIcon, "bg-kind-tool/15 text-kind-tool"],
 } as const;
-export const KIND_NAMES: Readonly<Record<Kind, string>> = { chat: "Chat", agent: "Agent", graph: "Graph", node: "Node", model: "Model call", tool: "Tool call" };
+export const KIND_NAMES: Readonly<Record<Kind, string>> = { chat: "Thread", agent: "Agent", graph: "Graph", node: "Node", model: "Model call", tool: "Tool call" };
 
 /** What a step is: each kind has its own shape and colour everywhere. */
 export function KindIcon({ kind }: { kind: Kind }) {

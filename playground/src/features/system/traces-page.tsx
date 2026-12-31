@@ -4,7 +4,6 @@ import { ActivityIcon } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { Choice } from "@/components/choice";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { readRuns } from "@/features/inspector/run-panel";
 import { RunScores } from "@/features/evals/run-scores";
 import { OwnRuns } from "@/features/graphs/own-runs";
@@ -28,12 +27,13 @@ import { CHAT, chatTrace, findItem, graphTrace } from "@/lib/trace-tree";
 
 interface Props { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; locked: boolean; filter: TraceFilter | undefined; show: (route: Route) => void }
 
-type View = "chats" | "calls" | Kind;
+const VIEWS = { chats: "Threads", agents: "Turns", calls: "Model calls", graphs: "Graphs" } as const;
+type View = keyof typeof VIEWS;
 const NO_ROWS: readonly Row[] = [];
 async function readTotals(thread: ThreadClient): Promise<ChatTotals> { const [streams, { state }] = await Promise.all([readAll(options => thread.listStreams(options)), thread.snapshot()]); return chatTotals(streams, state.messages); }
 async function readCalls(thread: ThreadClient): Promise<ChatCalls> { const [attempts, { state }] = await Promise.all([readAll(options => thread.listModelAttempts(options)), thread.snapshot()]); return { attempts, messages: state.messages }; }
 
-/** Every run on the server, of all chats, newest first: together by chat, each alone, or by its model calls. */
+/** Every run on the server, of all chats, newest first: by thread, each turn alone, or by model call. */
 export function TracesPage({ client, store, agents, locked, filter, show }: Props) {
   const [view, setView] = useState<View>(filter?.kind === "graphs" || filter?.kind === "agents" ? filter.kind : "chats"), kind: Kind = view === "graphs" ? view : "agents", [owner, setOwner] = useState(ALL), [model, setModel] = useState(ALL), [status, setStatus] = useState<Status>(STATUSES.find(status => status === filter?.status) ?? ALL), [period, setPeriod] = useState<Period>(filter?.period && filter.period in PERIODS ? filter.period as Period : "Any time");
   const [limit, setLimit] = useState(RUNS_PER_PAGE), [picked, setPicked] = useState<Row | null>(null);
@@ -54,15 +54,16 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
   const listed = rows.find(({ key }) => key === picked?.key), row = listed ?? picked, agent = agents.find(({ id }) => row && "agentId" in row.run && id === row.run.agentId);
   // A new list starts at its first page.
   const choose = <T,>(set: (value: T) => void) => (value: T) => { set(value); setLimit(RUNS_PER_PAGE); setPicked(null); };
+  const showThreads = (agentId: string) => { choose(setView)("chats"); setOwner(agentId); setStatus(ALL); setPeriod("Any time"); };
   return (
     <Split id="traces" title="Trace" locked={locked} onClose={() => setPicked(null)} details={!row ? null : (
       <div key={row.key} className="flex h-full min-h-0 flex-col">
         {listed?.status === CUT_OFF && <div role="region" aria-label="Cut off" className="border-b bg-muted/50 p-3 text-sm"><Continue onContinue={async () => { await continueRun(client, store, agents, row); await refresh(); }} /></div>}
-        {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} start={view === "chats" ? null : row.key} show={show} />}
+        {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} start={view === "chats" ? null : row.key} up={() => showThreads(agent!.id)} show={show} />}
       </div>
     )}>
       <div className="flex flex-wrap items-center gap-2">
-        <Tabs value={view} onValueChange={value => { choose(setView)(value as View); if ((value === "graphs") !== (view === "graphs")) setOwner(ALL); }}><TabsList><TabsTrigger value="chats" className="px-3">Chats</TabsTrigger><TabsTrigger value="agents" className="px-3">Runs</TabsTrigger><TabsTrigger value="calls" className="px-3">Model calls</TabsTrigger><TabsTrigger value="graphs" className="px-3">Graphs</TabsTrigger></TabsList></Tabs>
+        <Choice label="List" value={view} onChange={value => { choose(setView)(value as View); if ((value === "graphs") !== (view === "graphs")) setOwner(ALL); }} options={Object.entries(VIEWS)} />
         <Choice label={kind === "agents" ? "Agent" : "Graph"} value={owner} onChange={choose(setOwner)} options={[[ALL, kind === "agents" ? "All agents" : "All graphs"], ...(owners ?? []).map(id => [id, id] as const)]} />
         {view === "calls" && <Choice label="Model" className="max-w-64" value={model} onChange={value => { setModel(value); setPicked(null); }} options={[[ALL, "All models"], ...models.map(id => [id, id] as const)]} />}
         <Choice label="Status" value={status} onChange={value => choose(setStatus)(value as Status)} options={[[ALL, "Any status"], ...STATUSES.map(value => [value, value === WAITING ? "waiting for a person" : value] as const)]} />
@@ -80,7 +81,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
 }
 
 /** The chat of `run`, at the step `start`; without one at all of it, or at its only run. */
-function AgentTrace({ client, store, agent, run, start, show }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo; run: ListedStreamData; start: string | null; show: Props["show"] }) {
+function AgentTrace({ client, store, agent, run, start, up, show }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo; run: ListedStreamData; start: string | null; up: () => void; show: Props["show"] }) {
   const { id, threadId } = run, [picked, setPicked] = useState<string | null>(null);
   const { value, problem } = usePolled(useCallback(() => store.read(agent, threadId, readRuns), [store, agent, threadId]));
   const root = useMemo(() => value && chatTrace(value), [value]), at = picked ?? start ?? (root && root.children.length > 1 ? CHAT : id);
@@ -88,7 +89,7 @@ function AgentTrace({ client, store, agent, run, start, show }: { client: Beavor
   const shown = root?.children.find(child => findItem(child, item => item.id === at))?.id ?? (at === CHAT ? null : id);
   return (
     <Trace problem={problem} open="Open the chat" onOpen={() => show({ page: "agents", agentId: agent.id, threadId })} actions={shown && <RunScores key={shown} client={client} agentId={agent.id} streamId={shown} show={show} />}>
-      {root && <TraceView root={root} picked={at} onPick={setPicked} turn={0} thread={read => store.read(agent, threadId, read)} />}
+      {root && <TraceView root={root} part={start === null ? undefined : id} picked={at} onPick={setPicked} up={{ name: agent.id, open: up }} turn={0} thread={read => store.read(agent, threadId, read)} />}
     </Trace>
   );
 }

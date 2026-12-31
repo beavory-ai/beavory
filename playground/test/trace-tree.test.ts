@@ -5,7 +5,7 @@ import { textsOf } from "../src/lib/run-texts";
 import { callRows, chatRows, chatTotals } from "../src/lib/chat-rows";
 import type { Row } from "../src/lib/run-list";
 import { runTree } from "../src/lib/run-tree";
-import { chatTrace, findItem, graphTrace, modelsOf, onlyModel } from "../src/lib/trace-tree";
+import { chatTrace, findItem, graphTrace, modelsOf, onlyModel, pathTo } from "../src/lib/trace-tree";
 
 const step = (index: number, updates: Record<string, object>, state: object) => ({ index, nodes: Object.keys(updates), updates, state }) as unknown as GraphStepData;
 
@@ -60,6 +60,8 @@ it("shows the calls of one model, also those made inside a tool", () => {
   const turns = ["one", "two"].map(id => ({ id: "turn " + id, streamId: id, index: 0 })) as unknown as Parameters<typeof runTree>[0]["turns"];
   const trace = chatTrace(runTree({ streams, turns, attempts, tools, messages: [said("q1", "user"), said("answer one", "assistant")] }));
   expect(modelsOf(trace)).toEqual(["big", "small"]);
+  expect(pathTo(trace, "c2").map(({ id }) => id)).toEqual(["chat", "one", "tool", "c2"]);
+  expect(pathTo(trace, "nowhere")).toEqual([]);
   const shown = (model: string) => onlyModel(trace, model).children.map(({ id, children }) => [id, children.map(({ id }) => id)]);
   expect(shown("big")).toEqual([["one", ["c1"]], ["two", ["c3"]]]);
   expect(shown("small")).toEqual([["one", ["c2"]]]);

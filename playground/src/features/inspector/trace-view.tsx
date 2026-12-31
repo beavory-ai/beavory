@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Column, Columns, Divider } from "@/components/columns";
 import { isBad, KIND_NAMES, KindIcon, StatusIcon, statusName } from "@/components/marks";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -12,7 +12,7 @@ import { useWide } from "@/hooks/use-wide";
 import { duration, json, time, tokens } from "@/lib/format";
 import { callsOf, messagesOf, timeSpan } from "@/lib/run-tree";
 import { whyClosed } from "@/lib/runs";
-import { CHAT, findItem, modelsOf, onlyModel, type TraceItem } from "@/lib/trace-tree";
+import { CHAT, findItem, modelsOf, onlyModel, pathTo, type TraceItem } from "@/lib/trace-tree";
 
 const ALL_STEPS = "";
 /** From this many pixels the steps and one of them lie beside each other. */
@@ -20,6 +20,8 @@ const BESIDE = 480, MIN_STEPS = 120, MIN_STEP = 200;
 
 interface Props {
   root: TraceItem;
+  /** The run of a chat that is shown first, without the others. */
+  part?: string;
   /** The id of the step that is shown; one that is not there shows the whole run. */
   picked: string | null;
   onPick: (id: string) => void;
@@ -29,21 +31,31 @@ interface Props {
   thread?: ReadThread;
   /** What a person can do about a step, above what it got and gave. */
   action?: (item: TraceItem) => React.ReactNode;
+  /** The level above all of this. */
+  up?: { name: string; open: () => void };
 }
 
 /** The steps of a run as a tree, and all of the one that was picked: beside it, or below where there is no room. */
-export function TraceView({ root: all, picked, onPick, turn = null, thread, action }: Props) {
-  const [part, setPart] = useState(CHAT), [model, setModel] = useState(ALL_STEPS), ofChat = all.source.kind === "chat", models = ofChat ? modelsOf(all) : [];
+export function TraceView({ root: all, part: first = CHAT, picked, onPick, turn = null, thread, action, up }: Props) {
+  const [part, setPart] = useState(first), [model, setModel] = useState(ALL_STEPS), ofChat = all.source.kind === "chat", models = ofChat ? modelsOf(all) : [];
   // A step of another run was picked outside of the tree: the whole chat has it.
   const one = all.children.find(({ id }) => ofChat && id === part), chosen = one && (picked === null || findItem(one, ({ id }) => id === picked)) ? one : all;
-  const root = models.includes(model) ? onlyModel(chosen, model) : chosen, item = findItem(root, ({ id }) => id === picked) ?? root;
+  const root = models.includes(model) ? onlyModel(chosen, model) : chosen, item = findItem(root, ({ id }) => id === picked) ?? root, levels = pathTo(all, item.id);
   const { place, wide } = useWide<HTMLDivElement>(BESIDE);
   return (
     <div ref={place} className="flex h-full min-h-0 min-w-0 flex-col">
-      {ofChat && (
+      {(up || levels.length > 1 || models.length > 1) && (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-          <Choice label="Part of the chat" className="max-w-64" value={chosen === all ? CHAT : chosen.id} onChange={id => { setPart(id); onPick(id); }} options={[[CHAT, "Whole chat"], ...all.children.map(({ id, name }, index) => [id, `${index + 1}. ${name}`] as const)]} />
-          {models.length > 0 && <Choice label="Model" className="max-w-64" value={models.includes(model) ? model : ALL_STEPS} onChange={setModel} options={[[ALL_STEPS, "All steps"], ...models.map(id => [id, id] as const)]} />}
+          <nav aria-label="Levels" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-xs">
+            {up && <Level onClick={up.open}>{up.name}</Level>}
+            {levels.map(({ id, name }, index) => (
+              <Fragment key={id}>
+                {(up || index > 0) && <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+                {id === item.id ? <span className="max-w-48 truncate px-1.5 font-medium">{name}</span> : <Level onClick={() => { if (id === CHAT) setPart(CHAT); onPick(id); }}>{name}</Level>}
+              </Fragment>
+            ))}
+          </nav>
+          {models.length > 1 && <Choice label="Model" className="max-w-64" value={models.includes(model) ? model : ALL_STEPS} onChange={setModel} options={[[ALL_STEPS, "All models"], ...models.map(id => [id, id] as const)]} />}
         </div>
       )}
       <Columns id="trace" shown={["trace-steps", "trace-step"]} stacked={!wide}>
@@ -54,6 +66,8 @@ export function TraceView({ root: all, picked, onPick, turn = null, thread, acti
     </div>
   );
 }
+
+function Level({ onClick, children }: { onClick: () => void; children: React.ReactNode }) { return <button type="button" onClick={onClick} className="max-w-48 truncate rounded px-1.5 py-0.5 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50">{children}</button>; }
 
 /** `root` is what the time of a step is measured in: its run, not the days of a chat. */
 function Branch({ branch, item, root, turn, onPick, spread, inChat: ofChat = false }: { branch: TraceItem; item: TraceItem; root: TraceItem; inChat?: boolean; /** Every run open: only the calls that were asked for are left. */ spread: boolean; turn: number | null; onPick: (id: string) => void }) {
@@ -112,7 +126,7 @@ function factsOf({ source, startedAt, durationMs }: TraceItem): readonly (readon
   const when = [["Time", duration(durationMs)], ["Started", startedAt && time(startedAt)]] as const;
   if (source.kind === "chat") {
     const sum = (of: "inputTokens" | "outputTokens") => source.runs.reduce((all, { stream }) => all + (stream.directUsage.metrics[of].knownTotal ?? 0), 0);
-    return [["Runs", String(source.runs.length)], ...when, ["Tokens in", tokens(sum("inputTokens"))], ["Tokens out", tokens(sum("outputTokens"))]];
+    return [["Turns", String(source.runs.length)], ...when, ["Tokens in", tokens(sum("inputTokens"))], ["Tokens out", tokens(sum("outputTokens"))]];
   }
   if (source.kind === "agent") {
     const { inputTokens, outputTokens } = source.run.stream.directUsage.metrics;

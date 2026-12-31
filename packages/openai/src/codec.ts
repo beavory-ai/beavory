@@ -151,8 +151,8 @@ export function decodeOutput(
         }
         break;
       case "reasoning":
-        for (const summary of item.summary ?? [])
-          parts.push({ type: "reasoning", text: summary.text });
+        for (const { text } of [...(item.content ?? []), ...(item.summary ?? [])])
+          parts.push({ type: "reasoning", text });
         break;
       case "function_call": {
         const identity = functionIdentity(ref, item.call_id, item.name);

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { PanelLeftIcon, PanelRightIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeftIcon, PanelLeftIcon, PanelRightIcon } from "lucide-react";
 import type { AgentInfo, ThreadData } from "@beavory/client";
 import { Bar } from "@/components/bar";
 import { Column, Columns, Divider } from "@/components/columns";
@@ -10,16 +10,18 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
-import { ChatsPanel, titleOf } from "@/features/threads/chat-list";
+import { ChatsPanel, titleOf, type ChatOrder } from "@/features/threads/chat-list";
 import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
+import { usePolled } from "@/hooks/use-polled";
 import { usePicked, useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
 import type { Connection } from "@/lib/connection";
 import { describeForm, readForm } from "@/lib/json-form";
 import { routePath, type Route } from "@/lib/route";
+import { listRuns } from "@/lib/run-list";
+import { RUNS_PER_PAGE } from "@/lib/runs";
 
-/** The search above the chats keeps its size, so their column is never narrower than it. */
 const CHATS_WIDTH = 200, MESSAGES_MIN = 300;
 
 type DetailsTab = "agent" | "trace";
@@ -44,6 +46,19 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   const [shown, setShown] = useState<readonly string[]>([]);
   const stored = agent.links.sessions !== undefined, online = state.status === "ready", locked = state.status === "unauthorized";
 
+  const [order, setOrder] = useState<ChatOrder>("active"), watching = active && online && stored, { client } = connection;
+  // One text, so that nothing changes while the same chats run.
+  const { value: busy } = usePolled(useCallback(async () => {
+    const { rows } = watching ? await listRuns(client, "agents", [agent.id], { status: "running", since: null, limit: RUNS_PER_PAGE }) : { rows: [] };
+    return JSON.stringify(rows.flatMap(({ run }) => "threadId" in run ? [run.threadId] : []).sort());
+  }, [client, agent.id, watching]));
+  // This page knows about its own chat at once.
+  const runningChats = useMemo(() => {
+    const ids = new Set<string>(JSON.parse(busy ?? "[]"));
+    if (threadId !== null) ids[running ? "add" : "delete"](threadId);
+    return ids;
+  }, [busy, running, threadId]);
+
   const at = (id: string | null): Route => ({ page: "agents", agentId: agent.id, threadId: id });
 
   // A new chat has an address once the server stored it.
@@ -58,7 +73,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
     try { const list = await store.list(agent); if (last()) { setChats(list); setProblem(""); } }
     catch (error) { if (last()) setProblem(errorOf(error).message); }
   }, [agent, store, stored]);
-  useEffect(() => { if (online) void refresh(); }, [refresh, threadId, running, online]);
+  useEffect(() => { if (online) void refresh(); }, [refresh, threadId, running, online, busy]);
 
   /** Whether it worked. */
   const change = async (action: Promise<void>): Promise<boolean> => {
@@ -103,7 +118,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   };
   const current = chats.find(({ id }) => id === threadId), title = threadId === null ? "New chat" : titleOf(current ?? { id: threadId, metadata: {} });
   const startNew = () => go(at(null), store.open(agent, null, true));
-  const chatList = <ChatsPanel key={agent.id} agentId={agent.id} stored={stored} problem={problem} chats={chats} current={threadId} onNew={startNew} {...actions} />;
+  const chatList = <ChatsPanel key={agent.id} agentId={agent.id} stored={stored} problem={problem} chats={chats} current={threadId} running={runningChats} order={order} onOrder={setOrder} onNew={startNew} {...actions} />;
   /** Once it was looked at, the trace keeps its place; until then nothing is read for it. */
   const traced = useRef(false);
   if (tab === "trace") traced.current = true;
@@ -119,7 +134,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   return (
     <>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col" hidden={!active}>
-        <Bar title={beside ? agent.id : title}>
+        <Bar title={beside ? agent.id : title} back={<Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => go({ page: "agents", agentId: null, threadId: null })}><ChevronLeftIcon />All agents</Button>}>
           {!beside && <>
             <Button variant="ghost" size="icon-sm" aria-label="Chats" onClick={() => setSheet("chats")}><PanelLeftIcon /></Button>
             <Button variant="ghost" size="icon-sm" aria-label="Configuration" onClick={() => setSheet("details")}><PanelRightIcon /></Button>

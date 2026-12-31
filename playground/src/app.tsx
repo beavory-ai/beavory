@@ -5,6 +5,7 @@ import { AlertsContext, Bar } from "@/components/bar";
 import { Button } from "@/components/ui/button";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AgentList } from "@/features/agents/agent-list";
 import { AgentsPage, type Open } from "@/features/agents/agents-page";
 import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
@@ -58,29 +59,28 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
   if (state.status === "ready") connected.current = true;
   const agents = "agents" in state ? state.agents : [], ready = connected.current && "agents" in state;
 
-  /** The Agents page without an agent is the chat that is open, or the first agent. */
-  const resolve = (next: Route): Route => next.page !== "agents" || next.agentId !== null ? next
-    : open ? { page: "agents", agentId: open.agentId, threadId: open.chat.get().threadId } : { ...next, agentId: agents[0]?.id ?? null };
+  /** The page of one agent, not the list of them. */
+  const chatting = route.page === "agents" && route.agentId !== null;
   const enter = (next: Route, chat?: Chat) => {
     setRoute(next);
-    // Another page keeps the chat and its draft below it.
-    if (next.page !== "agents") return;
+    // Another page, and the list of agents, keep the chat and its draft below them.
+    if (next.page !== "agents" || next.agentId === null) return;
     const { agentId, threadId } = next, target = agents.find(({ id }) => id === agentId);
     // Back from another page: a chat the server has not stored yet has no address to find it by.
-    const below = route.page !== "agents" && open?.agentId === agentId && open.chat.get().threadId === threadId ? open.chat : undefined;
+    const below = !chatting && open?.agentId === agentId && open.chat.get().threadId === threadId ? open.chat : undefined;
     const entered = chat ?? below ?? (target && store.open(target, threadId));
-    setOpen(current => !entered ? null : current?.chat === entered ? current : { agentId: agentId!, chat: entered, key: (current?.key ?? 0) + 1 });
+    setOpen(current => !entered ? null : current?.chat === entered ? current : { agentId, chat: entered, key: (current?.key ?? 0) + 1 });
   };
   const show = (next: Route, chat?: Chat, replace = false) => {
-    const to = resolve(next), path = routePath(to);
+    const path = routePath(next);
     history[replace || path === location.pathname + location.search ? "replaceState" : "pushState"](null, "", path);
-    enter(to, chat);
+    enter(next, chat);
   };
   const { count, more, failed } = waiting, text = count ? count + (more ? "+" : "") : failed ? "!" : "";
   const alerts = { text, label: count ? `Alerts, ${text} to look at` : failed ? "Alerts, not all could be read" : "Alerts", open: () => leave(() => show({ page: "alerts" })) };
   useEffect(() => {
     const back = () => {
-      const to = resolve(address());
+      const to = address();
       if (!unsaved.current) return enter(to);
       // The browser has left already: back to the form, which asks first.
       history.pushState(null, "", routePath(route));
@@ -90,7 +90,7 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
     return () => removeEventListener("popstate", back);
   });
   // The address the page was loaded with, once the server told its agents.
-  const missing = route.page === "agents" && !open && agents.some(({ id }) => route.agentId === null || id === route.agentId);
+  const missing = chatting && !open && agents.some(({ id }) => id === route.agentId);
   useEffect(() => { if (ready && missing) show(route, undefined, true); }, [ready, missing]);
 
   if (state.status !== "ready" && !ready) return <ConnectionScreen connection={connection} state={state} />;
@@ -107,7 +107,7 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
               {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
               <p role="status" className="sr-only">{alerts.text && alerts.label}</p>
               <Alerts client={client} store={store} agents={agents} locked={locked} open={page === "alerts"} onCount={setWaiting} show={show} />
-              {page !== "alerts" && (page !== "agents" || !openAgent) && (
+              {page !== "alerts" && !(chatting && openAgent) && (
                 <main className="flex min-h-0 flex-1 flex-col">
                   <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />
                   {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
@@ -120,10 +120,12 @@ function Playground({ connection, store }: { connection: Connection; store: Chat
                                 : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} store={store} agents={agents} /></div>
                                   : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} store={store} agents={agents} /></div>
                                     : page === "settings" ? <SettingsPage connection={connection} />
-                                      : page === "agents" && !missing && <NoAgent id={route.agentId} first={agents[0]?.id} show={show} />}
+                                      : page !== "agents" || missing ? null
+                                        : route.agentId === null ? <AgentList client={client} agents={agents} onOpen={agentId => show({ page: "agents", agentId, threadId: open?.agentId === agentId ? open.chat.get().threadId : null })} />
+                                          : <NoAgent id={route.agentId} show={show} />}
                 </main>
               )}
-              {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={page === "agents"} show={show}
+              {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={chatting} show={show}
                 settings={settings[openAgent.id] ?? OWN_SETTINGS} onSettings={values => setSettings(now => ({ ...now, [openAgent.id]: { ...(now[openAgent.id] ?? OWN_SETTINGS), ...values } }))} />}
             </div>
           </SidebarProvider>
@@ -164,7 +166,6 @@ function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean;
   );
 }
 
-function NoAgent({ id, first, show }: { id: string | null; first: string | undefined; show: (route: Route) => void }) {
-  return first === undefined ? <EmptyState icon={BotIcon} title="This server has no agents">Register one with <code>agents</code> or <code>controllers</code>, then restart the server.</EmptyState>
-    : <EmptyState icon={BotIcon} title={`This server has no agent ${id}`} action={<Button size="sm" onClick={() => show({ page: "agents", agentId: first, threadId: null })}>Open {first}</Button>} />;
+function NoAgent({ id, show }: { id: string; show: (route: Route) => void }) {
+  return <EmptyState icon={BotIcon} title={`This server has no agent ${id}`} action={<Button size="sm" onClick={() => show({ page: "agents", agentId: null, threadId: null })}>See the agents</Button>} />;
 }

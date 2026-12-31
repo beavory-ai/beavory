@@ -55,8 +55,8 @@ async function directory(): Promise<string> {
   cleanup.push(() => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   return path;
 }
-/** The playground of `target` in Chrome, with every error its console shows. */
-async function openPage(target: string, viewport = DESKTOP): Promise<{ page: Page; errors: string[] } | undefined> {
+/** The playground of `target` in Chrome, at one agent or the list of them, with every error its console shows. */
+async function openPage(target: string, viewport = DESKTOP, agent = "/assistant"): Promise<{ page: Page; errors: string[] } | undefined> {
   let browser: Browser;
   try { browser = await chromium.launch({ channel: "chrome" }); }
   catch (error) { if (process.env.CI) throw error; return undefined; }
@@ -68,7 +68,7 @@ async function openPage(target: string, viewport = DESKTOP): Promise<{ page: Pag
   page.on("console", message => { if (message.type() === "error" && !message.location().url.endsWith("/evals/scorers")) errors.push(message.text()); });
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(START_TIMEOUT_MS);
-  await page.goto(new URL("/agents", url).href);
+  await page.goto(new URL("/agents" + agent, url).href);
   return { page, errors };
 }
 const composer = (page: Page) => page.getByRole("textbox", { name: "Message", exact: true });
@@ -124,7 +124,7 @@ test("approve after the server crashed and restarted, without reloading: the too
   await expect.poll(() => page.url()).not.toBe(first);
   await page.getByRole("region", { name: "User", exact: true }).getByText("Do the work").waitFor();
   await page.getByRole("button", { name: "Approve" }).or(answer).first().waitFor();
-  // A chat of the list is found by its name, and forked: the copy opens beside the chat it came from.
+  // A chat of the list is renamed and forked: the copy opens beside the chat it came from.
   await page.goto(first);
   const list = page.getByRole("navigation", { name: "Chats" }).getByRole("listitem"), current = list.filter({ has: page.locator("[aria-current=page]") });
   await expect.poll(() => list.count()).toBe(2);
@@ -132,16 +132,19 @@ test("approve after the server crashed and restarted, without reloading: the too
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await page.getByRole("textbox", { name: "Chat name" }).fill("The first");
   await page.keyboard.press("Enter");
-  const search = page.getByRole("searchbox", { name: "Search chats" });
-  await search.fill("the FIRST");
-  await expect.poll(() => list.count()).toBe(1);
+  // The rename made it the last active one; it is still the oldest.
+  await expect.poll(() => list.first().innerText()).toBe("The first");
+  await page.getByRole("button", { name: "Order of the chats: Last active" }).click();
+  await page.getByRole("menuitemradio", { name: "Date created" }).click();
+  await expect.poll(() => list.last().innerText()).toBe("The first");
   await current.getByRole("button", { name: /^Options for/ }).click();
   await page.getByRole("menuitem", { name: "Fork" }).click();
   await expect.poll(() => page.url()).not.toBe(first);
   await answer.getByText("server fixture answer").waitFor();
-  await expect.poll(() => list.count()).toBe(2);
-  await search.fill("nothing like it");
-  await page.getByText("No chat has this name.").waitFor();
+  await expect.poll(() => list.count()).toBe(3);
+  expect(await list.getByRole("img", { name: "Running" }).count()).toBe(0);
+  await page.getByRole("button", { name: "Current chats" }).click();
+  await expect.poll(() => list.count()).toBe(0);
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -201,6 +204,13 @@ test("another page of the menu keeps the draft", async context => {
   await page.goBack();
   expect(await composer(page).inputValue()).toBe("half a message");
   expect(new URL(page.url()).pathname).toBe("/agents/assistant");
+  // The menu opens the list of agents, and the way back to one keeps its draft too.
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("row", { name: "assistant" }).click();
+  expect(await composer(page).inputValue()).toBe("half a message");
+  await page.getByRole("button", { name: "All agents" }).click();
+  await page.getByRole("columnheader", { name: "Last run" }).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/agents");
   await page.goto(new URL("/tools", page.url()).href);
   await page.getByRole("heading", { name: "assistant" }).waitFor();
   expect(errors).toEqual([]);
@@ -214,7 +224,7 @@ test("the columns are as wide as they are dragged, also after a reload and with 
   const configuration = page.getByRole("region", { name: "Configuration" }), line = page.getByRole("separator", { name: "Width of the configuration" });
   const width = async () => (await configuration.boundingBox())!.width;
   await page.getByRole("heading", { name: "What should assistant do?" }).waitFor();
-  await page.getByRole("region", { name: "Chat", exact: true }).getByRole("navigation", { name: "Chats" }).waitFor();
+  await page.getByRole("region", { name: "Chat", exact: true }).getByText("No chats yet.").waitFor();
   await page.getByRole("button", { name: "Agent: assistant" }).waitFor();
   await composer(page).fill("half a message");
   const before = await width(), place = (await line.boundingBox())!;
@@ -289,6 +299,7 @@ test("an approval in Alerts runs the tool once and tells a second person that it
   expect(await readFile(effect, "utf8")).toBe("effect\n");
   // The chat it came from goes on by itself.
   await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("row", { name: "assistant" }).click();
   await page.getByRole("button", { name: "Approve" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
@@ -346,6 +357,12 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   await send(page, "Do the work");
   await page.getByRole("button", { name: "Approve" }).click();
   await expect.poll(() => existsSync(effect), { timeout: START_TIMEOUT_MS }).toBe(true);
+  // The dot of a chat is green while it runs, also when another one is open.
+  const running = page.getByRole("navigation", { name: "Chats" }).getByRole("img", { name: "Running" });
+  await running.waitFor();
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("heading", { name: "What should assistant do?" }).waitFor();
+  await running.waitFor();
   await page.getByRole("button", { name: "Traces", exact: true }).click();
   // Its server is alive, so there is nothing to continue.
   await page.getByRole("cell", { name: "running" }).click();
@@ -376,7 +393,7 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
     .interruption(legal).interruption(brand).start(["ask legal", "ask brand"]).edge(["ask legal", "ask brand"], "publish").edge("publish", END);
   const host = await new Beavory({ graphs: [graph] }).listen(0);
   cleanup.push(() => host.shutdown());
-  const opened = await openPage(host.url);
+  const opened = await openPage(host.url, DESKTOP, "");
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened;
   await page.getByText("This server has no agents").waitFor();
@@ -512,6 +529,7 @@ test("the plugins page tells what a plugin added once the agent ran, and a chose
   await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByRole("main").getByText("Run this agent once to see its plugins.").waitFor();
   await page.getByRole("button", { name: "Agents", exact: true }).click();
+  await page.getByRole("row", { name: "assistant" }).click();
   await send(page, "Do the work");
   await page.getByRole("button", { name: "Approve" }).waitFor();
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -544,7 +562,7 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   const evals = new Evals({ agents: [agent], scorers: [defineScorer({ id: "polite", min: 0.5, score: ({ text }) => ({ score: text.includes("thank") ? 1 : 0, reason: "Looks for thanks" }) })] });
   const beavory = new Beavory({ controllers: [new Controller({ id: "support", agent })], evals }), host = await beavory.listen(0);
   cleanup.push(() => host.shutdown());
-  const opened = await openPage(host.url);
+  const opened = await openPage(host.url, DESKTOP, "/support");
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened, menu = (name: string) => page.getByRole("button", { name, exact: true }).click();
   await send(page, "Where is order 7?");
@@ -568,6 +586,7 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
   await page.getByRole("button", { name: "Good answer" }).click();
   await page.locator("[aria-label='Good answer'][aria-pressed=true]").waitFor();
   await menu("Agents");
+  await page.getByRole("row", { name: "support" }).click();
   await answers.locator("[aria-label='Good answer'][aria-pressed=true]").waitFor();
   await menu("Traces");
   await page.getByRole("row", { name: /Where is order 7/ }).click();
@@ -675,7 +694,7 @@ test("datasets: a run becomes a case, an experiment waits for a tool's answer, a
 test("says how to add evals to a server without them, and shows no scores in its traces", async context => {
   const beavory = new Beavory({ controllers: [new Controller({ id: "alone", agent: new Agent({ id: "alone", model: new MockModel([{ text: "Hello" }]) }) })] }), host = await beavory.listen(0);
   cleanup.push(() => host.shutdown());
-  const opened = await openPage(host.url);
+  const opened = await openPage(host.url, DESKTOP, "/alone");
   if (!opened) return context.skip("Chrome is not installed");
   const { page } = opened;
   await send(page, "Hi");
@@ -705,7 +724,7 @@ test("a long experiment shows all its results, each question gets its own answer
   const { id: datasetId } = await evals.datasets.create({ id: "many", agentId: "long" }), { id: other } = await evals.datasets.create({ id: "two", agentId: "long" });
   for (let index = 0; index < CASES; index++) await evals.cases.create({ datasetId, input: `Question ${index}` });
   await evals.cases.create({ datasetId: other, input: "Where are my orders?" });
-  const opened = await openPage(host.url);
+  const opened = await openPage(host.url, DESKTOP, "/long");
   if (!opened) return context.skip("Chrome is not installed");
   const { page, errors } = opened, menu = (name: string) => page.getByRole("button", { name, exact: true }).click();
   // Somebody's own words are not replaced without asking.

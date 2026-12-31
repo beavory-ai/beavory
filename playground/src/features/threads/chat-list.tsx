@@ -1,23 +1,29 @@
 import { memo, useMemo, useState } from "react";
-import { MoreHorizontalIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon, ListFilterIcon, MoreHorizontalIcon, PlusIcon } from "lucide-react";
 import type { ThreadData } from "@beavory/client";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { shouldSend } from "@/lib/composer";
 import { routePath } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
 export const titleOf = ({ metadata: { title }, id }: Pick<ThreadData, "id" | "metadata">): string => typeof title === "string" && title ? title : "Chat " + id.slice(0, 8);
 
+const ORDERS = { active: "Last active", created: "Date created" } as const;
+export type ChatOrder = keyof typeof ORDERS;
+const ROW = "rounded-lg px-2 py-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+
 interface Props {
   agentId: string;
   chats: readonly ThreadData[];
   current: string | null;
+  /** The chats that have a run going on. */
+  running: ReadonlySet<string>;
   onOpen: (threadId: string) => void;
   onRename: (threadId: string, title: string) => Promise<void>;
   onFork: (threadId: string) => Promise<void>;
@@ -25,27 +31,38 @@ interface Props {
 }
 
 /** The chats of one agent, with the way to a new one and to an old one. */
-export function ChatsPanel({ stored, problem, onNew, chats, ...list }: Props & { stored: boolean; problem: string; onNew: () => void }) {
-  const [search, setSearch] = useState(""), wanted = search.trim().toLowerCase();
-  const found = useMemo(() => wanted ? chats.filter(chat => titleOf(chat).toLowerCase().includes(wanted)) : chats, [chats, wanted]);
+export function ChatsPanel({ stored, problem, onNew, chats, order, onOrder, ...list }: Props & { stored: boolean; problem: string; order: ChatOrder; onOrder: (order: ChatOrder) => void; onNew: () => void }) {
+  // The list comes with the last active first.
+  const sorted = useMemo(() => order === "created" ? chats.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)) : chats, [chats, order]);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-      <Button variant="outline" size="sm" className="shrink-0 self-start" onClick={onNew}><PlusIcon />New chat</Button>
-      {chats.length > 0 && (
-        <InputGroup className="w-46 shrink-0">
-          <InputGroupAddon><SearchIcon /></InputGroupAddon>
-          <InputGroupInput type="search" aria-label="Search chats" placeholder="Search" value={search} onChange={event => setSearch(event.target.value)} />
-        </InputGroup>
-      )}
-      {problem && <p role="alert" className="px-2 text-sm text-destructive">{problem}</p>}
-      {!stored ? <p className="px-2 text-sm text-muted-foreground">This agent does not store its chats.</p>
-        : found.length === 0 && !problem && <p role="status" className="px-2 text-sm text-muted-foreground">{wanted ? "No chat has this name." : "No chats yet."}</p>}
-      <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto"><ChatList chats={found} {...list} /></nav>
+      <button type="button" className={cn(ROW, "flex shrink-0 items-center gap-2 text-left hover:bg-muted")} onClick={onNew}><PlusIcon className="size-4 text-muted-foreground" />New</button>
+      <Collapsible defaultOpen className="flex min-h-0 flex-1 flex-col gap-1">
+        <div className="flex shrink-0 items-center">
+          <CollapsibleTrigger className={cn(ROW, "group flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground")}>
+            Current chats<ChevronDownIcon className="size-3.5 -rotate-90 group-data-panel-open:rotate-0" />
+          </CollapsibleTrigger>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={"Order of the chats: " + ORDERS[order]} className="mr-1 ml-auto text-muted-foreground" />}><ListFilterIcon /></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuRadioGroup value={order} onValueChange={onOrder}>
+                {Object.entries(ORDERS).map(([value, name]) => <DropdownMenuRadioItem closeOnClick key={value} value={value}>{name}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {problem && <p role="alert" className="px-2 text-sm text-destructive">{problem}</p>}
+        <CollapsibleContent className="min-h-0 flex-1 overflow-y-auto">
+          {!stored ? <p className="px-2 text-sm text-muted-foreground">This agent does not store its chats.</p>
+            : chats.length === 0 && !problem && <p role="status" className="px-2 text-sm text-muted-foreground">No chats yet.</p>}
+          <nav aria-label="Chats"><ChatList chats={sorted} {...list} /></nav>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }
 
-const ChatList = memo(function ChatList({ agentId, chats, current, onOpen, onRename, onFork, onRemove }: Props) {
+const ChatList = memo(function ChatList({ agentId, chats, current, running, onOpen, onRename, onFork, onRemove }: Props) {
   const [editing, setEditing] = useState<string | null>(null), [removing, setRemoving] = useState<ThreadData | null>(null);
   return (
     <>
@@ -54,9 +71,10 @@ const ChatList = memo(function ChatList({ agentId, chats, current, onOpen, onRen
           <li key={chat.id} className={cn("group flex items-center rounded-lg hover:bg-muted", chat.id === current && "bg-muted font-medium")}>
             {editing === chat.id ? <Rename title={titleOf(chat)} onDone={title => { setEditing(null); if (title) void onRename(chat.id, title); }} /> : <>
               <a href={routePath({ page: "agents", agentId, threadId: chat.id })} aria-current={chat.id === current ? "page" : undefined}
-                className="min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className={cn(ROW, "flex min-w-0 flex-1 items-center gap-2")}
                 onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(chat.id); }}>
-                {titleOf(chat)}
+                <span {...(running.has(chat.id) ? { role: "img", "aria-label": "Running" } : { "aria-hidden": true })} className={cn("size-2 shrink-0 rounded-full", running.has(chat.id) ? "bg-success" : "bg-muted-foreground/40")} />
+                <span className="truncate">{titleOf(chat)}</span>
               </a>
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={"Options for " + titleOf(chat)}

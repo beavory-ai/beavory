@@ -93,7 +93,7 @@ test("records stay served after a defining plugin detaches; drifted stored rows 
       definer("first"), definer("second"),
     ], storage: { state: async () => backend }
   });
-  const host = await start({ controllers: [controller] }); server = host.server;
+  const host = await start({ controllers: [controller], server: { exposeErrors: false } }); server = host.server;
   const path = `/api/agents/${agent.id}/records/notes`;
   await controller.plugins.detach("first");
   const created = await host.request(path, "POST", { data: { text: "kept" } });

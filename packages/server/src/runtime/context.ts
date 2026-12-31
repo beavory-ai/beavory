@@ -1,6 +1,7 @@
 import type { Beavory } from "../beavory.js";
 import type { BeavoryOptions } from "../types.js";
 import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
+import { ErrorView } from "../http/error-view.js";
 import { RuntimeRegistry } from "./runtime-registry.js";
 import { SessionRegistry } from "./session-registry.js";
 import { ThreadStateHub } from "./thread-state-hub.js";
@@ -11,6 +12,7 @@ const SHUT_DOWN_MESSAGE = "Beavory is shut down";
 
 export class RuntimeContext {
   readonly registry: RuntimeRegistry;
+  readonly errors: ErrorView;
   readonly hub = new ThreadStateHub();
   readonly sessions: SessionRegistry;
   readonly initialization: Promise<void>;
@@ -24,6 +26,7 @@ export class RuntimeContext {
   // may name the same run; at most one of them starts it.
   private readonly activeGraphRuns = new Map<string, Set<ActiveGraphRun>>();
   constructor(options: BeavoryOptions<any, any, any, any>) {
+    this.errors = new ErrorView(options.server?.exposeErrors);
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
       session => this.hub.remove(session), session => !this.hub.hasSubscribers(session));

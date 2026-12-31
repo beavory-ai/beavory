@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { EndpointRouter } from "../src/http/endpoint.js";
+import { ErrorView } from "../src/http/error-view.js";
 import { registerAgents } from "../src/http/routes/agents.js";
 import { registerSessions } from "../src/http/routes/sessions.js";
 import { registerThreads } from "../src/http/routes/threads.js";
@@ -13,13 +14,13 @@ import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 import { openapiDocument } from "../src/http/openapi.js";
 
 test("route inventory covers the reviewed public SDK runtime surface", () => {
-  const app = new EndpointRouter();
+  const app = new EndpointRouter(), errors = new ErrorView();
   const unused = (): never => { throw Error("Registration must not read runtimes"); };
-  registerAgents(app, unused, new ThreadStateHub()); registerSessions(app, unused, unused);
-  registerThreads(app, unused, unused); registerRecords(app, unused);
-  registerState(app, unused, unused, new ThreadStateHub());
-  registerGraphs(app, unused, { track: unused, abortGraphRun: unused });
-  registerEvals(app, unused);
+  registerAgents(app, unused, new ThreadStateHub(), errors); registerSessions(app, unused, unused, errors);
+  registerThreads(app, unused, unused, errors); registerRecords(app, unused);
+  registerState(app, unused, unused, new ThreadStateHub(), errors);
+  registerGraphs(app, unused, { track: unused, abortGraphRun: unused }, errors);
+  registerEvals(app, unused, errors);
   const a = "/api/agents/:agentId";
   const SESSION_PATH = a + "/sessions/:sessionId";
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";

@@ -3,8 +3,9 @@ import type {
 } from "@beavory/evals";
 import type { Scope } from "@beavory/core";
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
-import { bad, body, required, safeError, validateFields, wireModel, HTTP_ERROR_MESSAGE, HTTP_STATUS, PAGE_QUERY_FIELDS, query, ROUTE_PARAM } from "../protocol.js";
+import { bad, body, required, validateFields, wireModel, HTTP_ERROR_MESSAGE, HTTP_STATUS, PAGE_QUERY_FIELDS, query, ROUTE_PARAM } from "../protocol.js";
 import { readQuery, readScope, scoped } from "../access.js";
+import type { ErrorView } from "../error-view.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 
 export const EVALS_PATH = "/api/evals";
@@ -29,13 +30,6 @@ export const FEEDBACK_FIELDS = ["streamId", "score", "comment"] as const satisfi
 /** The `status` filter of a result list; `parity.types.test.ts` checks it names every status. */
 export const RESULT_STATUSES = ["passed", "failed", "error", "waiting"] as const satisfies readonly EvalResultStatus[];
 
-const publicExperiment = (experiment: EvalExperiment): EvalExperiment => ({ ...experiment, error: safeError(experiment.error) });
-/** A real tool's error is a server error; a saved one is what the user wrote. */
-const publicResult = (result: EvalResult): EvalResult => ({
-  ...result, error: safeError(result.error),
-  tools: result.tools.map(tool => tool.real && tool.error !== null ? { ...tool, error: HTTP_ERROR_MESSAGE.REQUEST_FAILED } : tool),
-});
-const publicScore = (score: EvalRunScore): EvalRunScore => ({ ...score, error: safeError(score.error) });
 /** Each case or result may have millions of characters; a longer page ends early and has a cursor. */
 const LARGE_ITEMS_PAGE_LIMIT = 20;
 const shortPage = <T extends { limit?: number }>(options: T): T => ({ ...options, limit: Math.min(options.limit ?? LARGE_ITEMS_PAGE_LIMIT, LARGE_ITEMS_PAGE_LIMIT) });
@@ -49,7 +43,14 @@ async function fieldsOf(c: EndpointRequest, allowed: readonly string[], needed: 
   return { ...value, scope: scoped(c.scope, value.scope) };
 }
 
-export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegistry) {
+export function registerEvals(app: EndpointRouter, runtimes: () => RuntimeRegistry, errors: ErrorView) {
+  const publicExperiment = (experiment: EvalExperiment) => errors.record(experiment);
+  /** A real tool's error is a server error; a saved one is what the user wrote. */
+  const publicResult = (result: EvalResult): EvalResult => ({
+    ...errors.record(result),
+    tools: result.tools.map(tool => !errors.exposed && tool.real && tool.error !== null ? { ...tool, error: HTTP_ERROR_MESSAGE.REQUEST_FAILED } : tool),
+  });
+  const publicScore = (score: EvalRunScore) => errors.record(score);
   const evals = () => required(runtimes().evals);
   const datasetId = (c: EndpointRequest) => c.param(ROUTE_PARAM.DATASET_ID)!;
   const caseId = (c: EndpointRequest) => c.param(ROUTE_PARAM.CASE_ID)!;

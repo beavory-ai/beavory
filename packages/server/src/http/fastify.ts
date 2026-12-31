@@ -85,7 +85,7 @@ export function registerFastifyApi(
     const native = error as Partial<FastifyError> | undefined;
     if (native?.code === BODY_TOO_LARGE_CODE) error = payloadTooLarge(bodyLimit);
     else if (INVALID_BODY_CODES.has(native?.code ?? "")) error = new BeavoryServerError(HTTP_ERROR_CODE.INVALID_REQUEST, "Expected JSON object");
-    const { status, payload } = describeHttpError(error);
+    const { status, payload } = describeHttpError(error, runtime.errors.exposed);
     const nativeStatus = native?.statusCode;
     reply.code(status === HTTP_STATUS.INTERNAL_SERVER_ERROR && typeof nativeStatus === "number" && Number.isInteger(nativeStatus)
       && nativeStatus >= HTTP_STATUS.BAD_REQUEST && nativeStatus < HTTP_STATUS.INTERNAL_SERVER_ERROR ? nativeStatus : status).send(payload);

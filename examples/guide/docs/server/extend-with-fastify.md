@@ -299,7 +299,7 @@ The request hooks run in this order. Beavory checks credentials and calls the ru
 
 Two things to know about hooks on Beavory routes:
 
-- **Reject with `reply`, not by throwing.** A hook that answers with `reply.code(401).send(...)` ends the request with your answer. A hook that throws is handled by Beavory's error handler, because the route belongs to Beavory's scope: the client gets your error's 4xx status, but the message is replaced with `Runtime request failed`.
+- **Reject with `reply`, not by throwing.** A hook that answers with `reply.code(401).send(...)` ends the request with your answer. A hook that throws is handled by Beavory's error handler, because the route belongs to Beavory's scope: the client gets your error's 4xx status, with your message, or with `Runtime request failed` when the server has `exposeErrors: false`.
 - **Hooks see requests that will fail authentication.** An `onRequest` hook runs before Beavory returns 401, so do not trust the caller's identity there. To know the user, authenticate in your hook yourself, as in [Protect your routes](#protect-your-routes).
 
 Application hooks run at points in the server's life, not per request:

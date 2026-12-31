@@ -14,9 +14,10 @@ const MEANINGS: Readonly<Record<number, string>> = {
   429: "too many requests, or the quota is used up",
 };
 
-/** The message of an error; for a failed model call whose message the server hides, what its status tells. */
+/** The message of an error, with the one that a graph's node failed with; for a failed model call whose message the server hides, what its status tells. */
 export function explainError({ source, message, modelId, details }: Shown): string {
-  if (source !== "provider" || message !== HIDDEN_MESSAGE) return message;
+  const cause = (details?.cause as Partial<ErrorInfo> | undefined)?.message;
+  if (source !== "provider" || message !== HIDDEN_MESSAGE) return cause ? `${message}: ${cause}` : message;
   const status = typeof details?.status === "number" ? details.status : null, of = modelId ? ` for ${modelId}` : "";
   if (status === null) return `The call to the model provider failed${of}.`;
   const meaning = MEANINGS[status] ?? (status >= SERVER_ERROR ? "it has a problem of its own" : "");

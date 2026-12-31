@@ -349,7 +349,7 @@ describe("graph routes", () => {
   it("a failed run is a 200 result with a safe error, and its streamed outcome too", async () => {
     const graph = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => { throw new Error("secret"); }).edge("a", END).start("a");
-    const { call, url } = await serve([graph]);
+    const { call, url } = await serve([graph], { exposeErrors: false });
     const { status, data } = await call("/api/graphs/boom/run", "POST", { input: {} });
     expect(status).toBe(200);
     expect(data).toMatchObject({ status: "failed", error: { code: "GraphNodeFailed" } });
@@ -482,7 +482,7 @@ describe("graph routes", () => {
     const graph = new Graph({ id: "writes", state: { v: last(z.string().optional()) } })
       .node("a", async (_state, { signal }) => ({ v: (await agent.generate("one", { signal })).text }))
       .node("b", async (_state, { signal }) => { await agent.generate("two", { signal }); }).edge("a", "b").edge("b", END).start("a");
-    const { url, call } = await serve([graph]);
+    const { url, call } = await serve([graph], { exposeErrors: false });
     const response = await fetch(url + "/api/graphs/writes/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "r" } }) });
     const live = await response.text();
     expect(live).toContain("event: node.agent");
@@ -502,7 +502,7 @@ describe("graph routes", () => {
       override async finish(): ReturnType<MemoryGraphStore["finish"]> { throw new Error("disk gone"); }
     }
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { url } = await serve([stored(linear("broken"), new BrokenStore())]);
+    const { url } = await serve([stored(linear("broken"), new BrokenStore())], { exposeErrors: false });
     const events = await streamEvents(url + "/api/graphs/broken/stream", { input: {} });
     expect(events[0].type).toBe("graph.started");
     expect(events.at(-1)).toMatchObject({

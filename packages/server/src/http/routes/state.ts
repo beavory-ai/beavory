@@ -1,17 +1,18 @@
 import { json, type EndpointRouter } from "../endpoint.js";
 import { EventEnvelope, stateChanged } from "@beavory/core";
+import type { ErrorView } from "../error-view.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
 import { controllerId as controllerOf, SESSION_PATH } from "./sessions.js";
 import { readScope } from "../access.js";
-import { idHeaders, safeResult, ROUTE_PARAM } from "../protocol.js";
+import { idHeaders, ROUTE_PARAM } from "../protocol.js";
 
-export function registerState(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry, hub: ThreadStateHub) {
+export function registerState(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry, hub: ThreadStateHub, errors: ErrorView) {
   app.get(SESSION_PATH + "/state", async c => {
     const scope = readScope(c);
     const controllerId = controllerOf(runtimes(), c);
-    return json(safeResult(await hub.getSnapshot(controllerId, await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, scope))));
+    return json(errors.result(await hub.getSnapshot(controllerId, await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, scope))));
   });
   app.get(SESSION_PATH + "/state/stream", async c => {
     const scope = readScope(c);

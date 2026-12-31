@@ -243,11 +243,22 @@ The status comes from the error:
 - A model provider error thrown by a route answers 502, like `InvalidModelStream` when a provider adapter yields an invalid stream, and a storage error 503. A provider failure inside a run is not thrown: it is the run's outcome (see below).
 - Anything else answers 500.
 
-For 4xx answers the message tells the caller what was wrong. For 5xx answers the message is always `Runtime request failed`, so stack traces, connection strings and provider responses never reach a client. The server logs the original error with `console.error`. The same safe form applies to errors inside a streamed state, a `generate` outcome and stored execution records.
+The message is the original one, whether the error comes from Beavory, the model provider, a tool, a plugin or your database, so you see at once what went wrong. The server also prints the error with `console.error` when a request, a run or a tool fails, with the name of the tool or model.
+
+That text can name hosts, accounts or tables. When people outside your team can call the server, hide it:
+
+```ts
+new Beavory({
+  controllers: [support],
+  server: { exposeErrors: false },
+});
+```
+
+5xx answers, streamed states, `generate` outcomes and stored execution records then say `Runtime request failed`. They keep `source`, `name`, `code`, `details.status` and the names of the model or tool, and the server still prints the original. 4xx answers keep their message, because it tells the caller what to change. A tool's error also stays in the conversation as the tool's result, because the model reads it: throw errors from tools with text that the user may see.
 
 When a run fails, how the caller learns of it depends on the route:
 
-- **`generate`** answers 200 with the outcome whenever the run ran, so check `status`: `failed`, with `error`, when the model provider, a plugin, a tool policy or Beavory itself failed it; `stopped` when a limit or a hook ended it; `cancelled` when it was aborted; `suspended` when it waits for an answer; `interrupted` when a tool's outcome is unknown. The outcome's `error.message` is always `Runtime request failed`; read `source`, `name`, `code` and `details.status` instead (for example `source: "provider"`, `details.status: 401` for a wrong API key). An error status (4xx or 5xx) means nothing ran or the outcome could not be stored: an invalid body, a denied request, `StorageUnavailable`.
+- **`generate`** answers 200 with the outcome whenever the run ran, so check `status`: `failed`, with `error`, when the model provider, a plugin, a tool policy or Beavory itself failed it; `stopped` when a limit or a hook ended it; `cancelled` when it was aborted; `suspended` when it waits for an answer; `interrupted` when a tool's outcome is unknown. To act on an error in code, read `source`, `name`, `code` and `details.status` rather than its text (for example `source: "provider"`, `details.status: 401` for a wrong API key). An error status (4xx or 5xx) means nothing ran or the outcome could not be stored: an invalid body, a denied request, `StorageUnavailable`.
 - **State streams** have already answered 200 when the run fails. The last snapshot carries `status: "failed"` and the safe `error`.
 - **Graph runs** answer 200 with `status: "failed"` or `"cancelled"` and `error`: a failed or cancelled run is stored like any other.
 

@@ -4,7 +4,8 @@ import {
   type Agent, type AgentInput, type RecoverTarget, type ResumeTarget, type SendSignalOptions, type StreamEvent,
 } from "@beavory/core";
 import { agentDescriptor, toolDescriptor } from "../descriptors.js";
-import { body, query, required, bad, safeResult, callOptions, continuationTarget, idHeaders, ROUTE_PARAM, HTTP_ERROR_MESSAGE, AGENT_CALL_OPTION_FIELDS } from "../protocol.js";
+import { body, query, required, bad, callOptions, continuationTarget, idHeaders, ROUTE_PARAM, HTTP_ERROR_MESSAGE, AGENT_CALL_OPTION_FIELDS } from "../protocol.js";
+import { logFailure, logFailureOf, type ErrorView } from "../error-view.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { StateEvent, StateSubscription } from "../sse.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
@@ -21,7 +22,7 @@ const FAILED_STATUS = "failed";
 const EXECUTION_INPUTS = ["input", "resume", "recover"] as const;
 /** Core's `SendSignalOptions`; `parity.types.test.ts` checks the list is complete. */
 export const AGENT_SIGNAL_FIELDS = ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"] as const satisfies readonly (keyof SendSignalOptions)[];
-export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegistry, hub: ThreadStateHub) {
+export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegistry, hub: ThreadStateHub, errors: ErrorView) {
   const calls = new HttpCalls();
   const getAgent = (c: EndpointRequest) => required(runtimes().agents.get(c.param(ROUTE_PARAM.AGENT_ID)!));
   const describe = (c: EndpointRequest, agent: Agent) => agentDescriptor(agent, runtimes().agentControllers.has(agent.id)
@@ -36,7 +37,9 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
     const call = calls.start(agent.id, callId, options.scope, true);
     try {
       const result = await agent.generate(input, { ...options, signal: call.signal });
-      return json(safeResult(result));
+      if (result.status === FAILED_STATUS) logFailure(result.error);
+      for (const tool of result.tools) logFailure(tool.error);
+      return json(errors.result(result));
     } finally { call.end(); }
   });
   const deliver = (events: AsyncIterable<StreamEvent>, call: HttpCall): StateSubscription => (push, end) => {
@@ -47,6 +50,7 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
         for await (const event of events) {
           call.started();
           hub.observe(event);
+          logFailureOf(event);
           if (event.type === stateChanged) { last = event as StateEvent; viewer?.(last); }
           if (event.type === streamEvents.error && event.payload.target === CONSUMER_TARGET) {
             // Only this viewer failed; do not publish a failure to the shared Thread state.

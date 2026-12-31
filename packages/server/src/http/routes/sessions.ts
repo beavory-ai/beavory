@@ -6,8 +6,9 @@ import {
 } from "@beavory/core";
 import {
   body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
-  safeError, SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
+  SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
 } from "../protocol.js";
+import type { ErrorView } from "../error-view.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
@@ -107,7 +108,7 @@ function sessionCalls() {
   };
 }
 
-export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry) {
+export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry, errors: ErrorView) {
   const calls = sessionCalls();
   const controller = (c: EndpointRequest) => runtimes().controllers.get(controllerId(runtimes(), c))!;
   app.post(SESSIONS_PATH, async c => {
@@ -125,7 +126,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   app.get(AGENT_PATH + "/streams", async c => {
     const options = query(c, [...SCOPED_PAGE_QUERY_FIELDS, "status"]);
     const page = await controller(c).listStreams({ ...options, scope: scoped(c.scope, options.scope) });
-    return json({ ...page, items: page.items.map(record => ({ ...record, error: safeError(record.error) })) });
+    return json({ ...page, items: page.items.map(record => errors.record(record)) });
   });
   const get = (c: EndpointRequest) => sessions().get(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
   /** For GET routes of the Session itself: `?scope` filters it like `listSessions`. */

@@ -14,3 +14,8 @@ it("leaves every other message as it is", () => {
   expect(explainError({ ...provider, message: "No such model" })).toBe("No such model");
   expect(explainError({ source: "tool", message: HIDDEN, details: { status: 402 } })).toBe(HIDDEN);
 });
+
+it("a failed graph tells what its node failed with", () => {
+  expect(explainError({ message: "Node pay failed", details: { node: "pay", cause: { message: "Card declined" } } })).toBe("Node pay failed: Card declined");
+  expect(explainError({ message: "Node pay failed", details: { node: "pay" } })).toBe("Node pay failed");
+});

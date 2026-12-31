@@ -4,7 +4,7 @@ import { bad, required, describeHttpError } from "../src/http/protocol.js";
 import { BeavoryServerError } from "../src/index.js";
 
 function httpError(error: unknown): Response {
-  const { status, payload } = describeHttpError(error);
+  const { status, payload } = describeHttpError(error, false);
   return Response.json(payload, { status });
 }
 
@@ -43,6 +43,12 @@ test("HTTP errors preserve origin and safe upstream status without exposing secr
       if (error === provider) expect(json.error).toMatchObject({ source: "provider", details: { status: 401 } });
     }
   } finally { log.mockRestore(); }
+});
+
+test("a server-side error keeps its text unless it is hidden", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => { });
+  try { expect(describeHttpError(new Error("disk full"))).toMatchObject({ status: 500, payload: { error: { message: "disk full" } } }); }
+  finally { log.mockRestore(); }
 });
 
 test("provider and application codes cannot impersonate local SDK errors", async () => {

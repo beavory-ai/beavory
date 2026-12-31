@@ -15,9 +15,10 @@ export class ServerApplication {
   private readonly routes;
   private readonly openapiPath;
   private readonly document;
-  private readonly transport = new SseTransport();
+  private readonly transport;
 
   constructor(private readonly runtime: RuntimeContext, private readonly config: ServerOptions<any> = {}) {
+    this.transport = new SseTransport(runtime.errors);
     const routes = endpoints(runtime);
     this.routes = routes.map(endpoint => ({ endpoint, pattern: new URLPattern({ pathname: endpoint.path }) }));
     this.openapiPath = config.openapiPath ?? DEFAULT_OPENAPI_PATH;
@@ -61,7 +62,7 @@ export class ServerApplication {
       }
       throw new BeavoryServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
     } catch (error) {
-      const { status, payload } = describeHttpError(error);
+      const { status, payload } = describeHttpError(error, this.runtime.errors.exposed);
       return head ? new Response(null, { status }) : Response.json(payload, { status });
     }
   }

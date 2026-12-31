@@ -5,6 +5,7 @@ import { start } from "./helpers.js";
 import type { Beavory } from "../src/index.js";
 import { EventEnvelope, stateChanged, type RuntimeState } from "@beavory/core";
 import { LatestStateWriter, SseTransport } from "../src/http/sse.js";
+import { ErrorView } from "../src/http/error-view.js";
 import express from "express";
 import fastify from "fastify";
 import { once } from "node:events";
@@ -101,7 +102,7 @@ test("provider failure details are safe in state GET, execution records and SSE"
   const failure = Object.assign(new Error("sentinel secret credential"), { code: "NotFoundError", status: 404 });
   const model = new MockModel([{ error: failure }, { error: failure }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
-  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })], server: { exposeErrors: false } }); server = host.server;
   const streamed = await fetch(host.url + `/api/agents/${agent.id}/stream`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "fail" }),
   });
@@ -126,7 +127,7 @@ async function readBlocks(stream: ReadableStream<Uint8Array>) {
 }
 
 test("openEvents delivers every event in order", async () => {
-  const transport = new SseTransport();
+  const transport = new SseTransport(new ErrorView());
   const stream = transport.openEvents((push, end) => {
     for (let index = 1; index <= 50; index++) push({ type: "tick", index });
     end();
@@ -141,7 +142,7 @@ test("openEvents delivers every event in order", async () => {
 test("an event that is not JSON ends that viewer's stream without a warning", async () => {
   const warn = vi.spyOn(console, "warn");
   const unsubscribe = vi.fn();
-  const transport = new SseTransport();
+  const transport = new SseTransport(new ErrorView());
   // The producer never ends the stream: only the failed write does.
   const stream = transport.openEvents(push => {
     push({ type: "a" }); push({ type: "b", data: 1n }); push({ type: "c" });
@@ -158,7 +159,7 @@ test("an idle event stream sends a keep-alive comment every 15 s and drops its t
   vi.useFakeTimers();
   try {
     const baseline = vi.getTimerCount();
-    const reader = new SseTransport().openEvents(() => () => { }).getReader();
+    const reader = new SseTransport(new ErrorView()).openEvents(() => () => { }).getReader();
     let received: ReadableStreamReadResult<Uint8Array> | undefined;
     const next = reader.read().then(result => { received = result; return result; });
     await vi.advanceTimersByTimeAsync(14_999);
@@ -175,7 +176,7 @@ test("an idle event stream sends a keep-alive comment every 15 s and drops its t
 test("a viewer that has not read the last keep-alive gets no more queued behind it", async () => {
   vi.useFakeTimers();
   try {
-    const reader = new SseTransport().openEvents(() => () => { }).getReader();
+    const reader = new SseTransport(new ErrorView()).openEvents(() => () => { }).getReader();
     // Three intervals pass unread: only the first keep-alive is written, so they do not pile up in memory.
     await vi.advanceTimersByTimeAsync(45_000);
     expect(new TextDecoder().decode((await reader.read()).value)).toBe(": keep-alive\n\n");
@@ -188,7 +189,7 @@ test("a viewer that has not read the last keep-alive gets no more queued behind 
 });
 
 test("openEvents on a closed transport detaches the viewer so the producer drops its events", async () => {
-  const transport = new SseTransport();
+  const transport = new SseTransport(new ErrorView());
   transport.close();
   const unsubscribe = vi.fn();
   const subscribe = vi.fn(() => unsubscribe);

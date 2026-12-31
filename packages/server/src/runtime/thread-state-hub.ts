@@ -1,3 +1,4 @@
+import { logFailureOf } from "../http/error-view.js";
 import { EventEnvelope, stateChanged, stream, thread, errorInfo, type ErrorInfo, type RuntimeState, type Session } from "@beavory/core";
 import { BeavoryServerError } from "../errors.js";
 
@@ -77,6 +78,7 @@ export class ThreadStateHub {
       this.select(slot, session.thread.getId());
       // Raw lifecycle events include the handle before delayed plugin snapshots arrive.
       this.observe(event);
+      logFailureOf(event);
       if (event.type === stateChanged) {
         const view = slot.threadKey && this.threads.get(slot.threadKey);
         if (!event.payload.state.error) slot.localError = undefined;

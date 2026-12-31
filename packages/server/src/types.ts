@@ -12,6 +12,8 @@ export interface ServerOptions<User extends object = object> {
   auth?: AuthOptions<User>;
   prefix?: string;
   openapiPath?: string;
+  /** `false` replaces the text of server-side errors in answers, for callers who must not see it. Default `true`. */
+  exposeErrors?: boolean;
   fastifyOptions?: FastifyHttpOptions<HttpServer> | FastifyHttpsOptions<HttpsServer> |
   FastifyHttp2Options<Http2Server> | FastifyHttp2SecureOptions<Http2SecureServer>;
   configure?: (app: FastifyInstance) => void | Promise<void>;

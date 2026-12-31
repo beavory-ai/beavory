@@ -17,7 +17,7 @@ export interface SelfHost {
 /** Serves `beavory` on its own Fastify app; `Beavory.listen()` loads this lazily, so adapter users never load Fastify. */
 export async function startSelfHost(beavory: Beavory, port: number, hostname: string): Promise<SelfHost> {
   const { prefix = "", openapiPath = DEFAULT_OPENAPI_PATH, configure, fastifyOptions } = beavory.server;
-  const transport = new SseTransport();
+  const transport = new SseTransport(runtimeFor(beavory).errors);
   // Node's `server.close()` waits for these until their headers time out; browsers and `fetch` open some ahead of time.
   const unused = new Set<Socket>();
   let app: FastifyInstance | undefined;

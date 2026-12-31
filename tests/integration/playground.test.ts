@@ -676,14 +676,18 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
-test("a model provider that refuses a call is named, with its status and what that means", async context => {
+test("a model provider that refuses a call is shown in its own words, or by its status when the server hides them", async context => {
   const fetch = async () => new Response(JSON.stringify({ error: { message: "Insufficient credits of account 7" } }), { status: 402, headers: { "content-type": "application/json" } });
   const agent = new Agent({ id: "tutor", model: new OpenAIChat({ model: "gpt-5", apiKey: "test", fetch }) });
+  const hidden = new Agent({ id: "quiet", model: new OpenAIChat({ model: "gpt-5", apiKey: "test", fetch }) });
   const host = await new Beavory({ controllers: [new Controller({ id: "tutor", agent })] }).listen(0);
-  cleanup.push(() => host.shutdown());
+  const quiet = await new Beavory({ controllers: [new Controller({ id: "quiet", agent: hidden })], server: { exposeErrors: false } }).listen(0);
+  cleanup.push(() => host.shutdown(), () => quiet.shutdown());
   const opened = await openPage(host.url, DESKTOP, "/tutor");
   if (!opened) return context.skip("Chrome is not installed");
-  const { page, errors } = opened, told = "The model provider answered 402 for gpt-5: it wants payment, so check the credits of your account there.";
+  await send(opened.page, "Hello");
+  await opened.page.getByRole("alert").getByText("402 Insufficient credits of account 7").waitFor();
+  const { page, errors } = (await openPage(quiet.url, DESKTOP, "/quiet"))!, told = "The model provider answered 402 for gpt-5: it wants payment, so check the credits of your account there.";
   await send(page, "Hello");
   await page.getByRole("alert").getByText(told).waitFor();
   await page.getByRole("tab", { name: "Trace" }).click();

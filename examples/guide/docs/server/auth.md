@@ -273,7 +273,7 @@ The same provider can protect your own routes; see [Protect your routes](extend-
 | 403 | `Forbidden` | `authorize` returned `false`, or the client's `scope` conflicts with the user's |
 | 404 | `NotFound` | The resource exists but belongs to another scope |
 | 500 | `InvalidAuthResult` | The provider, `authorize` or `scope` returned a value of the wrong type |
-| 500 | the error's own code, such as `Error` | The provider or a callback threw; the message is replaced with `Runtime request failed` |
+| 500 | the error's own code, such as `Error` | The provider or a callback threw; with `exposeErrors: false` the message is replaced with `Runtime request failed` |
 
 A provider, `authorize` or `scope` that is not a function, or an unknown field in `server.auth`, throws `InvalidConfiguration` from `new Beavory()`.
 

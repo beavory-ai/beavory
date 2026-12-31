@@ -1,4 +1,4 @@
-import { BeavoryError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type AgentCallOptions, type ErrorInfo, type RuntimeState, type SessionCallOptions } from "@beavory/core";
+import { BeavoryError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type AgentCallOptions, type ErrorInfo, type SessionCallOptions } from "@beavory/core";
 import type { EndpointRequest } from "./endpoint.js";
 import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
@@ -275,7 +275,7 @@ export function query(request: EndpointRequest, allowed: readonly string[]): Rec
   }
   return result;
 }
-export function describeHttpError(error: unknown) {
+export function describeHttpError(error: unknown, exposed = true) {
   const info = errorInfo(error);
   let status: number = HTTP_STATUS.INTERNAL_SERVER_ERROR;
   if (info.source === "provider") status = HTTP_STATUS.BAD_GATEWAY;
@@ -284,24 +284,19 @@ export function describeHttpError(error: unknown) {
     status = ERROR_STATUS_BY_CODE.get(info.code) ?? HTTP_STATUS.INTERNAL_SERVER_ERROR;
   }
   if (status >= HTTP_STATUS.INTERNAL_SERVER_ERROR) console.error(error);
-  return { status, payload: { error: safeError(info, status < HTTP_STATUS.INTERNAL_SERVER_ERROR) } };
+  return { status, payload: { error: exposed || status < HTTP_STATUS.INTERNAL_SERVER_ERROR ? info : safeError(info) } };
 }
-export function safeError(info: ErrorInfo | null, exposeMessage = false): ErrorInfo | null {
+export function safeError(info: ErrorInfo | null): ErrorInfo | null {
   if (!info) return null;
   const details = info.details && Object.fromEntries(Object.entries(info.details).filter(([key, value]) =>
     ["status", "requestID", "request_id", "type", "param"].includes(key) &&
     ["string", "number", "boolean"].includes(typeof value)));
   return {
-    source: info.source, name: info.name, code: info.code, message: exposeMessage ? info.message : HTTP_ERROR_MESSAGE.REQUEST_FAILED, retryable: info.retryable,
+    source: info.source, name: info.name, code: info.code, message: HTTP_ERROR_MESSAGE.REQUEST_FAILED, retryable: info.retryable,
     providerId: info.providerId, modelId: info.modelId, pluginId: info.pluginId, eventId: info.eventId,
     toolName: info.toolName, backendId: info.backendId, details: details && Object.keys(details).length ? details : undefined
   };
 }
-/** A state or an outcome with its error and its tools' errors made safe to send. */
-export function safeResult<T extends Pick<RuntimeState, "error" | "tools">>(result: T): T {
-  return { ...result, error: safeError(result.error), tools: result.tools.map(tool => ({ ...tool, error: safeError(tool.error) })) };
-}
-
 export function wireModel(model: unknown, allowId = false) {
   if (model === undefined || (allowId && typeof model === "string" && model.trim())) return;
   if (!model || typeof model !== "object" || Array.isArray(model) ||

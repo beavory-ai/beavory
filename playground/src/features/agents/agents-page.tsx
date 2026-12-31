@@ -141,7 +141,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
       <TabsContent value="agent" className="min-h-0 overflow-y-auto p-3">
         <div className="max-w-2xl"><AgentPanel client={connection.client} store={store} agents={agents} agent={agent} onAgent={agentId => go({ page: "agents", agentId, threadId: null })} settings={settings} onSettings={onSettings} /></div>
       </TabsContent>
-      <TabsContent value="trace" keepMounted={traced.current} className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} /></TabsContent>
+      <TabsContent value="trace" keepMounted={traced.current} className="min-h-0"><RunPanel key={key} chat={chat} stored={stored} shown={shown} visible={tab === "trace"} /></TabsContent>
     </Tabs>
   );
   return (

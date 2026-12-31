@@ -204,7 +204,7 @@ test("works on a phone's width and by keyboard", async context => {
   expect(reached).toEqual(expect.arrayContaining(["Chats", "Configuration", "Approve", "Reject", "Message"]));
   await page.getByRole("button", { name: "Configuration", exact: true }).press("Enter");
   await page.getByRole("dialog", { name: "Configuration" }).getByRole("tab", { name: "Trace" }).click();
-  await page.getByRole("dialog", { name: "Configuration" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
+  await page.getByRole("dialog", { name: "Configuration" }).getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^Do the work/ }).first().waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog", { name: "Configuration" }).waitFor({ state: "hidden" });
   expect(errors).toEqual([]);
@@ -408,7 +408,7 @@ test("the traces page continues a run whose server was killed inside a tool, whi
   // Its server is alive, so there is nothing to continue.
   await page.getByRole("cell", { name: "running" }).click();
   const trace = page.getByRole("complementary", { name: "Trace" });
-  await trace.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^assistant|^test/ }).first().waitFor();
+  await trace.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^Do the work/ }).first().waitFor();
   expect(await trace.getByRole("button", { name: "Continue" }).count()).toBe(0);
   await stop(server.child);
   await start(SERVER, [], { ...env, BEAVORY_FIXTURE_RESUMED: "1", BEAVORY_FIXTURE_PORT: new URL(server.url).port });
@@ -557,7 +557,10 @@ test("a model call in the trace opens what the model was given", async context =
   const drawer = trace.getByRole("region", { name: "What the model saw" });
   await drawer.getByRole("region", { name: "Tools" }).getByText("work", { exact: true }).waitFor();
   await drawer.getByRole("region", { name: "Messages" }).getByRole("button", { name: /User.*Do the work/ }).click();
-  await drawer.getByLabel("Text").getByText("Do the work").waitFor();
+  const sent = drawer.getByRole("group", { name: "User", exact: true });
+  await sent.getByText("Do the work").waitFor();
+  await sent.getByRole("button", { name: "JSON" }).click();
+  await sent.getByText('"schemaVersion"').waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -592,6 +595,43 @@ test("the plugins page tells what a plugin added once the agent ran, and a chose
   expect(await background()).toBe(light);
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await background()).toBe(dark);
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
+test("a chat of two messages is one trace, with the thoughts apart from the answer and the JSON of the provider", async context => {
+  const reply = (id: string, thought: string, text: string) => ({ id, output: [{ type: "reasoning", id: "r" + id, summary: [], content: [{ type: "reasoning_text", text: thought }] }, { type: "message", id: "m" + id, role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 5, output_tokens: 7, total_tokens: 12 } });
+  const replies = [reply("one", "Think of LoRA", "LoRA is small"), reply("two", "Think of QLoRA", "QLoRA is smaller")];
+  const fetch = async () => { const response = replies.shift(); return new Response(`data: ${JSON.stringify({ type: "response.completed", response })}\n\n`, { headers: { "content-type": "text/event-stream" } }); };
+  const agent = new Agent({ id: "tutor", model: new OpenAIChat({ model: "gpt-5", apiKey: "test", fetch }) });
+  const host = await new Beavory({ controllers: [new Controller({ id: "tutor", agent })] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/tutor");
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened;
+  await send(page, "What is LoRA?");
+  await page.getByText("LoRA is small", { exact: true }).waitFor();
+  await send(page, "And QLoRA?");
+  await page.getByText("QLoRA is smaller").waitFor();
+  await page.getByRole("tab", { name: "Trace" }).click();
+  const own = page.getByRole("tabpanel", { name: "Trace" });
+  await own.getByRole("button", { name: /^Whole chat/ }).waitFor();
+  // It opens at the latest run.
+  await own.locator("[aria-current]").getByText("And QLoRA?").waitFor();
+  await page.getByRole("button", { name: "Traces", exact: true }).click();
+  const row = page.getByRole("row", { name: /What is LoRA\?.*QLoRA is smaller.* 2 .* 24/ });
+  await row.click();
+  const trace = page.getByRole("complementary", { name: "Trace" }), steps = trace.getByRole("navigation", { name: "Steps" });
+  await expect.poll(() => trace.getByRole("list", { name: "Messages" }).getByRole("listitem").count()).toBe(4);
+  await trace.getByRole("button", { name: "Agent QLoRA is smaller" }).waitFor();
+  await steps.getByRole("button", { name: /^And QLoRA\?/ }).click();
+  const output = trace.getByRole("region", { name: "Output" });
+  await output.getByRole("group", { name: "Reasoning" }).getByText("Think of QLoRA").waitFor();
+  await output.getByRole("group", { name: "Answer" }).getByText("QLoRA is smaller").waitFor();
+  await output.getByRole("button", { name: "Provider" }).click();
+  await output.getByText('"reasoning_text"').waitFor();
+  await page.getByRole("tab", { name: "Runs" }).click();
+  await page.getByRole("row", { name: /And QLoRA\?/ }).click();
+  await steps.locator("[aria-current]").getByText("And QLoRA?").waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 

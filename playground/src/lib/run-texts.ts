@@ -5,7 +5,7 @@ export interface RunTexts { input: string; output: string }
 type Message = SnapshotData["state"]["messages"][number];
 const MAX_CHARS = 200;
 
-const textOf = (message: Message | undefined): string => message?.content.flatMap(part => part.type === "text" ? [part.text] : []).join(" ").slice(0, MAX_CHARS) ?? "";
+export const textOf = (message: Message | undefined): string => message?.content.flatMap(part => part.type === "text" ? [part.text] : []).join(" ").slice(0, MAX_CHARS) ?? "";
 
 /** What a run was asked and what it answered, each in one line. */
 export function textsOf(run: Pick<ListedStreamData, "triggerMessageId" | "outputMessageIds" | "output">, messages: readonly Message[]): RunTexts {

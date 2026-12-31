@@ -3,8 +3,10 @@ import type { ModelAttemptData, ThreadClient } from "@beavory/client";
 import { ChevronRightIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Json, PlainText } from "@/features/chat/code";
+import { Json, PlainText, Titled } from "@/features/chat/code";
+import { Markdown } from "@/features/chat/markdown";
 import { Media } from "@/features/chat/media";
+import { Pretty } from "@/features/chat/pretty";
 import { errorOf } from "@/lib/chat-store";
 import { json } from "@/lib/format";
 import { readModelRequest, recordedModelRequest, type ModelRequestView } from "@/lib/model-request";
@@ -51,7 +53,7 @@ function Request({ view: { instructions, messages, tools, options, output, chang
         {instructions.map(({ from, id, content }) => <PlainText key={from + id} title={`${from === "agent" ? "Agent" : "This chat"}: ${id}`} value={content} />)}
       </Part>
       <Part title="Messages" count={messages.length}>
-        <ol className="divide-y rounded-lg border">{messages.map(message => <li key={message.id}><Message message={message} /></li>)}</ol>
+        <Messages messages={messages} />
       </Part>
       <Part title="Tools" count={tools.length}>
         <ul className="flex flex-wrap gap-1.5">
@@ -73,18 +75,32 @@ function Part({ title, count, children }: { title: string; count: number; childr
   );
 }
 
+type StoredMessage = ModelRequestView["messages"][number];
+
+export function Messages({ messages }: { messages: readonly StoredMessage[] }) {
+  return <ol aria-label="Messages" className="divide-y rounded-lg border">{messages.map(message => <li key={message.id}><MessageLine message={message} /></li>)}</ol>;
+}
+
 /** One line for each message, since a long chat has hundreds. */
-function Message({ message: { role, content } }: { message: ModelRequestView["messages"][number] }) {
+function MessageLine({ message }: { message: StoredMessage }) {
+  // The thoughts stand for a message only when it says nothing else.
+  const { role, content } = message, said = content.filter(({ type }) => type !== "reasoning");
   return (
     <Collapsible>
       <CollapsibleTrigger className="group/message flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50">
         <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open/message:rotate-90" />
         <span className="w-20 shrink-0 text-xs font-medium">{ROLES[role]}</span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{content.map(preview).join(" ")}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{(said.length ? said : content).map(preview).join(" ")}</span>
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex min-w-0 flex-col gap-2 px-3 pb-3">{content.map((part, index) => <Content key={index} part={part} />)}</CollapsibleContent>
+      <CollapsibleContent className="min-w-0 px-3 pb-3"><Message message={message} /></CollapsibleContent>
     </Collapsible>
   );
+}
+
+/** A message to read, as Beavory stores it, or as the provider sent it. */
+export function Message({ message }: { message: StoredMessage }) {
+  const { role, content, providerState } = message;
+  return <Json title={ROLES[role]} value={message} provider={providerState} pretty={<div className="flex min-w-0 flex-col gap-4">{content.map((part, index) => <Content key={index} part={part} answer={role === "assistant"} />)}</div>} />;
 }
 
 /** A part of a message in one line. */
@@ -96,11 +112,10 @@ export function preview(part: ContentPart): string {
     default: return part.mediaType;
   }
 }
-/** All of it, as it was stored. */
-export function Content({ part }: { part: ContentPart }) {
+function Content({ part, answer }: { part: ContentPart; answer: boolean }) {
   switch (part.type) {
-    case "text": return <PlainText title="Text" value={part.text} />;
-    case "reasoning": return <PlainText title="Reasoning" value={part.text} />;
+    case "text": return answer ? <Titled title="Answer" value={part.text}><Markdown text={part.text} /></Titled> : <Pretty value={part.text} />;
+    case "reasoning": return <Titled title="Reasoning" value={part.text}><div className="border-l pl-3 text-muted-foreground"><Markdown text={part.text} /></div></Titled>;
     case "tool-call": return <Json title={`Calls ${part.toolName}`} value={part.arguments} />;
     case "data": return <Json title="Data" value={part.data} />;
     default: return <Media {...part} />;

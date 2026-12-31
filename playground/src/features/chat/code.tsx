@@ -35,7 +35,7 @@ function Highlighted({ value, language }: { value: string; language: string }) {
 }
 
 /** Something to read, as wide and as long as it is. Only code and JSON have a frame. */
-function Titled({ title, value, choice, children }: { title: string; value: string; choice?: React.ReactNode; children: React.ReactNode }) {
+export function Titled({ title, value, choice, children }: { title: string; value: string; choice?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div role="group" aria-label={title} className="flex min-w-0 flex-col gap-1.5 text-sm">
       <div className="flex min-h-6 items-center gap-1"><span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{title}</span>{choice}<CodeBlockCopyButton value={value} /></div>
@@ -49,20 +49,26 @@ export const PlainText = memo(function PlainText({ title, value }: { title: stri
   return value.length > MAX_SHOWN_CHARS ? <Code title={title} value={value} /> : <Titled title={title} value={value}><Pretty value={value} /></Titled>;
 });
 
-const VIEWS = ["Pretty", "JSON"] as const;
+const PROVIDER = "Provider", VIEWS = ["Pretty", "JSON"] as const;
 /** Data to read, or as the JSON it is. A schema starts as JSON: its names and values are not somebody's data. */
-export function Json({ value, title, schema = false }: { value: unknown; title: string; schema?: boolean }) {
-  const [view, setView] = useState<(typeof VIEWS)[number]>(schema ? "JSON" : "Pretty");
+export function Json({ value, title, schema = false, pretty: own, provider }: {
+  value: unknown; title: string; schema?: boolean;
+  /** Drawn in place of names and values. */
+  pretty?: React.ReactNode;
+  /** What the provider itself sent, as a third view. */
+  provider?: unknown;
+}) {
+  const [view, setView] = useState<(typeof VIEWS)[number] | typeof PROVIDER>(schema ? "JSON" : "Pretty");
   // State events bring equal values as new objects, so the text decides whether there is something to draw.
   const text = useMemo(() => typeof value === "string" ? value : json(value), [value]), plain = typeof value === "string";
   const data = useMemo(() => dataOf(plain ? text : JSON.parse(text || "null")), [plain, text]);
   // A text that holds no data has one view, and data that is too long to draw as well.
-  const choice = typeof data !== "object" || data === null || text.length > MAX_SHOWN_CHARS ? null : (
+  const choice = !own && (typeof data !== "object" || data === null || text.length > MAX_SHOWN_CHARS) ? null : (
     <div role="group" aria-label={`View of ${title}`} className="flex rounded-md bg-muted p-0.5">
-      {VIEWS.map(name => <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className="rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">{name}</button>)}
+      {[...VIEWS, ...(provider === undefined ? [] : [PROVIDER] as const)].map(name => <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className="rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">{name}</button>)}
     </div>
   );
-  const pretty = useMemo(() => <Pretty value={data} />, [data]), code = plain && data !== value ? json(data) : text;
+  const pretty = useMemo(() => own ? null : <Pretty value={data} />, [data, own]), code = view === PROVIDER ? json(provider) : plain && data !== value ? json(data) : text;
   if (plain && data === value) return <PlainText title={title} value={text} />;
-  return <Titled title={title} value={code} choice={choice}>{choice && view === "Pretty" ? pretty : <Code bare title={title} value={code} language="json" />}</Titled>;
+  return <Titled title={title} value={code} choice={choice}>{choice && view === "Pretty" ? own ?? pretty : <Code bare title={title} value={code} language="json" />}</Titled>;
 }

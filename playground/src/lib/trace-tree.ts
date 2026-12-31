@@ -1,9 +1,12 @@
 import type { GraphInterruptData, GraphRunData, JsonObject, ModelAttemptData, ToolExecutionData } from "@beavory/client";
 import type { GraphProgress, NodeStatus } from "./graph-progress";
 import { graphAgentRun, type Run, type Step } from "./run-tree";
+import { textOf } from "./run-texts";
 
-export type Kind = "agent" | "graph" | "node" | "model" | "tool";
+export type Kind = "chat" | "agent" | "graph" | "node" | "model" | "tool";
 export type Source =
+  /** Its runs, the oldest first. */
+  | { kind: "chat"; runs: readonly Run[] }
   | { kind: "agent"; run: Run }
   | { kind: "model"; run: Run; record: ModelAttemptData }
   | { kind: "tool"; record: ToolExecutionData }
@@ -22,6 +25,17 @@ export function agentTrace(run: Run): TraceItem {
   return {
     id: stream.id, name: stream.agentId, status: stream.status, startedAt: stream.startedAt, durationMs: stream.durationMs, tokens: stream.directUsage.metrics.totalTokens.knownTotal,
     source: { kind: "agent", run }, children: run.turns.flatMap(({ steps }) => steps.map(item)),
+  };
+}
+
+export const CHAT = "chat";
+/** All runs of a chat in the order they were asked, each by its question. `runs` has the latest first. */
+export function chatTrace(latestFirst: readonly Run[]): TraceItem {
+  const runs = latestFirst.toReversed(), total = (values: readonly (number | null)[]) => values.every(value => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+  const children = runs.map(run => { const item = agentTrace(run); return { ...item, name: textOf(run.messages.get(run.stream.triggerMessageId ?? "")) || item.name }; });
+  return {
+    id: CHAT, name: "Whole chat", status: children.at(-1)?.status ?? "", startedAt: children[0]?.startedAt ?? null, children, source: { kind: "chat", runs },
+    durationMs: total(children.map(({ durationMs }) => durationMs)), tokens: total(children.map(({ tokens }) => tokens)),
   };
 }
 

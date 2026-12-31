@@ -90,13 +90,15 @@ The runs are kept in the [storage](graph/storage.md) of the graph.
 
 ## Look inside a run
 
-**Trace**, in the configuration, shows the run of this chat while it happens: a tree of the run with its model and tool calls, each with its time and status. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
+**Trace**, in the configuration, shows this chat while it runs: a tree with each message you sent, and the model and tool calls it took, each with its time and status. **Whole chat**, on top, has the whole conversation, its time and its tokens. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. **Show trace** beside an answer opens it there.
+
+Reasoning and answer are apart. Each message has three views: **Pretty** to read it, **JSON** as Beavory stores it, and **Provider**, the output as the provider sent it with the connection it came from, when the message has it. **Stored record** is the JSON that your database has for the step.
 
 **What the model saw**, in a model call, is what that call was given: the instructions, every message, the names of the tools, the model options and the required output. It is read from the step stored before the call. When a plugin has a hook that may change the request after that, the page names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
 
 ## See every run
 
-The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first, with the input and output of each. Filter them by agent, status and time, and click one for its steps, with the one you pick beside them. **Graphs** has the runs of your [graphs](graph/index.md), with every node, agent and call as one tree, and opens them on their drawing.
+The **Traces** page in the menu lists all chats, those your application started too, newest first. Each is one row with its first question, its latest answer and the runs, time and tokens of the whole chat. **Runs** has every run alone. Filter them by agent, status and time, and click one for its steps, with the one you pick beside them. **Graphs** has the runs of your [graphs](graph/index.md), with every node, agent and call as one tree, and opens them on their drawing.
 
 A run is **running** while a live server holds it. After a crash it shows as **cut off** once the lost server no longer owns it, up to 30 seconds later. Click it, then **Continue**:
 

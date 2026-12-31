@@ -13,22 +13,27 @@ import { Continue, continueRun } from "@/features/system/continue";
 import { NotStored } from "@/features/system/not-stored";
 import { RunTable } from "@/features/system/run-table";
 import { Split } from "@/features/system/split";
+import { useChatTotals } from "@/hooks/use-chat-totals";
 import { useRunTexts } from "@/hooks/use-run-texts";
 import { usePolled } from "@/hooks/use-polled";
+import { chatRows } from "@/lib/chat-rows";
 import type { ChatStore } from "@/lib/chat-store";
 import { storedProgress } from "@/lib/graph-progress";
 import { readAll } from "@/lib/read-all";
 import { ALL, listRuns, STATUSES, WAITING, type Kind, type Row, type Status } from "@/lib/run-list";
 import { CUT_OFF, PERIODS, RUNS_PER_PAGE, sinceOf, type Period } from "@/lib/runs";
 import type { Route, TraceFilter } from "@/lib/route";
-import { agentTrace, graphTrace } from "@/lib/trace-tree";
+import { CHAT, chatTrace, findItem, graphTrace } from "@/lib/trace-tree";
 
 
 interface Props { client: BeavoryClient; store: ChatStore; agents: readonly AgentInfo[]; locked: boolean; filter: TraceFilter | undefined; show: (route: Route) => void }
 
-/** Every run on the server, of all chats, newest first. */
+type View = "chats" | Kind;
+const NO_ROWS: readonly Row[] = [];
+
+/** Every run on the server, of all chats, newest first: together by chat, or each alone. */
 export function TracesPage({ client, store, agents, locked, filter, show }: Props) {
-  const [kind, setKind] = useState<Kind>(filter?.kind === "graphs" ? "graphs" : "agents"), [owner, setOwner] = useState(ALL), [status, setStatus] = useState<Status>(STATUSES.find(status => status === filter?.status) ?? ALL), [period, setPeriod] = useState<Period>(filter?.period && filter.period in PERIODS ? filter.period as Period : "Any time");
+  const [view, setView] = useState<View>(filter?.kind === "graphs" || filter?.kind === "agents" ? filter.kind : "chats"), kind: Kind = view === "graphs" ? view : "agents", [owner, setOwner] = useState(ALL), [status, setStatus] = useState<Status>(STATUSES.find(status => status === filter?.status) ?? ALL), [period, setPeriod] = useState<Period>(filter?.period && filter.period in PERIODS ? filter.period as Period : "Any time");
   const [limit, setLimit] = useState(RUNS_PER_PAGE), [picked, setPicked] = useState<Row | null>(null);
   const stored = useMemo(() => agents.filter(agent => agent.links.sessions !== undefined), [agents]);
   const { value: graphs, problem: graphsProblem } = usePolled(useCallback(() => client.listGraphs(), [client]));
@@ -37,20 +42,22 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
   const read = useCallback(() => {
     return listRuns(client, kind, (owners ?? []).filter(id => owner === ALL || id === owner), { status, since: sinceOf(period), limit });
   }, [client, kind, owners, owner, status, period, limit]);
-  const { value: runs, problem, refresh } = usePolled(read), texts = useRunTexts(store, agents, runs?.rows);
+  const { value: runs, problem, refresh } = usePolled(read), byRun = view === "chats" ? NO_ROWS : runs?.rows ?? NO_ROWS, texts = useRunTexts(store, agents, byRun);
+  const chats = useMemo(() => view === "chats" ? chatRows(runs?.rows ?? []) : NO_ROWS, [view, runs]), totals = useChatTotals(store, agents, chats);
+  const rows = view === "chats" ? chats.map(row => ({ ...row, ...totals.get(row.key) })) : byRun;
   // Newer runs or a filter may push it out of the list while somebody reads it; what it does now is unknown then.
-  const listed = runs?.rows.find(({ key }) => key === picked?.key), row = listed ?? picked, agent = agents.find(({ id }) => id === row?.owner);
+  const listed = rows.find(({ key }) => key === picked?.key), row = listed ?? picked, agent = agents.find(({ id }) => id === row?.owner);
   // A new list starts at its first page.
   const choose = <T,>(set: (value: T) => void) => (value: T) => { set(value); setLimit(RUNS_PER_PAGE); setPicked(null); };
   return (
     <Split id="traces" title="Trace" locked={locked} onClose={() => setPicked(null)} details={!row ? null : (
       <div key={row.key} className="flex h-full min-h-0 flex-col">
         {listed?.status === CUT_OFF && <div role="region" aria-label="Cut off" className="border-b bg-muted/50 p-3 text-sm"><Continue onContinue={async () => { await continueRun(client, store, agents, row); await refresh(); }} /></div>}
-        {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} show={show} />}
+        {"runId" in row.run ? <GraphTrace client={client} run={row.run} show={show} /> : <AgentTrace client={client} store={store} agent={agent!} run={row.run} whole={view === "chats"} show={show} />}
       </div>
     )}>
       <div className="flex flex-wrap items-center gap-2">
-        <Tabs value={kind} onValueChange={value => { choose(setKind)(value as Kind); setOwner(ALL); }}><TabsList><TabsTrigger value="agents" className="px-3">Agents</TabsTrigger><TabsTrigger value="graphs" className="px-3">Graphs</TabsTrigger></TabsList></Tabs>
+        <Tabs value={view} onValueChange={value => { choose(setView)(value as View); if ((value === "graphs") !== (view === "graphs")) setOwner(ALL); }}><TabsList><TabsTrigger value="chats" className="px-3">Chats</TabsTrigger><TabsTrigger value="agents" className="px-3">Runs</TabsTrigger><TabsTrigger value="graphs" className="px-3">Graphs</TabsTrigger></TabsList></Tabs>
         <Choice label={kind === "agents" ? "Agent" : "Graph"} value={owner} onChange={choose(setOwner)} options={[[ALL, kind === "agents" ? "All agents" : "All graphs"], ...(owners ?? []).map(id => [id, id] as const)]} />
         <Choice label="Status" value={status} onChange={value => choose(setStatus)(value as Status)} options={[[ALL, "Any status"], ...STATUSES.map(value => [value, value === WAITING ? "waiting for a person" : value] as const)]} />
         <Choice label="Time" value={period} onChange={value => choose(setPeriod)(value as Period)} options={Object.keys(PERIODS).map(value => [value, value] as const)} />
@@ -59,19 +66,23 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
       {kind === "agents" && <NotStored agents={agents} />}
       {owners && runs && runs.rows.length === 0 && <EmptyState icon={ActivityIcon} title={kind === "graphs" && owners.length === 0 ? "This server has no graphs" : "No runs"} />}
       {runs && runs.rows.length > 0 && (
-        <RunTable rows={runs.rows} picked={picked?.key} onPick={setPicked} texts={texts} />
+        <RunTable rows={rows} picked={picked?.key} onPick={setPicked} texts={view === "chats" ? new Map([...totals].map(([key, { texts }]) => [key, texts])) : texts} />
       )}
       {runs?.more && <Button variant="outline" size="sm" className="self-center" onClick={() => setLimit(limit + RUNS_PER_PAGE)}>Show more</Button>}
     </Split>
   );
 }
 
-function AgentTrace({ client, store, agent, run, show }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo; run: ListedStreamData; show: Props["show"] }) {
+/** The chat of `run`, at the run itself or, for a chat of several, at all of it. */
+function AgentTrace({ client, store, agent, run, whole, show }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo; run: ListedStreamData; whole: boolean; show: Props["show"] }) {
   const { id, threadId } = run, [picked, setPicked] = useState<string | null>(null);
-  const { value, problem } = usePolled(useCallback(() => store.read(agent, threadId, readRuns).then(runs => runs.find(({ stream }) => stream.id === id) ?? null), [store, agent, threadId, id]));
+  const { value, problem } = usePolled(useCallback(() => store.read(agent, threadId, readRuns), [store, agent, threadId]));
+  const root = useMemo(() => value && chatTrace(value), [value]), at = picked ?? (whole && root && root.children.length > 1 ? CHAT : id);
+  // Scores are for one run: the one that the picked step is in.
+  const shown = root?.children.find(child => findItem(child, item => item.id === at))?.id ?? (at === CHAT ? null : id);
   return (
-    <Trace problem={problem} open="Open the chat" onOpen={() => show({ page: "agents", agentId: agent.id, threadId })} actions={<RunScores client={client} agentId={agent.id} streamId={id} show={show} />}>
-      {value && <TraceView root={agentTrace(value)} picked={picked} onPick={setPicked} thread={read => store.read(agent, threadId, read)} />}
+    <Trace problem={problem} open="Open the chat" onOpen={() => show({ page: "agents", agentId: agent.id, threadId })} actions={shown && <RunScores key={shown} client={client} agentId={agent.id} streamId={shown} show={show} />}>
+      {root && <TraceView root={root} picked={at} onPick={setPicked} turn={0} thread={read => store.read(agent, threadId, read)} />}
     </Trace>
   );
 }

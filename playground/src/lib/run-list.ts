@@ -7,7 +7,7 @@ export const ALL = "", WAITING = "suspended";
 export const STATUSES = ["running", CUT_OFF, WAITING, "completed", "stopped", "failed", "cancelled"] as const;
 export type Status = (typeof STATUSES)[number] | typeof ALL;
 export type Kind = "agents" | "graphs";
-export interface Row { key: string; owner: string; status: string; startedAt: string; durationMs: number | null; tokens: number | null; run: ListedStreamData | GraphRunData }
+export interface Row { key: string; owner: string; status: string; startedAt: string; durationMs: number | null; tokens: number | null; /** Of a chat; `null` until it was read. */ runs?: number | null; run: ListedStreamData | GraphRunData }
 
 /** The newest runs of these agents or graphs. */
 export async function listRuns(client: BeavoryClient, kind: Kind, ids: readonly string[], { status, since, limit }: { status: Status; since: number | null; limit: number }): Promise<{ rows: Row[]; more: boolean }> {

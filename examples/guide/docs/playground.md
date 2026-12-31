@@ -63,7 +63,7 @@ The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index
 - **Under each answer** are buttons to copy it, to run the same message again in a copy of the chat, and to see its trace. With [evals](evals/index.md) on your server, two thumbs save [feedback](evals/monitor.md#take-feedback) for the run.
 - **Restore**, after each earlier answer, is a checkpoint: it continues from that point in a copy of the chat, and the original stays.
 - **Continue** appears when a run failed or was cut off, for example because the server crashed. The run goes on from its last saved step, and finished tools do not run again. After a crash this works once the lost process no longer owns the run, up to 30 seconds later. A run cut off during a model call needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover).
-- **Current chats** keeps the earlier chats. A green dot marks each one with a run going on. The icon beside the title orders them by when they were last active or created. Rename, fork or delete a chat from its menu. A fork is a copy of the whole chat to try something else in.
+- **Current chats** keeps the earlier chats. A green dot marks each one with a run going on. The icon beside the title orders them by when they were last active or created. The menu of a chat, in the list and beside its name above the chat, pins it to the top, renames, forks or deletes it. Your browser keeps the pins. A fork is a copy of the whole chat to try something else in.
 - **Commands**: open a tool that ran a command, such as `exec_command`, to see it in a terminal.
 
 Tools run for real: an agent that sends email in your application sends it from here too.

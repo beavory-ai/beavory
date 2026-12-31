@@ -7,7 +7,7 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 export const AlertsContext = createContext({ text: "", label: "Alerts", open: () => { } });
 
 /** The head of a page; `back` leads to the list it was opened from. */
-export function Bar({ title, back, children }: { title: string; back?: React.ReactNode; children?: React.ReactNode }) {
+export function Bar({ title, back, children }: { title: React.ReactNode; back?: React.ReactNode; children?: React.ReactNode }) {
   const { isMobile, state } = useSidebar(), alerts = useContext(AlertsContext);
   return (
     <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4">

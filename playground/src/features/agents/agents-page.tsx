@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ChatScreen } from "@/features/chat/chat-screen";
 import { AgentPanel, type Settings } from "@/features/inspector/agent-panel";
 import { RunPanel } from "@/features/inspector/run-panel";
-import { ChatsPanel, titleOf, type ChatOrder } from "@/features/threads/chat-list";
+import { ChatMenu, ChatsPanel, Rename, titleOf, type ChatOrder } from "@/features/threads/chat-list";
 import { DETAILS_BESIDE } from "@/features/system/split";
 import { useMedia } from "@/hooks/use-media";
 import { usePolled } from "@/hooks/use-polled";
@@ -18,6 +18,7 @@ import { usePicked, useStore } from "@/hooks/use-store";
 import { errorOf, isRunning, type Chat, type ChatStore, type SendOptions } from "@/lib/chat-store";
 import type { Connection } from "@/lib/connection";
 import { describeForm, readForm } from "@/lib/json-form";
+import { isPinned, savedPins, setPinned } from "@/lib/pins";
 import { routePath, type Route } from "@/lib/route";
 import { listRuns } from "@/lib/run-list";
 import { RUNS_PER_PAGE } from "@/lib/runs";
@@ -59,6 +60,10 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
     return ids;
   }, [busy, running, threadId]);
 
+  const [pins, setPins] = useState(savedPins), pinned = useMemo(() => new Set(chats.flatMap(({ id }) => isPinned(pins, agent.id, id) ? [id] : [])), [chats, pins, agent.id]);
+  /** The chat whose name is written in the head. */
+  const [renaming, setRenaming] = useState<string | null>(null);
+
   const at = (id: string | null): Route => ({ page: "agents", agentId: agent.id, threadId: id });
 
   // A new chat has an address once the server stored it.
@@ -89,7 +94,7 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   useEffect(() => { if (beside || !active) setSheet(null); }, [beside, active]);
   const openDetails = (tab: DetailsTab) => { setTab(tab); if (!beside) setSheet("details"); };
   // The list and a message under way outlive a render, so both call the latest version of what they were given.
-  const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, fork: async (_id: string) => { }, remove: async (_id: string) => { } });
+  const latest = useRef({ refresh, open: (_id: string) => { }, rename: async (_id: string, _title: string) => { }, fork: async (_id: string) => { }, pin: (_id: string, _pinned: boolean) => { }, remove: async (_id: string) => { } });
   latest.current = {
     refresh,
     open: id => go(at(id)),
@@ -97,10 +102,15 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
     fork: async id => {
       try { go(at(await store.fork(agent, id))); setProblem(""); } catch (error) { setProblem(errorOf(error).message); }
     },
-    remove: async id => { if (await change(store.remove(agent, id)) && id === chat.get().threadId) show(at(null)); },
+    pin: (id, on) => setPins(now => setPinned(now, agent.id, id, on)),
+    remove: async id => {
+      if (!await change(store.remove(agent, id))) return;
+      latest.current.pin(id, false);
+      if (id === chat.get().threadId) show(at(null));
+    },
   };
   const [actions] = useState(() => ({
-    onOpen: (id: string) => latest.current.open(id), onRename: (id: string, title: string) => latest.current.rename(id, title), onFork: (id: string) => latest.current.fork(id), onRemove: (id: string) => latest.current.remove(id),
+    onOpen: (id: string) => latest.current.open(id), onRename: (id: string, title: string) => latest.current.rename(id, title), onFork: (id: string) => latest.current.fork(id), onPin: (id: string, on: boolean) => latest.current.pin(id, on), onRemove: (id: string) => latest.current.remove(id),
   }));
   const options = (): SendOptions => {
     const form = agent.contextJsonSchema && describeForm(agent.contextJsonSchema), profile = settings.model?.profile;
@@ -117,8 +127,11 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
     }
   };
   const current = chats.find(({ id }) => id === threadId), title = threadId === null ? "New chat" : titleOf(current ?? { id: threadId, metadata: {} });
+  const heading = current && renaming === current.id ? <Rename title={title} onDone={name => { setRenaming(null); if (name) void actions.onRename(current.id, name); }} /> : title;
+  // Gone while the name is written: a closing menu would take the focus back to its button.
+  const menu = current && renaming !== current.id && <ChatMenu key={current.id} label="Options for this chat" pinned={pinned.has(current.id)} onPin={on => actions.onPin(current.id, on)} onRename={() => setRenaming(current.id)} onFork={() => void actions.onFork(current.id)} onRemove={() => void actions.onRemove(current.id)} />;
   const startNew = () => go(at(null), store.open(agent, null, true));
-  const chatList = <ChatsPanel key={agent.id} agentId={agent.id} stored={stored} problem={problem} chats={chats} current={threadId} running={runningChats} order={order} onOrder={setOrder} onNew={startNew} {...actions} />;
+  const chatList = <ChatsPanel key={agent.id} agentId={agent.id} stored={stored} problem={problem} chats={chats} current={threadId} running={runningChats} pinned={pinned} order={order} onOrder={setOrder} onNew={startNew} {...actions} />;
   /** Once it was looked at, the trace keeps its place; until then nothing is read for it. */
   const traced = useRef(false);
   if (tab === "trace") traced.current = true;
@@ -134,15 +147,16 @@ export function AgentsPage({ connection, store, agents, agent, open: { chat, key
   return (
     <>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col" hidden={!active}>
-        <Bar title={beside ? agent.id : title} back={<Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => go({ page: "agents", agentId: null, threadId: null })}><ChevronLeftIcon />All agents</Button>}>
+        <Bar title={beside ? agent.id : heading} back={<Button variant="ghost" size={beside ? "sm" : "icon-sm"} aria-label="All agents" className="text-muted-foreground" onClick={() => go({ page: "agents", agentId: null, threadId: null })}><ChevronLeftIcon />{beside && "All agents"}</Button>}>
           {!beside && <>
+            {menu}
             <Button variant="ghost" size="icon-sm" aria-label="Chats" onClick={() => setSheet("chats")}><PanelLeftIcon /></Button>
             <Button variant="ghost" size="icon-sm" aria-label="Configuration" onClick={() => setSheet("details")}><PanelRightIcon /></Button>
           </>}
         </Bar>
         <Columns id="agent" shown={beside ? ["chat", "configuration"] : ["chat"]}>
           <Column id="chat" min={beside ? CHATS_WIDTH + MESSAGES_MIN : 0}>
-            <Lane title="Chat" heading={title} bare={!beside}>
+            <Lane title="Chat" heading={heading} action={menu} bare={!beside}>
               <Columns id="chat" shown={beside ? ["chats", "messages"] : ["messages"]}>
                 {beside && <Column id="chats" size={CHATS_WIDTH} min={CHATS_WIDTH}>{chatList}</Column>}
                 {beside && <Divider label="Width of the chats" />}

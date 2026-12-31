@@ -137,6 +137,24 @@ test("approve after the server crashed and restarted, without reloading: the too
   await page.getByRole("button", { name: "Order of the chats: Last active" }).click();
   await page.getByRole("menuitemradio", { name: "Date created" }).click();
   await expect.poll(() => list.last().innerText()).toBe("The first");
+  // A pinned chat stays on top, also after a reload.
+  await current.getByRole("button", { name: /^Options for/ }).click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await expect.poll(() => list.first().innerText()).toBe("The first");
+  await page.reload();
+  await expect.poll(() => list.first().innerText()).toBe("The first");
+  await list.first().getByRole("img", { name: "Pinned" }).waitFor();
+  // The name above the chat has the same menu.
+  const head = page.getByRole("button", { name: "Options for this chat" });
+  await head.click();
+  await page.getByRole("menuitem", { name: "Unpin" }).click();
+  await expect.poll(() => page.getByRole("img", { name: "Pinned" }).count()).toBe(0);
+  await head.click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Chat name" }).fill("Still the first");
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: "Still the first" }).waitFor();
+  await list.getByText("Still the first").waitFor();
   await current.getByRole("button", { name: /^Options for/ }).click();
   await page.getByRole("menuitem", { name: "Fork" }).click();
   await expect.poll(() => page.url()).not.toBe(first);

@@ -2,7 +2,7 @@
 export function Lane({ title, heading = title, action, bare = false, children }: {
   title: string;
   /** What its head says instead of its name. */
-  heading?: string;
+  heading?: React.ReactNode;
   action?: React.ReactNode;
   /** Without its head, where it is the only one. */
   bare?: boolean;

@@ -160,20 +160,20 @@ function Read({ item: { source }, request }: { item: TraceItem; request: Request
   switch (source.kind) {
     case "chat": {
       const [first] = source.runs;
-      return <Messages>{system}{[...first?.messages.values() ?? []].map(message => <MessageBox key={message.id} message={message} usage={first?.usage.get(message.id)} />)}</Messages>;
+      return <Messages>{system}{[...first?.messages.values() ?? []].map(message => <MessageBox key={message.id} message={message} run={first} />)}</Messages>;
     }
     case "agent": {
       const { run } = source, messages = messagesOf(run);
       return (
         <>
-          <Messages>{system}{messages.map((message, index) => <MessageBox key={message.id} message={message} usage={run.usage.get(message.id)} open={index === 0 || index === messages.length - 1} />)}</Messages>
+          <Messages>{system}{messages.map((message, index) => <MessageBox key={message.id} message={message} run={run} open={index === 0 || index === messages.length - 1} />)}</Messages>
           {run.stream.output !== null && <Box title="Output" open><Json only="Pretty" title="Data" value={run.stream.output} /></Box>}
         </>
       );
     }
     case "model": {
       const { run, record } = source, said = run.messages.get(record.responseMessageId ?? "");
-      return <><Prompt request={request} call={record} run={run} />{said && <MessageBox message={said} usage={record.usage} title="Completion" open />}</>;
+      return <><Prompt request={request} call={record} run={run} />{said && <MessageBox message={said} run={run} title="Completion" open />}</>;
     }
     case "tool": {
       const given = source.record.output ?? source.record.result?.content;

@@ -632,6 +632,8 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await trace.getByRole("group", { name: "Prompt" }).getByRole("button", { name: "Assistant 7 tokens LoRA is small" }).waitFor();
   expect(await trace.getByRole("group", { name: "Tools" }).count()).toBe(0);
   const completion = trace.getByRole("group", { name: "Completion" }).first();
+  await completion.getByRole("button", { name: /^Completion 3 tokens .*2\/2$/ }).waitFor();
+  expect(await completion.getByRole("time").count()).toBe(1);
   await completion.getByRole("button", { name: /^Reasoning 4 tokens .*1\/2$/ }).click();
   await completion.getByRole("group", { name: "Reasoning" }).getByText("Think of QLoRA").waitFor();
   await completion.getByText("QLoRA is smaller", { exact: true }).waitFor();

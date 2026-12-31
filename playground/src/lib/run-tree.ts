@@ -2,7 +2,7 @@ import type { GraphAgentData, ModelAttemptData, SnapshotData, StreamData, ToolEx
 
 export type Step = { children: Step[] } & ({ kind: "model"; record: ModelAttemptData } | { kind: "tool"; record: ToolExecutionData });
 type Message = SnapshotData["state"]["messages"][number];
-export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; /** Of the call that wrote a message, by the id of the message; of the whole chat, as the messages are. */ usage: ReadonlyMap<string, Usage>; turns: { turn: TurnData; steps: Step[] }[]; graph?: InGraph }
+export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; /** Of the call that wrote a message, by the id of the message; of the whole chat, as the messages are. */ usage: ReadonlyMap<string, Usage>; /** When a message came, by its id. It has no time of its own: a question has that of its run, an answer the end of its call. */ times: ReadonlyMap<string, string>; turns: { turn: TurnData; steps: Step[] }[]; graph?: InGraph }
 /** Of an agent that a graph node ran. `stored`: the agent keeps its own runs, so the graph has only this link. */
 export type InGraph = Pick<GraphAgentData, "request" | "stored">;
 export interface RunData {
@@ -18,6 +18,12 @@ export interface RunData {
 export function runTree({ streams, turns, attempts, tools, messages = [] }: RunData): Run[] {
   const byId = new Map(messages.map(message => [message.id, message]));
   const usage = new Map(attempts.flatMap(({ responseMessageId: id, usage }) => id === null ? [] : [[id, usage] as const]));
+  const toolEnds = new Map(tools.map(({ toolCallId, endedAt }) => [toolCallId, endedAt]));
+  const times = new Map([
+    ...streams.map(({ triggerMessageId, startedAt }) => [triggerMessageId, startedAt] as const),
+    ...attempts.map(({ responseMessageId, endedAt }) => [responseMessageId, endedAt] as const),
+    ...messages.map(({ id, toolCallId }) => [toolCallId === undefined ? null : id, toolEnds.get(toolCallId ?? "")] as const),
+  ].flatMap(([id, at]) => id && at ? [[id, at] as const] : []));
   const steps: Step[] = [
     ...attempts.map(record => ({ kind: "model" as const, record, children: [] })),
     ...tools.map(record => ({ kind: "tool" as const, record, children: [] })),
@@ -30,7 +36,7 @@ export function runTree({ streams, turns, attempts, tools, messages = [] }: RunD
     ((parent !== null && parents.get(parent)?.children) || top).push(step);
   }
   return streams.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt)).map(stream => ({
-    stream, messages: byId, usage,
+    stream, messages: byId, usage, times,
     turns: turns.filter(turn => turn.streamId === stream.id).sort((a, b) => a.index - b.index)
       .map(turn => ({ turn, steps: top.filter(step => step.record.turnId === turn.id) })),
   }));
@@ -59,3 +65,7 @@ export function callsOf({ turns }: Run): ModelAttemptData[] {
 }
 /** The question of a run and all that came of it. */
 export const messagesOf = ({ stream, messages }: Run): Message[] => [stream.triggerMessageId, ...stream.outputMessageIds].flatMap(id => messages.get(id ?? "") ?? []);
+/** What the answer took without its thoughts, which providers count as part of the output. */
+export function answerTokens({ outputTokens, reasoningOutputTokens }: Usage): number | null {
+  return outputTokens === null || reasoningOutputTokens === null || reasoningOutputTokens > outputTokens ? null : outputTokens - reasoningOutputTokens;
+}

@@ -42,7 +42,7 @@ export function Prompt({ request: { view, why, problem }, call, run }: { request
         <p className="text-muted-foreground">{changedBy.map((id, index) => <span key={id}>{index > 0 && ", "}<code className="font-mono text-xs text-foreground">{id}</code></span>)} may have changed this before it was sent, which is not stored.</p>
       )}
       <SystemBox instructions={instructions} />
-      {messages.map(message => <MessageBox key={message.id} message={message} usage={run.usage.get(message.id)} />)}
+      {messages.map(message => <MessageBox key={message.id} message={message} run={run} />)}
       {tools.length > 0 && (
         <Box title="Tools" preview={tools.map(({ name }) => name).join(", ")}>
           <ul className="flex flex-wrap gap-1.5">

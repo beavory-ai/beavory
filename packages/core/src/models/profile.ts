@@ -31,6 +31,8 @@ export interface ModelProfile extends ModelRef {
     audioInput: boolean | null;
     audioOutput: boolean | null;
   };
+  /** The effort levels it takes, lowest first; empty when it has none, null when unknown. */
+  efforts: readonly string[] | null;
   pricing: ModelPricing | null;
   metadata: ProfileMetadata;
 }

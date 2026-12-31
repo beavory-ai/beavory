@@ -13,6 +13,7 @@ import { Agent, Controller, createTool, MemoryStorage } from "@beavory/core";
 import { MockModel } from "@beavory/core/testing";
 import { defineScorer, Evals } from "@beavory/evals";
 import { defineNodeInterruption, END, Graph, last } from "@beavory/graph";
+import { OpenAIChat } from "@beavory/openai";
 import { Beavory } from "@beavory/server";
 
 const SERVER = resolve("tests/fixtures/apps/server/dist/main.js"), CLI = resolve("packages/cli/dist/bin.js");
@@ -267,25 +268,41 @@ test("the columns are as wide as they are dragged, also after a reload and with 
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
-test("chooses the model and the effort in the message box, and says when a provider has no effort", async context => {
-  const server = await start(SERVER, []);
-  const opened = await openPage(server.url);
+test("chooses the model and one of its efforts in the message box, from the catalog of the provider", async context => {
+  const asked: unknown[] = [];
+  const provider = async (_url: unknown, init?: RequestInit) => { asked.push(JSON.parse(String(init!.body))); return Response.json({ error: { message: "No credit" } }, { status: 402 }); };
+  const model = new OpenAIChat({ model: "gpt-5.4", apiKey: "test", fetch: provider });
+  const controllers = [new Controller({ id: "support", agent: new Agent({ id: "support", model }) }), new Controller({ id: "alone", agent: new Agent({ id: "alone", model: new MockModel([]) }) })];
+  const host = await new Beavory({ controllers }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/support");
   if (!opened) return context.skip("Chrome is not installed");
   const { page } = opened;
-  const box = page.locator("form").filter({ has: composer(page) });
-  await box.getByRole("button", { name: /^Model: / }).click();
-  // One list for both: the models by provider with a search, and the effort of the chosen one below.
-  const models = page.getByRole("dialog", { name: "Choose a model" });
-  await models.getByRole("group", { name: "mock" }).getByRole("option", { name: "mock-model" }).getByRole("img", { name: "Selected" }).waitFor();
+  const box = page.locator("form").filter({ has: composer(page) }), models = page.getByRole("dialog", { name: "Choose a model" });
+  const levels = async () => { await models.getByRole("button", { name: /^Effort: / }).click(); await page.getByRole("menuitemradio").first().waitFor(); return page.getByRole("menuitemradio").allTextContents(); };
+  const effortsOf = (id: string) => ["default", ...model.models().find(({ modelId }) => modelId === id)!.efforts!];
+  await box.getByRole("button", { name: "Model: gpt-5.4, effort: default" }).click();
+  await models.getByRole("group", { name: "openai" }).getByRole("option", { name: "gpt-5.4 Selected", exact: true }).getByRole("img", { name: "Selected" }).waitFor();
+  expect(await levels()).toEqual(effortsOf("gpt-5.4"));
+  await page.keyboard.press("Escape");
   await page.getByPlaceholder("Search models").fill("nothing like it");
   await models.getByText("No models found").waitFor();
-  await page.getByPlaceholder("Search models").fill("mock");
-  await models.getByRole("option", { name: "mock-model" }).click();
-  await models.getByRole("button", { name: "Effort: default" }).click();
+  // Without closing the menu: another model, then one of its own efforts.
+  await page.getByPlaceholder("Search models").fill("gpt-6-astra");
+  await models.getByRole("option", { name: "gpt-6-astra", exact: true }).click();
+  expect(await levels()).toEqual(effortsOf("gpt-6-astra"));
+  expect(effortsOf("gpt-6-astra")).not.toEqual(effortsOf("gpt-5.4"));
   await page.getByRole("menuitemradio", { name: "high", exact: true }).click();
-  await box.getByRole("alert").getByText("This provider does not support effort selection").waitFor();
   await models.waitFor({ state: "hidden" });
-  await box.getByRole("button", { name: "Model: mock-model, effort: default" }).waitFor();
+  await box.getByRole("button", { name: "Model: gpt-6-astra, effort: high" }).waitFor();
+  await send(page, "Hi");
+  await vi.waitFor(() => expect(asked[0]).toMatchObject({ model: "gpt-6-astra", reasoning: { effort: "high" } }));
+  // Nothing is known of this one, so nothing is offered.
+  await page.getByRole("button", { name: "All agents" }).click();
+  await page.getByRole("row", { name: "alone" }).click();
+  await box.getByRole("button", { name: "Model: mock-model", exact: true }).click();
+  await models.getByRole("option", { name: "mock-model" }).waitFor();
+  expect(await models.getByRole("button", { name: /^Effort/ }).count()).toBe(0);
 }, TEST_TIMEOUT_MS);
 
 test("an approval in Alerts runs the tool once and tells a second person that it is answered", async context => {

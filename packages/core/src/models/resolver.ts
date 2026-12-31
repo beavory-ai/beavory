@@ -16,6 +16,7 @@ export function emptyProfile(ref: ModelRef): ModelProfile {
       audioInput: null,
       audioOutput: null,
     },
+    efforts: null,
     pricing: null,
     metadata: {
       completeness: "unavailable",
@@ -39,6 +40,7 @@ export function applyPatch(
     "contextWindow",
     "maxInputTokens",
     "maxOutputTokens",
+    "efforts",
     "pricing",
   ] as const)
     if (patch[key] !== undefined && patch[key] !== null) {

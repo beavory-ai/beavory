@@ -196,6 +196,7 @@ A model the Controller obtains by ID, such as `"openai/gpt-4.1"`, takes its prof
 | `name` | `string \| null` | Display name. |
 | `contextWindow`, `maxInputTokens`, `maxOutputTokens` | `number \| null` | Limits, when known. |
 | `capabilities` | object | `tools`, `reasoning`, `structuredOutput`, `imageInput`, `audioInput`, `audioOutput`, each `boolean \| null`. |
+| `efforts` | `readonly string[] \| null` | The levels `session.model.setEffort()` can choose for it, lowest first. Empty when it has none. |
 | `pricing` | `ModelPricing \| null` | Prices per million tokens: `input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`, in `currency`. |
 | `metadata` | `ProfileMetadata` | `completeness`, `freshness`, `fetchedAt`, `sourceRevision` and `provenance` of each field. |
 

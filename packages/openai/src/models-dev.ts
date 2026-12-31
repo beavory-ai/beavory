@@ -2,6 +2,8 @@ import type { ProfilePatch, ModelPricing } from "@beavory/core";
 
 /** models.dev `context_over_200k` rates apply above this many context tokens. */
 const CONTEXT_OVER_200K_TOKENS = 200000;
+/** The kind of a model's `reasoning_options` that has levels; others switch reasoning on or give it a token budget. */
+const EFFORT_OPTION = "effort";
 const PRICING_CURRENCY = "USD";
 const PRICING_BASIS = "million-tokens";
 
@@ -28,6 +30,12 @@ export function normalizeModelsDev(
       : null;
   const capability = (value: unknown) =>
     typeof value === "boolean" ? value : null;
+  const efforts = (model: any): string[] | null => {
+    if (model.reasoning === false) return [];
+    if (!Array.isArray(model.reasoning_options)) return null;
+    const levels = model.reasoning_options.find((option: any) => option?.type === EFFORT_OPTION)?.values;
+    return Array.isArray(levels) ? levels.filter((level) => typeof level === "string") : [];
+  };
   for (const [providerId, provider] of Object.entries(
     source as Record<string, any>,
   )) {
@@ -99,6 +107,7 @@ export function normalizeModelsDev(
             ? model.modalities.output.includes("audio")
             : null,
         },
+        efforts: efforts(model),
         // A cost without one usable rate or tier says nothing about price.
         pricing:
           conditions.length || Object.values(rates).some((value) => value !== null)

@@ -11,8 +11,6 @@ import type { ChatStore } from "@/lib/chat-store";
 /** Room for the efforts beside the list of models. */
 const EFFORTS_BESIDE = "(min-width: 640px)";
 const DEFAULT_EFFORT = "default";
-/** No server lists what a model takes; one that refuses a level says so in its answer. */
-const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 interface Props {
   store: ChatStore;
@@ -43,7 +41,7 @@ export function ModelPicker({ store, agent, settings, onSettings, attempt }: Pro
     try { onSettings({ effort: { level, options: await store.effortOptions(agent, settings.model?.profile ?? null, level) } }); } finally { setBusy(false); }
   });
   if (!stored) return <span className="truncate px-2 text-xs text-muted-foreground">{name}</span>;
-  const reasons = models.find(({ id }) => id === selected)?.profile.capabilities.reasoning !== false;
+  const efforts = models.find(({ id }) => id === selected)?.profile.efforts?.filter(level => level !== DEFAULT_EFFORT) ?? [], reasons = efforts.length > 0;
   return (
     // An effort is in the options of one provider, so another model starts without it.
     <ModelSelector models={models} selected={selected} onSelect={id => { if (id !== selected) onSettings({ model: models.find(model => model.id === id)!, effort: null }); }}
@@ -60,7 +58,7 @@ export function ModelPicker({ store, agent, settings, onSettings, attempt }: Pro
             </DropdownMenuTrigger>
             <DropdownMenuContent side={beside ? "right" : "top"} align="end" sideOffset={beside ? 12 : 4} className="w-40 rounded-2xl">
               <DropdownMenuRadioGroup value={effort} onValueChange={level => { close(); void setEffort(level as string); }}>
-                {[DEFAULT_EFFORT, ...EFFORTS].map(level => <DropdownMenuRadioItem closeOnClick key={level} value={level} className="capitalize">{level}</DropdownMenuRadioItem>)}
+                {[DEFAULT_EFFORT, ...efforts].map(level => <DropdownMenuRadioItem closeOnClick key={level} value={level} className="capitalize">{level}</DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>

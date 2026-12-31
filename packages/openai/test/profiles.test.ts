@@ -125,6 +125,32 @@ it("fills profiles and the model list of matched endpoints after a refresh", asy
   expect(Object.isFrozen(model.profile().capabilities)).toBe(true);
 });
 
+it("says which efforts each model takes", async () => {
+  const options = (reasoning: boolean | undefined, reasoning_options?: unknown) => ({ reasoning, reasoning_options });
+  serve({
+    ...document,
+    openrouter: {
+      ...document.openrouter,
+      models: {
+        levels: options(true, [{ type: "toggle" }, { type: "effort", values: ["low", "high", null] }]),
+        toggle: options(true, [{ type: "toggle" }]),
+        plain: options(false),
+        unknown: options(true),
+      },
+    },
+  });
+  await chat("levels", OPENROUTER).refreshProfile();
+  const efforts = (model: string) => chat(model, OPENROUTER).profile().efforts;
+  expect(["levels", "toggle", "plain", "unknown", "unlisted"].map(efforts)).toEqual([["low", "high"], [], [], null, null]);
+});
+
+it("knows the efforts of the bundled models, and accepts each of them", () => {
+  const known = chat(MODEL).models().filter(({ efforts }) => efforts?.length);
+  expect(known.length).toBeGreaterThan(0);
+  for (const { modelId, efforts } of known)
+    for (const level of efforts!) expect(chat(modelId).effortOptions(level, {})).toEqual({ reasoning: { effort: level } });
+});
+
 it("returns an empty profile and only the selected model for unmatched endpoints", async () => {
   serve();
   const model = chat("llama3", LOCAL);

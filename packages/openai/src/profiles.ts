@@ -153,6 +153,7 @@ function build(ref: ModelRef, patch: ProfilePatch | undefined): ModelProfile {
     maxInputTokens: pick("maxInputTokens", patch?.maxInputTokens),
     maxOutputTokens: pick("maxOutputTokens", patch?.maxOutputTokens),
     capabilities,
+    efforts: pick("efforts", patch?.efforts),
     pricing: pick("pricing", patch?.pricing),
   };
   const fields = [
@@ -160,6 +161,7 @@ function build(ref: ModelRef, patch: ProfilePatch | undefined): ModelProfile {
     profile.contextWindow,
     profile.maxInputTokens,
     profile.maxOutputTokens,
+    profile.efforts,
     profile.pricing,
     ...Object.values(capabilities),
   ];

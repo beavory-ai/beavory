@@ -4,10 +4,13 @@ import { DockerSandbox } from "@beavory/sandbox";
 import { WorkspacePlugin } from "@beavory/workspace";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
+import { Engine } from "../../packages/sandbox/src/docker/engine.js";
 
 // The first use of a Docker builds the sandbox's image.
-const CASE_TIMEOUT_MS = 600_000;
-const REACHABLE = await new DockerSandbox({ name: "beavory reachable" }).stop().then(() => true, () => false);
+const CASE_TIMEOUT_MS = 600_000, PING_TIMEOUT_MS = 2_000;
+const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
+// A Docker with Windows containers answers too, and cannot run the image.
+const REACHABLE = await new Engine(SOCKET).send("GET", "/version", undefined, PING_TIMEOUT_MS).then(({ status, text }) => status === 200 && JSON.parse(text).Os === "linux", () => false);
 
 /** Runs an agent whose model makes these calls, and returns what each tool answered. */
 async function run(sandbox: DockerSandbox, calls: [name: string, input: JsonObject][]) {

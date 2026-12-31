@@ -8,12 +8,12 @@ import { basename, join } from "node:path";
 import { expect, it } from "vitest";
 import { Engine } from "../../packages/sandbox/src/docker/engine.js";
 
-const CASE_TIMEOUT_MS = 90_000;
+const CASE_TIMEOUT_MS = 90_000, PING_TIMEOUT_MS = 2_000;
 const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 const IDLE_MS = 10_000;
 const options = { allowedDomains: ["example.com"], idleMs: IDLE_MS, maxRunning: 1_000 };
-// Stopping an unknown name succeeds wherever Docker answers.
-const REACHABLE = await new DockerSandbox({ name: "beavory reachable" }).stop().then(() => true, () => false);
+// A Docker with Windows containers answers too, and cannot run the image.
+const REACHABLE = await new Engine(SOCKET).send("GET", "/version", undefined, PING_TIMEOUT_MS).then(({ status, text }) => status === 200 && JSON.parse(text).Os === "linux", () => false);
 
 /** A server process that runs one long command in the machine and prints a line once it runs. */
 function server(name: string) {

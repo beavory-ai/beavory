@@ -74,7 +74,7 @@ export function Composer({ running, onSend, onStop, controls, children }: Props)
           }} />
         <PromptInputFooter>
           <PromptInputTools>
-            <PromptInputButton variant="outline" aria-label="Attach files" onClick={() => picker.current?.click()}><PlusIcon /></PromptInputButton>
+            <PromptInputButton variant="ghost" aria-label="Attach files" onClick={() => picker.current?.click()}><PlusIcon /></PromptInputButton>
             <input ref={picker} type="file" multiple hidden onChange={event => { void attach([...event.target.files ?? []]); event.target.value = ""; }} />
           </PromptInputTools>
           <PromptInputTools>

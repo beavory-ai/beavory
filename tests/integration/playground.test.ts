@@ -274,12 +274,18 @@ test("chooses the model and the effort in the message box, and says when a provi
   const { page } = opened;
   const box = page.locator("form").filter({ has: composer(page) });
   await box.getByRole("button", { name: /^Model: / }).click();
-  await page.getByPlaceholder("Search models").waitFor();
-  await page.keyboard.press("Escape");
-  await box.getByRole("button", { name: "Effort: default" }).click();
+  // One list for both: the models by provider with a search, and the effort of the chosen one below.
+  const models = page.getByRole("dialog", { name: "Choose a model" });
+  await models.getByRole("group", { name: "mock" }).getByRole("option", { name: "mock-model" }).getByRole("img", { name: "Selected" }).waitFor();
+  await page.getByPlaceholder("Search models").fill("nothing like it");
+  await models.getByText("No models found").waitFor();
+  await page.getByPlaceholder("Search models").fill("mock");
+  await models.getByRole("option", { name: "mock-model" }).click();
+  await models.getByRole("button", { name: "Effort: default" }).click();
   await page.getByRole("menuitemradio", { name: "high", exact: true }).click();
   await box.getByRole("alert").getByText("This provider does not support effort selection").waitFor();
-  await box.getByRole("button", { name: "Effort: default" }).waitFor();
+  await models.waitFor({ state: "hidden" });
+  await box.getByRole("button", { name: "Model: mock-model, effort: default" }).waitFor();
 }, TEST_TIMEOUT_MS);
 
 test("an approval in Alerts runs the tool once and tells a second person that it is answered", async context => {

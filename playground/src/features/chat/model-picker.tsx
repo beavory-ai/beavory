@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import type { AgentInfo, ModelInfo } from "@beavory/client";
 import { ModelSelector } from "@/components/ai-elements/model-selector";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Settings } from "@/features/inspector/agent-panel";
+import { useMedia } from "@/hooks/use-media";
 import type { ChatStore } from "@/lib/chat-store";
 
+/** Room for the efforts beside the list of models. */
+const EFFORTS_BESIDE = "(min-width: 640px)";
 const DEFAULT_EFFORT = "default";
 /** No server lists what a model takes; one that refuses a level says so in its answer. */
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -23,6 +26,7 @@ interface Props {
 /** The model and reasoning effort of the next run. An agent without Sessions always uses its own. */
 export function ModelPicker({ store, agent, settings, onSettings, attempt }: Props) {
   const [models, setModels] = useState<readonly ModelInfo[]>([]), [busy, setBusy] = useState(false);
+  const beside = useMedia(EFFORTS_BESIDE);
   const stored = agent.links.sessions !== undefined;
   useEffect(() => {
     if (!stored) return;
@@ -39,25 +43,28 @@ export function ModelPicker({ store, agent, settings, onSettings, attempt }: Pro
     try { onSettings({ effort: { level, options: await store.effortOptions(agent, settings.model?.profile ?? null, level) } }); } finally { setBusy(false); }
   });
   if (!stored) return <span className="truncate px-2 text-xs text-muted-foreground">{name}</span>;
+  const reasons = models.find(({ id }) => id === selected)?.profile.capabilities.reasoning !== false;
   return (
-    <>
-      {/* An effort is in the options of one provider, so another model starts without it. */}
-      <ModelSelector models={models} selected={selected} trigger={<Pill label={"Model: " + name} disabled={busy}>{name}</Pill>}
-        onSelect={id => { if (id !== selected) onSettings({ model: models.find(model => model.id === id)!, effort: null }); }} />
-      {models.find(({ id }) => id === selected)?.profile.capabilities.reasoning !== false && (
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Pill label={"Effort: " + effort} disabled={busy}><span className="text-muted-foreground max-md:hidden">Effort </span><span className="capitalize">{effort}</span></Pill>} />
-          <DropdownMenuContent align="end">
-            <DropdownMenuRadioGroup value={effort} onValueChange={level => void setEffort(level as string)}>
-              {[DEFAULT_EFFORT, ...EFFORTS].map(level => <DropdownMenuRadioItem closeOnClick key={level} value={level} className="capitalize">{level}</DropdownMenuRadioItem>)}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-    </>
+    // An effort is in the options of one provider, so another model starts without it.
+    <ModelSelector models={models} selected={selected} onSelect={id => { if (id !== selected) onSettings({ model: models.find(model => model.id === id)!, effort: null }); }}
+      trigger={
+        <Button type="button" variant="ghost" size="sm" className="min-w-0 max-w-72 rounded-full font-normal text-foreground" aria-label={`Model: ${name}${reasons ? `, effort: ${effort}` : ""}`} disabled={busy}>
+          <span className="truncate">{name}</span>{reasons && <span className="text-muted-foreground capitalize">{effort}</span>}<ChevronDownIcon className="text-muted-foreground" />
+        </Button>
+      }
+      more={close => reasons && (
+        <div className="border-t p-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="sm" className="w-full px-2 text-sm font-normal" aria-label={"Effort: " + effort} />}>
+              Effort<span className="ml-auto text-muted-foreground capitalize">{effort}</span><ChevronRightIcon className="text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side={beside ? "right" : "top"} align="end" sideOffset={beside ? 12 : 4} className="w-40 rounded-2xl">
+              <DropdownMenuRadioGroup value={effort} onValueChange={level => { close(); void setEffort(level as string); }}>
+                {[DEFAULT_EFFORT, ...EFFORTS].map(level => <DropdownMenuRadioItem closeOnClick key={level} value={level} className="capitalize">{level}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )} />
   );
-}
-
-function Pill({ label, children, ...props }: { label: string } & React.ComponentProps<typeof Button>) {
-  return <Button type="button" variant="outline" size="sm" className="min-w-0 max-w-56 font-normal text-foreground" aria-label={label} {...props}><span className="truncate">{children}</span><ChevronDownIcon className="text-muted-foreground" /></Button>;
 }

@@ -56,7 +56,7 @@ The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index
 ## Run an agent
 
 - **Answers** appear while the model writes them. One line above each answer says what the agent did for it, such as "Thought and used 2 tools". Click it to read the reasoning and the steps, and a tool in it to see its input and output.
-- **Model** and **Effort**, beside the send button, apply to the next messages. **Default** leaves the effort to the agent. A model can refuse a level, and the run then fails with its message. An agent without Sessions always uses its own model.
+- **Model and effort** are in one menu beside the send button, with a search, and apply to the next messages. A model that is known not to reason has no effort. **Default** leaves the effort to the agent. A model can refuse a level, and the run then fails with its message. An agent without Sessions always uses its own model.
 - **Files**: attach them with the plus button, or paste them.
 - **While the agent works**, a new message waits in the queue and is sent when the agent is free. **Stop** cancels the run.
 - **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.

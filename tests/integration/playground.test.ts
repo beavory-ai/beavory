@@ -468,7 +468,7 @@ test("the dashboard leads to a graph, which is run, answered node by node and op
   await step("publish").getByText("GraphNodeFailed").waitFor();
   // The agent works inside its node.
   await page.getByRole("button", { name: "mock-model, succeeded" }).click();
-  await page.getByRole("region", { name: "What the model saw" }).getByText("Be exact.").waitFor();
+  await page.getByRole("group", { name: "Prompt" }).getByText("Be exact.").waitFor();
   await details.getByRole("tab", { name: "Trace" }).click();
   expect(await details.getByRole("navigation", { name: "Steps" }).locator("[aria-current]").textContent()).toContain("mock-model");
   await page.reload();
@@ -517,7 +517,7 @@ test("a click in the drawing goes to that step of a long run, as often as it is 
   }
   expect(await lastTime.getAttribute("aria-current")).toBe("true");
   // A call opens with what it was given in view, again after a person closed it.
-  const work = lastTime.getByRole("button", { name: /^mock-model/ }), given = lastTime.getByRole("region", { name: "What the model saw" });
+  const work = lastTime.getByRole("button", { name: /^mock-model/ }), given = lastTime.getByRole("group", { name: "Prompt" });
   await call.click();
   await given.waitFor();
   await expect.poll(() => seen(given)).toBe(true);
@@ -554,13 +554,13 @@ test("a model call in the trace opens what the model was given", async context =
   await page.getByRole("cell", { name: "Do the work" }).waitFor();
   // The agent, then its model call.
   await trace.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /succeeded$/ }).first().click();
-  const drawer = trace.getByRole("region", { name: "What the model saw" });
-  await drawer.getByRole("region", { name: "Tools" }).getByText("work", { exact: true }).waitFor();
-  await drawer.getByRole("region", { name: "Messages" }).getByRole("button", { name: /User.*Do the work/ }).click();
-  const sent = drawer.getByRole("group", { name: "User", exact: true });
-  await sent.getByText("Do the work").waitFor();
-  await sent.getByRole("button", { name: "JSON" }).click();
-  await sent.getByText('"schemaVersion"').waitFor();
+  const prompt = trace.getByRole("group", { name: "Prompt" });
+  await prompt.getByRole("button", { name: /^Tools.*work/ }).waitFor();
+  await prompt.getByRole("button", { name: /^User.*Do the work/ }).click();
+  await prompt.getByRole("group", { name: "User" }).getByText("Do the work").waitFor();
+  // One switch for the step: all that is stored.
+  await trace.getByRole("group", { name: "View of the step" }).getByRole("button", { name: "JSON" }).click();
+  await trace.getByText('"registry').or(trace.getByText('"schemaVersion"')).first().waitFor();
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
@@ -598,11 +598,11 @@ test("the plugins page tells what a plugin added once the agent ran, and a chose
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
-test("a chat of two messages is one trace, with the thoughts apart from the answer and the JSON of the provider", async context => {
-  const reply = (id: string, thought: string, text: string) => ({ id, output: [{ type: "reasoning", id: "r" + id, summary: [], content: [{ type: "reasoning_text", text: thought }] }, { type: "message", id: "m" + id, role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 5, output_tokens: 7, total_tokens: 12 } });
+test("a chat of two messages is one trace, to read whole, by run or by model, with the thoughts apart from the answer", async context => {
+  const reply = (id: string, thought: string, text: string) => ({ id, output: [{ type: "reasoning", id: "r" + id, summary: [], content: [{ type: "reasoning_text", text: thought }] }, { type: "message", id: "m" + id, role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 5, output_tokens: 7, output_tokens_details: { reasoning_tokens: 4 }, total_tokens: 12 } });
   const replies = [reply("one", "Think of LoRA", "LoRA is small"), reply("two", "Think of QLoRA", "QLoRA is smaller")];
   const fetch = async () => { const response = replies.shift(); return new Response(`data: ${JSON.stringify({ type: "response.completed", response })}\n\n`, { headers: { "content-type": "text/event-stream" } }); };
-  const agent = new Agent({ id: "tutor", model: new OpenAIChat({ model: "gpt-5", apiKey: "test", fetch }) });
+  const agent = new Agent({ id: "tutor", instructions: "Be a tutor", model: new OpenAIChat({ model: "gpt-5", apiKey: "test", fetch }) });
   const host = await new Beavory({ controllers: [new Controller({ id: "tutor", agent })] }).listen(0);
   cleanup.push(() => host.shutdown());
   const opened = await openPage(host.url, DESKTOP, "/tutor");
@@ -621,14 +621,29 @@ test("a chat of two messages is one trace, with the thoughts apart from the answ
   const row = page.getByRole("row", { name: /What is LoRA\?.*QLoRA is smaller.* 2 .* 24/ });
   await row.click();
   const trace = page.getByRole("complementary", { name: "Trace" }), steps = trace.getByRole("navigation", { name: "Steps" });
-  await expect.poll(() => trace.getByRole("list", { name: "Messages" }).getByRole("listitem").count()).toBe(4);
-  await trace.getByRole("button", { name: "Agent QLoRA is smaller" }).waitFor();
-  await steps.getByRole("button", { name: /^And QLoRA\?/ }).click();
-  const output = trace.getByRole("region", { name: "Output" });
-  await output.getByRole("group", { name: "Reasoning" }).getByText("Think of QLoRA").waitFor();
-  await output.getByRole("group", { name: "Answer" }).getByText("QLoRA is smaller").waitFor();
-  await output.getByRole("button", { name: "Provider" }).click();
-  await output.getByText('"reasoning_text"').waitFor();
+  // The system message comes first; an agent without tools shows none.
+  const read = trace.getByRole("region", { name: "Messages" });
+  await read.getByRole("button", { name: /^System Be a tutor/ }).waitFor();
+  expect(await read.getByRole("group").evaluateAll(all => all.map(one => one.getAttribute("aria-label")))).toEqual(["System", "User", "Assistant", "User", "Assistant"]);
+  await read.getByRole("button", { name: "Assistant 7 tokens QLoRA is smaller" }).waitFor();
+  const choose = async (label: string, option: string | RegExp) => { await trace.getByRole("combobox", { name: label }).click(); await page.getByRole("option", { name: option }).click(); };
+  await choose("Part of the chat", "2. And QLoRA?");
+  expect(await steps.getByRole("button", { name: /What is LoRA/ }).count()).toBe(0);
+  await choose("Part of the chat", "Whole chat");
+  await choose("Model", "gpt-5");
+  await steps.getByRole("button", { name: /^gpt-5/ }).last().click();
+  await trace.getByRole("button", { name: "Prompt 5 tokens" }).waitFor();
+  await trace.getByRole("group", { name: "Prompt" }).getByRole("button", { name: "Assistant 7 tokens LoRA is small" }).waitFor();
+  expect(await trace.getByRole("group", { name: "Tools" }).count()).toBe(0);
+  const completion = trace.getByRole("group", { name: "Completion" }).first();
+  await completion.getByRole("button", { name: /^Reasoning 4 tokens .*1\/2$/ }).click();
+  await completion.getByRole("group", { name: "Reasoning" }).getByText("Think of QLoRA").waitFor();
+  await completion.getByText("QLoRA is smaller", { exact: true }).waitFor();
+  await trace.getByRole("group", { name: "View of the step" }).getByRole("button", { name: "JSON" }).click();
+  await trace.getByText('"reasoning_text"').first().waitFor();
+  await page.getByRole("tab", { name: "Model calls" }).click();
+  await page.getByRole("row", { name: /gpt-5.*What is LoRA\?.*LoRA is small/ }).click();
+  await steps.locator("[aria-current]").getByText("gpt-5").waitFor();
   await page.getByRole("tab", { name: "Runs" }).click();
   await page.getByRole("row", { name: /And QLoRA\?/ }).click();
   await steps.locator("[aria-current]").getByText("And QLoRA?").waitFor();

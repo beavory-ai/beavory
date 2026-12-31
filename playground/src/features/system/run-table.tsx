@@ -20,7 +20,7 @@ export function RunTable({ rows, picked, onPick, texts }: { rows: readonly Row[]
             return (
               <TableRow key={key} data-state={key === picked ? "selected" : undefined} className="cursor-pointer" onClick={() => onPick(row)}>
                 <TableCell><button type="button" aria-expanded={key === picked} className={"flex items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 " + (isBad(status) ? "text-destructive" : "")}><StatusIcon status={status} />{statusName(status)}</button></TableCell>
-                <TableCell><span className="flex max-w-48 items-center gap-2"><KindIcon kind={"runId" in run ? "graph" : ofChats ? "chat" : "agent"} /><span className="truncate font-medium">{owner}</span></span></TableCell>
+                <TableCell><span className="flex max-w-48 items-center gap-2"><KindIcon kind={"runId" in run ? "graph" : ofChats ? "chat" : key === run.id ? "agent" : "model"} /><span className="truncate font-medium">{owner}</span></span></TableCell>
                 {texts && <><TableCell className="max-w-64 truncate">{text?.input}</TableCell><TableCell className="max-w-64 truncate text-muted-foreground">{text?.output}</TableCell></>}
                 <TableCell className="text-muted-foreground">{time(startedAt)}</TableCell>
                 {ofChats && <TableCell className="text-right tabular-nums">{runs ?? "–"}</TableCell>}

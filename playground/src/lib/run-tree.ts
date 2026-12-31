@@ -2,7 +2,7 @@ import type { GraphAgentData, ModelAttemptData, SnapshotData, StreamData, ToolEx
 
 export type Step = { children: Step[] } & ({ kind: "model"; record: ModelAttemptData } | { kind: "tool"; record: ToolExecutionData });
 type Message = SnapshotData["state"]["messages"][number];
-export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; turns: { turn: TurnData; steps: Step[] }[]; graph?: InGraph }
+export interface Run { stream: StreamData; messages: ReadonlyMap<string, Message>; /** Of the call that wrote a message, by the id of the message; of the whole chat, as the messages are. */ usage: ReadonlyMap<string, Usage>; turns: { turn: TurnData; steps: Step[] }[]; graph?: InGraph }
 /** Of an agent that a graph node ran. `stored`: the agent keeps its own runs, so the graph has only this link. */
 export type InGraph = Pick<GraphAgentData, "request" | "stored">;
 export interface RunData {
@@ -17,6 +17,7 @@ export interface RunData {
 /** The latest run first; inside a run, everything in the order it started. */
 export function runTree({ streams, turns, attempts, tools, messages = [] }: RunData): Run[] {
   const byId = new Map(messages.map(message => [message.id, message]));
+  const usage = new Map(attempts.flatMap(({ responseMessageId: id, usage }) => id === null ? [] : [[id, usage] as const]));
   const steps: Step[] = [
     ...attempts.map(record => ({ kind: "model" as const, record, children: [] })),
     ...tools.map(record => ({ kind: "tool" as const, record, children: [] })),
@@ -29,7 +30,7 @@ export function runTree({ streams, turns, attempts, tools, messages = [] }: RunD
     ((parent !== null && parents.get(parent)?.children) || top).push(step);
   }
   return streams.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt)).map(stream => ({
-    stream, messages: byId,
+    stream, messages: byId, usage,
     turns: turns.filter(turn => turn.streamId === stream.id).sort((a, b) => a.index - b.index)
       .map(turn => ({ turn, steps: top.filter(step => step.record.turnId === turn.id) })),
   }));
@@ -49,3 +50,12 @@ export function timeSpan(run: { startedAt: string | null; durationMs: number | n
   const left = Math.min(Math.max((Date.parse(step.startedAt) - Date.parse(run.startedAt)) / run.durationMs * 100, 0), 100);
   return { left, width: Math.min(step.durationMs / run.durationMs * 100, 100 - left) };
 }
+
+export type Usage = ModelAttemptData["usage"];
+/** Every model call of a run, also those that a tool made. */
+export function callsOf({ turns }: Run): ModelAttemptData[] {
+  const calls = (steps: readonly Step[]): ModelAttemptData[] => steps.flatMap(step => [...(step.kind === "model" ? [step.record] : []), ...calls(step.children)]);
+  return turns.flatMap(({ steps }) => calls(steps));
+}
+/** The question of a run and all that came of it. */
+export const messagesOf = ({ stream, messages }: Run): Message[] => [stream.triggerMessageId, ...stream.outputMessageIds].flatMap(id => messages.get(id ?? "") ?? []);

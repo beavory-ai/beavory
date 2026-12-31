@@ -1,4 +1,4 @@
-import type { SnapshotData, StreamData } from "@beavory/client";
+import type { ModelAttemptData, SnapshotData, StreamData } from "@beavory/client";
 import type { Row } from "./run-list";
 import { textOf, textsOf, type RunTexts } from "./run-texts";
 
@@ -22,3 +22,17 @@ export function chatTotals(streams: readonly AgentRun[], messages: SnapshotData[
     texts: { input: textOf(messages.find(({ role }) => role === "user")), output: last ? textsOf(last, messages).output : "" },
   };
 }
+
+export interface ChatCalls { attempts: readonly ModelAttemptData[]; messages: SnapshotData["state"]["messages"] }
+/** One row for each model call of the runs in the list, the newest first, with what was asked and what it answered. */
+export function callRows(rows: readonly Row[], chats: ReadonlyMap<string, ChatCalls>): { row: Row; texts: RunTexts }[] {
+  return rows.flatMap(({ run }) => {
+    const chat = "runId" in run ? undefined : chats.get(run.threadId);
+    if (!chat || "runId" in run) return [];
+    return chat.attempts.filter(({ streamId }) => streamId === run.id).map(call => ({
+      row: { key: call.id, owner: call.modelId, status: call.status, startedAt: call.startedAt, durationMs: call.durationMs, tokens: call.usage.totalTokens, run },
+      texts: { input: textOf(chat.messages.find(({ id }) => id === run.triggerMessageId)), output: answerOf(chat.messages.find(({ id }) => id === call.responseMessageId)) },
+    }));
+  }).sort((a, b) => b.row.startedAt.localeCompare(a.row.startedAt));
+}
+const answerOf = (message: ChatCalls["messages"][number] | undefined): string => textOf(message) || (message?.content.flatMap(part => part.type === "tool-call" ? [`Calls ${part.toolName}`] : []).join(", ") ?? "");

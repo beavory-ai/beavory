@@ -2,10 +2,10 @@ import { expect, it } from "vitest";
 import type { GraphRunData, GraphStepData } from "@beavory/client";
 import { storedProgress } from "../src/lib/graph-progress";
 import { textsOf } from "../src/lib/run-texts";
-import { chatRows, chatTotals } from "../src/lib/chat-rows";
+import { callRows, chatRows, chatTotals } from "../src/lib/chat-rows";
 import type { Row } from "../src/lib/run-list";
 import { runTree } from "../src/lib/run-tree";
-import { chatTrace, findItem, graphTrace } from "../src/lib/trace-tree";
+import { chatTrace, findItem, graphTrace, modelsOf, onlyModel } from "../src/lib/trace-tree";
 
 const step = (index: number, updates: Record<string, object>, state: object) => ({ index, nodes: Object.keys(updates), updates, state }) as unknown as GraphStepData;
 
@@ -50,4 +50,22 @@ it("puts all runs of a chat in one trace, in the order they were asked", () => {
 it("lists a chat once, by its latest run", () => {
   const row = (key: string, threadId: string) => ({ key, owner: "a", status: "completed", startedAt: "", durationMs: 5, tokens: 5, run: { id: key, threadId } }) as unknown as Row;
   expect(chatRows([row("3", "t"), row("2", "other"), row("1", "t")]).map(({ key, run, tokens, runs }) => [key, (run as { id: string }).id, tokens, runs])).toEqual([["t", "3", null, null], ["other", "2", null, null]]);
+});
+
+it("shows the calls of one model, also those made inside a tool", () => {
+  const streams = [runOf("two", 2, "q2", 1), runOf("one", 1, "q1", 1)];
+  const call = (id: string, streamId: string, modelId: string, second: number, parentToolExecutionId: string | null = null) => ({ id, streamId, modelId, turnId: "turn " + streamId, parentToolExecutionId, startedAt: `2026-01-01T00:00:0${second}.000Z`, durationMs: 1, status: "succeeded", responseMessageId: "answer " + streamId, usage: { totalTokens: 9 } });
+  const attempts = [call("c1", "one", "big", 1), call("c2", "one", "small", 3, "tool"), call("c3", "two", "big", 5)] as unknown as Parameters<typeof runTree>[0]["attempts"];
+  const tools = [{ id: "tool", streamId: "one", turnId: "turn one", toolName: "work", parentToolExecutionId: null, startedAt: "2026-01-01T00:00:02.000Z", durationMs: 1, status: "succeeded" }] as unknown as Parameters<typeof runTree>[0]["tools"];
+  const turns = ["one", "two"].map(id => ({ id: "turn " + id, streamId: id, index: 0 })) as unknown as Parameters<typeof runTree>[0]["turns"];
+  const trace = chatTrace(runTree({ streams, turns, attempts, tools, messages: [said("q1", "user"), said("answer one", "assistant")] }));
+  expect(modelsOf(trace)).toEqual(["big", "small"]);
+  const shown = (model: string) => onlyModel(trace, model).children.map(({ id, children }) => [id, children.map(({ id }) => id)]);
+  expect(shown("big")).toEqual([["one", ["c1"]], ["two", ["c3"]]]);
+  expect(shown("small")).toEqual([["one", ["c2"]]]);
+  const rows = [{ run: streams[1] }] as unknown as Row[];
+  expect(callRows(rows, new Map([["t", { attempts, messages: [said("q1", "user"), said("answer one", "assistant")] }]])).map(({ row, texts }) => [row.key, row.owner, row.tokens, texts])).toEqual([
+    ["c2", "small", 9, { input: "text of q1", output: "text of answer one" }], ["c1", "big", 9, { input: "text of q1", output: "text of answer one" }],
+  ]);
+  expect(callRows(rows, new Map())).toEqual([]);
 });

@@ -70,3 +70,15 @@ export function findItem(root: TraceItem, wanted: (item: TraceItem) => boolean):
   for (const child of root.children) { const found = findItem(child, wanted); if (found) return found; }
   return undefined;
 }
+
+/** The models that were called, each once. */
+export const modelsOf = (item: TraceItem): string[] => [...new Set([...(item.source.kind === "model" ? [item.source.record.modelId] : []), ...item.children.flatMap(modelsOf)])];
+/** Only the calls of a model, in their runs. */
+export function onlyModel(item: TraceItem, modelId: string): TraceItem {
+  const keep = (item: TraceItem): TraceItem[] => {
+    const children = item.children.flatMap(keep);
+    if (item.source.kind === "model") return item.source.record.modelId === modelId ? [{ ...item, children }] : children;
+    return item.source.kind === "tool" ? children : children.length ? [{ ...item, children }] : [];
+  };
+  return { ...item, children: item.children.flatMap(keep) };
+}

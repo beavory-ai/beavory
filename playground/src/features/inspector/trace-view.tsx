@@ -3,15 +3,18 @@ import { ChevronDownIcon } from "lucide-react";
 import { Column, Columns, Divider } from "@/components/columns";
 import { isBad, KIND_NAMES, KindIcon, StatusIcon, statusName } from "@/components/marks";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Json } from "@/features/chat/code";
-import { Message, Messages, ModelRequest, RecordedModelRequest, type ReadThread } from "@/features/inspector/model-request";
+import { Choice } from "@/components/choice";
+import { Code, Json, ViewChoice, type DataView } from "@/features/chat/code";
+import { Box, MessageBox, SystemBox } from "@/features/inspector/box";
+import { Prompt, useModelRequest, type ReadThread, type RequestAnswer } from "@/features/inspector/model-request";
 import { useReveal } from "@/hooks/use-reveal";
 import { useWide } from "@/hooks/use-wide";
-import { duration, time, tokens } from "@/lib/format";
-import { timeSpan } from "@/lib/run-tree";
+import { duration, json, time, tokens } from "@/lib/format";
+import { callsOf, messagesOf, timeSpan } from "@/lib/run-tree";
 import { whyClosed } from "@/lib/runs";
-import { findItem, type TraceItem } from "@/lib/trace-tree";
+import { CHAT, findItem, modelsOf, onlyModel, type TraceItem } from "@/lib/trace-tree";
 
+const ALL_STEPS = "";
 /** From this many pixels the steps and one of them lie beside each other. */
 const BESIDE = 480, MIN_STEPS = 120, MIN_STEP = 200;
 
@@ -29,13 +32,22 @@ interface Props {
 }
 
 /** The steps of a run as a tree, and all of the one that was picked: beside it, or below where there is no room. */
-export function TraceView({ root, picked, onPick, turn = null, thread, action }: Props) {
-  const item = findItem(root, ({ id }) => id === picked) ?? root;
+export function TraceView({ root: all, picked, onPick, turn = null, thread, action }: Props) {
+  const [part, setPart] = useState(CHAT), [model, setModel] = useState(ALL_STEPS), ofChat = all.source.kind === "chat", models = ofChat ? modelsOf(all) : [];
+  // A step of another run was picked outside of the tree: the whole chat has it.
+  const one = all.children.find(({ id }) => ofChat && id === part), chosen = one && (picked === null || findItem(one, ({ id }) => id === picked)) ? one : all;
+  const root = models.includes(model) ? onlyModel(chosen, model) : chosen, item = findItem(root, ({ id }) => id === picked) ?? root;
   const { place, wide } = useWide<HTMLDivElement>(BESIDE);
   return (
     <div ref={place} className="flex h-full min-h-0 min-w-0 flex-col">
+      {ofChat && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+          <Choice label="Part of the chat" className="max-w-64" value={chosen === all ? CHAT : chosen.id} onChange={id => { setPart(id); onPick(id); }} options={[[CHAT, "Whole chat"], ...all.children.map(({ id, name }, index) => [id, `${index + 1}. ${name}`] as const)]} />
+          {models.length > 0 && <Choice label="Model" className="max-w-64" value={models.includes(model) ? model : ALL_STEPS} onChange={setModel} options={[[ALL_STEPS, "All steps"], ...models.map(id => [id, id] as const)]} />}
+        </div>
+      )}
       <Columns id="trace" shown={["trace-steps", "trace-step"]} stacked={!wide}>
-        <Column id="trace-steps" size="40%" min={MIN_STEPS}><nav aria-label="Steps" className="@container min-h-0 flex-1 overflow-y-auto p-2"><Branch item={item} root={root} branch={root} turn={turn} onPick={onPick} /></nav></Column>
+        <Column id="trace-steps" size="40%" min={MIN_STEPS}><nav aria-label="Steps" className="@container min-h-0 flex-1 overflow-y-auto p-2"><Branch key={root.id + model} item={item} root={root} branch={root} spread={models.includes(model)} turn={turn} onPick={onPick} /></nav></Column>
         <Divider label="Size of the steps" />
         <Column id="trace-step" min={MIN_STEP}><section aria-label="Step" className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 text-sm"><StepDetails key={item.id} item={item} thread={thread}>{action?.(item)}</StepDetails></section></Column>
       </Columns>
@@ -44,10 +56,10 @@ export function TraceView({ root, picked, onPick, turn = null, thread, action }:
 }
 
 /** `root` is what the time of a step is measured in: its run, not the days of a chat. */
-function Branch({ branch, item, root, turn, onPick, inChat: ofChat = false }: { branch: TraceItem; item: TraceItem; root: TraceItem; inChat?: boolean; turn: number | null; onPick: (id: string) => void }) {
+function Branch({ branch, item, root, turn, onPick, spread, inChat: ofChat = false }: { branch: TraceItem; item: TraceItem; root: TraceItem; inChat?: boolean; /** Every run open: only the calls that were asked for are left. */ spread: boolean; turn: number | null; onPick: (id: string) => void }) {
   const { id, name, status, durationMs, tokens: used, children, source } = branch, inChat = source.kind === "chat", holds = findItem(branch, ({ id }) => id === item.id) !== undefined;
   // A long chat starts with only the run that is shown open.
-  const [open, setOpen] = useState(holds || !ofChat);
+  const [open, setOpen] = useState(holds || !ofChat || spread);
   useEffect(() => { if (holds) setOpen(true); }, [holds]);
   const span = branch === root ? null : timeSpan(root, branch), current = item.id === id, place = useReveal<HTMLDivElement>(current, turn, "nearest");
   return (
@@ -66,18 +78,23 @@ function Branch({ branch, item, root, turn, onPick, inChat: ofChat = false }: { 
           {span && <span aria-hidden className="relative ml-7 h-0.5 rounded-full bg-border"><span className={"absolute inset-y-0 min-w-0.5 rounded-full " + (isBad(status) ? "bg-destructive" : "bg-muted-foreground")} style={{ left: span.left + "%", width: span.width + "%" }} /></span>}
         </button>
       </div>
-      {children.length > 0 && <CollapsibleContent className="ml-3 border-l pl-1">{children.map(child => <Branch key={child.id} branch={child} item={item} root={inChat ? child : root} inChat={inChat} turn={turn} onPick={onPick} />)}</CollapsibleContent>}
+      {children.length > 0 && <CollapsibleContent className="ml-3 border-l pl-1">{children.map(child => <Branch key={child.id} branch={child} item={item} root={inChat ? child : root} inChat={inChat} spread={spread} turn={turn} onPick={onPick} />)}</CollapsibleContent>}
     </Collapsible>
   );
 }
 
-/** All of one step. `thread` reads the chat of an agent run. */
+/** Which view the reader wants, also of the next step. */
+let lastView: DataView = "Pretty";
+
+/** All of one step: what matters to read, or all that is stored. `thread` reads the chat of an agent run. */
 export function StepDetails({ item, thread, children }: { item: TraceItem; thread?: ReadThread; children: React.ReactNode }) {
-  const { source, name, status } = item;
+  const { source, name, status } = item, [view, setView] = useState(lastView);
+  const run = source.kind === "chat" ? source.runs.at(-1) : source.kind === "agent" || source.kind === "model" ? source.run : undefined;
+  const request = useModelRequest(run, source.kind === "model" ? source.record : run && callsOf(run).find(({ purpose }) => purpose !== "auxiliary"), thread);
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-4">
       <header className="flex flex-col gap-3">
-        <div className="flex min-w-0 items-center gap-2"><KindIcon kind={source.kind} /><h3 className="min-w-0 truncate text-base font-semibold">{name}</h3><span className="text-xs text-muted-foreground">{KIND_NAMES[source.kind]}</span></div>
+        <div className="flex min-w-0 items-center gap-2"><KindIcon kind={source.kind} /><h3 className="min-w-0 truncate text-base font-semibold">{name}</h3><span className="flex-1 text-xs whitespace-nowrap text-muted-foreground">{KIND_NAMES[source.kind]}</span><ViewChoice of="the step" view={view} onView={next => { lastView = next; setView(next); }} /></div>
         <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
           {status && <Fact label="Status"><span className={"flex items-center gap-1 " + (isBad(status) ? "text-destructive" : "")}><StatusIcon status={status} />{statusName(status)}</span></Fact>}
           {factsOf(item).map(([label, value]) => value && <Fact key={label} label={label}>{value}</Fact>)}
@@ -85,9 +102,7 @@ export function StepDetails({ item, thread, children }: { item: TraceItem; threa
       </header>
       <Trouble item={item} />
       {children}
-      <Got item={item} thread={thread} />
-      <Gave item={item} />
-      <Stored item={item} />
+      {view === "JSON" ? <Code tall title="JSON" language="json" value={json(storedOf(item, request))} /> : <Read item={item} request={request} />}
     </div>
   );
 }
@@ -125,49 +140,48 @@ function Trouble({ item: { source, status } }: { item: TraceItem }) {
   );
 }
 
-function Got({ item: { source }, thread }: { item: TraceItem; thread?: ReadThread }) {
+/** What a person looks for in a step. */
+function Read({ item: { source }, request }: { item: TraceItem; request: RequestAnswer }) {
+  const system = request.view && <SystemBox instructions={request.view.instructions} />;
   switch (source.kind) {
-    case "chat": return source.runs[0] && <Part title="Conversation"><Messages messages={[...source.runs[0].messages.values()]} /></Part>;
+    case "chat": {
+      const [first] = source.runs;
+      return <Messages>{system}{[...first?.messages.values() ?? []].map(message => <MessageBox key={message.id} message={message} usage={first?.usage.get(message.id)} />)}</Messages>;
+    }
     case "agent": {
-      const asked = source.run.messages.get(source.run.stream.triggerMessageId ?? "");
-      return asked && <Part title="Input"><Message message={asked} /></Part>;
+      const { run } = source, messages = messagesOf(run);
+      return (
+        <>
+          <Messages>{system}{messages.map((message, index) => <MessageBox key={message.id} message={message} usage={run.usage.get(message.id)} open={index === 0 || index === messages.length - 1} />)}</Messages>
+          {run.stream.output !== null && <Box title="Output" open><Json only="Pretty" title="Data" value={run.stream.output} /></Box>}
+        </>
+      );
     }
     case "model": {
-      const { run, record } = source, request = run.graph ? <RecordedModelRequest call={record} run={run} /> : thread && <ModelRequest key={record.id} call={record} agentId={run.stream.agentId} thread={thread} />;
-      return request && <Part title="What the model saw">{request}</Part>;
-    }
-    case "tool": return <Part title="Input"><Json title="Arguments" value={source.record.arguments} /></Part>;
-    case "graph": return source.run && <Part title="Input"><Json title="Input" value={source.run.input} />{source.run.context && <Json title="Context" value={source.run.context} />}</Part>;
-    case "node": return source.before && <Part title="Input"><Json title="State before" value={source.before} /></Part>;
-  }
-}
-
-function Gave({ item: { source } }: { item: TraceItem }) {
-  switch (source.kind) {
-    case "agent": {
-      const { stream, messages } = source.run, said = stream.outputMessageIds.flatMap(id => messages.get(id) ?? []).findLast(({ role }) => role === "assistant");
-      if (stream.output !== null) return <Part title="Output"><Json title="Output" value={stream.output} /></Part>;
-      return said && <Part title="Output"><Message message={said} /></Part>;
-    }
-    case "model": {
-      const said = source.run.messages.get(source.record.responseMessageId ?? "");
-      return said && <Part title="Output"><Message message={said} /></Part>;
+      const { run, record } = source, said = run.messages.get(record.responseMessageId ?? "");
+      return <><Prompt request={request} call={record} run={run} />{said && <MessageBox message={said} usage={record.usage} title="Completion" open />}</>;
     }
     case "tool": {
       const given = source.record.output ?? source.record.result?.content;
-      return given !== undefined && <Part title="Output"><Json title="Result" value={given} /></Part>;
+      return <><Box title="Input" open><Json only="Pretty" title="Arguments" value={source.record.arguments} /></Box>{given !== undefined && <Box title="Output" open><Json only="Pretty" title="Result" value={given} /></Box>}</>;
     }
-    case "graph": return source.progress.run.state && <Part title="Output"><Json title="State" value={source.progress.run.state} /></Part>;
-    case "node": return source.update && <Part title="Output"><Json title="Update" value={source.update} /></Part>;
+    case "graph": {
+      const { run, progress: { run: { state } } } = source;
+      return <>{run && <Box title="Input" open><Json only="Pretty" title="Input" value={run.input} />{run.context && <Json only="Pretty" title="Context" value={run.context} />}</Box>}{state && <Box title="Output" open><Json only="Pretty" title="State" value={state} /></Box>}</>;
+    }
+    case "node": return <>{source.before && <Box title="Input" open><Json only="Pretty" title="State before" value={source.before} /></Box>}{source.update && <Box title="Output" open><Json only="Pretty" title="Update" value={source.update} /></Box>}</>;
   }
 }
+const Messages = ({ children }: { children: React.ReactNode }) => <section aria-label="Messages" className="flex min-w-0 flex-col gap-2">{children}</section>;
 
-/** The record of the step as the database has it. */
-function Stored({ item: { source } }: { item: TraceItem }) {
-  const record = source.kind === "agent" ? source.run.stream : source.kind === "graph" ? source.run : source.kind === "model" || source.kind === "tool" ? source.record : undefined;
-  return record && <Part title="Stored record"><Json schema title="JSON" value={record} /></Part>;
-}
-
-function Part({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section aria-label={title} className="flex min-w-0 flex-col gap-2"><h4 className="font-medium">{title}</h4>{children}</section>;
+/** Everything there is of a step, as it is stored. */
+function storedOf({ source }: TraceItem, { view }: RequestAnswer): unknown {
+  switch (source.kind) {
+    case "chat": return { instructions: view?.instructions, runs: source.runs.map(({ stream }) => stream), messages: [...source.runs[0]?.messages.values() ?? []] };
+    case "agent": return { run: source.run.stream, instructions: view?.instructions, messages: messagesOf(source.run) };
+    case "model": return { call: source.record, prompt: view, completion: source.run.messages.get(source.record.responseMessageId ?? "") };
+    case "tool": return source.record;
+    case "graph": return source.run ?? source.progress.run;
+    case "node": return { before: source.before, update: source.update, interrupt: source.asked, error: source.failure };
+  }
 }

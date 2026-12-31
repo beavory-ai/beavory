@@ -60,8 +60,8 @@ export function ViewChoice({ of, view, onView }: { of: string; view: DataView; o
 /** Data to read, or as the JSON it is. A schema starts as JSON: its names and values are not somebody's data. */
 export type DataView = (typeof VIEWS)[number];
 /** `only`: one view, where something around it has the choice. */
-export function Json({ value, title, schema = false, only }: { value: unknown; title: string; schema?: boolean; only?: DataView }) {
-  const [picked, setView] = useState<DataView>(schema ? "JSON" : "Pretty"), view = only ?? picked;
+export function Json({ value, title, only }: { value: unknown; title: string; only?: DataView }) {
+  const [picked, setView] = useState<DataView>("Pretty"), view = only ?? picked;
   // State events bring equal values as new objects, so the text decides whether there is something to draw.
   const text = useMemo(() => typeof value === "string" ? value : json(value), [value]), plain = typeof value === "string";
   const data = useMemo(() => dataOf(plain ? text : JSON.parse(text || "null")), [plain, text]);

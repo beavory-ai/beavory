@@ -697,6 +697,23 @@ test("a model provider that refuses a call is shown in its own words, or by its 
   expect(errors).toEqual([]);
 }, TEST_TIMEOUT_MS);
 
+test("a tool opens to what it takes and gives, as rows or as JSON", async context => {
+  const find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string().describe("Number on the receipt"), day: z.string().optional() }), execute: () => null });
+  const host = await new Beavory({ controllers: [new Controller({ id: "shop", agent: new Agent({ id: "shop", model: new MockModel([]), tools: { find_order: find } }) })] }).listen(0);
+  cleanup.push(() => host.shutdown());
+  const opened = await openPage(host.url, DESKTOP, "/shop");
+  if (!opened) return context.skip("Chrome is not installed");
+  const { page, errors } = opened, drawer = page.getByRole("dialog", { name: "find_order" });
+  await page.getByRole("button", { name: "find_order" }).click();
+  await drawer.getByText("Find an order", { exact: true }).waitFor();
+  expect(await drawer.getByRole("region", { name: "Input" }).locator("dl > div").allInnerTexts()).toEqual([expect.stringMatching(/^order\s+string\s+Number on the receipt$/), expect.stringMatching(/^day\s+optional\s+string$/)]);
+  await drawer.getByRole("region", { name: "Output" }).getByText("Not declared").waitFor();
+  expect(await drawer.getByRole("region").count()).toBe(2);
+  await drawer.getByText("JSON", { exact: true }).click();
+  await drawer.getByText('"inputJsonSchema"').waitFor();
+  expect(errors).toEqual([]);
+}, TEST_TIMEOUT_MS);
+
 test("datasets: a run becomes a case, an experiment waits for a tool's answer, and two are compared", async context => {
   const find = createTool({ name: "find_order", description: "Find an order", inputSchema: z.object({ order: z.string() }), execute: () => { throw new Error("The tool must not run in an experiment"); } });
   // The run, then an experiment that calls the tool and goes on with its saved answer, then one that says something else.

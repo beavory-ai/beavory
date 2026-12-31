@@ -4,15 +4,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Json } from "@/features/chat/code";
+import { Code, ViewChoice, type DataView } from "@/features/chat/code";
 import { usePlugins } from "@/hooks/use-plugins";
 import { errorOf, type ChatStore } from "@/lib/chat-store";
+import { json } from "@/lib/format";
 import { schemaFields } from "@/lib/schema-fields";
 
-const SCHEMAS = [
-  ["Input schema", "inputJsonSchema"], ["Output schema", "outputJsonSchema"], ["Progress schema", "progressJsonSchema"],
-  ["Context schema", "contextJsonSchema"], ["Schema of what it asks", "payloadJsonSchema"], ["Schema of the answer", "responseJsonSchema"],
+/** What a tool declares, in the order of its use; a tool that has no `Progress` and the like shows none. */
+const PARTS = [
+  ["Input", "inputJsonSchema"], ["Output", "outputJsonSchema"], ["Progress", "progressJsonSchema"],
+  ["Asks with", "payloadJsonSchema"], ["Answer", "responseJsonSchema"], ["Context", "contextJsonSchema"],
 ] as const;
+const ALWAYS_SHOWN: readonly string[] = ["Input", "Output"];
 
 interface Source { client: BeavoryClient; store: ChatStore; agent: AgentInfo }
 /** A plugin's tool, of which the server tells no more. */
@@ -90,22 +93,59 @@ function Tools({ client, store, agent, children }: Source & { children: (tools: 
     <>
       {children(tools, tool => { setShown(tool); setOpen(true); }, added)}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent className="data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
-          {shown && <>
-            <SheetHeader className="border-b pr-12">
-              <SheetTitle className="font-mono text-sm wrap-anywhere">{shown.name}</SheetTitle>
-            </SheetHeader>
-            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4">
-              <Labelled title="Description"><SheetDescription className="whitespace-pre-wrap text-foreground wrap-anywhere">{shown.description}</SheetDescription></Labelled>
-              <Labelled title="Input"><Fields schema={shown.inputJsonSchema} /></Labelled>
-              <Labelled title="Output"><Fields schema={shown.outputJsonSchema} /></Labelled>
-              {/* `{}` says that the tool takes no answer. */}
-              {SCHEMAS.map(([title, key]) => shown[key] && Object.keys(shown[key]).length > 0 && <Json schema key={key} title={title} value={shown[key]} />)}
-            </div>
-          </>}
+        <SheetContent className="gap-0 data-[side=right]:w-[92%] data-[side=right]:sm:max-w-xl">
+          {shown && <ToolDetails key={shown.name} tool={shown} />}
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+function ToolDetails({ tool }: { tool: ToolInfo }) {
+  const [view, setView] = useState<DataView>("Pretty");
+  return (
+    <>
+      <SheetHeader className="gap-1.5 px-5 pt-5 pr-14 pb-4">
+        <SheetTitle className="font-mono text-base font-semibold wrap-anywhere">{tool.name}</SheetTitle>
+        <SheetDescription className="whitespace-pre-wrap wrap-anywhere">{tool.description}</SheetDescription>
+      </SheetHeader>
+      <div className="flex shrink-0 border-b px-5 pb-3"><ViewChoice of={tool.name} view={view} onView={setView} /></div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {view === "JSON"
+          ? <div className="p-5"><Code tall title="JSON" language="json" value={json(tool)} /></div>
+          : PARTS.map(([title, key]) => {
+            // `{}` says that the tool takes no answer.
+            const schema = tool[key], declared = schema && Object.keys(schema).length > 0;
+            return (declared || ALWAYS_SHOWN.includes(title)) && <SchemaTable key={key} title={title} schema={declared ? schema : undefined} />;
+          })}
+      </div>
+    </>
+  );
+}
+
+/** The fields of a schema, each in a row from edge to edge. */
+function SchemaTable({ title, schema }: { title: string; schema: JsonObject | undefined }) {
+  const fields = schema && schemaFields(schema);
+  return (
+    <section aria-label={title} className="border-b last:border-b-0">
+      <h4 className="px-5 pt-5 pb-2 text-sm font-semibold">{title}</h4>
+      {!fields?.length ? <p className="px-5 pb-5 text-muted-foreground">{fields ? "Nothing" : "Not declared"}</p> : (
+        <dl className="divide-y border-t">
+          {fields.map(({ path, type, required, description }) => (
+            <div key={path} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-4 px-5 py-3">
+              <dt className="flex min-w-0 flex-col items-start gap-1">
+                <code className="font-mono text-[13px] font-medium wrap-anywhere">{path || "value"}</code>
+                {!required && <span className="text-xs text-muted-foreground">optional</span>}
+              </dt>
+              <dd className="flex min-w-0 flex-col gap-1">
+                <code className="font-mono text-xs leading-5 text-muted-foreground wrap-anywhere">{type}</code>
+                {description && <p className="wrap-anywhere">{description}</p>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
   );
 }
 
@@ -125,10 +165,6 @@ function Fields({ schema }: { schema: JsonObject | undefined }) {
     </ul>
   );
 }
-function Labelled({ title, children }: { title: string; children: React.ReactNode }) {
-  return <div className="flex flex-col gap-1"><h4 className="text-xs font-medium text-muted-foreground">{title}</h4>{children}</div>;
-}
-
 function useTools(client: BeavoryClient, agent: AgentInfo): { tools: readonly ToolInfo[] | null; problem: string } {
   const [tools, setTools] = useState<readonly ToolInfo[] | null>(null), [problem, setProblem] = useState("");
   useEffect(() => {

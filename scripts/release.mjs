@@ -53,7 +53,7 @@ export function checkRelease({
   const { directory, manifest } = matches[0];
   assert.match(
     directory,
-    /^(?:packages|integrations\/auth|plugins(?:\/database)?)\/[a-z0-9][a-z0-9._-]*$/,
+    /^(?:packages|integrations\/auth|plugins)\/[a-z0-9][a-z0-9._-]*$/,
     "Unsupported package directory",
   );
   assert.equal(manifest.version, version, `${name} version must match ${ref}`);

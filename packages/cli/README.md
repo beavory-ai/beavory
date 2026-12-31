@@ -34,7 +34,7 @@ beavory dev [--url http://127.0.0.1:4117] [--port 4118] [--host 127.0.0.1]
 
 It serves a web page and passes its `/api` requests on to your server. A `--host`
 other than this machine needs `server.auth` on the server. `BROWSER=none` keeps it
-from opening a browser. The page is built from `apps/playground` into
+from opening a browser. The page is built from `playground` into
 `dist/playground-page`. See the
 [Playground guide](../../examples/guide/docs/playground.md).
 

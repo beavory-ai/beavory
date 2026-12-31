@@ -48,9 +48,10 @@ export function TraceView({ root: all, part: first = CHAT, picked, onPick, turn 
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
           <nav aria-label="Levels" className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-xs">
             {up && <Level onClick={up.open}>{up.name}</Level>}
-            {levels.map(({ id, name }, index) => (
+            {levels.map(({ id, name, source }, index) => (
               <Fragment key={id}>
                 {(up || index > 0) && <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+                <KindIcon kind={source.kind} />
                 {id === item.id ? <span className="max-w-48 truncate px-1.5 font-medium">{name}</span> : <Level onClick={() => { if (id === CHAT) setPart(CHAT); onPick(id); }}>{name}</Level>}
               </Fragment>
             ))}

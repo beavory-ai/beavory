@@ -30,11 +30,11 @@ export function agentTrace(run: Run): TraceItem {
 
 export const CHAT = "chat";
 /** All runs of a chat in the order they were asked, each by its question. `runs` has the latest first. */
-export function chatTrace(latestFirst: readonly Run[]): TraceItem {
+export function chatTrace(latestFirst: readonly Run[], name: string): TraceItem {
   const runs = latestFirst.toReversed(), total = (values: readonly (number | null)[]) => values.every(value => value === null) ? null : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
   const children = runs.map(run => { const item = agentTrace(run); return { ...item, name: textOf(run.messages.get(run.stream.triggerMessageId ?? "")) || item.name }; });
   return {
-    id: CHAT, name: "Whole thread", status: children.at(-1)?.status ?? "", startedAt: children[0]?.startedAt ?? null, children, source: { kind: "chat", runs },
+    id: CHAT, name, status: children.at(-1)?.status ?? "", startedAt: children[0]?.startedAt ?? null, children, source: { kind: "chat", runs },
     durationMs: total(children.map(({ durationMs }) => durationMs)), tokens: total(children.map(({ tokens }) => tokens)),
   };
 }

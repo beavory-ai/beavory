@@ -84,7 +84,7 @@ export function TracesPage({ client, store, agents, locked, filter, show }: Prop
 function AgentTrace({ client, store, agent, run, start, up, show }: { client: BeavoryClient; store: ChatStore; agent: AgentInfo; run: ListedStreamData; start: string | null; up: () => void; show: Props["show"] }) {
   const { id, threadId } = run, [picked, setPicked] = useState<string | null>(null);
   const { value, problem } = usePolled(useCallback(() => store.read(agent, threadId, readRuns), [store, agent, threadId]));
-  const root = useMemo(() => value && chatTrace(value), [value]), at = picked ?? start ?? (root && root.children.length > 1 ? CHAT : id);
+  const root = useMemo(() => value && chatTrace(value.runs, value.name), [value]), at = picked ?? start ?? (root && root.children.length > 1 ? CHAT : id);
   // Scores are for one run: the one that the picked step is in.
   const shown = root?.children.find(child => findItem(child, item => item.id === at))?.id ?? (at === CHAT ? null : id);
   return (

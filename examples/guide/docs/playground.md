@@ -90,7 +90,7 @@ The runs are kept in the [storage](graph/storage.md) of the graph.
 
 ## Look inside a run
 
-**Trace**, in the configuration, shows this chat while it runs: a tree with each message you sent, and the model and tool calls it took, each with its time and status. **Whole thread**, on top, has the whole conversation, its time and its tokens. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. **Show trace** beside an answer opens it there.
+**Trace**, in the configuration, shows this chat while it runs: a tree with each message you sent, and the model and tool calls it took, each with its time and status. The name of the chat, on top, has the whole conversation, its time and its tokens. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. **Show trace** beside an answer opens it there.
 
 The levels above the tree lead back up: from a call to its turn, to all turns of the thread, and on the Traces page to all threads of the agent. When a thread used several models, a list beside them leaves only the calls of one.
 

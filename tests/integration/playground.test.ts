@@ -614,7 +614,7 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await page.getByText("QLoRA is smaller").waitFor();
   await page.getByRole("tab", { name: "Trace" }).click();
   const own = page.getByRole("tabpanel", { name: "Trace" });
-  await own.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: /^Whole thread/ }).waitFor();
+  await own.getByRole("navigation", { name: "Steps" }).getByRole("button", { name: "What is LoRA?" }).first().waitFor();
   // It opens at the latest run.
   await own.locator("[aria-current]").getByText("And QLoRA?").waitFor();
   await page.getByRole("button", { name: "Traces", exact: true }).click();
@@ -653,8 +653,18 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await steps.getByRole("button", { name: /^gpt-5/ }).click();
   await level("And QLoRA?").click();
   await steps.locator("[aria-current]").getByText("And QLoRA?").waitFor();
-  await level("Whole thread").click();
-  await steps.getByRole("button", { name: /^What is LoRA/ }).waitFor();
+  await level("What is LoRA?").click();
+  // The thread has the name it has in the list of chats, which is its first question here.
+  await expect.poll(() => steps.getByRole("button", { name: /^What is LoRA/ }).count()).toBe(2);
+  await trace.getByRole("button", { name: "Open the chat" }).click();
+  await page.getByRole("button", { name: "Options for What is LoRA?" }).first().click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Chat name" }).fill("Tuning");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Options for Tuning" }).first().waitFor();
+  await page.getByRole("button", { name: "Traces", exact: true }).click();
+  await row.click();
+  await steps.getByRole("button", { name: /^Tuning/ }).waitFor();
   await level("tutor").click();
   await trace.waitFor({ state: "hidden" });
   await page.getByRole("combobox", { name: "List" }).getByText("Threads").waitFor();

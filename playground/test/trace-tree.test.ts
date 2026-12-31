@@ -39,11 +39,11 @@ const said = (id: string, role: string) => ({ id, role, content: [{ type: "reaso
 
 it("puts all runs of a chat in one trace, in the order they were asked", () => {
   const streams = [runOf("two", 2, "q2", null), runOf("one", 1, "q1", 30)], messages = [said("q1", "user"), said("answer one", "assistant"), said("q2", "user"), said("answer two", "assistant")];
-  const trace = chatTrace(runTree({ streams, turns: [], attempts: [], tools: [], messages }));
+  const trace = chatTrace(runTree({ streams, turns: [], attempts: [], tools: [], messages }), "Mice");
   expect(trace).toMatchObject({ durationMs: 2000, tokens: 30, status: "completed", startedAt: "2026-01-01T00:00:01.000Z" });
   expect(trace.children.map(({ id, name }) => [id, name])).toEqual([["one", "text of q1"], ["two", "text of q2"]]);
   // A run that no message started goes by its agent.
-  expect(chatTrace(runTree({ streams: [runOf("one", 1, "gone", 1)], turns: [], attempts: [], tools: [] })).children[0]!.name).toBe("a");
+  expect(chatTrace(runTree({ streams: [runOf("one", 1, "gone", 1)], turns: [], attempts: [], tools: [] }), "Mice").children[0]!.name).toBe("a");
   expect(chatTotals(streams, messages)).toEqual({ runs: 2, durationMs: 2000, tokens: 30, texts: { input: "text of q1", output: "text of answer two" } });
 });
 
@@ -58,7 +58,7 @@ it("shows the calls of one model, also those made inside a tool", () => {
   const attempts = [call("c1", "one", "big", 1), call("c2", "one", "small", 3, "tool"), call("c3", "two", "big", 5)] as unknown as Parameters<typeof runTree>[0]["attempts"];
   const tools = [{ id: "tool", streamId: "one", turnId: "turn one", toolName: "work", parentToolExecutionId: null, startedAt: "2026-01-01T00:00:02.000Z", durationMs: 1, status: "succeeded" }] as unknown as Parameters<typeof runTree>[0]["tools"];
   const turns = ["one", "two"].map(id => ({ id: "turn " + id, streamId: id, index: 0 })) as unknown as Parameters<typeof runTree>[0]["turns"];
-  const trace = chatTrace(runTree({ streams, turns, attempts, tools, messages: [said("q1", "user"), said("answer one", "assistant")] }));
+  const trace = chatTrace(runTree({ streams, turns, attempts, tools, messages: [said("q1", "user"), said("answer one", "assistant")] }), "Mice");
   expect(modelsOf(trace)).toEqual(["big", "small"]);
   expect(pathTo(trace, "c2").map(({ id }) => id)).toEqual(["chat", "one", "tool", "c2"]);
   expect(pathTo(trace, "nowhere")).toEqual([]);

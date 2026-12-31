@@ -12,7 +12,7 @@ import type { Part } from "@/lib/transcript";
 
 export type StoredMessage = ModelRequestView["messages"][number];
 interface BoxPart { title: string; used?: number | null; open?: boolean; preview: string; body: React.ReactNode }
-const ROLES = { system: "System", user: "User", assistant: "Assistant", tool: "Tool result" } as const;
+const ROLES = { system: "System", user: "User", assistant: "Assistant", tool: "Tool" } as const;
 const MAX_PREVIEW_CHARS = 160;
 
 /** Something of a call that opens to all of it. `place` is where it is in the box around it, such as `1/2`. */

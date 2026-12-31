@@ -626,9 +626,12 @@ test("a chat of two messages is one trace, to read whole, by run or by model, wi
   await read.getByRole("button", { name: /^System Be a tutor/ }).waitFor();
   expect(await read.getByRole("group").evaluateAll(all => all.map(one => one.getAttribute("aria-label")))).toEqual(["System", "User", "Assistant", "User", "Assistant"]);
   await read.getByRole("button", { name: "Assistant 7 tokens QLoRA is smaller" }).waitFor();
+  // The whole thread has the sums of its calls.
+  const fact = (name: string) => trace.locator("dl > div").filter({ hasText: name }).locator("dd").textContent();
+  expect([await fact("Total tokens"), await fact("Tokens in"), await fact("Tokens out"), await fact("For reasoning")]).toEqual(["24", "10", "14", "8"]);
   await steps.getByRole("button", { name: "Steps of And QLoRA?" }).click();
   await steps.getByRole("button", { name: /^gpt-5/ }).last().click();
-  await trace.getByRole("button", { name: "Prompt 5 tokens" }).waitFor();
+  await trace.getByRole("button", { name: "Prompt", exact: true }).waitFor();
   await trace.getByRole("group", { name: "Prompt" }).getByRole("button", { name: "Assistant 7 tokens LoRA is small" }).waitFor();
   expect(await trace.getByRole("group", { name: "Tools" }).count()).toBe(0);
   const completion = trace.getByRole("group", { name: "Completion" }).first();

@@ -94,7 +94,7 @@ The runs are kept in the [storage](graph/storage.md) of the graph.
 
 The levels above the tree lead back up: from a call to its turn, to all turns of the thread, and on the Traces page to all threads of the agent. When a thread used several models, a list beside them leaves only the calls of one.
 
-A model call has a **Prompt**, with the system message, every message, the tools, the model options and the required output, and a **Completion**. Each opens to its parts, such as **Reasoning** and the answer, and shows its tokens when the provider counts them. Providers count a prompt as a whole, so its messages have no count of their own. A question has the time its run started, an answer or a tool result the time its call ended. **Pretty** has what matters to read. **JSON** has all that your database stores for the step, with the output as the provider sent it.
+A model call has a **Prompt**, with the system message, every message, the tools, the model options and the required output, and a **Completion**. Each opens to its parts, such as **Reasoning** and the answer; an answer shows its tokens when the provider counts them. A call, a turn and a whole thread each show their total tokens, those in, from the cache, out and for reasoning. A question has the time its run started, an answer or a tool result the time its call ended. **Pretty** has what matters to read. **JSON** has all that your database stores for the step, with the output as the provider sent it.
 
 The prompt is read from the step stored before the call. When a plugin has a hook that may change the request after that, the page names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
 

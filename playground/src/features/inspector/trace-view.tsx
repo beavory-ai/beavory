@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import type { StreamData } from "@beavory/client";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { Column, Columns, Divider } from "@/components/columns";
 import { isBad, KIND_NAMES, KindIcon, StatusIcon, statusName } from "@/components/marks";
@@ -123,20 +124,22 @@ export function StepDetails({ item, thread, children }: { item: TraceItem; threa
 }
 function Fact({ label, children }: { label: string; children: React.ReactNode }) { return <div className="flex flex-col gap-0.5"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{children}</dd></div>; }
 
+type TokenMetric = keyof StreamData["directUsage"]["metrics"];
+/** The same for a call, a turn and a thread; what the provider did not count is not there. */
+const tokenFacts = (of: (metric: TokenMetric) => number | null) => [["Total tokens", tokens(of("totalTokens"))], ["Tokens in", tokens(of("inputTokens"))], ["From cache", tokens(of("cacheReadInputTokens"))], ["Tokens out", tokens(of("outputTokens"))], ["For reasoning", tokens(of("reasoningOutputTokens"))]] as const;
 function factsOf({ source, startedAt, durationMs }: TraceItem): readonly (readonly [string, string | null])[] {
   const when = [["Time", duration(durationMs)], ["Started", startedAt && time(startedAt)]] as const;
   if (source.kind === "chat") {
-    const sum = (of: "inputTokens" | "outputTokens") => source.runs.reduce((all, { stream }) => all + (stream.directUsage.metrics[of].knownTotal ?? 0), 0);
-    return [["Turns", String(source.runs.length)], ...when, ["Tokens in", tokens(sum("inputTokens"))], ["Tokens out", tokens(sum("outputTokens"))]];
+    const known = (of: TokenMetric) => source.runs.flatMap(({ stream }) => stream.directUsage.metrics[of].knownTotal ?? []);
+    return [["Turns", String(source.runs.length)], ...when, ...tokenFacts(of => known(of).length ? known(of).reduce((sum, value) => sum + value) : null)];
   }
   if (source.kind === "agent") {
-    const { inputTokens, outputTokens } = source.run.stream.directUsage.metrics;
-    return [["Agent", source.run.stream.agentId], ...when, ["Tokens in", tokens(inputTokens.knownTotal)], ["Tokens out", tokens(outputTokens.knownTotal)]];
+    const { agentId, directUsage: { metrics } } = source.run.stream;
+    return [["Agent", agentId], ...when, ...tokenFacts(of => metrics[of].knownTotal)];
   }
   if (source.kind === "model") {
     const { usage, timeToFirstOutputMs, finishReason, providerId } = source.record;
-    return [...when, ["To first output", duration(timeToFirstOutputMs)], ["Tokens in", tokens(usage.inputTokens)], ["From cache", tokens(usage.cacheReadInputTokens)], ["Tokens out", tokens(usage.outputTokens)],
-    ["For reasoning", tokens(usage.reasoningOutputTokens)], ["Ended with", finishReason], ["Provider", providerId]];
+    return [...when, ["To first output", duration(timeToFirstOutputMs)], ...tokenFacts(of => usage[of]), ["Ended with", finishReason], ["Provider", providerId]];
   }
   return when;
 }

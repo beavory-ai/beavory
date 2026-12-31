@@ -37,7 +37,7 @@ export function Prompt({ request: { view, why, problem }, call, run }: { request
   if (!view) return null;
   const { instructions, messages, tools, options, output, changedBy } = view;
   return (
-    <Box title="Prompt" used={call.usage.inputTokens} open>
+    <Box title="Prompt" open>
       {changedBy.length > 0 && (
         <p className="text-muted-foreground">{changedBy.map((id, index) => <span key={id}>{index > 0 && ", "}<code className="font-mono text-xs text-foreground">{id}</code></span>)} may have changed this before it was sent, which is not stored.</p>
       )}

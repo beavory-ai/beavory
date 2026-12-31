@@ -179,11 +179,12 @@ export function takeOver(execution: ExecutionContext, request: ExecutionRequest,
 /** Overrides given on a continuation replace the stored values for the rest of the execution. */
 function continueWith(
   position: ExecutionPosition,
-  request: Pick<ExecutionRequest, "limits" | "modelOptions" | "context">,
+  request: Pick<ExecutionRequest, "limits" | "modelOptions" | "disabledTools" | "context">,
 ): void {
   if (request.limits)
     position.budgets.limits = { ...position.budgets.limits, ...request.limits };
   if (request.context !== undefined) position.context = request.context;
+  if (request.disabledTools) position.disabledTools = request.disabledTools;
   if (request.modelOptions)
     position.modelOptions = { ...position.modelOptions, ...request.modelOptions };
 }
@@ -325,7 +326,7 @@ export async function prepareRecovery(
       execution.rows(frame, "tool_executions"),
     );
     if (plan.kind === "pending-interrupt") {
-      if (takenOver || request.model || request.modelOptions || request.limits || request.context !== undefined)
+      if (takenOver || request.model || request.modelOptions || request.limits || request.disabledTools || request.context !== undefined)
         await execution.commit(frame, EXECUTION_TRANSITION);
       return frame;
     }

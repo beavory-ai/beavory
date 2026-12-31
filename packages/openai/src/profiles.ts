@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import type { ModelProfile, ModelRef, ProfilePatch } from "@beavory/core";
+import type { ModelProfile, ModelRef } from "@beavory/core";
 import bundledData from "./profiles.json" with { type: "json" };
 import { normalizeModelsDev, type ProfileData } from "./models-dev.js";
 import { OPENAI_ENDPOINT } from "./adapter.js";
+
+type Provider = ProfileData["providers"][string];
 
 const MODELS_DEV_URL = "https://models.dev/api.json";
 const REFRESH_TIMEOUT_MS = 3000;
@@ -128,7 +130,8 @@ export function providerFor(baseURL: string): string | null {
   return endpoint === null ? null : (endpoints.get(endpoint) ?? null);
 }
 
-function build(ref: ModelRef, patch: ProfilePatch | undefined): ModelProfile {
+function build(ref: ModelRef, provider: Provider | undefined): ModelProfile {
+  const patch = provider?.models[ref.modelId];
   const source = PROVENANCE_PREFIX + data.revision,
     provenance: Record<string, string> = {};
   const pick = <T>(key: string, value: T | null | undefined): T | null => {
@@ -149,17 +152,21 @@ function build(ref: ModelRef, patch: ProfilePatch | undefined): ModelProfile {
   const profile: Omit<ModelProfile, "metadata"> = {
     ...ref,
     name: pick("name", patch?.name),
+    providerName: pick("providerName", provider?.name),
     contextWindow: pick("contextWindow", patch?.contextWindow),
     maxInputTokens: pick("maxInputTokens", patch?.maxInputTokens),
     maxOutputTokens: pick("maxOutputTokens", patch?.maxOutputTokens),
     capabilities,
+    efforts: pick("efforts", patch?.efforts),
     pricing: pick("pricing", patch?.pricing),
   };
+  // Not `providerName`: it is also known for a model that the catalog does not list.
   const fields = [
     profile.name,
     profile.contextWindow,
     profile.maxInputTokens,
     profile.maxOutputTokens,
+    profile.efforts,
     profile.pricing,
     ...Object.values(capabilities),
   ];
@@ -180,23 +187,23 @@ function build(ref: ModelRef, patch: ProfilePatch | undefined): ModelProfile {
   });
 }
 
-function modelsAt(baseURL: string): Record<string, ProfilePatch> {
+function providerAt(baseURL: string): Provider | undefined {
   const provider = providerFor(baseURL);
-  return (provider === null ? undefined : data.providers[provider]?.models) ?? {};
+  return provider === null ? undefined : data.providers[provider];
 }
 
 /** The profile of `ref` on `baseURL` from the newest data held; no I/O. */
 export function profileFor(ref: ModelRef, baseURL: string): ModelProfile {
-  return build(ref, modelsAt(baseURL)[ref.modelId]);
+  return build(ref, providerAt(baseURL));
 }
 
 /** The selected model's profile first, then the other models of the matched provider. */
 export function profilesFor(ref: ModelRef, baseURL: string): readonly ModelProfile[] {
-  const models = modelsAt(baseURL);
+  const provider = providerAt(baseURL);
   return Object.freeze([
-    build(ref, models[ref.modelId]),
-    ...Object.entries(models)
-      .filter(([modelId]) => modelId !== ref.modelId)
-      .map(([modelId, patch]) => build({ ...ref, modelId }, patch)),
+    build(ref, provider),
+    ...Object.keys(provider?.models ?? {})
+      .filter((modelId) => modelId !== ref.modelId)
+      .map((modelId) => build({ ...ref, modelId }, provider)),
   ]);
 }

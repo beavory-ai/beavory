@@ -131,6 +131,20 @@ The Agent's tools, each with its `name`, `description` and JSON Schemas (`ToolIn
 
 Route: `GET /tools`.
 
+### plugins
+
+```ts
+plugins.list(options?: RequestOptions): Promise<readonly PluginInfo[]>
+plugins.attach(id: string, options?: RequestOptions): Promise<void>
+plugins.detach(id: string, options?: RequestOptions): Promise<void>
+```
+
+The plugins of the Agent's Controller. A `PluginInfo` has the plugin's `id`, `version`, `attached`, its `tools` (`ToolInfo`), its `hooks` (`{ event, kind }`) and all its `capabilities` (`{ kind, id }`).
+
+`detach` takes a plugin off for everyone who uses the Agent, from the next run, until `attach` or a restart of the server; it stays in the list with `attached: false`. The server answers 403 `Forbidden` unless it [lets callers do this](server.md#constructor), and 404 `SessionsNotSupported` for an Agent without a Controller.
+
+Routes: `GET /plugins`, `POST /plugins/:pluginId/attach`, `POST /plugins/:pluginId/detach`.
+
 ### listStreams()
 
 ```ts
@@ -211,6 +225,7 @@ Like `agent.generate()` in core, `generate()` and `stream()` take one of three i
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. With a [`Register`](#register), the Agent's `contextSchema` input. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
+| `disabledTools` | `readonly string[]` | Names of tools this run does not offer to the model and refuses, as in core. |
 | `outputSchema` | `z.ZodType` | A Zod schema the final answer must match, as in core. The client sends its output side as JSON Schema (`outputJsonSchema` on the wire), without the `default` values and without the `pattern` of a string format the server checks, such as `z.email()`'s (it checks the `format`; any other `pattern` is sent and refused), and parses a completed `output` with it, so `output` is `CallOutput<S>`: the schema's output, or `JsonValue` without a schema; a partial `output` while `stream()` runs is the JSON as sent. A completed `output` that fails the schema rejects with `InvalidResponse`; a schema JSON Schema cannot represent rejects with `InvalidConfiguration` before any request. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/agents/structured-output.md#over-http-and-the-client). |
 
 ### Cancellation
@@ -300,7 +315,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 
 `ScopedRequestOptions` is `RequestOptions` with `scope`. On every read, a Session and its Threads included, `scope` filters the Session like core `getSession(id, { scope })`: a Session outside it answers 404, and with `auth` a scope that conflicts with the user's answers 403.
 
-`SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key.
+`SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `disabledTools`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key.
 
 ### Cancel a Session call
 
@@ -488,7 +503,7 @@ Route: `POST /threads`.
 thread.list(options?: ScopedPageOptions): Promise<Page<ThreadData>>
 ```
 
-The Threads in the Session's scope, one page at a time.
+The Threads in the Session's scope that its Agent created or forked, one page at a time.
 
 Route: `GET /threads`.
 

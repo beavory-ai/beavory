@@ -124,12 +124,13 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     expect(failed).toMatchObject({ status: "failed", error: "PluginError" });
   });
 
-  test("a tool's error is listed, its message hidden on the wire", async () => {
+  test("a tool's error is listed, its message as in process", async () => {
     const runs = await across([call("flaky"), { text: '{"n":1}' }], async (run) => [await run("ship")]);
     const [completed] = expectParity(runs);
     expect(completed).toMatchObject({ status: "completed", tools: [{ toolName: "flaky", arguments: {}, status: "failed" }] });
-    const errors = [...runs.generated, ...runs.streamed].map((outcome) => (outcome as Outcome & { tools: { error: { message: string } }[] }).tools[0]!.error.message);
-    expect(errors).toEqual(["Runtime request failed", "Runtime request failed"]);
+    const errors = [...runs.inCore, ...runs.generated, ...runs.streamed].map((outcome) => (outcome as Outcome & { tools: { error: { message: string } }[] }).tools[0]!.error.message);
+    expect(new Set(errors).size).toBe(1);
+    expect(errors[0]).not.toBe("Runtime request failed");
   });
 
   test("cancelled (signal)", async () => {

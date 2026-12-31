@@ -19,5 +19,6 @@ test("client mirrors of core inputs take core's fields", () => {
 test("client mirrors of core outputs are core's", () => {
   expectTypeOf<Wire.StreamLimits>().toEqualTypeOf<Core.StreamLimits>();
   expectTypeOf<Wire.Instruction>().toEqualTypeOf<Core.Instruction>();
+  expectTypeOf<Wire.EventKind>().toEqualTypeOf<Core.EventKind>();
   expectTypeOf<Wire.EventContext>().toEqualTypeOf<Core.EventContext>();
 });

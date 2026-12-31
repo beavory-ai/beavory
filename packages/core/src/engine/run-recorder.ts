@@ -49,7 +49,7 @@ export function recordStep(execution: ExecutionContext, frame: ExecutionFrame, b
     ...(known || stored ? {} : {
       request: {
         instructions: position?.baseInstructions ?? execution.agent.getInstructions(),
-        tools: (position?.registryManifest ?? []).filter(({ kind }) => kind === "tool").map(({ id }) => id),
+        tools: (position?.registryManifest ?? []).filter(({ kind, id }) => kind === "tool" && !position?.disabledTools?.includes(id)).map(({ id }) => id),
         modelOptions: position?.modelOptions ?? null, output: position?.output ?? null,
       },
     }),

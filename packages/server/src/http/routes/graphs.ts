@@ -2,9 +2,10 @@ import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, Beav
 import type { AgentRunUpdate, GraphAgentRecord, GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus, GraphStore } from "@beavory/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
-  bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
+  bad, body, callOptions, continuationTarget, idHeaders, query, required, validateFields,
   GRAPH_ERROR_CODE, ROUTE_PARAM, HTTP_ERROR_MESSAGE, SCOPED_PAGE_QUERY_FIELDS,
 } from "../protocol.js";
+import { logFailure, type ErrorView } from "../error-view.js";
 import { readScope, scoped } from "../access.js";
 import { BeavoryServerError } from "../../errors.js";
 import { graphStore, type RuntimeRegistry } from "../../runtime/runtime-registry.js";
@@ -71,27 +72,23 @@ async function cancelStored(store: GraphStore, run: GraphRun, reason: string, sc
       });
   }
 }
-/** Checkpoints stay on the server, and errors leave it only as safe errors. */
-function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
-  return { ...run, error: safeError(run.error) };
-}
-/** An outcome leaves the server without its checkpoint and with a safe error. */
-function wireOutcome({ checkpoint: _checkpoint, ...outcome }: GraphOutcome) {
-  return { ...outcome, error: safeError(outcome.error) };
-}
-const withSafeError = <T extends { error: ErrorInfo | null }>(record: T): T => ({ ...record, error: safeError(record.error) });
-/** An Agent run with safe errors, as the thread routes send an Agent's records. */
-function publicAgent(run: GraphAgentRecord): GraphAgentRecord {
+/** Runs as answers carry them: checkpoints stay on the server. */
+const wireOf = (errors: ErrorView) => {
+  const record = <T extends { error: ErrorInfo | null }>(value: T) => errors.record(value);
+  const outcome = ({ checkpoint: _checkpoint, ...value }: GraphOutcome) => record(value);
+  const update = (value: AgentRunUpdate) => ({ ...value, records: value.records.map(entry => ({ ...entry, data: record<{ error: ErrorInfo | null }>(entry.data) })) });
   return {
-    ...run, stream: withSafeError(run.stream), turns: run.turns.map(withSafeError), modelAttempts: run.modelAttempts.map(withSafeError),
-    toolExecutions: run.toolExecutions.map(withSafeError),
+    outcome,
+    run: ({ checkpoint: _checkpoint, ...value }: GraphRun) => record(value),
+    agent: (run: GraphAgentRecord): GraphAgentRecord => ({
+      ...run, stream: record(run.stream), turns: run.turns.map(record), modelAttempts: run.modelAttempts.map(record), toolExecutions: run.toolExecutions.map(record),
+    }),
+    event(event: GraphEvent): WireEvent {
+      if (event.type === GRAPH_EVENT.NODE_AGENT) return { ...event, agent: update(event.agent) };
+      return event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END ? { ...event, outcome: outcome(event.outcome) } : event;
+    },
   };
-}
-const publicAgentUpdate = (update: AgentRunUpdate) => ({ ...update, records: update.records.map(entry => ({ ...entry, data: withSafeError<{ error: ErrorInfo | null }>(entry.data) })) });
-function wireEvent(event: GraphEvent): WireEvent {
-  if (event.type === GRAPH_EVENT.NODE_AGENT) return { ...event, agent: publicAgentUpdate(event.agent) };
-  return event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END ? { ...event, outcome: wireOutcome(event.outcome) } : event;
-}
+};
 /** A run id names a URL segment and a percent-encoded header. */
 function runIdOf(value: unknown): string {
   if (typeof value !== "string" || !value.trim() || isDotSegment(value) || !value.isWellFormed()) bad("runId must be an addressable URL segment");
@@ -117,7 +114,8 @@ type GraphRuntime = Pick<RuntimeContext, "track" | "abortGraphRun">;
 /** A run the request names before it starts: its graph, its id and how to start it. */
 interface Call { graphId: string; runId: string; call: HttpCall; start: (signal: AbortSignal) => AsyncIterable<GraphEvent> }
 
-export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegistry, runtime: GraphRuntime) {
+export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegistry, runtime: GraphRuntime, errors: ErrorView) {
+  const wire = wireOf(errors);
   const calls = new HttpCalls();
   const registered = (c: EndpointRequest) => required(runtimes().graphs.get(c.param(ROUTE_PARAM.GRAPH_ID)!));
   const describe = (c: EndpointRequest, graph: ReturnType<typeof registered>) => ({
@@ -151,6 +149,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     runtime.track(graphId, runId, async (signal, started) => {
       for await (const event of start(AbortSignal.any([signal, call.signal]))) {
         if (event.type === GRAPH_EVENT.STARTED) { started(); call.started(); }
+        if (event.type === GRAPH_EVENT.END && event.outcome.status === OUTCOME_STATUS.FAILED) logFailure(event.outcome.error);
         onEvent(event);
       }
     }).finally(call.end);
@@ -162,7 +161,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     let outcome: GraphOutcome | undefined;
     await track(call, event => { if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) outcome = event.outcome; });
     if (!outcome) throw new Error("Graph stream ended without an outcome");
-    return json(wireOutcome(outcome));
+    return json(wire.outcome(outcome));
   };
   /**
    * The run is read to its end inside the runtime even after the viewer leaves, so it finishes and is stored.
@@ -176,7 +175,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const ready = new Promise<void>((resolve, reject) => { started = error => error === undefined ? resolve() : reject(error); });
     let first = true;
     let run: Extract<GraphEvent, { type: "graph.started" }> | undefined, state: JsonObject = {};
-    const send = (wire: WireEvent) => { if (push) push(wire); else if (!detached) pending.push(wire); };
+    const send = (event: WireEvent) => { if (push) push(event); else if (!detached) pending.push(event); };
     void (async () => {
       try {
         await track(call, event => {
@@ -184,7 +183,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
           // A merged state is JSON once its unset fields are dropped, as the wire drops them.
           if (event.type === GRAPH_EVENT.STEP_END) state = event.state as JsonObject;
           if (first) { first = false; started(); }
-          send(wireEvent(event));
+          send(wire.event(event));
         });
       } catch (error) {
         if (first) { first = false; return started(error); }
@@ -192,7 +191,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
         console.error(error);
         const { graphId, runId, startedAt } = run!;
         const info = errorInfo(error);
-        send(wireEvent({
+        send(wire.event({
           type: GRAPH_EVENT.END,
           outcome: {
             graphId, runId, status: OUTCOME_STATUS.FAILED, reason: info.code, state, interrupts: [], checkpoint: null, error: info,
@@ -224,11 +223,11 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     if (options.status !== undefined && !(RUN_STATUSES as readonly string[]).includes(options.status)) bad("Invalid status");
     const graph = registered(c), store = graphStore(graph);
     const page = await store.list({ ...options, graphId: graph.id, scope: scoped(c.scope, options.scope) }) as { items: GraphRun[]; nextCursor: string | null };
-    return json({ ...page, items: page.items.map(publicRun) });
+    return json({ ...page, items: page.items.map(wire.run) });
   });
   app.get(RUN_PATH, async c => {
     const graph = registered(c), store = graphStore(graph);
-    return json(publicRun(required(await store.get(graph.id, c.param(ROUTE_PARAM.RUN_ID)!, { scope: readScope(c) }) as GraphRun | null)));
+    return json(wire.run(required(await store.get(graph.id, c.param(ROUTE_PARAM.RUN_ID)!, { scope: readScope(c) }) as GraphRun | null)));
   });
   app.get(RUN_PATH + "/steps", async c => {
     const options = query(c, SCOPED_PAGE_QUERY_FIELDS);
@@ -245,7 +244,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     required(await store.get(graph.id, runId, { scope }));
     const page = await store.agents(graph.id, runId, { ...options, scope }) as { items: GraphAgentRecord[]; nextCursor: string | null };
-    return json({ ...page, items: page.items.map(publicAgent) });
+    return json({ ...page, items: page.items.map(wire.agent) });
   });
   app.post(RUN_PATH + "/abort", async c => {
     const value = await body(c, ["reason", "scope"], false);

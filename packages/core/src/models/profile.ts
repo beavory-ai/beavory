@@ -20,6 +20,8 @@ export interface ProfileMetadata {
 }
 export interface ModelProfile extends ModelRef {
   name: string | null;
+  /** The display name of the service that runs it, such as "OpenRouter"; `providerId` names the adapter. */
+  providerName: string | null;
   contextWindow: number | null;
   maxInputTokens: number | null;
   maxOutputTokens: number | null;
@@ -31,6 +33,8 @@ export interface ModelProfile extends ModelRef {
     audioInput: boolean | null;
     audioOutput: boolean | null;
   };
+  /** The effort levels it takes, lowest first; empty when it has none, null when unknown. */
+  efforts: readonly string[] | null;
   pricing: ModelPricing | null;
   metadata: ProfileMetadata;
 }

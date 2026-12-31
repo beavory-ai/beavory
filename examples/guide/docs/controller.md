@@ -180,7 +180,13 @@ await app.plugins.detach("audit"); // runs the plugin's disposers
 await app.plugins.attach(audit);   // runs setup() again
 ```
 
+`app.plugins.list()` gives the attached plugins in the order their hooks run, each with the tools and other capabilities it registered and the events it hooks into. A plugin attached again goes to the end.
+
 New executions see the change. An execution already running keeps the set of plugins, tools and hooks it started with until it ends, so detaching a plugin never pulls a tool out from under a model that is about to call it. `detach()` with an unknown ID does nothing. If an attached plugin's `setup()` throws, its registrations are rolled back and the error is rethrown.
+
+When you attach the same instance again while an earlier execution still runs, the disposers of its first `setup()` run later, when that execution ends. Keep what `setup()` opens in variables of `setup()`, not in fields of the plugin, so that each disposer closes only its own.
+
+Over HTTP, `GET /api/agents/:agentId/plugins` lists the plugins, and `POST .../plugins/:pluginId/detach` and `/attach` take one off and put it back; the [playground](playground.md) has a switch for it. This changes the Agent for everyone who uses it, until the server restarts. With `server.auth`, the server refuses it unless you set [`managePlugins`](server/auth.md#who-may-turn-plugins-off).
 
 The plugin set also matters when work continues later. A paused or interrupted execution records which tools, providers and decision hooks it ran with. When you resume or recover it, those must still be registered with the same versions; otherwise it rejects with `ResumeIncompatible`. Detaching a plugin with a `tool.before` hook, for example, prevents resuming an execution that started while it was attached. See [What must match to continue](sessions/errors-and-retries.md#what-must-match-to-continue).
 

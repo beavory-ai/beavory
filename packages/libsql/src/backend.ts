@@ -181,10 +181,10 @@ export async function createLibsqlBackend(
         return sqlPage<ThreadInfo>(
           db,
           "threads",
-          "deleted=0 AND " + scope.sql,
-          scope.values,
+          `deleted=0 AND ${query.agentId === undefined ? "" : "agent_id=? AND "}` + scope.sql,
+          [...(query.agentId === undefined ? [] : [query.agentId]), ...scope.values],
           query,
-          canonicalJson(query.scope ?? {}),
+          canonicalJson({ agentId: query.agentId ?? null, scope: query.scope ?? {} }),
           "created_at",
         );
       },
@@ -398,9 +398,10 @@ export async function createLibsqlBackend(
           writeRecords(db, batch);
           const info = buildThreadInfo(batch, old, stream);
           db.prepare(
-            `INSERT INTO ${db.prefix}threads VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
+            `INSERT INTO ${db.prefix}threads(id,agent_id,body,created_at,deleted) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
           ).run(
             info.id,
+            info.agentId,
             canonicalJson(info),
             info.createdAt,
             Number(info.deleted),

@@ -102,7 +102,7 @@ export function callAgent(
           next: (kind) =>
             kind === "thread" ? threadId : agent.ids.next(kind),
         })
-          .create({ scope })
+          .create({ scope }, { agentId: agent.id })
           .then(() => { });
     const stream = agent.admit(
       {
@@ -117,6 +117,7 @@ export function callAgent(
         context: options.context,
         outputSchema: options.outputSchema,
         limits: options.limits,
+        disabledTools: options.disabledTools,
         signal: options.signal,
       },
       { kind: "iterator" },

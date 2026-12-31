@@ -25,7 +25,7 @@ class FixturePlugin implements Plugin {
 
 const agent = new Agent({
   id: "headless",
-  model: { providerId: "mock", modelId: "test" },
+  model: { providerId: "mock", modelId: "mock-model" },
 });
 const controller = new Controller({
   id: "headless-runtime",

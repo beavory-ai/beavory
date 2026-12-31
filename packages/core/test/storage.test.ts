@@ -86,3 +86,22 @@ it("refuses a storage that comes after it started in memory", async () => {
   controller[STORAGE].use(new MemoryStorage(), false)();
   await controller.dispose();
 });
+
+it("lists only the Threads of the Session's own Agent when Agents share one storage", async () => {
+  const storage = new MemoryStorage(), agents = [agentOf(), agentOf()];
+  const controllers = agents.map((agent, index) => new Controller({ id: "shared-" + index, agent, storage }));
+  try {
+    await Promise.all(controllers.map((controller) => controller.initialize()));
+    const [first, second] = await Promise.all(controllers.map((controller) => controller.createSession()));
+    const listed = async (session: typeof first) => (await session!.thread.list()).items;
+    const a = await first!.thread.create({ title: "first" }), before = (await listed(second)).map(({ id }) => id);
+    expect(before).not.toContain(a.id);
+    expect((await listed(first)).find(({ id }) => id === a.id)).toMatchObject({ agentId: agents[0]!.id });
+    // Opening the Thread of another Agent by its id still works, and does not move it.
+    await second!.thread.switch(a.id);
+    expect((await listed(second)).map(({ id }) => id)).toEqual(before);
+    const copy = await second!.thread.fork({ id: "copy" });
+    expect((await listed(second)).find(({ id }) => id === copy.id)).toMatchObject({ agentId: agents[1]!.id, parentThreadId: a.id });
+    expect((await listed(first)).map(({ id }) => id)).not.toContain(copy.id);
+  } finally { await Promise.all(controllers.map((controller) => controller.dispose())); }
+});

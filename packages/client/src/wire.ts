@@ -155,6 +155,8 @@ export interface InterruptRecord {
   revision: number;
 }
 
+export type EventKind = "notification" | "transformation" | "decision" | "barrier";
+
 export interface EventContext {
   controllerId?: string;
   agentId?: string;
@@ -225,6 +227,8 @@ export interface SessionModelInfo {
 
 export interface ModelProfile extends ModelRef {
   name: string | null;
+  /** The display name of the service that runs it, such as "OpenRouter"; `providerId` names the adapter. */
+  providerName: string | null;
   contextWindow: number | null;
   maxInputTokens: number | null;
   maxOutputTokens: number | null;
@@ -236,6 +240,8 @@ export interface ModelProfile extends ModelRef {
     audioInput: boolean | null;
     audioOutput: boolean | null;
   };
+  /** The effort levels it takes, lowest first; empty when it has none, null when unknown. */
+  efforts: readonly string[] | null;
   pricing: ModelPricing | null;
   metadata: ProfileMetadata;
 }
@@ -290,6 +296,7 @@ export interface ModelConnectionDescriptor {
 
 export interface ThreadInfo {
   id: string;
+  agentId: string | null;
   scope: Scope;
   metadata: JsonObject;
   revision: number;
@@ -363,6 +370,7 @@ export interface ExecutionPosition {
   model: ModelRef;
   modelConnection?: ModelConnectionDescriptor;
   modelOptions?: JsonObject;
+  disabledTools?: readonly string[];
   baseInstructions: Instruction;
   pendingToolExecutionIds: readonly string[];
   pendingInterruptId: string | null;

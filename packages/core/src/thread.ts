@@ -36,6 +36,7 @@ export type ThreadStreamOptions = {
   context?: JsonObject;
   modelOptions?: JsonObject;
   limits?: Partial<StreamLimits>;
+  disabledTools?: readonly string[];
   outputSchema?: z.ZodType;
 } & (
     | {
@@ -175,6 +176,7 @@ export class Thread<Interrupt extends InterruptRecord = InterruptRecord, ToolExe
       context: options.context,
       modelOptions: options.modelOptions,
       limits: options.limits,
+      disabledTools: options.disabledTools,
       outputSchema: options.outputSchema,
     };
     const prepare = async () => {

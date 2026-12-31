@@ -5,6 +5,7 @@ export function emptyProfile(ref: ModelRef): ModelProfile {
   return immutable({
     ...ref,
     name: null,
+    providerName: null,
     contextWindow: null,
     maxInputTokens: null,
     maxOutputTokens: null,
@@ -16,6 +17,7 @@ export function emptyProfile(ref: ModelRef): ModelProfile {
       audioInput: null,
       audioOutput: null,
     },
+    efforts: null,
     pricing: null,
     metadata: {
       completeness: "unavailable",
@@ -36,9 +38,11 @@ export function applyPatch(
     provenance = { ...next.metadata.provenance };
   for (const key of [
     "name",
+    "providerName",
     "contextWindow",
     "maxInputTokens",
     "maxOutputTokens",
+    "efforts",
     "pricing",
   ] as const)
     if (patch[key] !== undefined && patch[key] !== null) {

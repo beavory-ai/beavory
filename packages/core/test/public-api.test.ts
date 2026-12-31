@@ -69,7 +69,7 @@ it("reads Agent defaults without initialization or changing them during executio
     }
     await agent.generate("hello", { model: "alternate" });
     expect(agent.getModel()).toBe(model);
-    expect(agent.getModel().ref.modelId).toBe("test");
+    expect(agent.getModel().ref.modelId).toBe("mock-model");
     expect(agent.getInstructions()).toEqual(instructions);
   } finally {
     await agent.shutdown();

@@ -140,7 +140,7 @@ try {
       id: "cli",
       model: live
         ? { providerId: "openai", modelId: process.env.OPENAI_MODEL! }
-        : { providerId: "mock", modelId: "test" },
+        : { providerId: "mock", modelId: "mock-model" },
     });
     controller = new Controller({
       id: "cli-runtime",

@@ -1,8 +1,10 @@
 import { Session, stateChanged, stream, thread, type Plugin, type PluginContext, type Records } from "@beavory/core";
 import type { ThreadStateHub } from "./thread-state-hub.js";
 
+export const OBSERVER_PLUGIN_ID = "beavory.server.observer";
+
 export class ObserverPlugin implements Plugin {
-  readonly id = "beavory.server.observer";
+  readonly id = OBSERVER_PLUGIN_ID;
   constructor(private readonly records: (store: Records) => void,
     private readonly hub: ThreadStateHub) { }
   setup(context: PluginContext): void {

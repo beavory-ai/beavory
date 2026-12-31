@@ -45,7 +45,7 @@ try {
 new MockModel(scripts: readonly MockModelScript[])
 ```
 
-A `ModelAdapter` whose `ref` is `{ providerId: "mock", modelId: "test" }`. Model call number *n* plays `scripts[n]`. A call with no script left throws `ProviderError`, so the execution ends with a `"failed"` outcome (`error.code` `ProviderError`), which `generate()` resolves with. Use it as your Agent's `model`: `new Agent({ ...config, model: new MockModel([...]) })`. `withModel(modelId)` returns a copy with another model ID that shares `calls` and the position in the scripts.
+A `ModelAdapter` whose `ref` is `{ providerId: "mock", modelId: "mock-model" }`. Model call number *n* plays `scripts[n]`. A call with no script left throws `ProviderError`, so the execution ends with a `"failed"` outcome (`error.code` `ProviderError`), which `generate()` resolves with. Use it as your Agent's `model`: `new Agent({ ...config, model: new MockModel([...]) })`. `withModel(modelId)` returns a copy with another model ID that shares `calls` and the position in the scripts.
 
 The constructor checks every entry and throws `InvalidConfiguration` for an unknown key, a field of the wrong type (for example a `text` that is not a string or an array of strings, or a `usage` with an unknown key or a count that is not `null` or a nonnegative integer), a tool call with an unknown key, without a name or whose `input` is not a plain JSON object, a `response` combined with `text`, `reasoning`, `toolCalls` or `finishReason`, and an `error` combined with `response`, `finishReason` or `usage`.
 
@@ -65,7 +65,7 @@ A script entry describes one assistant message: a reasoning part when `reasoning
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `ref` | `ModelRef` | `{ providerId: "mock", modelId: "test" }`. |
+| `ref` | `ModelRef` | `{ providerId: "mock", modelId: "mock-model" }`. |
 | `calls` | `ModelRequest[]` | Every request received, in order and frozen. Assert on instructions, messages, tools and `output` (the structured output format of a call with `outputSchema`) here. |
 
 ## Test with storage and Sessions

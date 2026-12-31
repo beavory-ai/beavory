@@ -2,12 +2,13 @@ import type { FastifyInstance } from "fastify";
 import { FASTIFY_PRE_CLOSE_HOOK, isAppPath, registerFastifyApi, type FastifyApp } from "../http/fastify.js";
 import { HTTP_STATUS } from "../http/protocol.js";
 import { SseTransport } from "../http/sse.js";
+import { runtimeFor } from "../runtime/context.js";
 import { ServerAdapter } from "./adapter.js";
 
 const REQUEST_HOOK = "onRequest";
 
 export class BeavoryServer<App extends FastifyApp = FastifyInstance> extends ServerAdapter<App> {
-  private readonly transport = new SseTransport();
+  private readonly transport = new SseTransport(runtimeFor(this.beavory).errors);
 
   protected mount(): void {
     this.app.register(async scope => {

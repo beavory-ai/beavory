@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { EndpointRouter } from "../src/http/endpoint.js";
+import { ErrorView } from "../src/http/error-view.js";
 import { registerAgents } from "../src/http/routes/agents.js";
+import { registerPlugins } from "../src/http/routes/plugins.js";
 import { registerSessions } from "../src/http/routes/sessions.js";
 import { registerThreads } from "../src/http/routes/threads.js";
 import { registerRecords } from "../src/http/routes/records.js";
@@ -13,20 +15,21 @@ import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 import { openapiDocument } from "../src/http/openapi.js";
 
 test("route inventory covers the reviewed public SDK runtime surface", () => {
-  const app = new EndpointRouter();
+  const app = new EndpointRouter(), errors = new ErrorView();
   const unused = (): never => { throw Error("Registration must not read runtimes"); };
-  registerAgents(app, unused, new ThreadStateHub()); registerSessions(app, unused, unused);
-  registerThreads(app, unused, unused); registerRecords(app, unused);
-  registerState(app, unused, unused, new ThreadStateHub());
-  registerGraphs(app, unused, { track: unused, abortGraphRun: unused });
-  registerEvals(app, unused);
+  registerAgents(app, unused, new ThreadStateHub(), errors); registerSessions(app, unused, unused, errors);
+  registerPlugins(app, unused, { list: unused, attach: unused, detach: unused });
+  registerThreads(app, unused, unused, errors); registerRecords(app, unused);
+  registerState(app, unused, unused, new ThreadStateHub(), errors);
+  registerGraphs(app, unused, { track: unused, abortGraphRun: unused }, errors);
+  registerEvals(app, unused, errors);
   const a = "/api/agents/:agentId";
   const SESSION_PATH = a + "/sessions/:sessionId";
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
   const d = "/api/evals/datasets/:datasetId", x = "/api/evals/experiments/:experimentId";
   const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
-    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, `GET ${a}/streams`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
+    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, `GET ${a}/streams`, `GET ${a}/plugins`, `POST ${a}/plugins/:pluginId/attach`, `POST ${a}/plugins/:pluginId/detach`, ...["generate", "stream", "signals", "streams/:streamId/abort", "calls/:callId/abort"].map(path => `POST ${a}/${path}`),
     `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
     ...["dispose", "follow-up", "resume", "recover", "signals", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
     ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),
@@ -91,8 +94,8 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   for (const route of ["/generate", "/stream"]) {
     const variants = body(agentPath + route).oneOf!;
     expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"], ["recover"]]);
-    expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["id", "model", "modelOptions", "context", "limits", "outputJsonSchema", "scope"]);
-    expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "outputJsonSchema", "scope"]);
+    expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["id", "model", "modelOptions", "context", "limits", "disabledTools", "outputJsonSchema", "scope"]);
+    expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "disabledTools", "outputJsonSchema", "scope"]);
   }
   expect(body(agentPath + "/signals").properties).toHaveProperty("scope");
   expect(Object.keys(body(agentPath + "/streams/{streamId}/abort").properties)).toEqual(["reason", "scope"]);
@@ -110,7 +113,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(body(sessionPath + "/follow-up").properties).toHaveProperty("options");
   expect(body(sessionPath + "/resume").required).toEqual(["interrupt", "value"]);
   expect(body(sessionPath + "/recover").required).toEqual(["streamId"]);
-  expect(Object.keys(body(sessionPath + "/recover").properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "outputJsonSchema"]);
+  expect(Object.keys(body(sessionPath + "/recover").properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "disabledTools", "outputJsonSchema"]);
   expect(body(sessionPath + "/signals").required).toEqual(["content"]);
   expect(body(sessionPath + "/signals").properties).not.toHaveProperty("threadId");
   expect(Object.keys(op(sessionPath + "/signals", "post").responses)).toContain("204");

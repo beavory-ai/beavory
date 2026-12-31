@@ -14,7 +14,7 @@ import type {
   ResultOf,
   EventKind,
 } from "../events/definition.js";
-import type { HookContext, Plugin, PluginContext } from "./context.js";
+import type { AttachedPlugin, HookContext, Plugin, PluginContext } from "./context.js";
 import {
   RegistryLease,
   type PluginSlot,
@@ -318,6 +318,13 @@ export class PluginHost {
   /** @internal Whether an attached plugin handles this event. */
   handles(definition: AnyEvent): boolean {
     return this.slots.some((slot) => !slot.detached && slot.handlers.some((handler) => handler.name === definition));
+  }
+  list(): readonly AttachedPlugin[] {
+    return this.slots.map(({ plugin, values, handlers }) => ({
+      plugin,
+      capabilities: values.map(({ kind, id, value }) => ({ kind, id, value })),
+      hooks: [...new Map(handlers.map(({ name, kind }) => [name, { event: name, kind }])).values()],
+    }));
   }
   registrations(): readonly ValueRegistration[] {
     return [

@@ -19,7 +19,7 @@ it("keeps the last resolved fields and marks them stale when a later metadata fe
     metadata: {
       resolve: async () => {
         if (++calls > 1) throw Error("offline");
-        return { name: "known", contextWindow: 100, capabilities: { tools: true } };
+        return { name: "known", providerName: "Provider", contextWindow: 100, efforts: ["low", "high"], capabilities: { tools: true } };
       },
     },
   });
@@ -30,7 +30,9 @@ it("keeps the last resolved fields and marks them stale when a later metadata fe
     await model.refreshProfile();
     expect(model.profile()).toMatchObject({
       name: "known",
+      providerName: "Provider",
       contextWindow: 100,
+      efforts: ["low", "high"],
       capabilities: { tools: true },
       pricing: null,
       metadata: { freshness: "stale", fetchedAt: "2026-10-15T00:00:00.000Z" },

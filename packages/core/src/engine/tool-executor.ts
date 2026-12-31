@@ -127,6 +127,8 @@ function mustPropagateToolFailure(info: ErrorInfo): boolean {
   );
 }
 
+const TOOL_DISABLED = "Tool is disabled";
+
 function toolFailure(record: ToolExecutionRecord, error: unknown): ToolMessage {
   const info = errorInfo(error);
   if (isSuspension(error) || mustPropagateToolFailure(info)) throw error;
@@ -231,6 +233,13 @@ export async function callTools(
     if (record.result) continue;
     if (record.status === "suspended") break;
     if (!record.response && fresh >= remaining) break;
+    // A decided call keeps its decision: it may have run already.
+    if (!record.policyDecision && position.disabledTools?.includes(record.toolName)) {
+      record.policyDecision = { decision: "denied", reason: TOOL_DISABLED };
+      record.status = "denied";
+      saveResult(record, new ToolMessage(TOOL_DISABLED), context);
+      continue;
+    }
     const tool = frame.registry.find<Tool>("tool", record.toolName);
     try {
       if (!tool)

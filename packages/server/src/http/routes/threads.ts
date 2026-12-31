@@ -1,6 +1,7 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { threadDescriptor } from "../descriptors.js";
-import { body, query, required, bad, safeError, ROUTE_PARAM, HTTP_STATUS, PAGE_QUERY_FIELDS } from "../protocol.js";
+import { body, query, required, bad, ROUTE_PARAM, HTTP_STATUS, PAGE_QUERY_FIELDS } from "../protocol.js";
+import type { ErrorView } from "../error-view.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import { controllerId, SESSION_PATH } from "./sessions.js";
@@ -11,7 +12,7 @@ export const THREAD_PATH = THREADS_PATH + "/:threadId";
 const HISTORY_QUERY_FIELDS = [...PAGE_QUERY_FIELDS, "atCheckpointId"] as const;
 const EXECUTION_QUERY_FIELDS = ["status", ...PAGE_QUERY_FIELDS] as const;
 const PERMANENT_QUERY = "permanent";
-export function registerThreads(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry) {
+export function registerThreads(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry, errors: ErrorView) {
   const get = (c: EndpointRequest, scope = c.scope) => sessions().get(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, scope);
   /** For GET routes: `?scope` filters the Session the Thread is read through, like the Session's own reads; `fields` are the route's other query parameters. */
   const read = async (c: EndpointRequest, fields?: readonly string[]) => {
@@ -51,7 +52,7 @@ export function registerThreads(app: EndpointRouter, runtimes: () => RuntimeRegi
   app.get(THREAD_PATH + "/checkpoints/:checkpointId", async c => json(required(await (await read(c)).thread.getCheckpoint(c.param(ROUTE_PARAM.CHECKPOINT_ID)!))));
   app.get(THREAD_PATH + "/streams/:streamId", async c => {
     const record = required(await (await read(c)).thread.getStream(c.param(ROUTE_PARAM.STREAM_ID)!));
-    return json({ ...record, error: safeError(record.error) });
+    return json(errors.record(record));
   });
   app.get(THREAD_PATH + "/interrupts/:interruptId", async c => json(required(await (await read(c)).thread.getInterrupt(c.param(ROUTE_PARAM.INTERRUPT_ID)!))));
   for (const [path, operation] of [
@@ -60,6 +61,6 @@ export function registerThreads(app: EndpointRouter, runtimes: () => RuntimeRegi
   ] as const) app.get(THREAD_PATH + "/" + path, async c => {
     const { thread, query } = await read(c, EXECUTION_QUERY_FIELDS);
     const page = await thread[operation](query);
-    return json({ ...page, items: page.items.map(record => "error" in record ? { ...record, error: safeError(record.error) } : record) });
+    return json({ ...page, items: page.items.map(record => "error" in record ? errors.record(record) : record) });
   });
 }

@@ -42,5 +42,5 @@ export default defineConfig(({ mode }) => ({
       { find: "@beavory/openai", replacement: path("./packages/openai/src/index.ts") },
     ]
   },
-  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
+  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "playground/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
 }));

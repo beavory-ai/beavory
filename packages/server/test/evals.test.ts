@@ -168,9 +168,9 @@ describe("routes", () => {
     expect((await call("/datasets/d/cases/from-run", "POST", { streamId: "none" })).status).toBe(404);
   });
 
-  it("sends errors without their text", async () => {
+  it("sends errors without their text with exposeErrors: false", async () => {
     const broken = defineScorer({ id: "broken", score: () => { throw new Error("password=hunter2"); } });
-    const { call, agent, evals, ended, store } = await serve({ scorers: [broken] });
+    const { call, agent, evals, ended, store } = await serve({ scorers: [broken], server: { exposeErrors: false } });
     await evals.datasets.create({ id: "d", agentId: agent.id, scorers: ["broken"] });
     await evals.cases.create({ datasetId: "d", input: "x" });
     const { data } = await call("/datasets/d/experiments", "POST", {});
@@ -220,7 +220,7 @@ it("takes feedback and shows scores, each user's own", async () => {
     scope: (user: { id: string }) => ({ userId: user.id }),
   };
   const broken = defineScorer({ id: "broken", score: () => { throw new Error("password hunter2"); } });
-  const { call, evals } = await serve({ agent, controller, server: { auth }, scorers: [broken] });
+  const { call, evals } = await serve({ agent, controller, server: { auth, exposeErrors: false }, scorers: [broken] });
   const { streamId } = await agent.generate("Hi", { scope: { userId: "ann" } });
   expect((await call("/feedback", "POST", { streamId, score: 0 })).status).toBe(401);
   expect(await call("/feedback", "POST", { streamId, score: 0 }, "bob")).toEqual({ status: 404, data: error("StreamNotFound") });
@@ -256,9 +256,9 @@ it("bounds a page of results and of cases, which may be large", async () => {
   }
 });
 
-it("does not send the text of a real tool's error, but that of a saved one", async () => {
+it("with exposeErrors: false hides the text of a real tool's error, but not that of a saved one", async () => {
   const agent = agentOf([{ toolCalls: [{ name: "refund", input: { order: 1 } }] }, { text: "Sorry" }, { toolCalls: [{ name: "refund", input: { order: 1 } }] }, { text: "Sorry" }]);
-  const store = new MemoryEvalStore(), real = await serve({ store, agent, realTools: { [agent.id]: ["refund"] } });
+  const store = new MemoryEvalStore(), real = await serve({ store, agent, realTools: { [agent.id]: ["refund"] }, server: { exposeErrors: false } });
   await real.evals.datasets.create({ id: "d", agentId: agent.id });
   await real.evals.cases.create({ datasetId: "d", input: "x", toolResults: [{ tool: "refund", anyArguments: true, error: "Out of stock" }] });
   const { data } = await real.call("/datasets/d/experiments", "POST", {});

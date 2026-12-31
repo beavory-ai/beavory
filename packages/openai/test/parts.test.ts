@@ -120,6 +120,36 @@ it("keeps interleaved Responses parts under one message and preserves explicit b
     response: { message: { id: "response" } },
   });
 });
+it("streams and stores the reasoning text that open models give instead of a summary", async () => {
+  const thinking = { type: "reasoning", id: "reason", summary: [], content: [{ type: "reasoning_text", text: "15% of 200" }] };
+  const answer = { type: "message", id: "answer", content: [{ type: "output_text", text: "170" }] };
+  const at = { item_id: "reason", content_index: 0 };
+  const events = [
+    { type: "response.created", response: { id: "response" } },
+    { type: "response.output_item.added", item: { ...thinking, content: undefined } },
+    { type: "response.content_part.added", ...at, part: { type: "reasoning_text", text: "" } },
+    { type: "response.reasoning_text.delta", ...at, delta: "15% " },
+    { type: "response.reasoning_text.delta", ...at, delta: "of 200" },
+    { type: "response.reasoning_text.done", ...at, text: "15% of 200" },
+    { type: "response.content_part.done", ...at, part: { type: "reasoning_text", text: "15% of 200" } },
+    { type: "response.output_text.delta", item_id: "answer", content_index: 0, delta: "170" },
+    { type: "response.completed", response: { id: "response", output: [thinking, answer] } },
+  ];
+  const run = async (sent: unknown[]) => {
+    const chunks: ModelChunk[] = [], adapter = new OpenAIAdapter({ apiKey: "fixture" }, ref, client(sent, "responses"));
+    for await (const chunk of streamModel(adapter, request, { signal: new AbortController().signal })) chunks.push(chunk);
+    return chunks;
+  };
+  const chunks = await run(events);
+  expect(chunks.flatMap((chunk) => chunk.type === "reasoning.delta" ? [chunk.delta] : [])).toEqual(["15% ", "of 200"]);
+  expect(chunks.filter(({ type }) => type === "reasoning.end")).toMatchObject([{ text: "15% of 200", partIndex: 0 }]);
+  const stored = { response: { message: { content: [{ type: "reasoning", text: "15% of 200" }, { type: "text", text: "170" }] } } };
+  expect(chunks.at(-1)).toMatchObject(stored);
+  // A provider that sends only the finished response.
+  const whole = await run([events[0], events.at(-1)]);
+  expect(whole.filter(({ type }) => type === "reasoning.end")).toMatchObject([{ text: "15% of 200" }]);
+  expect(whole.at(-1)).toMatchObject(stored);
+});
 it("buffers fragmented Chat arguments; text does not complete reasoning", async () => {
   const chunk = (delta: object, finish_reason: string | null = null) => ({
     id: "chat",

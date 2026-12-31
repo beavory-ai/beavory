@@ -2,7 +2,7 @@ packages:
   - packages/*
   - integrations/auth/*
   - plugins/*
+  - playground
   - tests/fixtures/apps/*
-  - apps/*
 minimumReleaseAgeExclude:
   - openai@7.34.0

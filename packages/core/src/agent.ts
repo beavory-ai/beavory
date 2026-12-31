@@ -5,7 +5,7 @@ import {
 } from "./events/type.js";
 import type { z } from "zod";
 import type { Controller } from "./controller.js";
-import { admitContext, checkToolContexts } from "./engine/execution-context.js";
+import { admitContext, checkDisabledTools, checkToolContexts, requireToolNames } from "./engine/execution-context.js";
 import { checkOutputSupport, outputSpec } from "./engine/output.js";
 import { requireSchema } from "./helpers/schema-data.js";
 import type { Model } from "./models/profile.js";
@@ -293,6 +293,11 @@ interface BaseCallOptions<M, S> {
   model?: M;
   modelOptions?: ModelOptionsFor<M>;
   limits?: Partial<StreamLimits>;
+  /**
+   * Names of tools, a plugin's too, that this execution does not offer to the model and refuses when it calls them. Kept
+   * over a suspension and a crash; a continuation's list replaces it, and a call that was already allowed goes on.
+   */
+  disabledTools?: readonly string[];
   /** Assigned on new executions, a filter on continuations. */
   scope?: Scope;
   signal?: AbortSignal;
@@ -759,6 +764,16 @@ export class Agent<
     if (request.kind === "input") checkOutputSupport(registry, this.withOwnAdapter(request), output, trialOf(request.signal)?.instructions ?? this.instructions);
     return output;
   }
+  /** @internal Rejects a wrong `disabledTools` before a Session changes, by the rule admission applies again. */
+  async admitDisabledTools(names: readonly string[]): Promise<void> {
+    requireToolNames(names);
+    const registry = this.registry.capture();
+    try {
+      checkDisabledTools(registry.list("tool"), names);
+    } finally {
+      await registry.release();
+    }
+  }
   /** @internal Shared admission for Thread, Session and testing. */
   admit(
     request: ExecutionRequest,
@@ -772,6 +787,7 @@ export class Agent<
     if (environment === this.controller) this.controller!.requireReady();
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
     request = { ...request, limits: validateLimits(request.limits ?? {}) };
+    requireToolNames(request.disabledTools);
     // Before any Thread lookup, lease or hook; a continuation without context keeps the stored one.
     if (request.kind === "input" || request.context !== undefined)
       request = { ...request, context: admitContext(this, request.context) };
@@ -866,6 +882,7 @@ export class Agent<
         if (!request.session && sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
         // Here, not in the sync admission above, because plugin tools are only reachable through the captured registry; continuations check in resume.ts, where the stored context is known.
         if (request.kind === "input") checkToolContexts(registry.list("tool"), request.context ?? null);
+        checkDisabledTools(registry.list("tool"), request.disabledTools);
         // A continuation's spec is compared with the stored one in resume.ts.
         if (request.outputSchema)
           request = { ...request, output: await this.admitOutput({ ...request, outputSchema: request.outputSchema }, registry) };

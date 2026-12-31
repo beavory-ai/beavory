@@ -167,9 +167,9 @@ function stateTables({ table }: Database): Table[] {
     { name: "schema_metadata", columns: ["id TEXT PRIMARY KEY CHECK(id='postgresql')", "version INTEGER NOT NULL"] },
     {
       name: "threads",
-      columns: ["id TEXT PRIMARY KEY", "body JSONB NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "deleted BOOLEAN NOT NULL"],
+      columns: ["id TEXT PRIMARY KEY", "agent_id TEXT", "body JSONB NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "deleted BOOLEAN NOT NULL"],
       indexes: [
-        { name: "page", on: `(deleted,created_at,id COLLATE "C")` },
+        { name: "page", on: `(agent_id,deleted,created_at,id COLLATE "C")` },
         { name: "parent", on: "((body->>'parentThreadId'))" },
         { name: "source", on: "((body->>'sourceCheckpointId'))" },
         { name: "scope", on: " USING GIN ((body->'scope'))" },

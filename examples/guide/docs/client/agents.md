@@ -25,13 +25,16 @@ console.log(result.status, result.threadId);
 - **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one.
 - **`model`** picks another model, by ID on the Agent's provider or as `{ providerId, modelId }`. `modelOptions` passes provider options for this run.
 - **`limits`** caps what this run may do; see [Limits](../agents/index.md#limits).
+- **`disabledTools`** turns tools off for this run; see [Turn tools off for one run](../agents/tools.md#turn-tools-off-for-one-run).
 - **`outputSchema`** takes a Zod schema, as in core: the answer is JSON that matches it, returned parsed and typed as `output`; see [Structured output: over HTTP and the client](../agents/structured-output.md#over-http-and-the-client).
 - **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it. With [types from your server](index.md#types-from-your-server), it takes the Agent's `contextSchema` input and is required when that schema has a required key.
 - **`scope`** files the run's Thread under extra scope fields. With [`server.auth`](../server/auth.md#keep-each-users-data-apart), the server adds the user's own scope.
 
-The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.source`, `error.code` and `error.details` (the server replaces `error.message` with a generic one). `generate()` throws a [`BeavoryClientError`](index.md#client-errors) only when nothing ran, such as an invalid request or unavailable storage.
+The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.message`, `error.source`, `error.code` and `error.details`. `generate()` throws a [`BeavoryClientError`](index.md#client-errors) only when nothing ran, such as an invalid request or unavailable storage.
 
 `agent.info()` returns the Agent's descriptor, with `contextJsonSchema`, the JSON Schema of the `context` it takes (`null` without a `contextSchema`). `agent.listTools()` returns its tools with their JSON Schemas, for example to show them in a UI: `inputJsonSchema` and `responseJsonSchema` always, and `outputJsonSchema`, `progressJsonSchema`, `contextJsonSchema` and `payloadJsonSchema` when the tool declares them.
+
+`agent.plugins.list()` returns the plugins of the Agent's Controller, with the tools each adds and the events it hooks into. `agent.plugins.detach(id)` takes one off for everyone who uses the Agent and `agent.plugins.attach(id)` puts it back, when the server [allows it](../server/auth.md#who-may-turn-plugins-off).
 
 ## Stream an Agent run
 

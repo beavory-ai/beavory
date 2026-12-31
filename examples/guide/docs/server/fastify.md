@@ -122,7 +122,7 @@ const app = Fastify({ routerOptions: { maxParamLength: maxHeaderSize } });
 ## Errors and unknown paths
 
 - **Beavory errors keep their format.** The Beavory plugin sets its own error handler inside its scope, so its routes answer the [error envelope](index.md#errors) whatever your `setErrorHandler` does. Your handler still handles your routes.
-- **Errors your hooks throw on Beavory routes** are answered by Beavory's handler: the status of your error is kept if it is a 4xx, but the message becomes `Runtime request failed`. To reject a request from a hook with your own message, answer with `reply.code(...).send(...)` instead of throwing.
+- **Errors your hooks throw on Beavory routes** are answered by Beavory's handler: the status of your error is kept if it is a 4xx, with your message, or with `Runtime request failed` when the server has `exposeErrors: false`. To reject a request from a hook with your own message, answer with `reply.code(...).send(...)` instead of throwing.
 - **Unknown paths are yours.** Beavory registers only its own routes, so `/beavory/api/nope` is answered by your app's not-found handler, or by Fastify's default 404.
 - **Bodies are always JSON.** The Beavory scope replaces the content-type parsers with its own JSON parser. A write (`POST`, `PUT`, `PATCH`) whose `content-type` is not `application/json` or `application/*+json` answers 415 `UnsupportedMediaType` before authentication. Parsers you add to your app keep working for your routes.
 

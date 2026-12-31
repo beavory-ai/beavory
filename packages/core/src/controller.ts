@@ -18,7 +18,7 @@ import type { StoredModelSelection, SessionRecord } from "./state/schema.js";
 
 import { EventEnvelope, type EventContext } from "./events/definition.js";
 import { PluginHost } from "./plugins/host.js";
-import type { Plugin } from "./plugins/context.js";
+import type { AttachedPlugin, Plugin } from "./plugins/context.js";
 import type { Agent } from "./agent.js";
 import { refOf, useModelSelection } from "./models/selection.js";
 import type { Model } from "./models/profile.js";
@@ -109,6 +109,11 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
   private readonly releaseId: () => void;
   private readonly providers = new Map<ModelProviderRegistration, () => void>();
   readonly plugins = {
+    /** In the order their hooks run. */
+    list: (): readonly AttachedPlugin[] => {
+      this.requireReady();
+      return this.hooks.list();
+    },
     attach: async (plugin: Plugin): Promise<void> => {
       this.requireReady();
       await this.hooks.attach(plugin);

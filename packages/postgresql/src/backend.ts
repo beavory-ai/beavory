@@ -229,14 +229,14 @@ export async function createPostgresqlBackend(
           : null;
       },
       page: async (query) => {
-        const values: unknown[] = [];
+        const values: unknown[] = query.agentId === undefined ? [] : [query.agentId];
         return page<ThreadInfo>(
           db.pool,
           table("threads"),
-          "deleted=FALSE AND " + scopeFilter(query.scope, values),
+          `deleted=FALSE AND ${query.agentId === undefined ? "" : "agent_id=$1 AND "}` + scopeFilter(query.scope, values),
           values,
           query,
-          canonicalJson(query.scope ?? {}),
+          canonicalJson({ agentId: query.agentId ?? null, scope: query.scope ?? {} }),
           "created_at",
         );
       },
@@ -511,8 +511,8 @@ export async function createPostgresqlBackend(
               await writeRecords(db, client, batch);
               const info = buildThreadInfo(batch, old, stream);
               await client.query(
-                `INSERT INTO ${table("threads")}(id,body,created_at,deleted) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
-                [info.id, canonicalJson(info), info.createdAt, info.deleted],
+                `INSERT INTO ${table("threads")}(id,agent_id,body,created_at,deleted) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
+                [info.id, info.agentId, canonicalJson(info), info.createdAt, info.deleted],
               );
               if (info.deleted)
                 await client.query(

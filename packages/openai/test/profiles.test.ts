@@ -21,6 +21,7 @@ const document = {
   },
   openrouter: {
     id: "openrouter",
+    name: "OpenRouter",
     api: OPENROUTER,
     models: {
       "vendor/one": {
@@ -123,6 +124,41 @@ it("fills profiles and the model list of matched endpoints after a refresh", asy
   expect(model.models().map((profile) => profile.modelId)).toEqual(["vendor/two", "vendor/one"]);
   expect(model.models()[1]).toMatchObject({ contextWindow: 222, connectionId: model.ref.connectionId });
   expect(Object.isFrozen(model.profile().capabilities)).toBe(true);
+});
+
+it("names the service of the endpoint, also for a model it does not list", async () => {
+  expect(chat(MODEL).profile().providerName).toBe("OpenAI");
+  serve();
+  await chat(MODEL).refreshProfile();
+  expect(chat("vendor/one", OPENROUTER).models().map(({ providerName }) => providerName)).toEqual(["OpenRouter", "OpenRouter"]);
+  expect(chat("vendor/new", OPENROUTER).profile()).toMatchObject({ providerName: "OpenRouter", metadata: { completeness: "unavailable" } });
+  expect(chat("llama3", LOCAL).profile().providerName).toBeNull();
+});
+
+it("says which efforts each model takes", async () => {
+  const options = (reasoning: boolean | undefined, reasoning_options?: unknown) => ({ reasoning, reasoning_options });
+  serve({
+    ...document,
+    openrouter: {
+      ...document.openrouter,
+      models: {
+        levels: options(true, [{ type: "toggle" }, { type: "effort", values: ["low", "high", null] }]),
+        toggle: options(true, [{ type: "toggle" }]),
+        plain: options(false),
+        unknown: options(true),
+      },
+    },
+  });
+  await chat("levels", OPENROUTER).refreshProfile();
+  const efforts = (model: string) => chat(model, OPENROUTER).profile().efforts;
+  expect(["levels", "toggle", "plain", "unknown", "unlisted"].map(efforts)).toEqual([["low", "high"], [], [], null, null]);
+});
+
+it("knows the efforts of the bundled models, and accepts each of them", () => {
+  const known = chat(MODEL).models().filter(({ efforts }) => efforts?.length);
+  expect(known.length).toBeGreaterThan(0);
+  for (const { modelId, efforts } of known)
+    for (const level of efforts!) expect(chat(modelId).effortOptions(level, {})).toEqual({ reasoning: { effort: level } });
 });
 
 it("returns an empty profile and only the selected model for unmatched endpoints", async () => {

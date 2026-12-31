@@ -39,31 +39,36 @@ Set the environment variable `BROWSER=none` to keep it from opening a browser.
 
 ## Configuration
 
-The **Agents** page has two areas. **Chat** has the run, with the list of chats inside it, and **New chat** starts another. **Configuration** has two tabs: **Agent** and **Trace**, the trace of the run. Drag the line between two columns to make one wider, here and on the other pages; your browser keeps the sizes. The arrow keys move a line too. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
+The **Agents** page lists the agents of your server with their model, instructions and last run. Click one to work with it, and **All agents** to come back. An agent has two areas. **Chat** has the run, with the list of chats inside it, and **New** starts another. **Configuration** has two tabs: **Agent** and **Trace**, the trace of the run. Drag the line between two columns to make one wider, here and on the other pages; your browser keeps the sizes. The arrow keys move a line too. On a narrow screen the page shows the chat alone, and two buttons at the top open the chats and the configuration above it.
 
 The tab **Agent** holds what the next run uses:
 
 - **Agent**: choose another one here.
 - **Context**: the fields of the agent's `contextSchema`.
-- **Instructions**, **tools**, **plugins** and **limits** of the agent, to read. Change them in your code.
+- **Tools**: click one to read it, or to turn it off for the messages you send. An off tool is yellow.
+- **Plugins**: click one to see what it does, or to turn it off for everyone.
+- **Instructions** and **limits** of the agent, to read. Change them in your code.
 
-The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that plugins add are listed by name, with their plugin.
+The **Tools** page in the menu is a table of the tools of every agent: what each does, the fields it takes and the fields it returns. Click a tool, there or in the configuration, to read all of it with its JSON Schemas. A tool without an `outputSchema` shows "Not declared". Tools that plugins add name their plugin.
 
-The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index.md) adds to an agent: its tools and the events it hooks into. Click a plugin to see which hooks can change or stop a run, which only watch, and what the plugin can ask a person. The page reads this from the agent's newest run, so run the agent once first, and again after you change its plugins. A plugin that only stores records is not listed. Add or remove plugins in your code.
+The **Plugins** page shows what each [plugin](../plugins/plugins-and-hooks/index.md) adds to an agent: its tools and the events it hooks into. Click a plugin to see which hooks can change or stop a run, which only watch, and what the plugin can ask a person. Add or remove plugins in your code.
+
+The switch **Enabled** in a plugin takes it off the running agent and puts it back. Unlike a tool, it changes the agent for everyone who uses it, so the page asks first: with an approval plugin off, refunds run without a question. New runs go without the plugin, and a run that waits for an answer may not go on until the plugin is back. A restart of the server turns every plugin on again. A server with sign-in refuses the switch unless you [allow it](server/auth.md#who-may-turn-plugins-off).
 
 **Settings** has the theme of the page: the one of your device, light or dark.
 
 ## Run an agent
 
 - **Answers** appear while the model writes them. One line above each answer says what the agent did for it, such as "Thought and used 2 tools". Click it to read the reasoning and the steps, and a tool in it to see its input and output.
-- **Model** and **Effort**, beside the send button, apply to the next messages. **Default** leaves the effort to the agent. A model can refuse a level, and the run then fails with its message. An agent without Sessions always uses its own model.
+- **Model and effort** are in one menu beside the send button, with a search, and apply to the next messages. The efforts are those in the [profile](../reference/model-provider.md#model-and-modelprofile) of the model; one without them shows no effort. **Default** leaves the effort to the agent. An agent without Sessions always uses its own model.
 - **Files**: attach them with the plus button, or paste them.
 - **While the agent works**, a new message waits in the queue and is sent when the agent is free. **Stop** cancels the run.
 - **Edit** one of your messages to try another input. The playground continues from that point in a copy of the chat, and the original stays in the list.
-- **Under each answer** are buttons to copy it, to run the same message again in a copy of the chat, and to see its trace. With [evals](evals/index.md) on your server, two thumbs save [feedback](evals/monitor.md#take-feedback) for the run.
+- **Under each answer** are buttons to copy it, to run the same message again in a copy of the chat, and to see its trace. With [evals](evals/index.md) on your server, two thumbs save [feedback](evals/monitor.md#take-feedback) for the run, with a comment if you write one. **Traces** and **Monitor** show it.
 - **Restore**, after each earlier answer, is a checkpoint: it continues from that point in a copy of the chat, and the original stays.
+- **Waiting messages**: what you send while the agent answers waits above the message box, and starts when the answer is done. **Cancel this message** takes one back. **Send now** puts it into the running answer as a [signal](sessions/signals.md): the model reads it at its next step, with the model and settings of that answer. **Stop** ends the answer and drops the messages that wait.
 - **Continue** appears when a run failed or was cut off, for example because the server crashed. The run goes on from its last saved step, and finished tools do not run again. After a crash this works once the lost process no longer owns the run, up to 30 seconds later. A run cut off during a model call needs a [`model.recover` hook](../plugins/plugins-and-hooks/hooks.md#retry-failed-model-calls-with-modelrecover).
-- **Chats** keeps the earlier chats. Search them by name, and rename, fork or delete one from its menu. A fork is a copy of the whole chat to try something else in.
+- **Current chats** keeps the earlier chats. A green dot marks each one with a run going on. The icon beside the title orders them by when they were last active or created. The menu of a chat, in the list and beside its name above the chat, pins it to the top, renames, forks or deletes it. Your browser keeps the pins. A fork is a copy of the whole chat to try something else in.
 - **Commands**: open a tool that ran a command, such as `exec_command`, to see it in a terminal.
 
 Tools run for real: an agent that sends email in your application sends it from here too.
@@ -90,13 +95,24 @@ The runs are kept in the [storage](graph/storage.md) of the graph.
 
 ## Look inside a run
 
-**Trace**, in the configuration, shows the run of this chat while it happens: a tree of the run with its model and tool calls, each with its time and status. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. Choose an earlier run in the list at the top, or with **Show trace** beside an answer.
+**Trace**, in the configuration, shows this chat while it runs: a tree with each message you sent, and the model and tool calls it took, each with its time and status. The name of the chat, on top, has the whole conversation, its time and its tokens. The bar below a call shows when it ran and for how long. Click a step to see all of it: a tool call has its input and output, a model call its tokens, why it ended and its answer. **Show trace** beside an answer opens it there.
 
-**What the model saw**, in a model call, is what that call was given: the instructions, every message, the names of the tools, the model options and the required output. It is read from the step stored before the call. When a plugin has a hook that may change the request after that, the page names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
+The levels above the tree lead back up: from a call to its turn, to all turns of the thread, and on the Traces page to all threads of the agent. When a thread used several models, a list beside them leaves only the calls of one.
+
+A model call has a **Prompt**, with the system message, every message, the tools, the model options and the required output, and a **Completion**. Each opens to its parts, such as **Reasoning** and the answer; an answer shows its tokens when the provider counts them. A call, a turn and a whole thread each show their total tokens, those in, from the cache, out and for reasoning. A question has the time its run started, an answer or a tool result the time its call ended. **Pretty** has what matters to read. **JSON** has all that your database stores for the step, with the output as the provider sent it.
+
+The prompt is read from the step stored before the call. When a plugin has a hook that may change the request after that, the page names the plugin; the change itself is not stored. Calls that a tool makes to a model itself are not stored either.
 
 ## See every run
 
-The **Traces** page in the menu lists the runs of all chats, those your application started too, newest first, with the input and output of each. Filter them by agent, status and time, and click one for its steps, with the one you pick beside them. **Graphs** has the runs of your [graphs](graph/index.md), with every node, agent and call as one tree, and opens them on their drawing.
+The **Traces** page in the menu shows everything that ran, what your application started too, newest first. The first filter chooses what a row is:
+
+- **Threads**: a whole chat, with its first question, its latest answer, and its turns, time and tokens. Click it to read all of it.
+- **Turns**: one message with its answer, from every thread.
+- **Model calls**: one call to a model, from every thread, which you can filter by model.
+- **Graphs**: a run of one of your [graphs](graph/index.md), with every node, agent and call as one tree. It opens on its drawing.
+
+The other filters are the agent, the status and the time.
 
 A run is **running** while a live server holds it. After a crash it shows as **cut off** once the lost server no longer owns it, up to 30 seconds later. Click it, then **Continue**:
 

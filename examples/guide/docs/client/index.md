@@ -205,7 +205,7 @@ try {
 ```
 
 - **`status`** is the HTTP status, **`remote`** the server's error object, and **`remote.code`** its error code, such as `SessionsNotSupported`. `code` is the client's own: `HttpError` for any non-2xx answer.
-- **`message`** is the server's message for 4xx answers. For 5xx answers the server hides details, so it is `Runtime request failed`. A proxy's HTML error page leaves `remote` undefined and the message `HTTP request failed (<status>)`.
+- **`message`** is the server's message for 4xx answers. With [`exposeErrors: false`](../server/index.md#errors) on the server, a 5xx answer says only `Runtime request failed`. A proxy's HTML error page leaves `remote` undefined and the message `HTTP request failed (<status>)`.
 - **Network failures and aborts are not wrapped.** They throw what `fetch` throws, such as a `TypeError` or an `AbortError`.
 - **A broken response throws `InvalidResponse`**: a body that is not JSON, a stream that is not `text/event-stream`, an event the client cannot read, or one SSE event larger than 64 Mi characters, which ends the stream.
 

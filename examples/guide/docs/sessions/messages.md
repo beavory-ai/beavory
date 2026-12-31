@@ -36,6 +36,7 @@ const receipt = await session.followUp("Summarize this ticket.", {
   modelOptions: { temperature: 0 }, // merged over the selected model's options
   context: { tenant: "acme" },      // passed to hooks as context
   limits: { maxTurns: 4 },
+  disabledTools: ["refund_order"],  // not offered to the model for this input
   signal: controller.signal,
 });
 ```

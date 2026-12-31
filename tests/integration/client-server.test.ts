@@ -138,7 +138,7 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   // Deliberately send before iteration: opening the stream must already subscribe.
   expect((await session.followUp("first question")).threadId).toBe(thread.id);
   expect(JSON.stringify(await completed(stream))).toContain("first");
-  expect((await session.model.info()).name).toBe("test");
+  expect((await session.model.info()).name).toBe("mock-model");
   const [selected] = await session.model.list();
   await session.model.switch(selected!.id);
   const second = await session.state.stream({ signal: watch().signal });

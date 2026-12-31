@@ -160,7 +160,7 @@ export class StateQueries {
     return info;
   }
   async listThreads(
-    query: StateQuery & PageOptions = {},
+    query: StateQuery & PageOptions & { agentId?: string } = {},
   ): Promise<Page<ThreadInfo>> {
     return this.backend.threads.page(query);
   }

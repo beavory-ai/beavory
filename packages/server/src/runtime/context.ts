@@ -1,16 +1,20 @@
 import type { Beavory } from "../beavory.js";
 import type { BeavoryOptions } from "../types.js";
 import { BeavoryServerError, SERVER_ERROR_CODE } from "../errors.js";
+import { ErrorView } from "../http/error-view.js";
 import { RuntimeRegistry } from "./runtime-registry.js";
 import { SessionRegistry } from "./session-registry.js";
 import { ThreadStateHub } from "./thread-state-hub.js";
 import { ObserverPlugin } from "./observer-plugin.js";
+import { PluginSwitch } from "./plugin-switch.js";
 
 const contexts = new WeakMap<Beavory, RuntimeContext>();
 const SHUT_DOWN_MESSAGE = "Beavory is shut down";
 
 export class RuntimeContext {
   readonly registry: RuntimeRegistry;
+  readonly errors: ErrorView;
+  readonly plugins: PluginSwitch;
   readonly hub = new ThreadStateHub();
   readonly sessions: SessionRegistry;
   readonly initialization: Promise<void>;
@@ -24,6 +28,9 @@ export class RuntimeContext {
   // may name the same run; at most one of them starts it.
   private readonly activeGraphRuns = new Map<string, Set<ActiveGraphRun>>();
   constructor(options: BeavoryOptions<any, any, any, any>) {
+    this.errors = new ErrorView(options.server?.exposeErrors);
+    // A plugin may be what approves or audits: whom `auth` lets in as a user must not take it off for everyone.
+    this.plugins = new PluginSwitch(options.server?.managePlugins ?? options.server?.auth === undefined);
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
       session => this.hub.remove(session), session => !this.hub.hasSubscribers(session));

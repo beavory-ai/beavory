@@ -87,10 +87,12 @@ You must register at least one Agent, Controller or graph. An Agent ID must be u
 | `auth` | `AuthOptions<User>` | none | Authenticates every built-in route. Without it the routes are open. See [Authentication](#authentication). |
 | `prefix` | `string` | `""` | Mount path before `/api` and the OpenAPI path, for example `"/beavory"`. |
 | `openapiPath` | `string` | `"/openapi.json"` | Path of the OpenAPI 3.1 document below `prefix`. Must be outside `/api`. |
+| `exposeErrors` | `boolean` | `true` | Whether answers carry the text of errors from the model provider, tools, plugins, the database and your callbacks. `false` replaces it with `Runtime request failed`; the server still logs the original. |
+| `managePlugins` | `boolean` | `true` without `auth`, `false` with it | Whether callers may [detach and attach plugins](http-api.md#agents) of a running Controller. Otherwise those routes answer 403 `Forbidden`; reading the list is always allowed. |
 | `fastifyOptions` | Fastify server options | `{}` | Passed to the Fastify constructor by [`listen()`](#listen) only. `bodyLimit` here replaces the 16 MiB default body limit. |
 | `configure` | `(app: FastifyInstance) => void \| Promise<void>` | none | Runs by [`listen()`](#listen) only, inside `prefix` and before the Beavory routes. Add native routes, hooks and plugins here. |
 
-`prefix` and `openapiPath` must start with `/` and have no trailing slash, query, fragment, `.` or `..` segment. Adapters read `auth`, `prefix` and `openapiPath`, and ignore `fastifyOptions` and `configure`.
+`prefix` and `openapiPath` must start with `/` and have no trailing slash, query, fragment, `.` or `..` segment. Adapters read `auth`, `prefix`, `openapiPath`, `exposeErrors` and `managePlugins`, and ignore `fastifyOptions` and `configure`.
 
 `configure` receives an encapsulated Fastify scope registered under `prefix`; the Beavory routes are registered in a child scope of it, after `configure` resolves. So hooks added to that scope, and plugins wrapped with `fastify-plugin`, also run for the Beavory routes, and they run before Beavory authenticates. The Beavory scope sets its own error handler and replaces the content-type parsers with a JSON-only parser, so the error handler and parsers you add apply to your routes only. A not-found handler set in `configure` answers unknown paths under `prefix`, including unknown paths under `/api`. A route that duplicates a Beavory route or `openapiPath` makes `listen()` reject with Fastify's duplicate route error. See [Extend the server with Fastify](../docs/server/extend-with-fastify.md).
 

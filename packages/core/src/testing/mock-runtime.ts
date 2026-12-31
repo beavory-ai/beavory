@@ -76,7 +76,7 @@ export class MockRuntime {
     return this.agent.admit(request, target);
   }
   createThread(options?: CreateThreadOptions) {
-    return new ThreadService(this.backend).create(options);
+    return new ThreadService(this.backend).create(options, { agentId: this.agent.id });
   }
   async collect(stream: Stream) {
     const events = [];

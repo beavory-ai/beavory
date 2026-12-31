@@ -218,7 +218,7 @@ it.each([false, true])("applies model and modelOptions given on a resume and kee
     expect(second.status).toBe("suspended");
     const done = await agent.generate({ resume: { interrupt: second.interrupt!, value: "two" } });
     expect(done.status).toBe("completed");
-    expect(model.calls.map((request) => request.model.modelId)).toEqual(["test", "alternate", "alternate"]);
+    expect(model.calls.map((request) => request.model.modelId)).toEqual(["mock-model", "alternate", "alternate"]);
     expect(model.calls.map((request) => request.options)).toEqual([{}, { temperature: 0.5 }, { temperature: 0.5 }]);
   } finally {
     await (controller ? controller.dispose() : agent.shutdown());
@@ -236,7 +236,7 @@ it("applies a model given on a recover of a waiting execution", async () => {
     );
     expect(recovered.status).toBe("suspended");
     expect((await agent.generate({ resume: { interrupt: recovered.interrupt!, value: "chosen" } })).status).toBe("completed");
-    expect(model.calls.map((request) => request.model.modelId)).toEqual(["test", "alternate"]);
+    expect(model.calls.map((request) => request.model.modelId)).toEqual(["mock-model", "alternate"]);
   } finally {
     await controller.dispose();
   }

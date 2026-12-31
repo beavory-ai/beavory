@@ -1,0 +1,171 @@
+import { useContext, useEffect, useRef, useState } from "react";
+import { ActivityIcon, BellIcon, BotIcon, DatabaseIcon, FlaskConicalIcon, GaugeIcon, LayoutDashboardIcon, LogOutIcon, PlugIcon, ScaleIcon, SettingsIcon, WorkflowIcon, WrenchIcon } from "lucide-react";
+import { EmptyState } from "@/components/empty-state";
+import { AlertsContext, Bar } from "@/components/bar";
+import { Button } from "@/components/ui/button";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AgentList } from "@/features/agents/agent-list";
+import { AgentsPage, type Open } from "@/features/agents/agents-page";
+import { ConnectionScreen, signOut } from "@/features/agents/connection-screen";
+import { DashboardPage } from "@/features/dashboard/dashboard-page";
+import { DatasetsPage } from "@/features/evals/datasets-page";
+import { ExperimentsPage } from "@/features/evals/experiments-page";
+import { LeaveGuard, Leaving, useLeave } from "@/features/evals/parts";
+import { MonitorPage } from "@/features/evals/monitor-page";
+import { ScorersPage } from "@/features/evals/scorers-page";
+import { GraphsPage } from "@/features/graphs/graphs-page";
+import type { Settings } from "@/features/inspector/agent-panel";
+import { PluginsPage } from "@/features/plugins/plugins-page";
+import { SettingsPage } from "@/features/settings/settings-page";
+import { Alerts, type AlertCount } from "@/features/system/alerts";
+import { TracesPage } from "@/features/system/traces-page";
+import { ToolsPage } from "@/features/tools/tool-table";
+import { useStore } from "@/hooks/use-store";
+import type { Chat, ChatStore } from "@/lib/chat-store";
+import type { Connection } from "@/lib/connection";
+import { parseRoute, routePath, type PageId, type Route } from "@/lib/route";
+import logo from "@/logo.svg";
+
+const MENU_WIDTH = { "--sidebar-width": "12rem" } as React.CSSProperties;
+const PAGES = [
+  ["Alerts", BellIcon, { page: "alerts" }],
+  ["Dashboard", LayoutDashboardIcon, { page: "dashboard" }],
+  ["Agents", BotIcon, { page: "agents", agentId: null, threadId: null }],
+  ["Graphs", WorkflowIcon, { page: "graphs", graphId: null, runId: null }],
+  ["Traces", ActivityIcon, { page: "traces" }],
+  ["Datasets", DatabaseIcon, { page: "datasets", datasetId: null }],
+  ["Experiments", FlaskConicalIcon, { page: "experiments", datasetId: null, agentId: null, experimentId: null, baselineId: null }],
+  ["Scorers", ScaleIcon, { page: "scorers" }],
+  ["Monitor", GaugeIcon, { page: "monitor" }],
+  ["Tools", WrenchIcon, { page: "tools" }],
+  ["Plugins", PlugIcon, { page: "plugins" }],
+  ["Settings", SettingsIcon, { page: "settings" }],
+] as const satisfies readonly (readonly [string, unknown, Route])[];
+/** The groups of the menu, by name; Settings lie at its foot. */
+const MENU: readonly (readonly [name: string, pages: readonly PageId[]])[] = [["", ["alerts"]], ["", ["dashboard", "agents", "graphs", "traces"]], ["Evals", ["datasets", "experiments", "scorers", "monitor"]], ["", ["tools", "plugins"]]];
+const OWN_SETTINGS: Settings = { context: {}, model: null, effort: null, disabledTools: [] };
+const address = () => parseRoute(location.pathname + location.search);
+
+export const App = (props: { connection: Connection; store: ChatStore }) => <LeaveGuard><Playground {...props} /></LeaveGuard>;
+
+function Playground({ connection, store }: { connection: Connection; store: ChatStore }) {
+  const state = useStore(connection), { client } = connection;
+  const [route, setRoute] = useState(address);
+  const [open, setOpen] = useState<Open | null>(null), [settings, setSettings] = useState<Readonly<Record<string, Settings>>>({});
+  const [waiting, setWaiting] = useState<AlertCount>({ count: 0, more: false, failed: false });
+  const { unsaved, leave } = useContext(Leaving);
+  const connected = useRef(false);
+  if (state.status === "ready") connected.current = true;
+  const agents = "agents" in state ? state.agents : [], ready = connected.current && "agents" in state;
+
+  /** The page of one agent, not the list of them. */
+  const chatting = route.page === "agents" && route.agentId !== null;
+  const enter = (next: Route, chat?: Chat) => {
+    setRoute(next);
+    // Another page, and the list of agents, keep the chat and its draft below them.
+    if (next.page !== "agents" || next.agentId === null) return;
+    const { agentId, threadId } = next, target = agents.find(({ id }) => id === agentId);
+    // Back from another page: a chat the server has not stored yet has no address to find it by.
+    const below = !chatting && open?.agentId === agentId && open.chat.get().threadId === threadId ? open.chat : undefined;
+    const entered = chat ?? below ?? (target && store.open(target, threadId));
+    setOpen(current => !entered ? null : current?.chat === entered ? current : { agentId, chat: entered, key: (current?.key ?? 0) + 1 });
+  };
+  const show = (next: Route, chat?: Chat, replace = false) => {
+    const path = routePath(next);
+    history[replace || path === location.pathname + location.search ? "replaceState" : "pushState"](null, "", path);
+    enter(next, chat);
+  };
+  const { count, more, failed } = waiting, text = count ? count + (more ? "+" : "") : failed ? "!" : "";
+  const alerts = { text, label: count ? `Alerts, ${text} to look at` : failed ? "Alerts, not all could be read" : "Alerts", open: () => leave(() => show({ page: "alerts" })) };
+  useEffect(() => {
+    const back = () => {
+      const to = address();
+      if (!unsaved.current) return enter(to);
+      // The browser has left already: back to the form, which asks first.
+      history.pushState(null, "", routePath(route));
+      leave(() => show(to));
+    };
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
+  });
+  // The address the page was loaded with, once the server told its agents.
+  const missing = chatting && !open && agents.some(({ id }) => id === route.agentId);
+  useEffect(() => { if (ready && missing) show(route, undefined, true); }, [ready, missing]);
+
+  if (state.status !== "ready" && !ready) return <ConnectionScreen connection={connection} state={state} />;
+  const locked = state.status === "unauthorized", { page } = route, openAgent = open && agents.find(({ id }) => id === open.agentId);
+  return (
+    <>
+      {locked && <ConnectionScreen connection={connection} state={state} />}
+      {/* Still there while the user signs in again, with what they were writing. */}
+      <div className="h-full" hidden={locked}>
+        <AlertsContext value={alerts}><TooltipProvider>
+          <SidebarProvider style={MENU_WIDTH} className="h-full min-h-0">
+            <Menu page={page} locked={locked} signedIn={connection.signedIn} show={show} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              {state.status === "offline" && <p role="alert" className="border-b bg-destructive/10 px-4 py-2 text-sm">{state.message}. Trying again.</p>}
+              <p role="status" className="sr-only">{alerts.text && alerts.label}</p>
+              <Alerts client={client} store={store} agents={agents} locked={locked} open={page === "alerts"} onCount={setWaiting} show={show} />
+              {page !== "alerts" && !(chatting && openAgent) && (
+                <main className="flex min-h-0 flex-1 flex-col">
+                  <Bar title={PAGES.find(([, , { page: id }]) => id === page)![0]} />
+                  {page === "dashboard" ? <DashboardPage client={client} agents={agents} show={show} />
+                    : page === "graphs" ? <GraphsPage client={client} graphId={route.graphId} runId={route.runId} locked={locked} show={show} />
+                      : page === "traces" ? <TracesPage key={routePath(route)} client={client} store={store} agents={agents} locked={locked} filter={route.filter} show={show} />
+                        : page === "datasets" ? <DatasetsPage client={client} agents={agents} datasetId={route.datasetId} locked={locked} show={show} />
+                          : page === "experiments" ? <ExperimentsPage client={client} store={store} agents={agents} route={route} locked={locked} show={show} />
+                            : page === "scorers" ? <ScorersPage client={client} show={show} />
+                              : page === "monitor" ? <MonitorPage client={client} agents={agents} filter={route.filter} locked={locked} show={show} />
+                                : page === "tools" ? <div className="min-h-0 flex-1 overflow-y-auto"><ToolsPage client={client} agents={agents} /></div>
+                                  : page === "plugins" ? <div className="min-h-0 flex-1 overflow-y-auto"><PluginsPage client={client} agents={agents} /></div>
+                                    : page === "settings" ? <SettingsPage connection={connection} />
+                                      : page !== "agents" || missing ? null
+                                        : route.agentId === null ? <AgentList client={client} agents={agents} onOpen={agentId => show({ page: "agents", agentId, threadId: open?.agentId === agentId ? open.chat.get().threadId : null })} />
+                                          : <NoAgent id={route.agentId} show={show} />}
+                </main>
+              )}
+              {openAgent && <AgentsPage connection={connection} store={store} agents={agents} agent={openAgent} open={open} active={chatting} show={show}
+                settings={settings[openAgent.id] ?? OWN_SETTINGS} onSettings={values => setSettings(now => ({ ...now, [openAgent.id]: { ...(now[openAgent.id] ?? OWN_SETTINGS), ...values } }))} />}
+            </div>
+          </SidebarProvider>
+        </TooltipProvider></AlertsContext>
+      </div>
+    </>
+  );
+}
+
+/** The pages of the playground. */
+function Menu({ page, locked, signedIn, show }: { page: PageId; locked: boolean; signedIn: boolean; show: (route: Route) => void }) {
+  const { setOpenMobile } = useSidebar(), alerts = useContext(AlertsContext), leave = useLeave();
+  useEffect(() => { if (locked) setOpenMobile(false); }, [locked, setOpenMobile]);
+  const item = ([title, Icon, route]: (typeof PAGES)[number]) => (
+    <SidebarMenuItem key={title}>
+      <SidebarMenuButton tooltip={title} className="text-muted-foreground data-active:text-foreground" aria-label={route.page === "alerts" ? alerts.label : undefined} isActive={page === route.page} aria-current={page === route.page ? "page" : undefined} onClick={() => { setOpenMobile(false); leave(() => show(route)); }}><Icon /><span>{title}</span></SidebarMenuButton>
+      {route.page === "alerts" && alerts.text && <SidebarMenuBadge aria-hidden className="bg-warning/15 text-warning peer-hover/menu-button:text-warning peer-data-active/menu-button:text-warning">{alerts.text}</SidebarMenuBadge>}
+    </SidebarMenuItem>
+  );
+  return (
+    <Sidebar collapsible="icon">
+      <SidebarHeader><div className="flex h-8 items-center gap-2 overflow-hidden px-1 text-base font-semibold tracking-tight"><img src={logo} alt="" className="size-5 shrink-0" /><span className="group-data-[collapsible=icon]:hidden">Beavory</span></div></SidebarHeader>
+      <SidebarContent>
+        {MENU.map(([name, ids]) => (
+          <SidebarGroup key={ids[0]} role={name ? "group" : undefined} aria-label={name || undefined}>
+            {name && <SidebarGroupLabel>{name}</SidebarGroupLabel>}
+            <SidebarMenu>{PAGES.filter(([, , { page }]) => ids.includes(page)).map(item)}</SidebarMenu>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarMenu>
+          {PAGES.filter(([, , { page }]) => page === "settings").map(item)}
+          {signedIn && <SidebarMenuItem><SidebarMenuButton tooltip="Sign out" onClick={signOut}><LogOutIcon /><span>Sign out</span></SidebarMenuButton></SidebarMenuItem>}
+        </SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
+  );
+}
+
+function NoAgent({ id, show }: { id: string; show: (route: Route) => void }) {
+  return <EmptyState icon={BotIcon} title={`This server has no agent ${id}`} action={<Button size="sm" onClick={() => show({ page: "agents", agentId: null, threadId: null })}>See the agents</Button>} />;
+}

@@ -30,6 +30,7 @@ export function buildThreadInfo(
   const cp = batch.checkpoint;
   return {
     id: batch.threadId,
+    agentId: head ? head.agentId : batch.agentId ?? null,
     scope: cp.state.scope,
     metadata: cp.state.metadata,
     revision: cp.revision,

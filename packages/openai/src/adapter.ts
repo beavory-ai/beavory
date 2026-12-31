@@ -416,6 +416,21 @@ export class OpenAIAdapter implements ModelAdapter {
               event.delta,
             );
             break;
+          // Open models give their reasoning itself, OpenAI's own only a summary.
+          case "response.reasoning_text.delta":
+            yield* parts.delta(
+              "reasoning",
+              event.item_id + ":" + event.content_index,
+              event.delta,
+            );
+            break;
+          case "response.reasoning_text.done":
+            yield* parts.end(
+              "reasoning",
+              event.item_id + ":" + event.content_index,
+              event.text,
+            );
+            break;
           case "response.content_part.done":
             if (
               event.part.type === "output_text" ||
@@ -470,6 +485,13 @@ export class OpenAIAdapter implements ModelAdapter {
                       "observed",
                     );
               } else if (item.type === "reasoning") {
+                for (const [index, content] of (item.content ?? []).entries())
+                  yield* parts.end(
+                    "reasoning",
+                    item.id + ":" + index,
+                    content.text,
+                    "observed",
+                  );
                 for (const [index, content] of (item.summary ?? []).entries())
                   yield* parts.end(
                     "reasoning",

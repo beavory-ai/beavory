@@ -204,6 +204,7 @@ export async function execute(
       phase: ExecutionPhase.BeforeTurn,
       model: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
+      ...(request.disabledTools?.length ? { disabledTools: request.disabledTools } : {}),
       baseInstructions: trialOf(request.signal)?.instructions ?? execution.agent.getInstructions(),
       pendingToolExecutionIds: [],
       pendingInterruptId: null,

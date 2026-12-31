@@ -258,6 +258,32 @@ export default new Beavory({
 
 The same provider can protect your own routes; see [Protect your routes](extend-with-fastify.md#protect-your-routes).
 
+## Who may turn plugins off
+
+A plugin can be what approves a refund or writes your audit log, and detaching it changes the Agent for every user. So with `server.auth`, `POST /api/agents/:agentId/plugins/:pluginId/detach` and `/attach` answer 403 `Forbidden`. To allow them, for example to use the switches of the [playground](../playground.md) on a shared server, set `managePlugins` and let only your administrators through:
+
+```ts
+import { z } from "zod";
+import { Beavory } from "@beavory/server";
+import { JwtAuth } from "@beavory/auth-jwt";
+import { support } from "./controllers/support.js";
+
+const PLUGIN_CHANGE = /\/plugins\/[^/]+\/(attach|detach)$/;
+
+new Beavory({
+  controllers: [support],
+  server: {
+    managePlugins: true,
+    auth: {
+      provider: new JwtAuth({ secret: process.env.JWT_SECRET!, claimsSchema: z.object({ sub: z.string(), admin: z.boolean().default(false) }) }),
+      authorize: ({ user, request }) => user.admin || !PLUGIN_CHANGE.test(new URL(request.url).pathname),
+    },
+  },
+});
+```
+
+Without `server.auth` the routes are open, like all others. A detached plugin comes back when the server restarts, and each server process has its own set.
+
 ## What `server.auth` does not cover
 
 - **Your own routes and the OpenAPI document.** `server.auth` checks the Beavory routes only. Protect your routes yourself; see [Protect your routes](extend-with-fastify.md#protect-your-routes). In an adapter, your app's middleware covers them.
@@ -273,7 +299,7 @@ The same provider can protect your own routes; see [Protect your routes](extend-
 | 403 | `Forbidden` | `authorize` returned `false`, or the client's `scope` conflicts with the user's |
 | 404 | `NotFound` | The resource exists but belongs to another scope |
 | 500 | `InvalidAuthResult` | The provider, `authorize` or `scope` returned a value of the wrong type |
-| 500 | the error's own code, such as `Error` | The provider or a callback threw; the message is replaced with `Runtime request failed` |
+| 500 | the error's own code, such as `Error` | The provider or a callback threw; with `exposeErrors: false` the message is replaced with `Runtime request failed` |
 
 A provider, `authorize` or `scope` that is not a function, or an unknown field in `server.auth`, throws `InvalidConfiguration` from `new Beavory()`.
 

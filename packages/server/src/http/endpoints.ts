@@ -3,6 +3,7 @@ import type { RuntimeContext } from "../runtime/context.js";
 import { HTTP_ERROR_CODE, ROUTE_PARAM } from "./protocol.js";
 import { registerAgents } from "./routes/agents.js";
 import { controllerId, registerSessions } from "./routes/sessions.js";
+import { registerPlugins } from "./routes/plugins.js";
 import { registerThreads } from "./routes/threads.js";
 import { registerRecords } from "./routes/records.js";
 import { registerState } from "./routes/state.js";
@@ -11,14 +12,15 @@ import { registerEvals } from "./routes/evals.js";
 import { EndpointRouter, type Endpoint, type EndpointRequest, type EndpointResult } from "./endpoint.js";
 
 export function endpoints(runtime: RuntimeContext): readonly Endpoint[] {
-  const router = new EndpointRouter();
-  registerAgents(router, () => runtime.registry, runtime.hub);
-  registerSessions(router, () => runtime.registry, () => runtime.sessions);
-  registerThreads(router, () => runtime.registry, () => runtime.sessions);
+  const router = new EndpointRouter(), { errors } = runtime;
+  registerAgents(router, () => runtime.registry, runtime.hub, errors);
+  registerPlugins(router, () => runtime.registry, runtime.plugins);
+  registerSessions(router, () => runtime.registry, () => runtime.sessions, errors);
+  registerThreads(router, () => runtime.registry, () => runtime.sessions, errors);
   registerRecords(router, () => runtime.registry);
-  registerState(router, () => runtime.registry, () => runtime.sessions, runtime.hub);
-  registerGraphs(router, () => runtime.registry, runtime);
-  registerEvals(router, () => runtime.registry);
+  registerState(router, () => runtime.registry, () => runtime.sessions, runtime.hub, errors);
+  registerGraphs(router, () => runtime.registry, runtime, errors);
+  registerEvals(router, () => runtime.registry, errors);
   return router.routes;
 }
 

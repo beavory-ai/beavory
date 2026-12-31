@@ -18,6 +18,7 @@ Beavory is a TypeScript ESM monorepo for building CLI agents and application int
 
 - `packages/core/src/`: Agent, Controller, Session, loop, hooks, messages and state contracts.
 - `packages/core/src/plugins/node/`: the Node-only `@beavory/core/plugin` entry for plugin discovery, loading and npm management. Keep runtime imports from this entry out of the main Core SDK.
+- `playground/`: the private web page of `beavory dev`; its build goes into `@beavory/cli` and it is never published.
 - `packages/{openai,opentelemetry}/src/`: provider adapters and tracing.
 - `plugins/<name>/`: standalone plugin packages such as `plugins/logger/`, published as `@beavory/<name>`.
 - `packages/{libsql,postgresql,mongodb}/`: storage backends, passed to the option `storage`; they are not plugins.

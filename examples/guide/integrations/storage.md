@@ -128,7 +128,7 @@ In MongoDB, do not create Beavory's collections yourself: open the storage once 
 | API | Data |
 | --- | --- |
 | `controller.listSessions({ scope })` | Stored Sessions for this Agent |
-| `session.thread.list()` | Threads in the Session scope |
+| `session.thread.list()` | Threads of this Agent in the Session scope |
 | `session.thread.getHistory()` | Messages, including tool calls and results |
 | `thread.snapshot()` | Current checkpoint state and usage |
 | `thread.listCheckpoints()` | Checkpoint history |

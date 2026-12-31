@@ -111,9 +111,9 @@ function stateTables(prefix: string): Table[] {
     { name: "schema", columns: ["id INTEGER PRIMARY KEY CHECK(id=1)", "version INTEGER NOT NULL"] },
     {
       name: "threads",
-      columns: ["id TEXT PRIMARY KEY", "body TEXT NOT NULL", "created_at TEXT NOT NULL", "deleted INTEGER NOT NULL"],
+      columns: ["id TEXT PRIMARY KEY", "agent_id TEXT", "body TEXT NOT NULL", "created_at TEXT NOT NULL", "deleted INTEGER NOT NULL"],
       indexes: [
-        { name: "page", on: "(deleted,created_at,id)" },
+        { name: "page", on: "(agent_id,deleted,created_at,id)" },
         { name: "parent", on: "(json_extract(body,'$.parentThreadId'))" },
         { name: "source", on: "(json_extract(body,'$.sourceCheckpointId'))" },
       ],
